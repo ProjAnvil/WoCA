@@ -1,7 +1,10 @@
 # Runtime dependencies for eval/swebench (unit tests need none of these).
 # prepare:      datasets
-# grade:        swebench
+# grade:        swebench — pinned EXACTLY: this package *is* the scoring
+#               authority, so its version is part of every result's
+#               reproducibility. Upgrade deliberately, re-check the CLI
+#               contract in build_grade_command() against the new release.
 # audit:        tiktoken (o200k_base; needs one-time network for the BPE file)
 datasets
-swebench
+swebench==5.0.2
 tiktoken

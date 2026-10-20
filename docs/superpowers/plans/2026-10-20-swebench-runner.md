@@ -55,6 +55,16 @@
 - Makefile：`eval-swebench-test` 目标（unittest discover）
 - 全量测试跑绿 → commit
 
+### T8 对齐官方 swebench 5.x（2026-10-20 晚追加，源于耦合面核查）
+- 核查对象：GitHub main/v5.0.1、PyPI 5.0.2、`SWE-bench/SWE-bench_Verified` 与 `princeton-nlp/SWE-bench_Verified` 两数据集
+- 修复：
+  - DATASET_NAME → `SWE-bench/SWE-bench_Verified`（5.x 评分必需 enriched 列，princeton-nlp 老版会 KeyError）
+  - 删 resolve_image（官方镜像名含版本段、不可推导，实证 `astropy_1776_astropy-12907`）→ instance_image() 直读数据集 `image` 列；platform_for_image() 从镜像名推导 docker --platform
+  - 删 --namespace/--arch 全链路（5.x CLI 无此参数，传了会 unrecognized arguments）；gold 预热收编为 `grade --gold`（内部传 nargs="+" 的 --instance_ids）
+  - requirements.txt 锁 swebench==5.0.2；generate 落 run.json manifest（含 swebench 版本，漂移可见）
+- RED：instance_image 直读/缺字段报错、platform_for_image 三态、grade 命令永不含 --namespace/--arch、gold 模式 argv 形状
+- GREEN：全量测试跑绿 → commit
+
 ## 集成验证（不在本会话执行，留给需求方）
 
 1. `make eval-binary` → 静态二进制

@@ -32,11 +32,9 @@ PY=.cache/eval-venv/bin/python
 PYTHONPATH=. $PY -m eval.swebench.runner prepare
 
 # 2. warm + validate the official eval images with gold patches
-#    (builds/pulls the exact images generate will reuse; also sanity-checks
-#    the harness itself)
-$PY -m swebench.harness.run_evaluation --predictions_path gold \
-    --run_id warm --max_workers 2 \
-    --instance_ids $(paste -sd, eval/swebench/instances.txt)
+#    (pulls the exact images generate will reuse; also sanity-checks
+#    the official harness itself — expect 10/10 resolved)
+PYTHONPATH=. $PY -m eval.swebench.runner grade --run-id warm --gold --max-workers 2
 
 # 3. generate patches (needs Docker + model API key)
 export OPENAI_API_KEY=...      # or --provider deepseek + DEEPSEEK_API_KEY, ...
@@ -47,24 +45,50 @@ PYTHONPATH=. $PY -m eval.swebench.runner generate --run-id smoke-1 \
 PYTHONPATH=. $PY -m eval.swebench.runner grade --run-id smoke-1
 ```
 
+## Relationship to the official codebase
+
+The coupling to official SWE-bench code is deliberately minimal:
+
+| Piece | Who owns it | Drift risk |
+|---|---|---|
+| Scoring (`swebench.harness.run_evaluation`) | official pip package, pinned `swebench==5.0.2` in requirements.txt | none — upgrades are a version bump |
+| Dataset + eval image names | official dataset `SWE-bench/SWE-bench_Verified` (`image` column, read verbatim) | none — official renames flow through `prepare` |
+| Patch generation (headless woca in the container) | this repo — free zone by the benchmark's own design ("the harness never asks how you produced it") | none — official changes never touch it |
+
+The only file-level contract with the official world is `predictions.jsonl`
+(three fields per line: instance_id / model_name_or_path / model_patch),
+which has been stable across all swebench major versions.
+
 Artifacts land under `eval/results/swebench/` (gitignored):
 
 | File | Content |
 |---|---|
-| `instances.jsonl` | pinned instance metadata (problem_statement, base_commit, …) |
+| `instances.jsonl` | pinned instance metadata (problem_statement, base_commit, image, …) |
+| `<run-id>/run.json` | run manifest (dataset, swebench version, model, flags, timestamp) |
 | `<run-id>/predictions.jsonl` | official scoring input (instance_id / label / patch) |
 | `<run-id>/woca-logs/<iid>.txt` | full stream-json log per instance |
 | `<run-id>/metrics.jsonl` | status, wall seconds, tokens, cost, patch bytes per instance |
 
 ## Notes
 
-- **ARM / Apple Silicon**: official eval images are x86_64. `generate` runs
-  them under `--platform linux/amd64` emulation (slow — raise `--timeout`,
-  default 1800 s). `grade` auto-passes `--namespace ''` on arm64 hosts so the
-  harness builds images locally.
+- **Use the SWE-bench org dataset** (`SWE-bench/SWE-bench_Verified`), not
+  `princeton-nlp/...`: since swebench 5.x the harness is self-contained and
+  requires the enriched columns (`image`, `eval_script`, `log_parser`).
+  Grading against the princeton-nlp dataset crashes in `make_test_spec`.
+  The runner pins the right name; this note is for manual invocations.
+- **Official image names are not derivable from instance_id**: e.g.
+  `swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest` (note the
+  version segment). The runner reads them verbatim from the dataset's
+  `image` column — never reconstruct them by string concatenation.
+- **ARM / Apple Silicon**: official eval images are x86_64. Both `generate`
+  and `grade` pull the dataset-named images and run them under Docker
+  emulation (slow — raise `generate --timeout`, default 1800 s). There is
+  no `--namespace`/`--arch` flag to pass: swebench 5.x removed those CLI
+  args.
 - **Empty patches are honest**: timeouts and failures still emit a
-  (possibly empty) prediction; the official harness counts those as
-  `empty_patch` (unresolved). No silent retries.
+  (possibly empty) prediction. The official 5.x harness filters empty
+  patches out of the report denominator (older docs describe an
+  `empty_patch` unresolved count). No silent retries either way.
 - **Secrets**: the API key and the (long) problem statement reach the
   container via stdin (`docker exec -i … sh -s`), never via argv; the woca
   process itself gets the key only through `--api-key "$WOCA_API_KEY"`.

@@ -5,22 +5,38 @@ from eval.swebench.runner import (
     build_agent_script,
     build_diff_command,
     build_grade_command,
-    resolve_image,
+    instance_image,
+    platform_for_image,
 )
 
 
-class TestResolveImage(unittest.TestCase):
-    def test_default_namespace(self):
+class TestInstanceImage(unittest.TestCase):
+    def test_uses_dataset_image_field_verbatim(self):
+        # Real value from SWE-bench/SWE-bench_Verified row 0 — note the
+        # version segment, which the old naming convention cannot derive.
+        image = "swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest"
+        meta = {"instance_id": "astropy__astropy-12907", "image": image}
+        self.assertEqual(instance_image(meta), image)
+
+    def test_missing_image_field_raises_with_prepare_hint(self):
+        with self.assertRaises(ValueError) as ctx:
+            instance_image({"instance_id": "astropy__astropy-12907"})
+        self.assertIn("prepare", str(ctx.exception))
+
+
+class TestPlatformForImage(unittest.TestCase):
+    def test_x86_64(self):
         self.assertEqual(
-            resolve_image("swebench", "x86_64", "sympy__sympy-13974"),
-            "swebench/sweb.eval.x86_64.sympy__sympy-13974:latest",
+            platform_for_image("swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest"),
+            "linux/amd64",
         )
 
-    def test_empty_namespace_means_local_build(self):
-        self.assertEqual(
-            resolve_image("", "x86_64", "sympy__sympy-13974"),
-            "sweb.eval.x86_64.sympy__sympy-13974:latest",
-        )
+    def test_arm64_variants(self):
+        self.assertEqual(platform_for_image("swebench/sweb.eval.arm64.x-1:latest"), "linux/arm64")
+        self.assertEqual(platform_for_image("swebench/sweb.eval.aarch64.x-1:latest"), "linux/arm64")
+
+    def test_unknown_returns_none(self):
+        self.assertIsNone(platform_for_image("some/other-image:latest"))
 
 
 class TestBuildAgentScript(unittest.TestCase):
@@ -94,20 +110,37 @@ class TestBuildGradeCommand(unittest.TestCase):
         self.assertIn("--run_id", cmd)
         self.assertIn("smoke-1", cmd)
         self.assertIn("--dataset_name", cmd)
-        self.assertIn("princeton-nlp/SWE-bench_Verified", cmd)
+        # swebench 5.x requires the enriched SWE-bench org dataset (the
+        # princeton-nlp original lacks the image/eval_script columns).
+        self.assertIn("SWE-bench/SWE-bench_Verified", cmd)
         self.assertIn("--predictions_path", cmd)
         self.assertIn("/tmp/preds.jsonl", cmd)
 
-    def test_local_images_adds_empty_namespace(self):
-        cmd = build_grade_command(
-            predictions_path="/tmp/p", run_id="r", max_workers=1, local_images=True
-        )
-        i = cmd.index("--namespace")
-        self.assertEqual(cmd[i + 1], "")
+    def test_never_passes_namespace_or_arch(self):
+        # swebench 5.x has no such CLI flags; image names come from the
+        # dataset. Passing them would crash with "unrecognized arguments".
+        for cmd in (
+            build_grade_command(predictions_path="/tmp/p", run_id="r"),
+            build_grade_command(predictions_path="/tmp/p", run_id="r", max_workers=1),
+            build_grade_command(predictions_path=None, run_id="r", gold=True, instance_ids=["a__a-1"]),
+        ):
+            self.assertNotIn("--namespace", cmd)
+            self.assertNotIn("--arch", cmd)
 
-    def test_default_has_no_namespace(self):
+    def test_gold_mode_uses_gold_and_instance_ids(self):
+        cmd = build_grade_command(
+            predictions_path=None, run_id="warm", gold=True, instance_ids=["a__a-1", "b__b-2"]
+        )
+        i = cmd.index("--predictions_path")
+        self.assertEqual(cmd[i + 1], "gold")
+        j = cmd.index("--instance_ids")
+        # nargs="+" — each id is its own argv element, not one comma string
+        self.assertEqual(cmd[j + 1], "a__a-1")
+        self.assertEqual(cmd[j + 2], "b__b-2")
+
+    def test_normal_mode_has_no_instance_ids(self):
         cmd = build_grade_command(predictions_path="/tmp/p", run_id="r")
-        self.assertNotIn("--namespace", cmd)
+        self.assertNotIn("--instance_ids", cmd)
 
 
 if __name__ == "__main__":

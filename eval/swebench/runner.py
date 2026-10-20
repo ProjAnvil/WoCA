@@ -12,13 +12,23 @@ drives the statically linked woca binary headless inside it, and extracts a
 model_patch from the working tree (git diff against base_commit). Scoring is
 delegated verbatim to the official swebench.harness.run_evaluation.
 
-Design notes (docs/superpowers/specs/2026-10-20-swebench-runner-design.md):
+Coupling model (docs/superpowers/specs/2026-10-20-swebench-runner-design.md §7):
+- scoring side runs the official pip package as-is (pinned in
+  requirements.txt) — zero re-implementation, upgrades are version bumps;
+- generation side is ours by the benchmark's own design ("the harness never
+  asks how you produced it");
+- the single real coupling point — the eval image name — is read verbatim
+  from the official dataset's `image` column, so official renames flow
+  through prepare automatically.
+
+Design notes:
 - the agent script (instruction + API key embedded with shell-safe quoting)
   reaches the container via stdin (`docker exec -i ... sh -s`), so neither
   appears in any argv or logged command line;
 - instances run sequentially, one container at a time;
-- timeouts and failures produce honest empty patches (counted as empty_patch
-  by the official harness), never silent retries.
+- timeouts and failures produce honest empty patches (the official 5.x
+  harness filters empty patches out of the report denominator), never
+  silent retries.
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -40,15 +51,12 @@ from eval.swebench.instruction import build_instruction
 from eval.swebench.instances import DEFAULT_INSTANCES_FILE, load_instances
 from eval.swebench.predictions import PredictionEntry, write_predictions
 
-DATASET_NAME = "princeton-nlp/SWE-bench_Verified"
-DEFAULT_NAMESPACE = "swebench"
-DEFAULT_ARCH = "x86_64"
+# The SWE-bench org dataset (NOT princeton-nlp/...): since swebench 5.x the
+# harness is self-contained and requires the enriched columns — image,
+# eval_script, log_parser, eval_type — which only this version carries.
+# Grading against princeton-nlp/SWE-bench_Verified crashes in make_test_spec.
+DATASET_NAME = "SWE-bench/SWE-bench_Verified"
 DEFAULT_DATA_DIR = "eval/results/swebench"
-
-_ARCH_PLATFORM = {
-    "x86_64": "linux/amd64",
-    "arm64": "linux/arm64",
-}
 
 # provider -> conventional API key env var (same mapping as eval/woca_agent.py)
 _KEY_ENV = {
@@ -60,16 +68,40 @@ _KEY_ENV = {
 
 
 # ---------------------------------------------------------------------------
-# Pure command builders (unit-tested; no docker involved)
+# Pure helpers (unit-tested; no docker involved)
 # ---------------------------------------------------------------------------
 
 
-def resolve_image(namespace: str, arch: str, instance_id: str) -> str:
-    """Official eval image name; empty namespace means locally built images."""
-    image = f"sweb.eval.{arch}.{instance_id}"
-    if namespace:
-        image = f"{namespace}/{image}"
-    return f"{image}:latest"
+def instance_image(meta: dict[str, Any]) -> str:
+    """Official eval image for an instance, read verbatim from the dataset.
+
+    swebench 5.x embeds the image name in the dataset's ``image`` column
+    (e.g. ``swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest`` —
+    note the version segment; it is NOT derivable from instance_id by simple
+    concatenation). Reading the field verbatim keeps us in lockstep with
+    official naming by construction.
+    """
+    image = meta.get("image")
+    if not image:
+        raise ValueError(
+            "instance metadata has no 'image' field — re-run 'prepare' "
+            f"against the enriched dataset ({DATASET_NAME}, swebench >= 5)"
+        )
+    return str(image)
+
+
+def platform_for_image(image: str) -> str | None:
+    """Docker --platform for an official eval image, derived from its name.
+
+    Returns None when the name carries no recognizable arch segment; the
+    caller then lets docker pick (native host platform).
+    """
+    name = image.split("/")[-1]
+    if "x86_64" in name:
+        return "linux/amd64"
+    if "arm64" in name or "aarch64" in name:
+        return "linux/arm64"
+    return None
 
 
 def build_agent_script(
@@ -125,17 +157,19 @@ def build_diff_command(base_commit: str) -> str:
 
 def build_grade_command(
     *,
-    predictions_path: str | Path,
+    predictions_path: str | Path | None,
     run_id: str,
     max_workers: int = 4,
-    local_images: bool = False,
+    gold: bool = False,
+    instance_ids: list[str] | None = None,
 ) -> list[str]:
     """Command line for the official swebench evaluation harness.
 
     The entrypoint module is ``swebench.harness.run_evaluation`` (NOT
     ``swebench.run_evaluation``) and ``--run_id`` is required by argparse.
-    ``--namespace ''`` makes the harness build images locally instead of
-    pulling the default x86 Docker Hub namespace (needed on ARM hosts).
+    Verified against swebench 5.x: there is NO --namespace / --arch CLI
+    flag (image names come from the dataset), and --instance_ids is
+    nargs="+" (space-separated).
     """
     cmd = [
         sys.executable,
@@ -144,15 +178,24 @@ def build_grade_command(
         "--dataset_name",
         DATASET_NAME,
         "--predictions_path",
-        str(predictions_path),
+        "gold" if gold else str(predictions_path),
         "--run_id",
         run_id,
         "--max_workers",
         str(int(max_workers)),
     ]
-    if local_images:
-        cmd += ["--namespace", ""]
+    if instance_ids:
+        cmd += ["--instance_ids", *instance_ids]
     return cmd
+
+
+def _swebench_version() -> str | None:
+    try:
+        from importlib.metadata import version
+
+        return version("swebench")
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -209,12 +252,11 @@ def _generate_one(
     label: str,
     max_turns: int,
     timeout: int,
-    arch: str,
-    namespace: str,
+    platform_override: str | None,
     network: str,
     logs_dir: Path,
 ) -> tuple[PredictionEntry, dict[str, Any]]:
-    image = resolve_image(namespace, arch, iid)
+    image = instance_image(meta)
     container = _sanitize_name(f"woca-swe-{iid}-{run_id}")
     status = "ok"
     stdout_text = ""
@@ -222,7 +264,7 @@ def _generate_one(
     try:
         _docker(["pull", "-q", image])
         run_cmd = ["run", "-d", "--name", container]
-        platform_tag = _ARCH_PLATFORM.get(arch)
+        platform_tag = platform_override or platform_for_image(image)
         if platform_tag:
             run_cmd += ["--platform", platform_tag]
         if network == "none":
@@ -281,6 +323,7 @@ def _generate_one(
     usage = usage_from_result(parse_result_event(stdout_text))
     metric = {
         "instance_id": iid,
+        "image": image,
         "status": status,
         "wall_seconds": wall,
         "patch_bytes": len(patch.encode("utf-8")),
@@ -326,6 +369,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    no_image = [iid for iid in ids if not meta_by_id[iid].get("image")]
+    if no_image:
+        print(
+            f"ERROR: {len(no_image)} instances lack the 'image' field (old dataset?). "
+            f"Re-run 'prepare' against {DATASET_NAME}: {no_image}",
+            file=sys.stderr,
+        )
+        return 2
 
     binary = Path(args.binary)
     if not binary.is_file():
@@ -349,6 +400,26 @@ def cmd_generate(args: argparse.Namespace) -> int:
     logs_dir = run_dir / "woca-logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
 
+    manifest = {
+        "run_id": args.run_id,
+        "dataset_name": DATASET_NAME,
+        "swebench_version": _swebench_version(),
+        "woca_binary": str(binary),
+        "provider": args.provider,
+        "model": args.model,
+        "base_url": args.base_url,
+        "label": args.label,
+        "max_turns": args.max_turns,
+        "timeout": args.timeout,
+        "platform_override": args.platform,
+        "network": args.network,
+        "instances_file": str(args.instances),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    (run_dir / "run.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
     entries: list[PredictionEntry] = []
     metrics: list[dict[str, Any]] = []
     for index, iid in enumerate(ids, start=1):
@@ -365,8 +436,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             label=args.label,
             max_turns=args.max_turns,
             timeout=args.timeout,
-            arch=args.arch,
-            namespace=args.namespace,
+            platform_override=args.platform,
             network=args.network,
             logs_dir=logs_dir,
         )
@@ -395,21 +465,25 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 def cmd_grade(args: argparse.Namespace) -> int:
     data_dir = Path(args.data)
-    preds = data_dir / args.run_id / "predictions.jsonl"
-    if not preds.is_file():
-        print(f"ERROR: {preds} not found. Run 'generate' first.", file=sys.stderr)
-        return 2
+    instance_ids = None
+    if args.gold:
+        predictions_path: str | Path | None = None
+        instance_ids = load_instances(args.instances)
+    else:
+        predictions_path = data_dir / args.run_id / "predictions.jsonl"
+        if not predictions_path.is_file():
+            print(f"ERROR: {predictions_path} not found. Run 'generate' first.", file=sys.stderr)
+            return 2
 
-    local_images = args.local_images
-    if not local_images and platform.machine() == "arm64":
-        local_images = True
-        print("note: arm64 host detected -> passing --namespace '' (local image builds)")
+    if platform.machine() == "arm64":
+        print("note: arm64 host — official eval images are x86_64; Docker runs them under emulation (slow)")
 
     cmd = build_grade_command(
-        predictions_path=preds,
+        predictions_path=predictions_path,
         run_id=args.run_id,
         max_workers=args.max_workers,
-        local_images=local_images,
+        gold=args.gold,
+        instance_ids=instance_ids,
     )
     print("Running:", shlex.join(cmd), flush=True)
     return subprocess.call(cmd)
@@ -440,16 +514,24 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--label", default="woca")
     gen.add_argument("--max-turns", type=int, default=50)
     gen.add_argument("--timeout", type=int, default=1800, help="per-instance wall budget in seconds")
-    gen.add_argument("--arch", default=DEFAULT_ARCH, choices=sorted(_ARCH_PLATFORM))
-    gen.add_argument("--namespace", default=DEFAULT_NAMESPACE)
+    gen.add_argument(
+        "--platform",
+        default=None,
+        help="override docker --platform (default: derived from the official image name)",
+    )
     gen.add_argument("--network", default="", choices=["", "none"])
     gen.set_defaults(func=cmd_generate)
 
     grade = sub.add_parser("grade", help="invoke the official swebench evaluation harness")
     grade.add_argument("--run-id", required=True)
+    grade.add_argument("--instances", default=str(DEFAULT_INSTANCES_FILE))
     grade.add_argument("--data", default=DEFAULT_DATA_DIR)
     grade.add_argument("--max-workers", type=int, default=4)
-    grade.add_argument("--local-images", action="store_true")
+    grade.add_argument(
+        "--gold",
+        action="store_true",
+        help="grade gold patches (also warms/pulls the official eval images for generate)",
+    )
     grade.set_defaults(func=cmd_grade)
 
     args = parser.parse_args(argv)

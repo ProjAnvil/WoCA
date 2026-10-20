@@ -75,8 +75,43 @@ datasets 拉 Verified   →     docker pull 官方镜像               →     �
 
 ## 6. 验收标准
 
-1. `python -m unittest discover -s eval/swebench -p "test_*.py"`（PYTHONPATH=.）全绿，零外部依赖。
+1. `python -m unittest discover -s eval -t . -p "test_*.py"`（PYTHONPATH=.）全绿，零外部依赖。
 2. prepare 产出 10 行 instances.jsonl，字段含 instance_id / repo / base_commit / problem_statement。
 3. generate 在有 Docker + API key 的机器上可跑（本会话不执行，README 记录 runbook）；单测覆盖全部命令构造逻辑。
 4. grade 拼出的命令与官方文档一致（含 ARM 的 `--namespace ''` 提示）。
 5. audit 在本地无 API key 环境可跑，输出 system / tools / 合计三行 token 数。
+
+## 7. 对官方 5.x 的对齐核查（2026-10-20 晚追加）
+
+需求方提出质疑：runner 与官方代码库是否同一套？官方变了要不要重新适配？逐项核查
+GitHub main 与 v5.0.1 tag、PyPI 5.0.2、两个 HF 数据集后，确认耦合模型并修复三处错误
+（验收标准第 4 条中 `--namespace ''` 的说法随之作废，见下）。
+
+**耦合模型（核查后的结论）**
+
+| 层 | 归属 | 漂移风险 |
+|---|---|---|
+| 评分 | 官方 pip 包原样运行（`python -m swebench.harness.run_evaluation`），零复刻 | 无：升级 = 改版本号 |
+| 数据集 + 镜像名 | 官方 enriched 数据集的 `image` 列，逐字读取 | 无：官方改名经 prepare 自动跟随 |
+| 生成（无头 woca + patch 提取） | 本仓库，官方设计明确不管生成侧 | 无：官方变更不触及 |
+
+文件级契约只剩 predictions.jsonl 三字段，跨所有大版本稳定。
+
+**核查发现并修复的三处错误（原实现会在官方 5.x 上直接失败）**
+
+1. **数据集错误**：swebench 5.x 自包含化（2026-02 重构）后要求 enriched 列
+   （`image`/`eval_script`/`log_parser`/`eval_type`），只有 `SWE-bench/SWE-bench_Verified`
+   有；原用 `princeton-nlp/SWE-bench_Verified`（15 列老版）会在 make_test_spec 处 KeyError。
+   → DATASET_NAME 改为 SWE-bench org 版。
+2. **镜像名不可推导**：官方镜像名含版本段（实证：`swebench/sweb.eval.x86_64.astropy_1776_astropy-12907`
+   而非按 instance_id 拼接的 `astropy__astropy-12907`）。原 resolve_image 硬编码命名约定是错的。
+   → 删除 resolve_image，改为 instance_image() 直读数据集 image 字段；platform 从镜像名推导。
+3. **不存在的 CLI 参数**：5.x 的 run_evaluation 没有 `--namespace`/`--arch`（镜像名来自数据集，
+   namespace 仅在 task-repo 构建路径内部反推）；`--instance_ids` 是 nargs="+" 空格分隔而非逗号。
+   → 删除 --namespace/--arch 全部逻辑；gold 预热收编为 `grade --gold`（由我们的代码传实例列表，
+   免去 shell 差异）。
+
+**其他核查记录**：5.x 的 run_evaluation 不自动构建镜像（缺镜像时只 pull，构建需 --task-repo）；
+空 patch 在 5.x 被过滤出报告分母（旧文档描述的 empty_patch 计数已过时）；`--task-repo` 在
+argparse 中不存在（main() 签名有，供其他入口）。swebench 版本在 requirements.txt 精确锁定
+（==5.0.2），升级时须重新核对 build_grade_command 的 CLI 契约（测试已固化该契约）。
