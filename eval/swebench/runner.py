@@ -14,7 +14,8 @@ delegated verbatim to the official swebench.harness.run_evaluation.
 
 Coupling model (docs/superpowers/specs/2026-10-20-swebench-runner-design.md §7):
 - scoring side runs the official pip package as-is (pinned in
-  requirements.txt) — zero re-implementation, upgrades are version bumps;
+  pyproject.toml, locked in uv.lock) — zero re-implementation, upgrades
+  are version bumps;
 - generation side is ours by the benchmark's own design ("the harness never
   asks how you produced it");
 - the single real coupling point — the eval image name — is read verbatim

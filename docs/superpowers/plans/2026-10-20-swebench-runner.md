@@ -65,6 +65,13 @@
 - RED：instance_image 直读/缺字段报错、platform_for_image 三态、grade 命令永不含 --namespace/--arch、gold 模式 argv 形状
 - GREEN：全量测试跑绿 → commit
 
+### T9 依赖管理迁移到 uv（2026-10-20 晚追加）
+- 需求方要求：弃 pip + requirements.txt，用 uv sync 管理
+- 做法：eval/swebench/ 成为独立 uv 项目——pyproject.toml（`package = false`，只装依赖不打包）+ 提交 uv.lock（跨机版本一致）；删除 requirements.txt 避免双源
+- 运行方式：仓库根目录 `uv run --project eval/swebench python -m eval.swebench.runner …`（uv run 每次自动 sync，即"更新包"的入口）；或直调 eval/swebench/.venv/bin/python（`-m` 自动把仓库根加进 sys.path，无需 PYTHONPATH）
+- 更新路径：改 pyproject.toml → uv sync → 提交刷新后的 uv.lock
+- 验证：uv.lock 生成、swebench 5.0.2 落地、venv 直调与 uv run 两条路径均跑通、单测全绿
+
 ## 集成验证（不在本会话执行，留给需求方）
 
 1. `make eval-binary` → 静态二进制

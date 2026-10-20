@@ -52,3 +52,4 @@ coverage/
 # eval/swebench artifacts (instance metadata dumps, runs, venvs)
 .cache/
 eval/results/
+.venv/

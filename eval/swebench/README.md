@@ -19,30 +19,42 @@ Nothing here submits results anywhere; all artifacts stay in this repo.
 ## One-time setup
 
 ```bash
-make eval-binary                # -> build/woca-linux-amd64 (~61 MB static)
-python3 -m venv .cache/eval-venv
-.cache/eval-venv/bin/pip install -r eval/swebench/requirements.txt
-PY=.cache/eval-venv/bin/python
+make eval-binary                 # -> build/woca-linux-amd64 (~61 MB static)
+(cd eval/swebench && uv sync)    # resolve uv.lock -> eval/swebench/.venv
 ```
+
+uv is the only tool needed — it manages the Python interpreter and all
+dependencies. Dependencies are declared in `eval/swebench/pyproject.toml`;
+the exact resolution is locked in `eval/swebench/uv.lock` (committed), so
+every machine gets identical versions.
+
+**Update path**: edit `pyproject.toml`, run `uv sync`, commit the refreshed
+`uv.lock`. That is the whole workflow — no pip, no manual venv.
 
 ## Run
 
+All commands run from the repo root. `uv run --project eval/swebench`
+auto-syncs the environment before running (slower on first use, zero
+surprises). Alternatively call the venv python directly:
+`eval/swebench/.venv/bin/python -m …`.
+
 ```bash
 # 1. pinned instance metadata (needs network to Hugging Face)
-PYTHONPATH=. $PY -m eval.swebench.runner prepare
+uv run --project eval/swebench python -m eval.swebench.runner prepare
 
 # 2. warm + validate the official eval images with gold patches
 #    (pulls the exact images generate will reuse; also sanity-checks
 #    the official harness itself — expect 10/10 resolved)
-PYTHONPATH=. $PY -m eval.swebench.runner grade --run-id warm --gold --max-workers 2
+uv run --project eval/swebench python -m eval.swebench.runner grade \
+    --run-id warm --gold --max-workers 2
 
 # 3. generate patches (needs Docker + model API key)
 export OPENAI_API_KEY=...      # or --provider deepseek + DEEPSEEK_API_KEY, ...
-PYTHONPATH=. $PY -m eval.swebench.runner generate --run-id smoke-1 \
-    --binary build/woca-linux-amd64 --provider openai --model gpt-5
+uv run --project eval/swebench python -m eval.swebench.runner generate \
+    --run-id smoke-1 --binary build/woca-linux-amd64 --provider openai --model gpt-5
 
 # 4. official scoring
-PYTHONPATH=. $PY -m eval.swebench.runner grade --run-id smoke-1
+uv run --project eval/swebench python -m eval.swebench.runner grade --run-id smoke-1
 ```
 
 ## Relationship to the official codebase
@@ -51,7 +63,7 @@ The coupling to official SWE-bench code is deliberately minimal:
 
 | Piece | Who owns it | Drift risk |
 |---|---|---|
-| Scoring (`swebench.harness.run_evaluation`) | official pip package, pinned `swebench==5.0.2` in requirements.txt | none — upgrades are a version bump |
+| Scoring (`swebench.harness.run_evaluation`) | official pip package, pinned `swebench==5.0.2` in pyproject.toml (locked in uv.lock) | none — upgrades are a version bump |
 | Dataset + eval image names | official dataset `SWE-bench/SWE-bench_Verified` (`image` column, read verbatim) | none — official renames flow through `prepare` |
 | Patch generation (headless woca in the container) | this repo — free zone by the benchmark's own design ("the harness never asks how you produced it") | none — official changes never touch it |
 
@@ -106,9 +118,9 @@ the same first-request / system+tools / sum methodology public harness
 benchmarks use, so the numbers are comparable.
 
 ```bash
-PYTHONPATH=. $PY -m eval.swebench.audit --binary build/woca-linux-amd64
+uv run --project eval/swebench python -m eval.swebench.audit --binary build/woca-linux-amd64
 # or against a locally built binary:
-PYTHONPATH=. $PY -m eval.swebench.audit --binary ./woca
+uv run --project eval/swebench python -m eval.swebench.audit --binary ./woca
 ```
 
 Outputs land in `eval/results/swebench/audit/` (`first_request.json`,

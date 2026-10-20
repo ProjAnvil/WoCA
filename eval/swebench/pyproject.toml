@@ -1,0 +1,21 @@
+[project]
+name = "woca-swebench-eval"
+version = "0.1.0"
+description = "SWE-bench Verified evaluation tooling for the woca harness (runner + token audit)"
+requires-python = ">=3.10"
+dependencies = [
+    # prepare: load SWE-bench/SWE-bench_Verified from Hugging Face
+    "datasets",
+    # grade: the official scoring harness. Pinned EXACTLY — this package is
+    # the scoring authority, so its version is part of every result's
+    # reproducibility. Upgrade deliberately and re-check the CLI contract
+    # in eval/swebench/runner.py build_grade_command() against the release.
+    "swebench==5.0.2",
+    # audit: o200k_base tokenization (one-time BPE download needs network)
+    "tiktoken",
+]
+
+[tool.uv]
+# Not a distributable package: the code runs in-place from the repo root
+# (python -m eval.swebench.*), so only the dependencies get installed.
+package = false
