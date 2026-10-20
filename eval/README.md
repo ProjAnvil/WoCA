@@ -1,14 +1,20 @@
-# woca × Harbor (Terminal-Bench) evaluation
+# woca × public benchmarks
 
-This directory wires woca into [Harbor](https://www.harborframework.com), the
-official harness for [Terminal-Bench 2.0](https://www.tbench.ai), so the whole
-harness — model loop, tools, permissions, compaction — can be measured on a
-public benchmark the same way Claude Code / Codex / Gemini CLI are.
+Two evaluation tracks live under `eval/`:
 
-The integration follows Harbor's "installed agent" pattern (like Claude Code):
-`install()` uploads a statically linked linux/amd64 woca binary into the task
-container; `run()` executes `woca -p <instruction> --output-format
-stream-json` headless in the task working directory with permissions bypassed.
+- **Terminal-Bench 2.0 (Harbor)** — this directory. Wires woca into
+  [Harbor](https://www.harborframework.com) the same way Claude Code /
+  Codex / Gemini CLI are measured.
+- **SWE-bench Verified (official harness)** — `eval/swebench/`. Generates
+  patches with woca inside official eval containers and scores them with
+  the official `swebench` harness. Includes a first-request token audit.
+  See `eval/swebench/README.md`.
+
+The Terminal-Bench integration follows Harbor's "installed agent" pattern
+(like Claude Code): `install()` uploads a statically linked linux/amd64
+woca binary into the task container; `run()` executes `woca -p
+<instruction> --output-format stream-json` headless in the task working
+directory with permissions bypassed.
 
 ## Layout
 

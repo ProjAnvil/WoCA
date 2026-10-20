@@ -1,0 +1,7 @@
+# Runtime dependencies for eval/swebench (unit tests need none of these).
+# prepare:      datasets
+# grade:        swebench
+# audit:        tiktoken (o200k_base; needs one-time network for the BPE file)
+datasets
+swebench
+tiktoken

@@ -48,3 +48,7 @@ native-client/native-client
 # Local deploy environment (use .env.example)
 deploy/selfhosted/.env
 coverage/
+
+# eval/swebench artifacts (instance metadata dumps, runs, venvs)
+.cache/
+eval/results/
