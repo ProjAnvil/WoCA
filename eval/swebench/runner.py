@@ -105,6 +105,22 @@ def platform_for_image(image: str) -> str | None:
     return None
 
 
+def build_pull_command(image: str, platform_tag: str | None) -> list[str]:
+    """docker pull argv for an official eval image.
+
+    On arm64 hosts the platform MUST be requested explicitly: the images
+    are amd64-only, and a default pull 404s with "no matching manifest for
+    linux/arm64" — which the official harness then reports as "image not
+    found". Pre-pulling with --platform lands the amd64 image locally, and
+    the harness's local-image check (`client.images.get`) succeeds.
+    """
+    cmd = ["pull", "-q"]
+    if platform_tag:
+        cmd += ["--platform", platform_tag]
+    cmd.append(image)
+    return cmd
+
+
 def build_agent_script(
     *,
     provider: str,
@@ -263,9 +279,9 @@ def _generate_one(
     stdout_text = ""
     t0 = time.monotonic()
     try:
-        _docker(["pull", "-q", image])
-        run_cmd = ["run", "-d", "--name", container]
         platform_tag = platform_override or platform_for_image(image)
+        _docker(build_pull_command(image, platform_tag))
+        run_cmd = ["run", "-d", "--name", container]
         if platform_tag:
             run_cmd += ["--platform", platform_tag]
         if network == "none":
@@ -464,6 +480,63 @@ def cmd_generate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pull_with_retry(
+    image: str, platform_tag: str | None, attempts: int = 3, timeout: int = 2400
+) -> bool:
+    """docker pull with per-attempt timeout.
+
+    A stalled TCP connection can hang a pull indefinitely; killing the CLI
+    is safe — the daemon keeps downloading and the next attempt attaches
+    to the in-progress layers and resumes. The timeout must tolerate
+    genuinely slow (throttled) downloads of ~4GB images, not just stalls:
+    2400s covers 4GB at ~1.7MB/s.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            proc = subprocess.run(
+                ["docker", *build_pull_command(image, platform_tag)],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"    pull timed out after {timeout}s (attempt {attempt}/{attempts})")
+            continue
+        if proc.returncode == 0:
+            return True
+        print(
+            f"    pull failed (attempt {attempt}/{attempts}): "
+            f"{proc.stderr.strip()[-160:]}"
+        )
+    return False
+
+
+def _prepull_images(
+    data_dir: Path, instances_file: str, platform_override: str | None
+) -> tuple[int, int]:
+    """Pre-pull the official eval images with an explicit --platform.
+
+    Required on arm64 hosts (see build_pull_command); harmless on amd64.
+    Returns (pulled, failed).
+    """
+    meta = load_instance_meta(data_dir)
+    pulled = failed = 0
+    for iid in load_instances(instances_file):
+        image = (meta.get(iid) or {}).get("image")
+        if not image:
+            print(f"  {iid}: no image metadata — run 'prepare' first", file=sys.stderr)
+            failed += 1
+            continue
+        tag = platform_override or platform_for_image(image)
+        if _pull_with_retry(image, tag):
+            pulled += 1
+            print(f"  {iid}: pulled")
+        else:
+            failed += 1
+            print(f"  {iid}: pull FAILED after retries", file=sys.stderr)
+    return pulled, failed
+
+
 def cmd_grade(args: argparse.Namespace) -> int:
     data_dir = Path(args.data)
     instance_ids = None
@@ -475,6 +548,15 @@ def cmd_grade(args: argparse.Namespace) -> int:
         if not predictions_path.is_file():
             print(f"ERROR: {predictions_path} not found. Run 'generate' first.", file=sys.stderr)
             return 2
+
+    if not args.skip_pull:
+        print("pre-pulling official eval images (--platform pinned for ARM hosts)...")
+        pulled, failed = _prepull_images(data_dir, args.instances, args.platform)
+        if pulled == 0 and failed > 0:
+            print("ERROR: no images could be pulled — is Docker running?", file=sys.stderr)
+            return 2
+    elif platform.machine() == "arm64":
+        print("note: --skip-pull on arm64 requires images to already exist locally")
 
     if platform.machine() == "arm64":
         print("note: arm64 host — official eval images are x86_64; Docker runs them under emulation (slow)")
@@ -532,6 +614,16 @@ def main(argv: list[str] | None = None) -> int:
         "--gold",
         action="store_true",
         help="grade gold patches (also warms/pulls the official eval images for generate)",
+    )
+    grade.add_argument(
+        "--skip-pull",
+        action="store_true",
+        help="skip pre-pulling eval images (offline re-grades)",
+    )
+    grade.add_argument(
+        "--platform",
+        default=None,
+        help="override docker --platform for pre-pulls (default: derived from the image name)",
     )
     grade.set_defaults(func=cmd_grade)
 

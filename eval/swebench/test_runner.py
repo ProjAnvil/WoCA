@@ -5,9 +5,27 @@ from eval.swebench.runner import (
     build_agent_script,
     build_diff_command,
     build_grade_command,
+    build_pull_command,
     instance_image,
     platform_for_image,
 )
+
+
+class TestBuildPullCommand(unittest.TestCase):
+    def test_platform_included(self):
+        # arm64 hosts MUST request the amd64 manifest explicitly — the
+        # default pull 404s ("no matching manifest for linux/arm64") and
+        # the official harness reports it as "image not found".
+        self.assertEqual(
+            build_pull_command("img:latest", "linux/amd64"),
+            ["pull", "-q", "--platform", "linux/amd64", "img:latest"],
+        )
+
+    def test_no_platform(self):
+        self.assertEqual(
+            build_pull_command("img:latest", None),
+            ["pull", "-q", "img:latest"],
+        )
 
 
 class TestInstanceImage(unittest.TestCase):

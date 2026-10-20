@@ -92,10 +92,17 @@ Artifacts land under `eval/results/swebench/` (gitignored):
   `swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest` (note the
   version segment). The runner reads them verbatim from the dataset's
   `image` column — never reconstruct them by string concatenation.
-- **ARM / Apple Silicon**: official eval images are x86_64. Both `generate`
-  and `grade` pull the dataset-named images and run them under Docker
-  emulation (slow — raise `generate --timeout`, default 1800 s). There is
-  no `--namespace`/`--arch` flag to pass: swebench 5.x removed those CLI
+- **ARM / Apple Silicon**: official eval images are x86_64 and their
+  manifests have no arm64 entry — a plain `docker pull` 404s on arm64
+  ("no matching manifest"), which the official harness reports as "image
+  not found". Both `generate` and `grade` therefore pre-pull every image
+  with `--platform linux/amd64` (derived from the image name) before the
+  official code runs; `grade --skip-pull` skips this for offline
+  re-grades. Pulls retry with a per-attempt timeout — Docker Hub
+  throttling can stall multi-GB image downloads mid-stream. Once local,
+  the images run under Docker emulation (OrbStack/Rosetta is fast; gold
+  eval of all 10 instances takes ~3 minutes). There is no
+  `--namespace`/`--arch` flag to pass: swebench 5.x removed those CLI
   args.
 - **Empty patches are honest**: timeouts and failures still emit a
   (possibly empty) prediction. The official 5.x harness filters empty
