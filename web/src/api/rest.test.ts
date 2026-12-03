@@ -47,7 +47,7 @@ describe('chat REST surface', () => {
 
   it('side runs, truncation, answers, cancels and steering hit their routes', () => {
     void chat.startBtwRun('s 1', 'q', '/w')
-    expect(postJSON).toHaveBeenCalledWith('/api/sessions/s%201/side-runs', {
+    expect(postJSON).toHaveBeenCalledWith('/api/sessions/s%201/btw', {
       prompt: 'q',
       workspace: '/w',
     })
