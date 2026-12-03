@@ -39,6 +39,16 @@ write_files:
       exec docker compose up -d
 
 runcmd:
-  - dnf install -y docker docker-compose-plugin
+  # AL2023 ships `docker` itself; the compose plugin needs the docker-ce
+  # repo with $releasever pinned (no centos/2023) and the conflicting
+  # docker-ce packages excluded; the ce buildx replaces the too-old AL
+  # one via rpm --replacefiles (compose build needs buildx >= 0.17).
+  # Same recipe as edgebridge.tf.
+  - dnf install -y docker
+  - dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+  - sed -i 's/\$releasever/9/g' /etc/yum.repos.d/docker-ce.repo
+  - dnf install -y --exclude=docker-buildx-plugin --exclude=docker-ce --exclude=docker-ce-cli --exclude=docker-ce-rootless-extras docker-compose-plugin
+  - dnf install -y --downloadonly --downloaddir=/tmp/bx --exclude=docker-ce --exclude=docker-ce-cli --exclude=docker-ce-rootless-extras docker-buildx-plugin
+  - rpm -U --replacefiles /tmp/bx/docker-buildx-plugin-*.rpm
   - systemctl enable --now docker
   - /usr/local/bin/woca-up.sh
