@@ -60,46 +60,52 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// File-level undo/redo commands execute against the harness directly
-	// (no model turn), exactly like the TUI's /undo and /redo. The command
-	// resolves the session's workspace so undo touches only that session's
-	// edits (see tools.FileHistory). The command run goes through the session
-	// admission gate (T7): its file revert AND its transcript append order
-	// against the session's other runs — see startCommandRun.
+	// The harness commands — file-level undo/redo and context compaction —
+	// execute against the harness directly (no model turn), exactly like the
+	// TUI's /undo, /redo and /compact. The command resolves the session's
+	// workspace so undo touches only that session's edits (see
+	// tools.FileHistory). The command run goes through the session admission
+	// gate (T7): its file revert or history rewrite AND its transcript append
+	// order against the session's other runs — see startCommandRun.
+	var command func(context.Context, []messages.Message) ([]messages.Message, string)
 	if len(req.Attachments) == 0 {
 		switch strings.TrimSpace(req.Prompt) {
 		case "/undo", "/redo":
 			redo := req.Prompt == "/redo"
-			run, sessionID, pos, err := s.startCommandRun(r.Context(), req.SessionID, human, req.Workspace,
-				func(ctx context.Context) string {
-					var output string
-					var cerr error
-					if redo {
-						output, cerr = s.agent.RedoFiles(ctx)
-					} else {
-						output, cerr = s.agent.UndoFiles(ctx)
-					}
-					if cerr != nil {
-						output = "Error: " + cerr.Error()
-					}
-					undoN, redoN := s.agent.FileHistoryCounts(ctx)
-					return fmt.Sprintf("%s (%d undoable, %d redoable steps left)", output, undoN, redoN)
-				})
-			if err == errQueueFull {
-				httpx.WriteCodedMsg(w, http.StatusConflict, httpx.SegBusiness, httpx.CodeQueueFull, errQueueFull.Error())
-				return
+			command = func(ctx context.Context, history []messages.Message) ([]messages.Message, string) {
+				var output string
+				var cerr error
+				if redo {
+					output, cerr = s.agent.RedoFiles(ctx)
+				} else {
+					output, cerr = s.agent.UndoFiles(ctx)
+				}
+				if cerr != nil {
+					output = "Error: " + cerr.Error()
+				}
+				undoN, redoN := s.agent.FileHistoryCounts(ctx)
+				return history, fmt.Sprintf("%s (%d undoable, %d redoable steps left)", output, undoN, redoN)
 			}
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			state := "running"
-			if pos > 0 {
-				state = "queued"
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"run_id": run.ID(), "session_id": sessionID, "state": state, "queue_position": pos})
+		case "/compact":
+			command = s.compactSession
+		}
+	}
+	if command != nil {
+		run, sessionID, pos, err := s.startCommandRun(r.Context(), req.SessionID, human, req.Workspace, command)
+		if err == errQueueFull {
+			httpx.WriteCodedMsg(w, http.StatusConflict, httpx.SegBusiness, httpx.CodeQueueFull, errQueueFull.Error())
 			return
 		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		state := "running"
+		if pos > 0 {
+			state = "queued"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"run_id": run.ID(), "session_id": sessionID, "state": state, "queue_position": pos})
+		return
 	}
 
 	s.auditEvent(r, "run_create", req.SessionID)
@@ -898,7 +904,7 @@ func (s *Server) cancelQueuedRunAtTerminal(ctx context.Context, cancel context.C
 // never executed the session's model runs finds nothing to revert); that
 // locality is inherent to the in-memory FileHistory design and unchanged
 // here — the row makes the turn visible and ordered, not the undo portable.
-func (s *Server) startCommandRun(origin context.Context, sessionID string, human messages.Message, workspace string, command func(context.Context) string) (*Run, string, int, error) {
+func (s *Server) startCommandRun(origin context.Context, sessionID string, human messages.Message, workspace string, command func(context.Context, []messages.Message) ([]messages.Message, string)) (*Run, string, int, error) {
 	run, sid, workspace, _ := s.newRegisteredRun(origin, sessionID, workspace) // preloaded history discarded: reloaded after acquiring the gate so the holder's persisted reply is visible
 	s.log.Info().Str("run", run.id).Str("session", sid).Str("command", human.Content).Msg("command run")
 	s.refreshDebugLog()
@@ -960,9 +966,11 @@ func (s *Server) startCommandRun(origin context.Context, sessionID string, human
 		run.emit(Event{Type: EventRunStarted, Data: map[string]any{}})
 		history := s.sessions.load(run.ctx, sid)
 		run.startWith(func() ([]messages.Message, error) {
-			output := command(run.ctx)
+			// The command may rewrite the history it was handed (/compact
+			// does); what it returns is what the session keeps.
+			kept, output := command(run.ctx, history)
 			run.emit(Event{Type: EventDelta, Data: map[string]any{"text": output + "\n"}})
-			return append(append([]messages.Message(nil), history...), human, messages.AI(output)), nil
+			return append(append([]messages.Message(nil), kept...), human, messages.AI(output)), nil
 		}, func(final []messages.Message) {
 			// Single completion point (see completeRun): persist the command
 			// turn, drain the session's deferred saves, then release the gate
@@ -1004,17 +1012,6 @@ func newSessionID() string {
 // fail its very first run on the stale primary key.
 func newRunID() string {
 	return fmt.Sprintf("run-%x-%d", time.Now().UnixNano(), runSeq.Add(1))
-}
-
-// stripSystem removes the leading system message from a transcript.
-func stripSystem(msgs []messages.Message) []messages.Message {
-	out := make([]messages.Message, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Role != messages.RoleSystem {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // newWorkerID mints this server instance's lease identity for the run

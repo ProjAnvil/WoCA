@@ -10,6 +10,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"path/filepath"
@@ -212,10 +213,15 @@ type Config struct {
 	// ExtraTools are appended to the tool set (e.g. MCP tools).
 	ExtraTools []coretools.Tool
 	// CompactThreshold enables auto-compaction above this token estimate
-	// (0 disables).
+	// (0 disables). AutoCompactThreshold derives the limit from the live
+	// model's context window instead, so it follows every model switch.
 	CompactThreshold int
 	// Summarizer is the model used to summarize during auto-compaction.
 	Summarizer language.ChatModel
+	// SummarizerFollowsModel binds the summarizer to the live chat model:
+	// every SetModel swap replaces it, so a model switch never leaves
+	// summarization on the previous provider and its credentials.
+	SummarizerFollowsModel bool
 	// Bus, when set, enables the SendMessage tool (team coordination).
 	Bus *bus.Bus
 	// Permissions are explicit allow/deny/ask rules, checked before the mode.
@@ -337,6 +343,7 @@ type Agent struct {
 	skills        []skills.Skill
 	compactLimit  int
 	summarizer    language.ChatModel
+	summarizerExp bool // Summarizer was pinned in Config; otherwise it follows SetModel
 	bus           *bus.Bus
 	// agentName is this session's identity in a team (lead for the
 	// interactive session, the teammate name for spawned members).
@@ -455,7 +462,9 @@ type Agent struct {
 	lastTranscript []messages.Message
 	// compactFails counts consecutive summarization failures; after
 	// maxCompactFails auto-compaction is disabled until a manual compact
-	// succeeds (the auto-compact circuit breaker).
+	// succeeds (the auto-compact circuit breaker). Guarded by compactMu:
+	// serve-mode sessions compact concurrently on this one agent.
+	compactMu    sync.Mutex
 	compactFails int
 	// policy is the optional per-session policy store (Config.PolicySource;
 	// see sessionpolicy.go). Set once at New, never mutated; nil keeps the
@@ -524,7 +533,7 @@ func New(cfg Config) (*Agent, error) {
 		modelWrappers:  cfg.ModelWrappers,
 		skills:         cfg.Skills,
 		compactLimit:   cfg.CompactThreshold,
-		summarizer:     cfg.Summarizer,
+		summarizerExp:  !cfg.SummarizerFollowsModel,
 		bus:            cfg.Bus,
 		agentName:      LeadName,
 		perms:          cfg.Permissions,
@@ -592,6 +601,10 @@ func New(cfg Config) (*Agent, error) {
 		a.subagentModelExplicit = false
 	} else {
 		a.subagentModelExplicit = true
+	}
+	a.summarizer = cfg.Summarizer
+	if cfg.SummarizerFollowsModel && a.summarizer == nil {
+		a.summarizer = cfg.Model
 	}
 
 	// Wrap in a retry/fallback router when configured.
@@ -1109,9 +1122,10 @@ func (a *Agent) NewState(ctx context.Context, history []messages.Message) map[st
 	return map[string]any{"messages": msgs}
 }
 
-// CompactThreshold returns the configured auto-compaction token threshold
-// (0 = disabled).
-func (a *Agent) CompactThreshold() int { return a.compactLimit }
+// CompactThreshold returns the auto-compaction token threshold in effect
+// for the live model (0 = disabled): the configured number, or the share of
+// the model's context window that AutoCompactThreshold derives.
+func (a *Agent) CompactThreshold() int { return a.compactThreshold() }
 
 // ToolNames returns the sorted names of every tool the agent can call
 // (built-ins plus MCP extras).
@@ -1137,6 +1151,7 @@ func (a *Agent) SetModel(m language.ChatModel) error {
 	if m == nil {
 		return fmt.Errorf("agent: model is required")
 	}
+	raw := m // the unwrapped model: the summarizer's form (see the swap below)
 	m = model.Observe(a.wrapModels(m))
 	a.mu.Lock()
 	tools := a.toolList
@@ -1161,6 +1176,16 @@ func (a *Agent) SetModel(m language.ChatModel) error {
 	// the child registry so the next fan-out dispatches on the new one.
 	if !a.subagentModelExplicit {
 		a.subagentModel = m
+	}
+	// Same for a summarizer bound to the chat model (SummarizerFollowsModel):
+	// left behind, every summarization after the switch would run on the
+	// previous provider and its credentials. The failures counted against
+	// that one do not carry over to the new model.
+	if !a.summarizerExp {
+		a.summarizer = raw
+		a.compactMu.Lock()
+		a.compactFails = 0
+		a.compactMu.Unlock()
 	}
 	a.mu.Unlock()
 	if !a.subagent && a.graph != nil {
@@ -1347,14 +1372,26 @@ func (a *Agent) streamWithBudget(ctx context.Context, history []messages.Message
 	// ctx — beginRunCtx keeps the outer registration).
 	a.beginRunCtx(specRunID(ctx), ctx)
 	a.lastThread.Store(threadID)
+	before, summaries := compact.EstimateTokens(history), compact.SummaryCount(history)
 	history = a.CompactHistory(ctx, history)
 	history = a.prependQueued(ctx, history) // run-start delivery; see runTurn
 	a.resetThread(ctx, threadID)
 	g := a.currentGraph() // pin: see runTurn
-	return g.Stream(ctx, a.NewState(ctx, history), lggraph.StreamOptions{
+	stream := g.Stream(ctx, a.NewState(ctx, history), lggraph.StreamOptions{
 		Options: lggraph.Options{ThreadID: threadID, RecursionLimit: budget},
 		Modes:   streamModes,
 	})
+	if compact.SummaryCount(history) <= summaries {
+		return stream
+	}
+	// The conversation was summarized ahead of this run's first request:
+	// say so before the run's own chunks.
+	note := lggraph.StreamChunk{Mode: lggraph.StreamCustom, Payload: CompactionNote{Before: before, After: compact.EstimateTokens(history)}}
+	return func(yield func(lggraph.StreamChunk, error) bool) {
+		if yield(note, nil) {
+			stream(yield)
+		}
+	}
 }
 
 // resumeStreamWithBudget is the interrupt-resume counterpart of
@@ -1412,59 +1449,106 @@ func errorStream(err error) iter.Seq2[lggraph.StreamChunk, error] {
 // over budget) summarizes the head. After maxCompactFails consecutive
 // summarization failures the breaker trips and auto-compaction is skipped.
 func (a *Agent) CompactHistory(ctx context.Context, history []messages.Message) []messages.Message {
-	if a.compactLimit <= 0 || a.summarizer == nil {
+	if a.compactThreshold() <= 0 || a.summarizerModel() == nil {
 		return history
 	}
-	if a.compactFails >= maxCompactFails {
+	if a.autoCompactTripped() {
 		return history // breaker tripped; /compact can still force it
 	}
-	return a.compact(ctx, history, false)
-}
-
-// ForceCompact compacts history on demand (the console /compact command),
-// ignoring — and on success resetting — the auto-compaction breaker.
-func (a *Agent) ForceCompact(ctx context.Context, history []messages.Message) []messages.Message {
-	if a.summarizer == nil {
-		return history
-	}
-	return a.compact(ctx, history, true)
-}
-
-// compact runs the compaction pipeline. force bypasses a tripped breaker.
-func (a *Agent) compact(ctx context.Context, history []messages.Message, force bool) []messages.Message {
-	if h := a.hooksFor(ctx); h != nil {
-		if _, blocked, err := h.PreCompact(ctx); err == nil && blocked {
-			return history // PreCompact hook blocked compaction
-		}
-	}
-	history = compact.Snip(history, a.compactLimit*4)
-	history = compact.Microcompact(history, 10, 2000)
-	if compact.EstimateTokens(history) <= a.compactLimit {
-		return history
-	}
-	out, err := compact.Compact(ctx, history, a.compactLimit, SummarizeWithModel(a.summarizer))
-	if err != nil {
-		if !force {
-			a.compactFails++
-		}
-		return history
-	}
-	a.compactFails = 0
-	if h := a.hooksFor(ctx); h != nil {
-		_, _ = h.PostCompact(ctx)
-	}
+	// The error is the summarizer's; the breaker above is what acts on it.
+	out, _ := a.autoCompact(ctx, history)
 	return out
 }
 
-// SummarizeWithModel builds a compact.SummaryWriter from a chat model.
-func SummarizeWithModel(model language.ChatModel) compact.SummaryWriter {
+// ErrCompactUnavailable is returned by ForceCompact when no summarizer is
+// configured, so there is nothing to summarize with.
+var ErrCompactUnavailable = errors.New("agent: compaction needs a summarizer model")
+
+// ErrCompactBlocked is returned by ForceCompact when a PreCompact hook
+// refused the compaction.
+var ErrCompactBlocked = errors.New("agent: compaction blocked by a PreCompact hook")
+
+// ForceCompact compacts history on demand (the /compact command): the
+// manual rule, whatever the auto-compact threshold is — everything ahead of
+// the latest turn is summarized and that turn stays. It ignores — and on
+// success resets — the auto-compaction breaker. It reports
+// ErrCompactUnavailable, ErrCompactBlocked, or the summarizer's error; a
+// conversation with nothing ahead of its latest turn comes back unchanged
+// without one.
+func (a *Agent) ForceCompact(ctx context.Context, history []messages.Message) ([]messages.Message, error) {
+	summarizer := a.summarizerModel()
+	if summarizer == nil {
+		return history, ErrCompactUnavailable
+	}
+	if h := a.hooksFor(ctx); h != nil {
+		if _, blocked, err := h.PreCompact(ctx); err == nil && blocked {
+			return history, ErrCompactBlocked
+		}
+	}
+	// The kept turn may hold a quarter of the auto-compact tail budget: a
+	// manual compaction frees more than the automatic one.
+	keep := 0
+	if limit := a.compactThreshold(); limit > 0 {
+		keep = limit / 4
+	}
+	out, err := compact.CompactKeepingLastTurn(ctx, history, keep, SummarizeWithModel(summarizer))
+	if err != nil {
+		return history, fmt.Errorf("agent: summarize: %w", err)
+	}
+	a.compactMu.Lock()
+	a.compactFails = 0
+	a.compactMu.Unlock()
+	if h := a.hooksFor(ctx); h != nil {
+		_, _ = h.PostCompact(ctx)
+	}
+	return out, nil
+}
+
+// autoCompact runs the auto-compaction pipeline: old tool results are
+// snipped and large ones micro-compacted, then a history still over the
+// limit has its head summarized. A failed summary counts against the
+// breaker.
+func (a *Agent) autoCompact(ctx context.Context, history []messages.Message) ([]messages.Message, error) {
+	if h := a.hooksFor(ctx); h != nil {
+		if _, blocked, err := h.PreCompact(ctx); err == nil && blocked {
+			return history, nil // PreCompact hook blocked compaction
+		}
+	}
+	limit := a.compactThreshold()
+	history = compact.Snip(history, limit*4)
+	history = compact.Microcompact(history, 10, 2000)
+	if compact.EstimateTokens(history) <= limit {
+		return history, nil
+	}
+	out, err := compact.Compact(ctx, history, limit, SummarizeWithModel(a.summarizerModel()))
+	if err != nil {
+		a.compactMu.Lock()
+		a.compactFails++
+		a.compactMu.Unlock()
+		return history, fmt.Errorf("agent: summarize: %w", err)
+	}
+	a.compactMu.Lock()
+	a.compactFails = 0
+	a.compactMu.Unlock()
+	if h := a.hooksFor(ctx); h != nil {
+		_, _ = h.PostCompact(ctx)
+	}
+	return out, nil
+}
+
+// SummarizeWithModel builds a compact.SummaryWriter from a chat model. The
+// summary streams, as the conversation does: compaction then depends on the
+// one transport the run itself depends on (a non-streaming call is a second
+// path on every provider and gateway, and a long one is a request that
+// stays silent until it completes).
+func SummarizeWithModel(m language.ChatModel) compact.SummaryWriter {
 	return func(ctx context.Context, msgs []messages.Message) (string, error) {
 		prompt := "Summarize this conversation concisely, preserving key facts, decisions, and any pending work:\n\n" + messages.BufferString(msgs)
-		resp, err := model.Invoke(ctx, []messages.Message{messages.Human(prompt)})
+		reply, err := streamMessage(ctx, m, []messages.Message{messages.Human(prompt)})
 		if err != nil {
 			return "", err
 		}
-		return resp.Content, nil
+		return reply.Content, nil
 	}
 }
 
@@ -2096,6 +2180,10 @@ func (a *Agent) newSubagent(ctx context.Context, def *agents.Definition) (*Agent
 		LoadSettings:   a.loadSettings,
 		// Share the parent's saver so a paused subagent resumes across processes when the parent is durable (and in-process otherwise).
 		Checkpointer: a.saver,
+		// The child compacts like its parent: the same limit, and the
+		// parent's summarizer for this child's lifetime.
+		CompactThreshold: a.compactLimit,
+		Summarizer:       a.summarizerModel(),
 		// The subagent runs inside the parent's trust boundary (audit A10/A2):
 		// the parent's explicit permission rules, hooks (static runner plus
 		// per-workspace resolver) and in-process guards apply to the child's

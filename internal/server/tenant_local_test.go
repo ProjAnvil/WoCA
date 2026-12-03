@@ -127,7 +127,7 @@ func TestCommandRunContextCarriesRequestTenant(t *testing.T) {
 
 	ctx := tenancy.NewContext(t.Context(), tenancy.Context{TenantID: "tenant-b"})
 	run, _, _, err := s.startCommandRun(ctx, "s-cmd-tenant", messages.Human("/undo"), "",
-		func(context.Context) string { return "undone" })
+		func(context.Context, []messages.Message) ([]messages.Message, string) { return nil, "undone" })
 	if err != nil {
 		t.Fatal(err)
 	}

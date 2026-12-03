@@ -20,6 +20,7 @@ import (
 	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
 
 	"github.com/projanvil/woca/internal/agents"
+	"github.com/projanvil/woca/internal/compact"
 	"github.com/projanvil/woca/internal/skills"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/tracing"
@@ -682,12 +683,11 @@ func (a *Agent) runTask(ctx context.Context, args taskArgs) (coretools.Result, e
 	history := []messages.Message{messages.Human(prompt)}
 	if args.Fork {
 		// Subagent fork: the subagent inherits the parent's live transcript
-		// (minus the system prompt) and continues with the task at hand.
-		base := a.transcriptSnapshot()
-		for len(base) > 0 && base[0].Role == messages.RoleSystem {
-			base = base[1:]
-		}
-		history = append(base, messages.Human(forkTaskPrompt(prompt)))
+		// and continues with the task at hand. The inherited turns get the
+		// parent's compaction check: the parent may have grown past the
+		// limit within its run.
+		base, _ := forkBase(a.transcriptSnapshot())
+		history = append(a.CompactHistory(ctx, base), messages.Human(forkTaskPrompt(prompt)))
 	}
 
 	if args.RunInBackground {
@@ -744,6 +744,18 @@ func (a *Agent) runTask(ctx context.Context, args taskArgs) (coretools.Result, e
 	// the graph topology disagreed — fail loudly rather than silently
 	// running a child outside the fan-out machinery.
 	return coretools.Result{}, fmt.Errorf("foreground Task %q was routed to the tools node instead of the subagent fan-out; report this as a bug", name)
+}
+
+// forkBase splits a transcript snapshot into what a fork inherits: the
+// turns, and the parent's system prompt that heads the snapshot ("" when
+// there is none). A compaction summary right behind the prompt is
+// transcript, not prompt — it stays, or the fork would lose every turn the
+// parent only knows through it.
+func forkBase(snapshot []messages.Message) (turns []messages.Message, systemPrompt string) {
+	if len(snapshot) > 0 && snapshot[0].Role == messages.RoleSystem && !compact.IsSummary(snapshot[0]) {
+		return snapshot[1:], snapshot[0].Content
+	}
+	return snapshot, ""
 }
 
 // classifyTaskCall is the fan-out's admission check for one already-allowed
@@ -815,11 +827,9 @@ func (a *Agent) sendArgs(ctx context.Context, child *Agent, call messages.ToolCa
 	// reuse the parent's prompt cache across both conversations.
 	forkSystem := ""
 	if args.Fork {
-		base := a.transcriptSnapshot()
-		for len(base) > 0 && base[0].Role == messages.RoleSystem {
-			forkSystem = base[0].Content
-			base = base[1:]
-		}
+		base, system := forkBase(a.transcriptSnapshot())
+		forkSystem = system
+		base = a.CompactHistory(ctx, base)
 		history = append(append([]messages.Message(nil), base...), messages.Human(forkTaskPrompt(prompt)))
 	}
 	meta := subagentMeta{

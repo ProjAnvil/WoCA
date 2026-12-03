@@ -134,7 +134,8 @@ func runRelay() {
 			relaySvc.Run(ctx, st, log)
 		},
 	}
-	opts := agentbuild.Options{Workdir: filepath.Join(tmp, "work"), LogLevel: "warn"}
+	opts := agentbuild.NewOptions()
+	opts.Workdir, opts.LogLevel = filepath.Join(tmp, "work"), "warn"
 	serveDone := make(chan error, 1)
 	go func() {
 		serveDone <- servefront.ServeWithEdition(ctx, opts, relayWocaAddr, true, "", ed)

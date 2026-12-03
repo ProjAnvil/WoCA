@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 
+	"github.com/projanvil/langchain-golang/core/lcerrors"
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	"github.com/projanvil/woca/internal/compact"
@@ -16,9 +18,11 @@ import (
 // prompt-too-long failure surfaces the error instead of looping.
 
 // promptTooLongPatterns matches the provider error strings for an oversized
-// prompt: Anthropic "prompt is too long: N tokens > M maximum", OpenAI
-// "maximum context length is N tokens" / code "context_length_exceeded",
-// Vertex "exceeds the maximum number of tokens".
+// prompt: Anthropic "prompt is too long: N tokens > M maximum" and "input
+// length and `max_tokens` exceed context limit", OpenAI "maximum context
+// length is N tokens" / code "context_length_exceeded", Vertex "exceeds the
+// maximum number of tokens". The framework classifies the bodies it knows
+// into lcerrors.ErrModelContextOverflow; these cover what it does not.
 var promptTooLongPatterns = []string{
 	"prompt is too long",
 	"prompt too long",
@@ -26,6 +30,7 @@ var promptTooLongPatterns = []string{
 	"context_length_exceeded",
 	"exceeds the maximum number of tokens",
 	"input length and max_tokens exceed",
+	"exceed context limit",
 }
 
 // IsPromptTooLongError reports whether err is a context-window-exceeded
@@ -34,7 +39,12 @@ func IsPromptTooLongError(err error) bool {
 	if err == nil {
 		return false
 	}
-	s := strings.ToLower(err.Error())
+	if errors.Is(err, lcerrors.ErrModelContextOverflow) {
+		return true
+	}
+	// Providers quote parameter names in backticks ("`max_tokens`"): match
+	// on the bare words.
+	s := strings.ReplaceAll(strings.ToLower(err.Error()), "`", "")
 	for _, p := range promptTooLongPatterns {
 		if strings.Contains(s, p) {
 			return true
@@ -49,7 +59,8 @@ func IsPromptTooLongError(err error) bool {
 // configured compaction budget, or a quarter of the current estimate when
 // no budget is set.
 func (a *Agent) ReactiveCompactHistory(ctx context.Context, history []messages.Message) []messages.Message {
-	if a.summarizer == nil || len(history) == 0 {
+	summarizer := a.summarizerModel()
+	if summarizer == nil || len(history) == 0 {
 		return history
 	}
 	if h := a.hooksFor(ctx); h != nil {
@@ -57,7 +68,7 @@ func (a *Agent) ReactiveCompactHistory(ctx context.Context, history []messages.M
 			return history
 		}
 	}
-	budget := a.compactLimit
+	budget := a.compactThreshold()
 	if budget <= 0 {
 		budget = compact.EstimateTokens(history) / 4
 	}
@@ -66,7 +77,7 @@ func (a *Agent) ReactiveCompactHistory(ctx context.Context, history []messages.M
 	}
 	history = compact.Snip(history, budget*4)
 	history = compact.Microcompact(history, 10, 2000)
-	out, err := compact.Compact(ctx, history, budget, SummarizeWithModel(a.summarizer))
+	out, err := compact.Compact(ctx, history, budget, SummarizeWithModel(summarizer))
 	if err != nil {
 		return history // summarization failed; the caller surfaces the original error
 	}

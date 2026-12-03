@@ -246,9 +246,15 @@ const ctxWindowPct = computed(() => {
 
 const ctxCompactPct = computed(() => {
   const info = store.contextInfo
-  return info?.context_window && info.compact_threshold
-    ? Math.min(100, (info.compact_threshold / info.context_window) * 100)
-    : 0
+  if (!info?.context_window || !info.compact_threshold) return 0
+  // Auto-compaction keys on the conversation alone; the bar shows the whole
+  // request. The mark sits where the conversation reaches the threshold:
+  // the threshold plus everything in the request that is not conversation.
+  const conversation = (info.categories ?? [])
+    .filter((c) => c.key.startsWith('history_'))
+    .reduce((sum, c) => sum + c.tokens, 0)
+  const overhead = Math.max(info.estimated_total - conversation, 0)
+  return Math.min(100, ((info.compact_threshold + overhead) / info.context_window) * 100)
 })
 
 function ctxCatPct(c: ContextCategory): string {

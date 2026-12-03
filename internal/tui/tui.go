@@ -739,6 +739,10 @@ func (m *Model) renderer(ch chan<- tea.Msg) runner.Renderer {
 				if p.Text != "" {
 					ch <- streamMsg(p.Text)
 				}
+			// A compaction ahead of a model request renders as one dim
+			// line: the conversation behind the run was just summarized.
+			case agent.CompactionNote:
+				ch <- streamMsg(dimStyle.Render(fmt.Sprintf("· context compacted: ~%d → ~%d tokens\n", p.Before, p.After)))
 			}
 		case lggraph.StreamUpdates:
 			updates, _ := chunk.Payload.(map[string]any)

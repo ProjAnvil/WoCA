@@ -164,14 +164,9 @@ func runEnterprise() {
 	}
 	state := &bridge.ServeState{}
 	state.AuthMode.Store("apikey")
-	opts := agentbuild.Options{
-		Provider: "openai",
-		Model:    "gpt-test",
-		APIKey:   "test-key",
-		BaseURL:  coreBase + "/fake-llm",
-		Workdir:  filepath.Join(tmp, "work"),
-		LogLevel: "warn",
-	}
+	opts := agentbuild.NewOptions()
+	opts.Provider, opts.Model, opts.APIKey = "openai", "gpt-test", "test-key"
+	opts.BaseURL, opts.Workdir, opts.LogLevel = coreBase+"/fake-llm", filepath.Join(tmp, "work"), "warn"
 	serveDone := make(chan error, 1)
 	go func() {
 		serveDone <- servefront.ServeWithEdition(ctx, opts, bridgeAddr, true, "apikey", state.Edition())

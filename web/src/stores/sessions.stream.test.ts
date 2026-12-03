@@ -91,6 +91,22 @@ describe('live-block lifecycle', () => {
     void sent
   })
 
+  it('a compaction event parks a dim notice between the prompt and the answer', async () => {
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onCompaction).toBeTruthy())
+
+    handlers.onCompaction({ before: 1200, after: 300 })
+    handlers.onDelta('answer')
+
+    // The notice carries the estimates as a machine tag; the card renders the copy.
+    expect(store.activeItems.map((i) => i.kind)).toEqual(['user', 'notice', 'assistant'])
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      content: '<context-compacted before="1200" after="300"/>',
+    })
+    void sent
+  })
+
   it('orphan tool results become standalone cards, never dropped', async () => {
     const store = seedStore()
     const sent = store.send('go')

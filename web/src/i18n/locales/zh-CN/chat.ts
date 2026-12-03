@@ -88,6 +88,8 @@ export default {
   goalLoopLive: '目标循环进行中…',
   goalLoopDone: '目标循环过程',
   notice: '系统通知',
+  compactNotice: '上下文已压缩',
+  compactedLive: '本次运行之前的对话已替换为摘要（约 {before} → {after} tokens）。',
   toolStatusOk: '成功',
   toolStatusErr: '出错',
   generationStopped: '已停止生成',

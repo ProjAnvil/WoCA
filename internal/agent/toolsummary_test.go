@@ -26,7 +26,9 @@ type slowSummarizer struct {
 	fail    bool
 }
 
-func (s *slowSummarizer) Invoke(ctx context.Context, input []messages.Message, opts ...runnables.Option) (messages.Message, error) {
+// prepare is what Invoke and Stream share: the prompt record, the delay,
+// the failure.
+func (s *slowSummarizer) prepare(ctx context.Context, input []messages.Message) error {
 	var b strings.Builder
 	for _, m := range input {
 		b.WriteString(string(m.Role) + ": " + m.Content + "\n")
@@ -38,11 +40,18 @@ func (s *slowSummarizer) Invoke(ctx context.Context, input []messages.Message, o
 		select {
 		case <-time.After(s.delay):
 		case <-ctx.Done():
-			return messages.Message{}, ctx.Err()
+			return ctx.Err()
 		}
 	}
 	if s.fail {
-		return messages.Message{}, context.DeadlineExceeded
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func (s *slowSummarizer) Invoke(ctx context.Context, input []messages.Message, opts ...runnables.Option) (messages.Message, error) {
+	if err := s.prepare(ctx, input); err != nil {
+		return messages.Message{}, err
 	}
 	return messages.AI("Read config.json"), nil
 }
@@ -50,7 +59,13 @@ func (s *slowSummarizer) Invoke(ctx context.Context, input []messages.Message, o
 func (s *slowSummarizer) Batch(ctx context.Context, inputs [][]messages.Message, opts ...runnables.Option) ([]messages.Message, error) {
 	return nil, nil
 }
+
+// The summarizer streams (streamMessage), so Stream carries the same
+// semantics as Invoke.
 func (s *slowSummarizer) Stream(ctx context.Context, input []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	if err := s.prepare(ctx, input); err != nil {
+		return nil, err
+	}
 	return &singleChunkStream{chunk: messages.AI("Read config.json")}, nil
 }
 func (s *slowSummarizer) InputSchema() schema.Schema { return schema.Schema{"type": "array"} }

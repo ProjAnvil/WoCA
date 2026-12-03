@@ -63,11 +63,17 @@ The event stream ends with exactly one `EventResult`, then closes. Drain
 | `WithDB(string)` | `DB` (sqlite path, postgres:// DSN, or "none") | `--db` |
 | `WithFallbackModel(string)` | `FallbackModel` | `--fallback-model` |
 | `WithCheckpointDir(string)` | `CheckpointDir` | `--checkpoint-dir` |
+| `WithAutoCompact(int)` | `AutoCompactThreshold` (pins the context-compaction threshold) | `--auto-compact <tokens>` |
+| `WithoutAutoCompact()` | `AutoCompactDisabled` | `--auto-compact 0` |
 | `WithInterruptHandler(func)` | `OnInterrupt` | — (no CLI equivalent) |
 | `WithPlugins(...Plugin)` | `Plugins` | — (see Plugins below) |
 | `WithTelemetry(...TelemetrySink)` | `Telemetry` | — (see Telemetry below) |
 | `WithLogOutput(io.Writer)` / `WithLogLevel(string)` | `LogOutput` / `LogLevel` | — (silent by default) |
 | `WithSandbox(endpoint, key)` | `Sandbox` / `SandboxAPIKey` | routes every process side effect through the remote sandbox executor |
+
+The zero value is the CLI's default posture for auto-compaction too: the
+threshold derives from the model's context window (80%), and a prompt-too-long
+rejection still triggers reactive compaction when it is turned off.
 
 ## Multi-turn sessions
 

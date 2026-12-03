@@ -553,7 +553,7 @@ $ woca config list
 | `--mcp` | MCP 服务器：`name=command` 或 `name=https://…`（可重复） |
 | `--fallback-model` | 重试耗尽后的 fallback 模型 |
 | `--max-turns` | 每轮对话的模型轮数上限 |
-| `--auto-compact` | 压缩触发的 token 估算阈值（`0` 关闭） |
+| `--auto-compact` | 压缩触发的 token 估算阈值（`0` 关闭；默认取模型上下文窗口的 80%） |
 | `--resume` | 恢复 transcript（或 `last`） |
 | `--db` | 设置数据库：sqlite 路径、`postgres://` DSN 或 `none` |
 | `--checkpoint-dir` | 持久化图 checkpoint 以跨进程恢复 |

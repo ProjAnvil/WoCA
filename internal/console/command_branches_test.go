@@ -295,6 +295,9 @@ func TestExportAndBranchFailures(t *testing.T) {
 	})
 
 	t.Run("branch name fallback and save failure", func(t *testing.T) {
+		// The default sessions dir is <HOME>/.woca/sessions: keep it out of
+		// the developer's real one.
+		t.Setenv("HOME", t.TempDir())
 		c, _ := newAgentConsole(t, nil)
 		s := &Session{History: hist}
 		c.deps.SessionDir = "" // default sessions dir under HOME

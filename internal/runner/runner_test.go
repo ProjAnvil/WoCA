@@ -402,17 +402,26 @@ type stubModel struct {
 }
 
 func (m *stubModel) Invoke(ctx context.Context, input []messages.Message, opts ...runnables.Option) (messages.Message, error) {
+	return messages.AI(m.summaryText()), nil
+}
+
+func (m *stubModel) summaryText() string {
 	if m.invoke == "" {
-		return messages.AI("summary of the conversation"), nil
+		return "summary of the conversation"
 	}
-	return messages.AI(m.invoke), nil
+	return m.invoke
 }
 
 func (m *stubModel) Batch(ctx context.Context, inputs [][]messages.Message, opts ...runnables.Option) ([]messages.Message, error) {
 	return nil, errors.New("batch not used")
 }
 
-func (m *stubModel) Stream(ctx context.Context, _ []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
+func (m *stubModel) Stream(ctx context.Context, input []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	// A summarization streams too (agent.SummarizeWithModel): it is answered
+	// off the scripts, so they stay the conversation's turns.
+	if len(input) == 1 && strings.HasPrefix(input[0].Content, "Summarize this conversation") {
+		return &stubStream{script: stubScript{chunks: []messages.Message{messages.AI(m.summaryText())}}}, nil
+	}
 	m.mu.Lock()
 	i := m.calls
 	m.calls++
@@ -475,7 +484,12 @@ func TestRunnerPromptTooLongRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := New(a, nil, nil)
+	var notes []agent.CompactionNote
+	r := New(a, nil, func(chunk lggraph.StreamChunk) {
+		if note, ok := chunk.Payload.(agent.CompactionNote); ok {
+			notes = append(notes, note)
+		}
+	})
 	history := []messages.Message{messages.Human("start")}
 	for range 6 {
 		history = append(history,
@@ -489,6 +503,10 @@ func TestRunnerPromptTooLongRecovery(t *testing.T) {
 	}
 	if last := out[len(out)-1]; last.Content != "recovered" {
 		t.Fatalf("final = %+v", last)
+	}
+	// The provider's rejection led to a summarization: the run said so.
+	if len(notes) != 1 || notes[0].Before <= notes[0].After {
+		t.Fatalf("compaction notes = %+v, want one that shrank the conversation", notes)
 	}
 	var sawSummary bool
 	for _, m := range out {
@@ -563,8 +581,15 @@ func (m *slowSummaryModel) Invoke(ctx context.Context, input []messages.Message,
 func (m *slowSummaryModel) Batch(ctx context.Context, inputs [][]messages.Message, opts ...runnables.Option) ([]messages.Message, error) {
 	return nil, nil
 }
+
+// The summarizer streams (agent.streamMessage): Stream carries the delay.
 func (m *slowSummaryModel) Stream(ctx context.Context, input []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
-	return &oneShotStream{chunk: messages.AI("x")}, nil
+	select {
+	case <-time.After(m.delay):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &oneShotStream{chunk: messages.AI("Listed directory")}, nil
 }
 func (m *slowSummaryModel) InputSchema() schema.Schema { return schema.Schema{"type": "array"} }
 func (m *slowSummaryModel) OutputSchema() schema.Schema {

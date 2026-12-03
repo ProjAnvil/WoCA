@@ -26,6 +26,7 @@ const (
 	EventSessionState      = "session_state"
 	EventWakeCapped        = "wake_capped"
 	EventActivityChanged   = "activity_changed"
+	EventCompaction        = "compaction"
 )
 
 // toolCallPayload is the data of a tool_call event. Fields are declared in
@@ -35,6 +36,13 @@ type toolCallPayload struct {
 	Args map[string]any `json:"args"`
 	ID   string         `json:"id"`
 	Name string         `json:"name"`
+}
+
+// compactionPayload is the data of a compaction event: the token estimates
+// of the conversation around a summarization.
+type compactionPayload struct {
+	After  int `json:"after"`
+	Before int `json:"before"`
 }
 
 // toolResultPayload is the data of a tool_result event. Fields are declared

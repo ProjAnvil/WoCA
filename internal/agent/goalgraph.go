@@ -390,7 +390,7 @@ func (a *Agent) goalAssessNode() lggraph.NodeFunc {
 		b.WriteString("Recent conversation tail (for context):\n" + goalMessageTail(MessagesFrom(state), 8, 160) + "\n\n")
 		b.WriteString("Respond with:\n1. A short status assessment (2-4 sentences): what is verified done, what remains.\n2. The done-criteria checklist.\n3. A line \"This cycle:\" followed by 1-5 concrete actions to advance the goal.")
 
-		resp, err := a.goalModel().Invoke(ctx, []messages.Message{messages.Human(b.String())})
+		resp, err := streamMessage(ctx, a.goalModel(), []messages.Message{messages.Human(b.String())})
 		if err != nil {
 			return nil, err
 		}
@@ -615,7 +615,7 @@ Rules: "complete" ONLY if the evidence concretely shows every done-criterion met
 		if sc, ok := a.goalModel().(language.StructuredCaller); ok {
 			resp, err = sc.InvokeStructured(ctx, verdictInput, goalVerdictSchema())
 		} else {
-			resp, err = a.goalModel().Invoke(ctx, verdictInput)
+			resp, err = streamMessage(ctx, a.goalModel(), verdictInput)
 		}
 		if err != nil {
 			return nil, err

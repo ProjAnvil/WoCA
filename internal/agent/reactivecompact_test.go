@@ -2,9 +2,11 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/projanvil/langchain-golang/core/lcerrors"
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	"github.com/projanvil/woca/internal/config"
@@ -19,6 +21,9 @@ func TestIsPromptTooLongError(t *testing.T) {
 		"code: context_length_exceeded",
 		"the request exceeds the maximum number of tokens allowed",
 		"input length and max_tokens exceed context limit",
+		// The wire form: the parameter name is quoted in backticks, and the
+		// advice repeats it — the bare-word pattern would miss both.
+		"anthropic /messages returned 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"input length and `max_tokens` exceed context limit: 130000 + 3958 > 131072, decrease input length or `max_tokens` and try again\"}}",
 	}
 	for _, s := range pos {
 		if !IsPromptTooLongError(errors.New(s)) {
@@ -38,6 +43,11 @@ func TestIsPromptTooLongError(t *testing.T) {
 	}
 	if IsPromptTooLongError(nil) {
 		t.Fatal("nil error misdetected")
+	}
+	// The framework's own classification counts too, wrapped or not.
+	overflow := lcerrors.NewProviderError("anthropic", "/messages", 400, "prompt is too long: 137500 tokens > 135000 maximum", 0)
+	if !errors.Is(overflow, lcerrors.ErrModelContextOverflow) || !IsPromptTooLongError(fmt.Errorf("model turn: %w", overflow)) {
+		t.Fatal("a classified context overflow must be recognized through its wrapping")
 	}
 }
 

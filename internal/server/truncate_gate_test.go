@@ -455,6 +455,9 @@ func TestTruncateSaveDetachedFromDisconnectAfterPromotion(t *testing.T) {
 		t.Fatalf("next run position = %d, want 0 (gate must be free)", nextPos)
 	}
 	waitRunDone(t, ts.URL, nextRun)
+	// The run's transcript save trails its done event: wait for it, or the
+	// temp dir's cleanup can race the write.
+	awaitSave(t, saved, 1)
 }
 
 // summarize renders a compact role:content view for failure messages.

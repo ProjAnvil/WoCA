@@ -3,7 +3,8 @@ import type { Goal, InterruptCardData, RunStatus, Session } from '../../types'
 import { hitlCardKey } from '../../lib/hitl'
 import { toErrorMessage } from '../../lib/errors'
 import * as api from '../../api/client'
-import type { RunStartedPayload } from '../../api/events'
+import type { CompactionPayload, RunStartedPayload } from '../../api/events'
+import { compactedNotice, nid } from '../../lib/transcript'
 import { useActivityStore } from '../activity'
 import type { ItemMutations } from './items'
 
@@ -205,6 +206,12 @@ export function createRunStreams(deps: StreamDeps) {
         onDelta: (t) => appendDelta(sid, t),
         onReasoning: (t) => appendReasoning(sid, t),
         onGoalNote: (t) => appendGoalNote(sid, t),
+        onCompaction: (ev: CompactionPayload) => {
+          // The server summarized the conversation ahead of this run's next
+          // request. The live transcript keeps what it shows, so this notice
+          // is where the user learns of it (a reload shows the summary).
+          items.push(sid, { id: nid(), kind: 'notice', content: compactedNotice(ev) })
+        },
         onToolCall: (tc) => addToolCall(sid, tc),
         onToolResult: (tr) => addToolResult(sid, tr),
         onInterrupt: (ev) => {

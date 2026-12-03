@@ -26,10 +26,49 @@ export function isNoticeContent(content: string): boolean {
   return NOTICE_TAGS.some((tag) => content.startsWith(tag))
 }
 
+// Compaction summaries are the System messages internal/compact puts in
+// place of the history it summarized (the Go summaryMarker). They are
+// conversation history — the only system messages a persisted transcript
+// carries — and render as dim notices with the summary body as their text.
+export const COMPACT_SUMMARY_MARKER = '<summary of earlier conversation>'
+
+export function isCompactSummary(m: TranscriptMessage): boolean {
+  return m.role === 'system' && (m.content ?? '').startsWith(COMPACT_SUMMARY_MARKER)
+}
+
+// compactSummaryBody strips the marker line from a summary's content.
+export function compactSummaryBody(content: string): string {
+  return content.slice(COMPACT_SUMMARY_MARKER.length).replace(/^\n/, '')
+}
+
 // isRunStoppedNotice reports whether notice content is a persisted
 // <run-stopped run="…" reason="…"/> wrapper — the stop notice the server
 // derives for a cancelled run. Shared by the reload path's dedup seeding
 // (the sessions store) and the notice card's copy routing (ChatItemView).
+// A live compaction notice: the run-events stream reports that the server
+// summarized the conversation (the `compaction` event), and the chat shows a
+// dim system notice for it. Its content is a machine tag carrying the token
+// estimates — the card renders the localized copy, so the tag never shows.
+// This notice is live only: it is not a persisted message, and a reload
+// shows the persisted summary card (COMPACT_SUMMARY_MARKER) instead.
+// The prefix runs into the first attribute so a longer tag name
+// (<context-compacted-…>) is not mistaken for this one.
+export const COMPACTED_TAG = '<context-compacted before="'
+
+export function compactedNotice(ev: { before?: number; after?: number }): string {
+  return `${COMPACTED_TAG}${ev.before ?? 0}" after="${ev.after ?? 0}"/>`
+}
+
+export function isCompactedNotice(content: string): boolean {
+  return content.startsWith(COMPACTED_TAG)
+}
+
+export function parseCompacted(content: string): { before: number; after: number } {
+  const before = Number(/before="(-?\d+)"/.exec(content)?.[1])
+  const after = Number(/after="(-?\d+)"/.exec(content)?.[1])
+  return { before: Number.isFinite(before) ? before : 0, after: Number.isFinite(after) ? after : 0 }
+}
+
 export function isRunStoppedNotice(content: string): boolean {
   return content.startsWith(RUN_STOPPED_TAG)
 }
@@ -165,6 +204,14 @@ export function messagesToItems(msgs: TranscriptMessage[]): ChatItem[] {
             consumed.add(tc.id ?? '')
           }
           out.push(call)
+        }
+        break
+      case 'system':
+        // A compaction summary stays visible: it is what now stands in for
+        // the messages it replaced. Any other system message is assembled
+        // prompt and never rendered.
+        if (isCompactSummary(m)) {
+          out.push({ id: nid(), kind: 'notice', content: m.content ?? '' })
         }
         break
       case 'tool':

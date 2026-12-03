@@ -8,6 +8,7 @@ import { nativeRequestCancellation } from '../native/requestCancellation'
 import type {
   ActivityChangedPayload,
   AuthRevokedPayload,
+  CompactionPayload,
   DonePayload,
   ErrorPayload,
   GoalPayload,
@@ -31,6 +32,9 @@ export interface StreamHandlers {
   onReasoning?: (text: string) => void
   /** Goal-loop narration (cycle banners, per-cycle chatter) — not an answer. */
   onGoalNote?: (text: string) => void
+  /** The conversation was summarized ahead of a model request (run start,
+   * or the retry after a prompt-too-long rejection). */
+  onCompaction?: (ev: CompactionPayload) => void
   onToolCall: (tc: ToolCallPayload) => void
   onToolResult: (tr: ToolResultPayload) => void
   onInterrupt: (ev: InterruptPayload) => void
@@ -53,7 +57,8 @@ export interface StreamHandlers {
 
 /*
  * run-events protocol (SSE): the server emits delta (answer text), reasoning
- * (thinking text), tool_call, tool_result, interrupt (permission/ask/plan
+ * (thinking text), compaction (the conversation was summarized ahead of a
+ * model request), tool_call, tool_result, interrupt (permission/ask/plan
  * prompts), timeout (parked-interrupt TTL — the terminal done follows), goal
  * (goal-chip snapshot), run_queued / queue_position / run_started
  * (per-session admission gate), resync (the replay window can't cover the
@@ -129,6 +134,9 @@ export function streamRun(
             break
           case 'goal_note':
             handlers.onGoalNote?.((data as TextPayload).text ?? '')
+            break
+          case 'compaction':
+            handlers.onCompaction?.(data as CompactionPayload)
             break
           case 'tool_call':
             handlers.onToolCall(data as ToolCallPayload)

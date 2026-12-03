@@ -102,7 +102,8 @@ func (b *toolSummaryBuffer) waitAll(ctx context.Context) []ToolUseSummary {
 // tool batch. Skipped when disabled, without a summarizer, or for
 // subagents (their batches never surface in the UI).
 func (a *Agent) beginToolUseSummary(ctx context.Context, calls []messages.ToolCall, results []messages.Message, lastAssistantText string) {
-	if !a.emitSummaries || a.summarizer == nil || a.subagent || len(calls) == 0 {
+	summarizer := a.summarizerModel()
+	if !a.emitSummaries || summarizer == nil || a.subagent || len(calls) == 0 {
 		return
 	}
 	ids := make([]string, len(calls))
@@ -136,7 +137,7 @@ func (a *Agent) beginToolUseSummary(ctx context.Context, calls []messages.ToolCa
 		// an in-flight summary before the runner's end-of-turn wait sees it.
 		// Summaries are best-effort and bounded; an abandoned one is dropped
 		// when unconsumed.
-		resp, err := a.summarizer.Invoke(context.WithoutCancel(ctx), []messages.Message{
+		resp, err := streamMessage(context.WithoutCancel(ctx), summarizer, []messages.Message{
 			messages.System(toolUseSummarySystemPrompt),
 			messages.Human(b.String()),
 		})

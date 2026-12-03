@@ -75,14 +75,19 @@ func TestToolNamesAndSkills(t *testing.T) {
 	}
 }
 
-// failingSummarizer is a chat model whose Invoke always errors, to trip the
-// auto-compaction breaker.
+// failingSummarizer is a chat model whose calls always error, to trip the
+// auto-compaction breaker. The summarizer streams (SummarizeWithModel), so
+// Stream fails as well as Invoke.
 type failingSummarizer struct {
 	*language.FakeChatModel
 }
 
 func (failingSummarizer) Invoke(ctx context.Context, input []messages.Message, opts ...runnables.Option) (messages.Message, error) {
 	return messages.Message{}, errors.New("summarizer boom")
+}
+
+func (failingSummarizer) Stream(ctx context.Context, input []messages.Message, opts ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	return nil, errors.New("summarizer boom")
 }
 
 func newCompactAgent(t *testing.T, summarizer language.ChatModel) *Agent {
@@ -132,15 +137,15 @@ func TestCompactBreakerTripsAndForces(t *testing.T) {
 
 func TestForceCompactIgnoresBreaker(t *testing.T) {
 	a := newCompactAgent(t, failingSummarizer{language.NewFakeChatModel()})
-	history := bigHistory()
+	history := bigConversation()
 	for range maxCompactFails {
 		a.CompactHistory(t.Context(), history)
 	}
 
 	// ForceCompact still attempts (and fails) without growing the counter.
-	out := a.ForceCompact(t.Context(), history)
-	if len(out) != len(history) {
-		t.Fatalf("ForceCompact on failure should return history unchanged")
+	out, err := a.ForceCompact(t.Context(), history)
+	if err == nil || len(out) != len(history) {
+		t.Fatalf("ForceCompact on failure should report it and return history unchanged: %d msgs, err %v", len(out), err)
 	}
 	if a.compactFails != maxCompactFails {
 		t.Fatalf("compactFails = %d after forced failure, want unchanged %d", a.compactFails, maxCompactFails)

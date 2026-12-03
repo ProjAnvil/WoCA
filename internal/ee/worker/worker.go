@@ -9,6 +9,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/internal/compact"
 	"github.com/projanvil/woca/internal/platform/eventbus"
 	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/runstate"
@@ -227,7 +228,7 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 			last := final[len(final)-1]
 			w.emitAndMirror(ctx, run.RunID, "delta", map[string]any{"text": last.Content})
 			if w.sessions != nil && snap.SessionID != "" {
-				if err := w.sessions.Save(snap.SessionID, stripSystem(final), snap.Workspace); err != nil {
+				if err := w.sessions.Save(snap.SessionID, compact.StripSystemPrompts(final), snap.Workspace); err != nil {
 					w.log.Warn().Str("session", snap.SessionID).Err(err).Msg("transcript save failed")
 				}
 			}
@@ -343,16 +344,4 @@ func humanMessage(snap runstate.RunSnapshot) messages.Message {
 		blocks = append(blocks, messages.ImageBlock{MimeType: a.MimeType, Base64: a.Data})
 	}
 	return messages.Message{Role: messages.RoleHuman, Content: snap.Prompt, ContentBlocks: blocks}
-}
-
-// stripSystem removes system messages from a transcript before persisting
-// (the session store keeps the conversation, not the assembled prompt).
-func stripSystem(msgs []messages.Message) []messages.Message {
-	out := make([]messages.Message, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Role != messages.RoleSystem {
-			out = append(out, m)
-		}
-	}
-	return out
 }

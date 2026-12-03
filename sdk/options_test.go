@@ -33,6 +33,7 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 		bo.APIKey != want.APIKey || bo.BaseURL != want.BaseURL || bo.MaxTokens != want.MaxTokens ||
 		bo.Mode != want.Mode ||
 		bo.DB != want.DB || bo.MaxTurns != want.MaxTurns || bo.LogLevel != want.LogLevel ||
+		bo.CompactLimit != agent.AutoCompactThreshold ||
 		bo.Workdir != want.Workdir || bo.ExtraPrompt != want.ExtraPrompt ||
 		bo.FallbackModel != want.FallbackModel || bo.CheckpointDir != want.CheckpointDir ||
 		bo.Temperature != want.Temperature || bo.ThinkingBudget != want.ThinkingBudget ||
@@ -40,6 +41,32 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 		len(bo.AllowCommands) != 1 || bo.AllowCommands[0] != "git" ||
 		len(bo.DenyCommands) != 1 || bo.DenyCommands[0] != "rm -rf" {
 		t.Fatalf("translation mismatch: %+v", bo)
+	}
+}
+
+// The zero value is the CLI's default posture: auto-compaction derives its
+// threshold from the model's context window. It can be pinned or turned off.
+func TestAutoCompactOptions(t *testing.T) {
+	cases := []struct {
+		name string
+		opts []Option
+		want int
+	}{
+		{name: "default derives", want: agent.AutoCompactThreshold},
+		{name: "pinned", opts: []Option{WithAutoCompact(90_000)}, want: 90_000},
+		{name: "off", opts: []Option{WithoutAutoCompact()}, want: 0},
+		{name: "off wins over a pin", opts: []Option{WithAutoCompact(90_000), WithoutAutoCompact()}, want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var o Options
+			for _, opt := range tc.opts {
+				opt(&o)
+			}
+			if got := o.buildOptions("hi").CompactLimit; got != tc.want {
+				t.Fatalf("CompactLimit = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

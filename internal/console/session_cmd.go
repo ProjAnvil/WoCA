@@ -9,6 +9,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
+	"github.com/projanvil/woca/internal/compact"
 	"github.com/projanvil/woca/internal/session"
 )
 
@@ -73,7 +74,11 @@ func renderTranscript(history []messages.Message) string {
 		case messages.RoleTool:
 			fmt.Fprintf(&b, "> tool result: %s\n\n", strings.TrimSpace(preview(m.Content, 400)))
 		case messages.RoleSystem:
-			// The system prompt is harness plumbing; skip it.
+			// The system prompt is harness plumbing; skip it. A compaction
+			// summary is conversation history: it renders.
+			if compact.IsSummary(m) {
+				fmt.Fprintf(&b, "## Summary of earlier conversation\n\n%s\n\n", compact.SummaryBody(m.Content))
+			}
 		}
 	}
 	return b.String()

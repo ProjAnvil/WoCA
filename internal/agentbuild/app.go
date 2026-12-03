@@ -192,6 +192,11 @@ func (ap *App) SetThinkingBudget(budget int) error {
 // startup --model flag still wins), so the settings UI's model switch takes
 // effect live — and, through the name-keyed prompt cache, refreshes the
 // model named in the system prompt.
+//
+// The configuration the model was built from becomes the live snapshot
+// (CurrentCfg): its readers — GET /api/agent, the context indicator's
+// window, the thinking levels a model supports, the cost of its usage —
+// must name the model the agent runs, not the one it started with.
 func (ap *App) RebuildModel() error {
 	dbSettings := ap.Settings.Load()
 	provider := ap.effectiveProvider()
@@ -212,7 +217,13 @@ func (ap *App) RebuildModel() error {
 	if err != nil {
 		return err
 	}
-	return ap.Agent.SetModel(m)
+	if err := ap.Agent.SetModel(m); err != nil {
+		return err
+	}
+	ap.cfgMu.Lock()
+	ap.Cfg = cfg
+	ap.cfgMu.Unlock()
+	return nil
 }
 
 // memoryCloseGrace is how long a superseded memory engine stays open after a

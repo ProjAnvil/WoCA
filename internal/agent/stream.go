@@ -1,11 +1,15 @@
 package agent
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
+
+	"github.com/projanvil/woca/internal/model"
 )
 
 // TextDelta extracts the incremental text from a streaming chunk. Providers
@@ -45,6 +49,37 @@ func ReasoningDeltaText(chunk messages.Message) string {
 // chat-completions) are dropped: the terminal chunk carries each call fully
 // assembled in ToolCalls, and stray fragments would pollute the persisted
 // history, the token estimate, and cross-provider replay.
+// streamMessage runs one model call over the streaming transport — the one
+// the conversation itself rides — and returns the merged reply. The side
+// calls of the harness (summaries, the goal assessment) go through it too:
+// a non-streaming call is a second path on every provider and gateway, and
+// one that only answers once it is complete.
+func streamMessage(ctx context.Context, m language.ChatModel, input []messages.Message) (messages.Message, error) {
+	stream, err := m.Stream(ctx, input)
+	if err != nil {
+		return messages.Message{}, err
+	}
+	defer func() { _ = stream.Close() }()
+	var full messages.Message
+	for {
+		chunk, ok, err := stream.Next(ctx)
+		if err != nil {
+			return messages.Message{}, err
+		}
+		if !ok {
+			if full.Role == "" {
+				full = messages.AI("")
+			}
+			return full, nil
+		}
+		if model.IsRestartChunk(chunk) {
+			full = messages.Message{} // the failed attempt's partial reply is discarded
+			continue
+		}
+		MergeStreamChunks(&full, chunk)
+	}
+}
+
 func MergeStreamChunks(full *messages.Message, chunk messages.Message) {
 	chunk.ContentBlocks = dropToolCallFragments(chunk.ContentBlocks)
 	if full.Role == "" {

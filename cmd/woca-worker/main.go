@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/msgplane"
@@ -49,6 +50,7 @@ func main() {
 
 func newWorkerRoot() *cobra.Command {
 	var logLevel string
+	var autoCompact int
 	root := &cobra.Command{
 		Use:           "woca-worker",
 		Short:         "woca execution worker (claims runs from the shared queue)",
@@ -83,7 +85,9 @@ func newWorkerRoot() *cobra.Command {
 			// is a server artifact (design §5.1): the embedded ladyM engine
 			// is excluded — memory is remote (ladyM enterprise) or none,
 			// enforced with the same enterprise gate woca-scheduler uses.
-			opts := agentbuild.Options{LogLevel: logLevel, EnterpriseMemory: true, Sandbox: agentbuild.SandboxFromEnv()}
+			opts := agentbuild.NewOptions()
+			opts.LogLevel, opts.EnterpriseMemory, opts.Sandbox = logLevel, true, agentbuild.SandboxFromEnv()
+			opts.CompactLimit = autoCompact
 			db, err := openWorkerDB(cmd, &opts)
 			if err != nil {
 				return err
@@ -215,6 +219,7 @@ func newWorkerRoot() *cobra.Command {
 		},
 	}
 	root.Flags().StringVar(&logLevel, "log-level", "info", "debug | info | warn | error")
+	root.Flags().IntVar(&autoCompact, "auto-compact", agent.AutoCompactThreshold, "auto-compact the conversation above this token estimate (0 disables; default: 80% of the model's context window)")
 	root.Flags().String("db", "", "settings database: sqlite path, postgres:// DSN (env WOCA_DB)")
 	root.Flags().String("obs-addr", obs.DefaultAddr(9092), "healthz/metrics listener address, or \"off\" (env WOCA_OBS_ADDR)")
 	return root

@@ -422,6 +422,12 @@ func TestAppRebuildModel(t *testing.T) {
 	if got := ap2.Agent.CurrentModelName(); got != "settings-model" {
 		t.Fatalf("rebuilt model name = %q", got)
 	}
+	// The live snapshot follows: the surfaces reading it (GET /api/agent,
+	// the context window, thinking levels, cost) must name the model the
+	// agent now runs.
+	if got := ap2.CurrentCfg(); got.Model != "settings-model" {
+		t.Fatalf("CurrentCfg().Model = %q after the rebuild, want the settings model", got.Model)
+	}
 }
 
 func TestAppRebuildMemory(t *testing.T) {

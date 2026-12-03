@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  compactSummaryBody,
+  compactedNotice,
+  isCompactedNotice,
   isNoticeContent,
   isRunStoppedNotice,
   messagesToItems,
@@ -8,6 +11,7 @@ import {
   stopNoticeKey,
   stripGoalReport,
 } from './transcript'
+import { parseCompacted } from './transcript'
 import type { TranscriptMessage } from '../types'
 
 function msg(over: Partial<TranscriptMessage>): TranscriptMessage {
@@ -134,6 +138,22 @@ describe('messagesToItems', () => {
     ])
   })
 
+  it('renders a persisted compaction summary as a notice and drops other system messages', () => {
+    const summary = '<summary of earlier conversation>\nThe user asked about the build.'
+    const items = messagesToItems([
+      msg({ role: 'system', content: summary }),
+      msg({ role: 'system', content: 'assembled system prompt' }),
+      msg({ role: 'user', content: 'next question' }),
+    ])
+
+    // The summary is history: it stays visible. An assembled prompt is not.
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', content: summary }),
+      expect.objectContaining({ kind: 'user', content: 'next question' }),
+    ])
+    expect(compactSummaryBody(summary)).toBe('The user asked about the build.')
+  })
+
   it('recognizes the run-stopped prefix via isNoticeContent', () => {
     expect(isNoticeContent('<run-stopped run="run-9" reason="parked_ttl"/>')).toBe(true)
     expect(isNoticeContent('<run-stop')).toBe(false)
@@ -179,6 +199,21 @@ describe('messagesToItems', () => {
     const atts = (items[0] as { attachments?: unknown[] }).attachments
     expect(atts).toHaveLength(2)
     expect((atts as { dataUrl: string }[])[0].dataUrl).toBe('data:image/png;base64,AAAA')
+  })
+})
+
+describe('live compaction notice', () => {
+  it('carries the token estimates as a machine tag and reads them back', () => {
+    const content = compactedNotice({ before: 1200, after: 300 })
+    expect(content).toBe('<context-compacted before="1200" after="300"/>')
+    expect(isCompactedNotice(content)).toBe(true)
+    expect(parseCompacted(content)).toEqual({ before: 1200, after: 300 })
+  })
+
+  it('is not confused with other notices and tolerates a missing estimate', () => {
+    expect(isCompactedNotice('<run-stopped run="r1" reason="user_stop"/>')).toBe(false)
+    expect(isCompactedNotice('<context-compacted-other/>')).toBe(false)
+    expect(parseCompacted(compactedNotice({}))).toEqual({ before: 0, after: 0 })
   })
 })
 

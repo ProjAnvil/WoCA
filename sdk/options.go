@@ -3,6 +3,7 @@ package sdk
 import (
 	"io"
 
+	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
 	"github.com/projanvil/woca/internal/platform/executor"
 )
@@ -27,6 +28,13 @@ type Options struct {
 	DB             string // sqlite path, postgres:// DSN, or "none"
 	FallbackModel  string
 	CheckpointDir  string
+	// AutoCompactThreshold pins the token-estimate threshold for context
+	// compaction; 0 (the default) derives it from the model's context
+	// window, the CLI's default posture.
+	AutoCompactThreshold int
+	// AutoCompactDisabled turns auto-compaction off (reactive compaction
+	// after a prompt-too-long rejection still applies).
+	AutoCompactDisabled bool
 	// OnInterrupt overrides the headless default (deny everything). The
 	// returned value is the graph resume value — see package docs.
 	OnInterrupt func(Interrupt) (any, error)
@@ -71,6 +79,8 @@ func WithDenyCommands(v ...string) Option  { return func(o *Options) { o.DenyCom
 func WithDB(v string) Option               { return func(o *Options) { o.DB = v } }
 func WithFallbackModel(v string) Option    { return func(o *Options) { o.FallbackModel = v } }
 func WithCheckpointDir(v string) Option    { return func(o *Options) { o.CheckpointDir = v } }
+func WithAutoCompact(tokens int) Option    { return func(o *Options) { o.AutoCompactThreshold = tokens } }
+func WithoutAutoCompact() Option           { return func(o *Options) { o.AutoCompactDisabled = true } }
 func WithInterruptHandler(f func(Interrupt) (any, error)) Option {
 	return func(o *Options) { o.OnInterrupt = f }
 }
@@ -94,29 +104,23 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	if o.Sandbox != "" {
 		sandbox = &executor.SandboxConfig{Endpoint: o.Sandbox, APIKey: o.SandboxAPIKey}
 	}
-	return agentbuild.Options{
-		Prompt:         prompt,
-		Model:          o.Model,
-		Provider:       o.Provider,
-		APIKey:         o.APIKey,
-		BaseURL:        o.BaseURL,
-		MaxTokens:      o.MaxTokens,
-		ThinkingBudget: o.ThinkingBudget,
-		Temperature:    o.Temperature,
-		Mode:           o.PermissionMode,
-		Workdir:        o.Workdir,
-		ExtraPrompt:    o.ExtraPrompt,
-		LogLevel:       "error",
-		MCPServers:     o.MCPServers,
-		FallbackModel:  o.FallbackModel,
-		CheckpointDir:  o.CheckpointDir,
-		AllowCommands:  o.AllowCommands,
-		DenyCommands:   o.DenyCommands,
-		DB:             o.DB,
-		MaxTurns:       o.MaxTurns,
-		ToolGuards:     toolGuardsOf(o.Plugins),
-		ModelHooks:     modelHooksOf(o.Plugins),
-		ModelWrappers:  modelWrappersOf(o.Plugins),
-		Sandbox:        sandbox,
+	// The composition root's tri-state: a pinned number, 0 off, or the
+	// derived threshold (the zero value here, unlike the CLI flag's).
+	compactLimit := agent.AutoCompactThreshold
+	switch {
+	case o.AutoCompactDisabled:
+		compactLimit = 0
+	case o.AutoCompactThreshold > 0:
+		compactLimit = o.AutoCompactThreshold
 	}
+	opts := agentbuild.NewOptions()
+	opts.Prompt, opts.Model, opts.Provider, opts.APIKey = prompt, o.Model, o.Provider, o.APIKey
+	opts.BaseURL, opts.MaxTokens, opts.ThinkingBudget, opts.Temperature = o.BaseURL, o.MaxTokens, o.ThinkingBudget, o.Temperature
+	opts.Mode, opts.Workdir, opts.ExtraPrompt, opts.LogLevel = o.PermissionMode, o.Workdir, o.ExtraPrompt, "error"
+	opts.MCPServers, opts.FallbackModel, opts.CheckpointDir = o.MCPServers, o.FallbackModel, o.CheckpointDir
+	opts.AllowCommands, opts.DenyCommands, opts.DB, opts.MaxTurns = o.AllowCommands, o.DenyCommands, o.DB, o.MaxTurns
+	opts.CompactLimit = compactLimit
+	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
+	opts.Sandbox = sandbox
+	return opts
 }

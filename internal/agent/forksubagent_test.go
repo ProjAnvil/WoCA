@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
@@ -12,6 +14,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/schema"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
+	"github.com/projanvil/woca/internal/compact"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/tools"
 )
@@ -185,4 +188,123 @@ func TestTaskWithoutForkBlankSlate(t *testing.T) {
 	if len(got) != 2 { // subagent system prompt + the task prompt
 		t.Fatalf("subagent input = %d messages, want 2: %+v", len(got), got)
 	}
+}
+
+// A fork of a compacted conversation keeps the summary and takes the
+// parent's system prompt for its own. The summary is the only record of the
+// turns it stands for; it used to be stripped with the prompt.
+func TestForkKeepsTheCompactionSummary(t *testing.T) {
+	a, err := New(Config{
+		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
+		SubagentModel:  language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
+		Registry:       tools.NewRegistry(t.TempDir()),
+		SystemPrompt:   "PARENT SYSTEM MARKER",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := messages.System("<summary of earlier conversation>\nthe parser work: recursion chosen")
+	a.setTranscript([]messages.Message{messages.System("PARENT SYSTEM MARKER"), summary, messages.Human("ctx")})
+	state := a.sendArgs(t.Context(), a, messages.ToolCall{ID: "t0", Name: "Task", Args: map[string]any{"description": "d", "fork": true}})
+	msgs := MessagesFrom(state)
+	if len(msgs) != 4 || msgs[0].Content != "PARENT SYSTEM MARKER" || msgs[1].Content != summary.Content ||
+		msgs[2].Content != "ctx" || !strings.Contains(msgs[3].Content, "<task-fork>") {
+		t.Fatalf("fork state = %s, want the parent's prompt, the summary, the turns, the task", describeFork(msgs))
+	}
+}
+
+// The parent may have grown past its compaction limit within the run: the
+// turns a fork inherits get the parent's check.
+func TestForkCompactsTheInheritedTurns(t *testing.T) {
+	a, err := New(Config{
+		Model:            language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
+		SubagentModel:    language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
+		Registry:         tools.NewRegistry(t.TempDir()),
+		SystemPrompt:     "PARENT SYSTEM MARKER",
+		PermissionMode:   config.ModeBypass,
+		CompactThreshold: 100,
+		Summarizer:       language.NewFakeChatModel(language.WithResponses(messages.AI("SUMMARY-TEXT"))),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.setTranscript([]messages.Message{
+		messages.System("PARENT SYSTEM MARKER"),
+		messages.Human(strings.Repeat("word ", 200)), messages.AI(strings.Repeat("word ", 200)),
+		messages.Human("ctx"),
+	})
+	state := a.sendArgs(t.Context(), a, messages.ToolCall{ID: "t0", Name: "Task", Args: map[string]any{"description": "d", "fork": true}})
+	msgs := MessagesFrom(state)
+	if len(msgs) != 4 || msgs[0].Content != "PARENT SYSTEM MARKER" || !compact.IsSummary(msgs[1]) ||
+		!strings.Contains(msgs[1].Content, "SUMMARY-TEXT") || msgs[2].Content != "ctx" {
+		t.Fatalf("fork state = %s, want the parent's prompt, the summary, the last turn, the task", describeFork(msgs))
+	}
+}
+
+// The background path builds the child's history on its own: its fork
+// inherits the summary too.
+func TestBackgroundForkKeepsTheCompactionSummary(t *testing.T) {
+	subSpy := newSpy(language.NewFakeChatModel(language.WithResponses(messages.AI("forked report"))))
+	a, err := New(Config{
+		Model: &transcriptModel{script: []messages.Message{
+			{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{
+				{ID: "t1", Name: "Task", Args: map[string]any{
+					"description": "continue in parallel", "prompt": "finish the analysis",
+					"run_in_background": true, "fork": true,
+				}},
+			}},
+			messages.AI("parent done"),
+		}},
+		SubagentModel:  subSpy,
+		Registry:       tools.NewRegistry(t.TempDir()),
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior := []messages.Message{
+		messages.System("<summary of earlier conversation>\nthe parser work: recursion chosen"),
+		messages.Human("later question"), messages.AI("later answer"),
+	}
+	pumpStream(t, a.Stream(t.Context(), append(prior, messages.Human("please continue this in a fork")), "thread-bg-fork-summary"))
+	waitFor(t, 10*time.Second, func() bool {
+		for _, m := range subSpy.snapshot() {
+			if m.Role == messages.RoleSystem && strings.Contains(m.Content, "recursion chosen") {
+				return true
+			}
+		}
+		return false
+	}, "background fork seeing the compaction summary")
+}
+
+// A child compacts like its parent: the same limit — derived from the same
+// model — and the parent's summarizer.
+func TestSubagentInheritsCompaction(t *testing.T) {
+	m := namedFake("glm-4.6", "ok")
+	a := newCompactionAgent(t, m, nil, true, AutoCompactThreshold)
+	sub, err := a.newSubagent(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.CompactThreshold() != a.CompactThreshold() || sub.CompactThreshold() != 160_000 {
+		t.Fatalf("child threshold = %d, parent %d, want both derived from the model's window", sub.CompactThreshold(), a.CompactThreshold())
+	}
+	if sub.summarizerModel() != a.summarizerModel() {
+		t.Fatal("the child must summarize with the parent's summarizer")
+	}
+}
+
+// describeFork renders a fork's initial state for failure messages.
+func describeFork(msgs []messages.Message) string {
+	var b strings.Builder
+	for i, m := range msgs {
+		if i > 0 {
+			b.WriteString(" | ")
+		}
+		text := string([]rune(m.Content)[:min(60, len([]rune(m.Content)))])
+		fmt.Fprintf(&b, "%s:%q", m.Role, text)
+	}
+	return b.String()
 }

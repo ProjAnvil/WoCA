@@ -85,6 +85,15 @@ type Options struct {
 	ModelWrappers []agent.ModelWrapper
 }
 
+// NewOptions returns the default posture of the composition root — the one
+// RegisterFlags binds the command line to. Entry points that build Options
+// programmatically (the worker, the SDK, the test labs) start from it: a
+// zero-value literal is not the default posture, since the flags' unset
+// values are not the zero values (the auto-compact threshold above all).
+func NewOptions() Options {
+	return Options{CompactLimit: agent.AutoCompactThreshold}
+}
+
 // SandboxFromEnv resolves the sandbox executor configuration from the
 // environment (WOCA_SANDBOX_ENDPOINT, WOCA_SANDBOX_API_KEY,
 // WOCA_SANDBOX_TIMEOUT_MS). It returns nil — the local-executor posture —
@@ -128,7 +137,7 @@ func RegisterFlags(fl *pflag.FlagSet, o *Options) {
 	fl.StringVar(&o.ExtraPrompt, "system-prompt", "", "extra instructions appended to the system prompt")
 	fl.StringVar(&o.Resume, "resume", "", "resume from a session transcript file (or \"last\")")
 	fl.StringVar(&o.LogLevel, "log-level", "warn", "log level: trace | debug | info | warn | error | disabled")
-	fl.IntVar(&o.CompactLimit, "auto-compact", 0, "auto-compact the conversation above this token estimate (0 disables)")
+	fl.IntVar(&o.CompactLimit, "auto-compact", agent.AutoCompactThreshold, "auto-compact the conversation above this token estimate (0 disables; default: 80% of the model's context window)")
 	fl.StringArrayVar(&o.MCPServers, "mcp", nil, "MCP server as name=command or name=http(s)://endpoint (repeatable)")
 	fl.StringVar(&o.FallbackModel, "fallback-model", "", "fallback model name used after transient retries fail")
 	fl.StringVar(&o.SearchAPI, "search-api", "", "JSON web-search API endpoint for WebSearch (with {q} placeholder)")

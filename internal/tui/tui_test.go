@@ -8,6 +8,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
+	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/config"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
@@ -43,6 +44,18 @@ func TestRendererEmitsDeltasAndTools(t *testing.T) {
 	tc := (<-ch).(toolCallMsg)
 	if tc.name != "Bash" || tc.args["command"] != "ls" {
 		t.Fatalf("tool call = %+v", tc)
+	}
+}
+
+// A compaction note renders as one status line, not as an answer.
+func TestRendererShowsCompactionNote(t *testing.T) {
+	m := New(nil, nil, config.Config{})
+	ch := make(chan tea.Msg, 8)
+	r := m.renderer(ch)
+	r(lggraph.StreamChunk{Mode: lggraph.StreamCustom, Payload: agent.CompactionNote{Before: 1200, After: 300}})
+	msg, ok := (<-ch).(streamMsg)
+	if !ok || !strings.Contains(string(msg), "context compacted") {
+		t.Fatalf("compaction note rendered as %+v", msg)
 	}
 }
 

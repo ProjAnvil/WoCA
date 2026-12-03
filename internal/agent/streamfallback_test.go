@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -41,18 +42,28 @@ func (m *scheduledModel) streamCalls() int {
 }
 
 func (m *scheduledModel) Invoke(ctx context.Context, input []messages.Message, opts ...runnables.Option) (messages.Message, error) {
-	text := m.invokeText
-	if text == "" {
-		text = "summary of the conversation"
+	return messages.AI(m.summaryText()), nil
+}
+
+func (m *scheduledModel) summaryText() string {
+	if m.invokeText == "" {
+		return "summary of the conversation"
 	}
-	return messages.AI(text), nil
+	return m.invokeText
 }
 
 func (m *scheduledModel) Batch(ctx context.Context, inputs [][]messages.Message, opts ...runnables.Option) ([]messages.Message, error) {
 	return nil, errors.New("batch not used")
 }
 
-func (m *scheduledModel) Stream(ctx context.Context, _ []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
+func (m *scheduledModel) Stream(ctx context.Context, input []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	// A summarization streams too (agent.SummarizeWithModel): it is answered
+	// off the scripts, as Invoke answers it, so the scripts stay the
+	// conversation's turns.
+	if len(input) == 1 && strings.HasPrefix(input[0].Content, "Summarize this conversation") {
+		_, _ = m.Invoke(ctx, input)
+		return &scheduledStream{script: textScript(m.summaryText())}, nil
+	}
 	m.mu.Lock()
 	i := m.calls
 	m.calls++

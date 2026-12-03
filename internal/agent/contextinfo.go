@@ -119,7 +119,7 @@ func (a *Agent) ContextBreakdown(ctx context.Context, history []messages.Message
 	info := ContextInfo{
 		Model:            a.CurrentModelName(),
 		Categories:       cats,
-		CompactThreshold: a.compactLimit,
+		CompactThreshold: a.compactThreshold(),
 	}
 	for _, c := range cats {
 		info.EstimatedTotal += c.Tokens

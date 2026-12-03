@@ -305,4 +305,24 @@ describe('notice card content routing', () => {
     await openNotice(w)
     expect(w.get('.tool-output').text()).toContain(raw)
   })
+
+  it('titles the live compaction notice as compacted context and shows the localized copy', async () => {
+    const w = mountItem(notice('<context-compacted before="1200" after="300"/>'))
+    expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.compactNotice'))
+    await openNotice(w)
+    const body = w.get('.tool-output').text()
+    expect(body).toBe(
+      i18n.global.t('chat.compactedLive', { before: '1k', after: '300' }),
+    )
+    expect(body).not.toContain('context-compacted')
+  })
+
+  it('titles a compaction summary as compacted context and shows the summary body', async () => {
+    const w = mountItem(notice('<summary of earlier conversation>\nThe user asked about the build.'))
+    expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.compactNotice'))
+    await openNotice(w)
+    const body = w.get('.tool-output').text()
+    expect(body).toContain('The user asked about the build.')
+    expect(body).not.toContain('summary of earlier conversation')
+  })
 })

@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/projanvil/langchain-golang/core/messages"
+
+	"github.com/projanvil/woca/internal/compact"
 )
 
 // runCompletion captures everything a run's completion path persists with.
@@ -45,7 +47,8 @@ type runCompletion struct {
 //     cancelled history (prompt + partial + synthesized results + stop
 //     notice) on cancel; both through the same save posture (WithoutCancel —
 //     the run ctx is already dead but its values must survive — and
-//     stripSystem). Errored runs persist nothing.
+//     compact.StripSystemPrompts, which drops the assembled prompt but
+//     keeps compaction summaries). Errored runs persist nothing.
 //  2. drain the session's queued-cancel finalizers (cancel-semantics gap
 //     1): each deferred save re-loads the history just persisted here and
 //     appends its own prompt + stop notice, so it lands inside this
@@ -66,7 +69,7 @@ func (s *Server) completeRun(c runCompletion) {
 	if c.final != nil {
 		// Completion persistence must survive run cancellation: keep the
 		// ctx values, drop the cancellation.
-		_ = s.sessions.save(ctx, c.sid, stripSystem(c.final), c.workspace)
+		_ = s.sessions.save(ctx, c.sid, compact.StripSystemPrompts(c.final), c.workspace)
 		s.logObsRunEnd(c.sid, c.run.id, c.workspace, c.final)
 	} else if reason, cancelled := c.run.cancelledReason(); cancelled {
 		// Cancelled round: persist the derived history (prompt + partial +
@@ -80,7 +83,7 @@ func (s *Server) completeRun(c runCompletion) {
 		}
 		synth := synthesizeAborted(c.partial, reason, c.run.runElapsed())
 		derived := derivedCancelledHistory(history, c.human, c.partial, synth, c.run.id, reason)
-		_ = s.sessions.save(ctx, c.sid, stripSystem(derived), c.workspace)
+		_ = s.sessions.save(ctx, c.sid, compact.StripSystemPrompts(derived), c.workspace)
 	}
 	// Deferred queued-cancel saves join this holder's serialized window:
 	// drain AFTER the holder's own save, BEFORE the release. (A

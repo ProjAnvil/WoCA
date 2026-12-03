@@ -278,6 +278,34 @@ func TestExportMarkdown(t *testing.T) {
 	}
 }
 
+// A compaction summary is conversation history: the markdown export renders
+// it, where the assembled system prompt is skipped.
+func TestExportMarkdownIncludesCompactionSummary(t *testing.T) {
+	c, _, _ := newTestConsole(t, nil)
+	s := &Session{History: []messages.Message{
+		messages.System("<summary of earlier conversation>\nthe user asked about the build"),
+		messages.Human("next question"),
+		messages.System("assembled system prompt"),
+	}}
+	path := filepath.Join(t.TempDir(), "out.md")
+	if _, err := c.Execute(t.Context(), "export", []string{path}, s); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"## Summary of earlier conversation", "the user asked about the build", "## User"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("markdown export missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "assembled system prompt") {
+		t.Fatalf("the system prompt must not be exported:\n%s", text)
+	}
+}
+
 func TestExportJSONResumable(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{messages.Human("q"), messages.AI("a")}}

@@ -18,6 +18,7 @@ import (
 	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
 
 	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/internal/tokens"
 )
 
 // InterruptHandler resolves one graph pause into a resume answer. It
@@ -145,6 +146,13 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 				ptlAttempted = true
 				compacted := r.agent.ReactiveCompactHistory(ctx, hist)
 				if agent.CompactionShrank(hist, compacted) {
+					// The provider rejected the prompt and the conversation
+					// was summarized for the retry: say so ahead of it.
+					if r.render != nil {
+						r.render(lggraph.StreamChunk{Mode: lggraph.StreamCustom, Payload: agent.CompactionNote{
+							Before: tokens.Estimate(hist), After: tokens.Estimate(compacted),
+						}})
+					}
 					hist = compacted
 					stream = r.agent.Stream(ctx, hist, thread)
 					continue

@@ -88,6 +88,8 @@ export default {
   goalLoopLive: 'Goal loop running…',
   goalLoopDone: 'Goal loop progress',
   notice: 'System notice',
+  compactNotice: 'Context compacted',
+  compactedLive: 'The conversation before this run was replaced by a summary (~{before} → ~{after} tokens).',
   toolStatusOk: 'Succeeded',
   toolStatusErr: 'Failed',
   generationStopped: 'Generation stopped',

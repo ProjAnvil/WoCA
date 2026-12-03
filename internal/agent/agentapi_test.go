@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -555,8 +556,9 @@ func TestFilterAndAllowTools(t *testing.T) {
 func TestForceCompactWithoutSummarizer(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	history := []messages.Message{messages.Human("x")}
-	if got := a.ForceCompact(t.Context(), history); len(got) != 1 {
-		t.Fatalf("ForceCompact without summarizer = %d msgs", len(got))
+	got, err := a.ForceCompact(t.Context(), history)
+	if !errors.Is(err, ErrCompactUnavailable) || len(got) != 1 {
+		t.Fatalf("ForceCompact without summarizer = %d msgs, err %v", len(got), err)
 	}
 }
 

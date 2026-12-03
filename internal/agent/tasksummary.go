@@ -58,7 +58,8 @@ type taskSummaryState struct {
 // maybeBeginTaskSummary counts model rounds and periodically regenerates the
 // summary in the background (top-level agents only).
 func (a *Agent) maybeBeginTaskSummary(ctx context.Context, msgs []messages.Message) {
-	if a.summarizer == nil || a.subagent {
+	summarizer := a.summarizerModel()
+	if summarizer == nil || a.subagent {
 		return
 	}
 	a.taskState.mu.Lock()
@@ -78,7 +79,7 @@ func (a *Agent) maybeBeginTaskSummary(ctx context.Context, msgs []messages.Messa
 			a.taskState.pending = false
 			a.taskState.mu.Unlock()
 		}()
-		resp, err := a.summarizer.Invoke(context.WithoutCancel(ctx), []messages.Message{
+		resp, err := streamMessage(context.WithoutCancel(ctx), summarizer, []messages.Message{
 			messages.System(taskSummaryPrompt),
 			messages.Human(tail),
 		})

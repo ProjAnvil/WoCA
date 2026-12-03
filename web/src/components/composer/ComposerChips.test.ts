@@ -195,6 +195,33 @@ describe('context chip', () => {
     expect(api.getSessionContext).toHaveBeenCalledTimes(1)
   })
 
+  it('places the auto-compact mark where the conversation, not the whole request, hits the threshold', async () => {
+    const w = mountChips()
+    const store = useSessionStore()
+    store.seed(
+      [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+      { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+    )
+    await w.vm.$nextTick() // ctxAvailable must propagate before the click
+    await w.findAll('.ctl-chip').at(-2)!.trigger('click')
+    // 40k of conversation under 10k of prompt and tool schemas: the bar
+    // fills by the whole request, so the mark belongs at 80k + 10k.
+    store.contextInfo = {
+      model: 'm',
+      estimated_total: 50_000,
+      context_window: 100_000,
+      compact_threshold: 80_000,
+      categories: [
+        { key: 'system', label: 'System', tokens: 4_000, count: 1 },
+        { key: 'tools', label: 'Tools', tokens: 6_000, count: 2 },
+        { key: 'history_human', label: 'Conversation', tokens: 30_000, count: 3 },
+        { key: 'history_ai', label: 'Conversation', tokens: 10_000, count: 3 },
+      ],
+    } as never
+    await w.vm.$nextTick()
+    expect(w.get('.ctx-bar-mark').attributes('style')).toContain('left: 90%')
+  })
+
   it('renders the error channel instead of numbers when the probe fails', async () => {
     const w = mountChips()
     const store = useSessionStore()

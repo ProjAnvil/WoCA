@@ -258,6 +258,10 @@ func (r *Run) render(chunk lggraph.StreamChunk) {
 			// the custom channel; render them like normal-run messages.
 			r.recordProvisional(v.Message)
 			r.renderMessage(v.Message)
+		case agent.CompactionNote:
+			// The conversation was summarized ahead of a model request: a
+			// notice for the chat, never a delta.
+			r.emit(Event{Type: EventCompaction, Data: compactionPayload{Before: v.Before, After: v.After}})
 		}
 	case lggraph.StreamUpdates:
 		updates, _ := chunk.Payload.(map[string]any)

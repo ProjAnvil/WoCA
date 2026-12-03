@@ -17,6 +17,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/internal/compact"
 	"github.com/projanvil/woca/internal/platform/blobstore"
 	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/tools"
@@ -199,7 +200,7 @@ func (s *sessionStore) save(ctx context.Context, id string, msgs []messages.Mess
 			Workspace:     workspace,
 			WorkspaceName: workspaceDisplayName(workspace),
 			UpdatedAt:     time.Now().Format(time.RFC3339),
-			Title:         sessionTitle(msgs),
+			Title:         titleAfterSave(msgs),
 			MessageCount:  len(msgs),
 		})
 	}
@@ -589,6 +590,16 @@ func sessionTitle(msgs []messages.Message) string {
 		}
 	}
 	return "New session"
+}
+
+// titleAfterSave is the title a save records: the session's title, or empty
+// — which keeps the title the session already has (recordMeta) — once a
+// compaction summarized the first prompt away.
+func titleAfterSave(msgs []messages.Message) string {
+	if slices.ContainsFunc(msgs, compact.IsSummary) {
+		return ""
+	}
+	return sessionTitle(msgs)
 }
 
 func truncateRunes(s string, n int) string {

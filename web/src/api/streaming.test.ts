@@ -20,6 +20,7 @@ function handlers(): StreamHandlers {
     onDelta: vi.fn(),
     onReasoning: vi.fn(),
     onGoalNote: vi.fn(),
+    onCompaction: vi.fn(),
     onToolCall: vi.fn(),
     onToolResult: vi.fn(),
     onInterrupt: vi.fn(),
@@ -72,6 +73,12 @@ describe('run-events dispatch', () => {
     expect(h.onDelta).toHaveBeenCalledWith('answer')
     expect(h.onReasoning).toHaveBeenCalledWith('thinking')
     expect(h.onGoalNote).toHaveBeenCalledWith('cycle 1')
+  })
+
+  it('routes compaction with the token estimates around the summarization', () => {
+    const { h, options } = startRun()
+    msg(options, 'compaction', { before: 1200, after: 300 }, '3')
+    expect(h.onCompaction).toHaveBeenCalledWith({ before: 1200, after: 300 })
   })
 
   it('routes tool traffic, interrupts and lifecycle updates', () => {

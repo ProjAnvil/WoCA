@@ -155,8 +155,12 @@ func TestPostCompactHookRunsOnSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := a.ForceCompact(t.Context(), bigHistory())
-	if len(out) >= len(bigHistory()) {
+	conversation := bigConversation()
+	out, err := a.ForceCompact(t.Context(), conversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) >= len(conversation) {
 		t.Fatalf("compaction did not shrink: %d", len(out))
 	}
 	if !ran {

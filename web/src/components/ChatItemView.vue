@@ -5,7 +5,16 @@ import { Bell, Brain, Bug, Check, ChevronDown, Copy, Loader2, Target, X } from '
 import type { ChatItem } from '../types'
 import { renderMarkdown, markdownToPlain } from '../lib/markdown'
 import { decorateCodeBlocks, highlightCodeBlocks } from '../lib/codeBlocks'
-import { isRunStoppedNotice, parseRunStopped, stopNoticeKey } from '../lib/transcript'
+import {
+  compactSummaryBody,
+  COMPACT_SUMMARY_MARKER,
+  isCompactedNotice,
+  isRunStoppedNotice,
+  parseCompacted,
+  parseRunStopped,
+  stopNoticeKey,
+} from '../lib/transcript'
+import { fmtTokens } from '../lib/format'
 import { useSmoothStream } from '../composables/useSmoothStream'
 import { useSessionStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
@@ -127,6 +136,15 @@ const noticeContent = computed(() => {
   const it = props.item
   return it.kind === 'notice' ? it.content : ''
 })
+// A compaction reads under its own title. Two carriers share it: the live
+// notice the run stream reports (a machine tag; the card renders the
+// localized copy) and the persisted summary (the System message
+// messagesToItems maps to a notice; the summary body is its text).
+const compactedLive = computed(() => isCompactedNotice(noticeContent.value))
+const compactNotice = computed(() => noticeContent.value.startsWith(COMPACT_SUMMARY_MARKER))
+const noticeTitle = computed(() =>
+  compactNotice.value || compactedLive.value ? t('chat.compactNotice') : t('chat.notice'),
+)
 // Persisted stop tags (<run-stopped …/>) route to localized copy instead of
 // the raw machine tag, keyed by the typed stop cause: an approval-wait
 // timeout (parked_ttl) reads as a timeout, a lifecycle abort (server_stop)
@@ -136,6 +154,13 @@ const noticeContent = computed(() => {
 // rendering its raw content.
 const noticeBody = computed(() => {
   const content = noticeContent.value
+  if (compactNotice.value) {
+    return compactSummaryBody(content)
+  }
+  if (compactedLive.value) {
+    const { before, after } = parseCompacted(content)
+    return t('chat.compactedLive', { before: fmtTokens(before), after: fmtTokens(after) })
+  }
   if (isRunStoppedNotice(content)) {
     return t(stopNoticeKey(parseRunStopped(content).reason))
   }
@@ -343,9 +368,9 @@ function copyDebugInfo() {
   </WCollapseCard>
 
   <!-- harness notification (background completion / scheduled task / queued
-       input / persisted run stop): compact dim system notice — collapsed
-       monospace card, no avatar, never a user bubble -->
-  <WCollapseCard class="stream-card" v-else-if="item.kind === 'notice'" :title="t('chat.notice')" :open="noticeOpen" @update:open="noticeOpen = $event">
+       input / persisted run stop / compaction): compact dim system notice —
+       collapsed monospace card, no avatar, never a user bubble -->
+  <WCollapseCard class="stream-card" v-else-if="item.kind === 'notice'" :title="noticeTitle" :open="noticeOpen" @update:open="noticeOpen = $event">
     <template #icon><Bell :size="13" /></template>
     <template v-if="noticeOpen">
       <pre class="tool-output">{{ noticeBody }}</pre>

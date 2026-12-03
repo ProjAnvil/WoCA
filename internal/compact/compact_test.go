@@ -155,6 +155,247 @@ func TestCompactSummarizesOldMessages(t *testing.T) {
 	}
 }
 
+func TestCompactCutKeepsToolResultsWithTheirCall(t *testing.T) {
+	// The budget cut lands on a tool result whose assistant tool-call
+	// message is too large to keep: the pair must be summarized together.
+	bigCall := messages.Message{
+		Role:      messages.RoleAI,
+		ToolCalls: []messages.ToolCall{{ID: "t1", Name: "Read", Args: map[string]any{"file_path": strings.Repeat("word ", 200)}}},
+	}
+	msgs := []messages.Message{
+		messages.Human("an old question"),
+		bigCall,
+		messages.Tool("t1", "ok"),
+		messages.AI("done"),
+	}
+	var head []messages.Message
+	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+		head = got
+		return "summarized head", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(head) != 3 || head[2].Role != messages.RoleTool {
+		t.Fatalf("the tool result must be summarized with its call, head = %+v", head)
+	}
+	if len(out) != 2 || out[1].Content != "done" {
+		t.Fatalf("tail must open at the next non-tool message: %+v", out)
+	}
+}
+
+func TestCompactCutMovesToTheNextUserMessage(t *testing.T) {
+	// The budget cut lands on an assistant reply: the context must not open
+	// with a reply whose question only the summary holds. The cut moves on
+	// to the next user message, which summarizes the reply with its turn.
+	msgs := []messages.Message{
+		messages.Human("first question " + strings.Repeat("word ", 150)),
+		messages.AI("first reply"),
+		messages.Human("second question"),
+	}
+	var head []messages.Message
+	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+		head = got
+		return "summarized head", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(head) != 2 || head[1].Role != messages.RoleAI {
+		t.Fatalf("the reply must be summarized with its turn, head = %+v", head)
+	}
+	if len(out) != 2 || out[1].Role != messages.RoleHuman || out[1].Content != "second question" {
+		t.Fatalf("the tail must open with the next user message: %+v", out)
+	}
+}
+
+func TestCompactCutKeepsTheCallWhenHistoryEndsInToolResults(t *testing.T) {
+	call := messages.Message{
+		Role: messages.RoleAI,
+		ToolCalls: []messages.ToolCall{
+			{ID: "t1", Name: "Read", Args: map[string]any{"file_path": strings.Repeat("word ", 200)}},
+			{ID: "t2", Name: "Read", Args: map[string]any{"file_path": "b"}},
+		},
+	}
+	msgs := []messages.Message{
+		messages.Human("an old question"),
+		call,
+		messages.Tool("t1", "ok"),
+		messages.Tool("t2", "ok"),
+	}
+	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+		return "summarized head", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 4 || out[1].Role != messages.RoleAI || out[2].Role != messages.RoleTool || out[3].Role != messages.RoleTool {
+		t.Fatalf("the tail must open with the call that issued the trailing results: %+v", out)
+	}
+}
+
+func TestAlignCut(t *testing.T) {
+	tools := []messages.Message{messages.Tool("t1", "a"), messages.Tool("t2", "b")}
+	if got := alignCut(tools, 0); got > 0 {
+		t.Fatalf("a history of only tool results has no boundary, got %d", got)
+	}
+	// A cut that is not on a tool result is left alone.
+	msgs := []messages.Message{messages.Human("q"), messages.AI("a")}
+	if got := alignCut(msgs, 1); got != 1 {
+		t.Fatalf("alignCut = %d", got)
+	}
+}
+
+func TestCompactKeepingLastTurn(t *testing.T) {
+	history := []messages.Message{
+		messages.Human("first question"), messages.AI("first answer"),
+		messages.Human("second question"), messages.AI("second answer"),
+		messages.Human("third question"), messages.AI("third answer"),
+	}
+	var summarized []messages.Message
+	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+		summarized = head
+		return "earlier turns", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// However small the conversation is, the turns ahead of the latest go.
+	if len(summarized) != 4 || summarized[3].Content != "second answer" {
+		t.Fatalf("summarized = %+v", summarized)
+	}
+	if len(out) != 3 || !IsSummary(out[0]) || out[1].Content != "third question" || out[2].Content != "third answer" {
+		t.Fatalf("the latest turn must stay verbatim: %+v", out)
+	}
+}
+
+func TestCompactKeepingLastTurnSingleTurnIsNoop(t *testing.T) {
+	history := []messages.Message{messages.Human("only question"), messages.AI("only answer"), messages.Human("pending question")}
+	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+		t.Fatalf("nothing is ahead of the only turn, summarized %+v", head)
+		return "", nil
+	})
+	if err != nil || len(out) != 3 || out[0].Content != "only question" {
+		t.Fatalf("a single-turn conversation must stay: %+v %v", out, err)
+	}
+}
+
+// What follows the latest reply — a stop notice, a prompt waiting for its
+// run — is part of its turn and stays with it.
+func TestCompactKeepingLastTurnKeepsWhatFollowsTheReply(t *testing.T) {
+	notice := messages.Human(`<run-stopped run="run-1" reason="user_stop"/>`)
+	history := []messages.Message{
+		messages.Human("first question"), messages.AI("first answer"),
+		messages.Human("second question"), messages.AI("second answer"), notice,
+	}
+	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+		return "earlier turns", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 4 || out[3].Content != notice.Content {
+		t.Fatalf("the notice must stay with its turn: %+v", out)
+	}
+}
+
+// The kept turn keeps its tool results verbatim; only the summarized part
+// loses its oversized ones.
+func TestCompactKeepingLastTurnTrimsOnlyTheSummarizedPart(t *testing.T) {
+	big := strings.Repeat("x", 5000)
+	call := messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{ID: "t1", Name: "Read", Args: map[string]any{"file_path": "a"}}}}
+	history := []messages.Message{
+		messages.Human("first question"), call, messages.Tool("t1", big), messages.AI("first answer"),
+		messages.Human("second question"), call, messages.Tool("t1", big), messages.AI("second answer"),
+	}
+	var summarized []messages.Message
+	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+		summarized = head
+		return "earlier turns", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summarized[2].Content != "[truncated tool result]" {
+		t.Fatalf("the summarizer need not read an oversized old tool result: %q", summarized[2].Content)
+	}
+	if len(out) != 5 || out[3].Content != big {
+		t.Fatalf("the kept turn's tool result must stay verbatim: %+v", out)
+	}
+}
+
+// A latest turn over the cap shrinks to the budget, on a tool-call boundary.
+func TestCompactKeepingLastTurnOverCapShrinksToBudget(t *testing.T) {
+	bigCall := messages.Message{
+		Role:      messages.RoleAI,
+		ToolCalls: []messages.ToolCall{{ID: "t1", Name: "Read", Args: map[string]any{"file_path": strings.Repeat("word ", 200)}}},
+	}
+	history := []messages.Message{
+		messages.Human("first question"),
+		messages.Human("second question"), bigCall, messages.Tool("t1", "ok"), messages.AI("done"),
+	}
+	out, err := CompactKeepingLastTurn(context.Background(), history, 120, func(ctx context.Context, head []messages.Message) (string, error) {
+		return "earlier turns", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[1].Content != "done" {
+		t.Fatalf("the turn over the cap must shrink to the budget: %+v", out)
+	}
+}
+
+func TestCompactRejectsAnEmptySummary(t *testing.T) {
+	msgs := []messages.Message{
+		messages.Human("a fairly long first question about the codebase and its build system"),
+		messages.AI("an equally long first answer explaining the build system in some detail"),
+		messages.Human("second question"),
+		messages.AI("second answer"),
+	}
+	for _, rule := range []struct {
+		name string
+		run  func(context.Context, []messages.Message, SummaryWriter) ([]messages.Message, error)
+	}{
+		{"auto", func(ctx context.Context, m []messages.Message, w SummaryWriter) ([]messages.Message, error) {
+			return Compact(ctx, m, 10, w)
+		}},
+		{"manual", func(ctx context.Context, m []messages.Message, w SummaryWriter) ([]messages.Message, error) {
+			return CompactKeepingLastTurn(ctx, m, 0, w)
+		}},
+	} {
+		out, err := rule.run(context.Background(), msgs, func(ctx context.Context, head []messages.Message) (string, error) {
+			return "  ", nil
+		})
+		// An empty summary would replace the summarized messages with nothing.
+		if err == nil || len(out) != len(msgs) {
+			t.Fatalf("%s: an empty summary must fail and keep the history, got %d messages, err %v", rule.name, len(out), err)
+		}
+	}
+}
+
+func TestStripSystemPromptsKeepsSummaries(t *testing.T) {
+	summary := messages.System(summaryPrefix("the user asked about the build"))
+	msgs := []messages.Message{
+		messages.System("assembled system prompt"),
+		messages.Human("question"),
+		summary,
+		messages.AI("answer"),
+	}
+	out := StripSystemPrompts(msgs)
+	if len(out) != 3 || out[0].Role != messages.RoleHuman || out[1].Content != summary.Content || out[2].Role != messages.RoleAI {
+		t.Fatalf("only the prompt must go: %+v", out)
+	}
+	if !IsSummary(summary) {
+		t.Fatal("a summary must be recognized")
+	}
+	if IsSummary(msgs[0]) || IsSummary(messages.Human(summaryMarker)) {
+		t.Fatal("a prompt or a non-system message is not a summary")
+	}
+	if got := SummaryBody(summary.Content); got != "the user asked about the build" {
+		t.Fatalf("SummaryBody = %q", got)
+	}
+}
+
 func TestEstimateMessageShapes(t *testing.T) {
 	// Tool calls contribute their names and serialized args; empty messages
 	// still count as one token.

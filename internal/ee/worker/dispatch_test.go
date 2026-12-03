@@ -50,21 +50,28 @@ func (m *memStates) Clear(_ context.Context, sessionID, runID string) {
 
 func newDispatchFixture(t *testing.T, sessions *memSessions, states *memStates) (*Worker, *runstate.Ledger) {
 	t.Helper()
-	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "w.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	ledger, err := runstate.New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
 	a, err := agent.New(agent.Config{
 		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("dispatch reply"))),
 		Registry:       tools.NewRegistry(t.TempDir()),
 		SystemPrompt:   "test",
 		PermissionMode: config.ModeBypass,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newDispatchFixtureWithAgent(t, sessions, states, a)
+}
+
+// newDispatchFixtureWithAgent is newDispatchFixture around a caller-built
+// agent.
+func newDispatchFixtureWithAgent(t *testing.T, sessions *memSessions, states *memStates, a *agent.Agent) (*Worker, *runstate.Ledger) {
+	t.Helper()
+	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "w.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ledger, err := runstate.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}

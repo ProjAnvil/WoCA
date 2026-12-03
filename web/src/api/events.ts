@@ -7,6 +7,7 @@ import type { ActivityKind, Goal } from '../types'
 export const SSE_EVENT_TYPES = [
   'delta',
   'reasoning',
+  'compaction',
   'goal_note',
   'tool_call',
   'tool_result',
@@ -31,6 +32,13 @@ export type SSEEventType = (typeof SSE_EVENT_TYPES)[number]
 /** delta / reasoning / goal_note — streamed text chunk. */
 export interface TextPayload {
   text?: string
+}
+
+/** compaction — the conversation was summarized ahead of a model request;
+ * the token estimates around it. */
+export interface CompactionPayload {
+  before?: number
+  after?: number
 }
 
 export interface ToolCallPayload {
@@ -133,6 +141,7 @@ export interface ActivityChangedPayload {
 export interface SSEEventPayloadMap {
   delta: TextPayload
   reasoning: TextPayload
+  compaction: CompactionPayload
   goal_note: TextPayload
   tool_call: ToolCallPayload
   tool_result: ToolResultPayload

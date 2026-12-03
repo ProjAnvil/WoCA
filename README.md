@@ -85,8 +85,10 @@ every conversation is persisted as a resumable transcript.
   round is held under an aggregate size budget with deterministic
   placeholder replacement.
 - **Auto-compaction** with a CJK-aware token estimator: old tool results are
-  snipped and large ones micro-compacted before the head is summarized; a
-  circuit breaker disables it after repeated failures (`/compact` resets).
+  snipped and large ones micro-compacted before the head is summarized; the
+  threshold follows the live model's context window, so a switch to a
+  smaller-window model compacts before the first request to it. A circuit
+  breaker disables it after repeated failures (`/compact` resets).
 - **Mid-turn steering** (Codex parity): submit a message while a run is in
   flight in the TUI or web UI and it is queued into the live run immediately
   instead of waiting for the turn to finish; interrupting a run with a
@@ -611,7 +613,7 @@ Important flags:
 | `--mcp` | MCP server as `name=command` or `name=https://…` (repeatable) |
 | `--fallback-model` | fallback on exhausted retries |
 | `--max-turns` | cap model rounds per turn |
-| `--auto-compact` | token-estimate compaction threshold (`0` disables) |
+| `--auto-compact` | token-estimate compaction threshold (`0` disables; default: 80% of the model's context window) |
 | `--resume` | resume a transcript (or `last`) |
 | `--db` | settings database: sqlite path, `postgres://` DSN, or `none` |
 | `--checkpoint-dir` | persist graph checkpoints for cross-process resume |

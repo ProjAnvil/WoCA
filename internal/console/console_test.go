@@ -273,7 +273,9 @@ func newAgentConsole(t *testing.T, mutate func(*agent.Config)) (*Console, *confi
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Model: "test-model", PermissionMode: config.ModeDefault, WorkDir: t.TempDir()}
-	return New(Deps{Agent: a, Cfg: cfg, Version: "test"}), cfg
+	// /branch and /rename save under SessionDir; unset, that is the real
+	// ~/.woca/sessions.
+	return New(Deps{Agent: a, Cfg: cfg, Version: "test", SessionDir: filepath.Join(t.TempDir(), "sessions")}), cfg
 }
 
 // stubTool is a registry tool with a caller-chosen name (used to fake
@@ -302,15 +304,17 @@ func TestCompactCommand(t *testing.T) {
 		t.Fatalf("history must be untouched, got %d messages", len(s.History))
 	}
 
-	// With a summarizer and a tiny threshold the head is summarized away.
+	// With a summarizer the turns ahead of the latest are summarized away,
+	// however small the conversation is.
 	c, _ = newAgentConsole(t, func(acfg *agent.Config) {
 		acfg.Summarizer = language.NewFakeChatModel(language.WithResponses(messages.AI("the user said hello")))
-		acfg.CompactThreshold = 5
+		acfg.CompactThreshold = 1000
 	})
 	s = &Session{History: []messages.Message{
 		messages.Human("a fairly long first question about the codebase and its build system"),
 		messages.AI("an equally long first answer explaining the build system in some detail"),
 		messages.Human("second question"),
+		messages.AI("second answer"),
 	}}
 	res, err = c.Execute(t.Context(), "compact", nil, s)
 	if err != nil {
@@ -319,7 +323,7 @@ func TestCompactCommand(t *testing.T) {
 	if !strings.Contains(res.Output, "compacted: ~") {
 		t.Fatalf("compact output = %q", res.Output)
 	}
-	if len(s.History) >= 3 {
+	if len(s.History) != 3 || s.History[1].Content != "second question" || s.History[2].Content != "second answer" {
 		t.Fatalf("history after compact = %d messages:\n%+v", len(s.History), s.History)
 	}
 }
