@@ -93,7 +93,10 @@ func PollDeviceToken(ctx context.Context, cfg Config, dev *DeviceAuthResponse, o
 
 	deadline := time.Now().Add(time.Duration(dev.ExpiresIn) * time.Second)
 	for {
-		if time.Now().After(deadline) {
+		// At the deadline the code is expired: a zero lifetime must not
+		// reach the token endpoint (two clock reads can land on the same
+		// tick, which After would read as "still valid").
+		if !time.Now().Before(deadline) {
 			return nil, fmt.Errorf("oauth: device flow expired")
 		}
 		token, pending, err := pollOnce(ctx, client, cfg, dev.DeviceCode)
