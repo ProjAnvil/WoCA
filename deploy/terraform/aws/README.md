@@ -8,6 +8,19 @@ becomes NACLs + security groups. The compose subsets under `templates/`
 mirror the original file service-by-service (no generation tooling; edit
 both sides by hand and keep the correspondence readable).
 
+## One tree, two profiles (one state)
+
+| profile | default | what |
+|---------|---------|------|
+| `enable_full` | `true` | the five-zone EE stack below (nodes, ENIs, volumes, NLB) |
+| `enable_edgebridge` | `false` | the remote-bridge lab: an edge control-plane host in dmz (EIP, published :8443) + a NAT-hidden bridge host in infra — see `edgebridge.tf` |
+
+The shared substrate (VPC, zones, IGW/NAT, NACL matrix, ECR) is always
+created; instances/NLB are profile-gated. The lab is a throwaway driven by
+`run.sh` / the `make cloud-aws-*` targets, with the cloud-agnostic
+deployment scripts in `deploy/cloud/bin`. Concepts and lifecycle are
+explained in [TERRAFORM.md](TERRAFORM.md).
+
 ## Zone → node → service mapping (five zones: dmz / app / data / infra / mgmt)
 
 | tf subnet | compose zone | node | services (compose subsets in templates/) | extra ENIs (bridge legs) |

@@ -56,3 +56,8 @@ e2e/.runtime/regression/
 
 # SDD plan workspaces (superpowers scratch)
 .superpowers/
+
+# cloud test harness: generated secrets and terraform state
+deploy/cloud/.secrets/
+deploy/terraform/aws/.tfkeys/
+deploy/terraform/aws/terraform.tfvars

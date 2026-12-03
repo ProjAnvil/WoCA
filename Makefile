@@ -414,6 +414,23 @@ edge-bridge:
 edge-bridge-down:
 	$(EDGE_BRIDGE_COMPOSE) down
 
+# ─────────── cloud: EE control plane + remote bridge on real cloud VMs ───────────
+# deploy/cloud carries the cloud-agnostic scripts (SSH/rsync provisioning,
+# credential minting, the smoke chain); deploy/terraform/aws (edgebridge.tf profile) carries the
+# terraform stack and this run book. The topology mirrors the product
+# scenario: a public edge host (the "VPS side") and a NAT-hidden bridge
+# host (the "home side", private subnet + NAT gateway, outbound-only).
+# Throwaway by design — `make cloud-aws-down` destroys everything.
+.PHONY: cloud-aws-up cloud-aws-test cloud-aws-down cloud-aws-outputs
+cloud-aws-up:
+	./deploy/terraform/aws/run.sh up
+cloud-aws-test:
+	./deploy/terraform/aws/run.sh test
+cloud-aws-down:
+	./deploy/terraform/aws/run.sh down
+cloud-aws-outputs:
+	./deploy/terraform/aws/run.sh outputs
+
 # ─────────── netlab: 网络层 docker 隔离集成测试（e2e/netlab） ───────────
 # The network layer split out of the e2e pyramid and tested on its own:
 # each edition gets a dedicated compose topology whose docker networks

@@ -76,13 +76,13 @@ locals {
   ladym_pg_password     = var.ladym_pg_password != "" ? var.ladym_pg_password : random_password.ladym_pg.result
   console_password      = var.console_password != "" ? var.console_password : random_password.console.result
 
-  langfuse_pg_password            = var.langfuse_pg_password != "" ? var.langfuse_pg_password : random_password.langfuse_pg.result
-  langfuse_clickhouse_password    = var.langfuse_clickhouse_password != "" ? var.langfuse_clickhouse_password : random_password.langfuse_clickhouse.result
-  langfuse_redis_password         = var.langfuse_redis_auth != "" ? var.langfuse_redis_auth : random_password.langfuse_redis.result
-  langfuse_minio_password         = var.langfuse_minio_root_password != "" ? var.langfuse_minio_root_password : random_password.langfuse_minio.result
-  langfuse_nextauth_secret        = var.langfuse_nextauth_secret != "" ? var.langfuse_nextauth_secret : random_password.langfuse_nextauth_secret.result
-  langfuse_salt                   = var.langfuse_salt != "" ? var.langfuse_salt : random_password.langfuse_salt.result
-  langfuse_admin_password         = var.langfuse_admin_password != "" ? var.langfuse_admin_password : random_password.langfuse_admin.result
+  langfuse_pg_password         = var.langfuse_pg_password != "" ? var.langfuse_pg_password : random_password.langfuse_pg.result
+  langfuse_clickhouse_password = var.langfuse_clickhouse_password != "" ? var.langfuse_clickhouse_password : random_password.langfuse_clickhouse.result
+  langfuse_redis_password      = var.langfuse_redis_auth != "" ? var.langfuse_redis_auth : random_password.langfuse_redis.result
+  langfuse_minio_password      = var.langfuse_minio_root_password != "" ? var.langfuse_minio_root_password : random_password.langfuse_minio.result
+  langfuse_nextauth_secret     = var.langfuse_nextauth_secret != "" ? var.langfuse_nextauth_secret : random_password.langfuse_nextauth_secret.result
+  langfuse_salt                = var.langfuse_salt != "" ? var.langfuse_salt : random_password.langfuse_salt.result
+  langfuse_admin_password      = var.langfuse_admin_password != "" ? var.langfuse_admin_password : random_password.langfuse_admin.result
 
   nacos_url    = "http://${local.node_ips["infra"]}:8848"
   pg_host      = local.node_ips["data"]
@@ -166,7 +166,7 @@ locals {
       { "docker-compose.yml" = local.compose_infra },
       { "collector/config.yaml" = file("${path.module}/templates/otelcol-collector.yaml") },
     )
-    mgmt  = { "docker-compose.yml" = local.compose_mgmt }
+    mgmt = { "docker-compose.yml" = local.compose_mgmt }
   }
 
   # Nodes whose /var/lib/woca-data lives on the attached EBS volume
