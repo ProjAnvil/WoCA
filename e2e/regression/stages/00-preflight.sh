@@ -17,11 +17,11 @@ ok "docker engine reachable ($(docker version --format '{{.Server.Version}}' 2>/
 
 section "ports"
 personal_busy=""
-for p in "$REG_PORT_PERSONAL" "$REG_PORT_FAKEMODEL"; do
+for p in "$REG_PORT_PERSONAL" "$REG_PORT_FAKEMODEL" "$REG_PORT_FAKEMODEL7"; do
   if ! port_free "$p"; then personal_busy="$personal_busy $p"; fi
 done
 [ -z "$personal_busy" ] || die "personal regression ports busy:$personal_busy"
-ok "personal ports free ($REG_PORT_PERSONAL, $REG_PORT_FAKEMODEL)"
+ok "personal ports free ($REG_PORT_PERSONAL, $REG_PORT_FAKEMODEL, $REG_PORT_FAKEMODEL7)"
 
 ent_busy=""
 for p in 8080 9082 9083 9086 9091 8453 3490; do

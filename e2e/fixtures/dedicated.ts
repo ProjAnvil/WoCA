@@ -62,8 +62,9 @@ export function wipeStaleRuntimeDirs(name: string): void {
   }
 }
 
-/** Spawns the dedicated instance and waits for its /api/health to answer. */
-export async function startDedicatedServe(name: string): Promise<DedicatedServe> {
+/** Spawns the dedicated instance and waits for its /api/health to answer.
+ *  `serveArgs` are extra `woca serve` flags (e.g. `--auto-compact 1500`). */
+export async function startDedicatedServe(name: string, serveArgs: string[] = []): Promise<DedicatedServe> {
   const bin = path.join(repoRoot, 'e2e', '.bin', 'woca');
   if (!fs.existsSync(bin)) {
     throw new Error(`${bin} missing — the playwright webServer builds it before tests run`);
@@ -74,7 +75,7 @@ export async function startDedicatedServe(name: string): Promise<DedicatedServe>
   const port = await freePort();
   const child = spawn(
     bin,
-    ['serve', '--addr', `127.0.0.1:${port}`, '--no-browser', '--log-level', 'warn'],
+    ['serve', '--addr', `127.0.0.1:${port}`, '--no-browser', '--log-level', 'warn', ...serveArgs],
     {
       env: {
         ...process.env,

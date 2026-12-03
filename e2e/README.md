@@ -55,11 +55,19 @@ lab/                     # Go：一个进程一个拓扑
 
 ```sh
 make e2e-install     # 一次：npm install + playwright install chromium
-make e2e             # 五形态 31 例，其中 2 例 wails 真机默认跳过
+make e2e             # 五形态 58 例（21 个文件），其中 2 例 wails 真机默认跳过
                      # （含先 make web；relay 形态默认在内）
 make e2e-native-dev  # 加上那 2 例真 wails 进程（opt-in，会开窗口）
-make e2e-personal    # 只跑个人形态的 8 例（改单个分区时省掉其余四形态）
+make e2e-personal    # 只跑个人形态的 35 例（16 个文件；改单个分区时省掉其余四形态）
 ```
+
+### 证据模式
+
+`WOCA_E2E_EVIDENCE=1` 时每个用例都保留截图、录屏和 trace（默认只在重试时留
+trace）。功能回归的 stage 02（`e2e/regression/run.sh 02`）默认开着它，并同时
+产出 HTML 报告（`e2e/playwright-report/`）和 JUnit XML
+（`e2e/.runtime/regression/logs/e2e-junit.xml`），用例数与失败数写进审计日志。
+绿色的一次运行因此是之后可以打开核对的东西，而不只是日志里的一行。
 
 调试：`cd e2e && npx playwright test --headed`、失败自动留
 `test-results/`（ARIA 快照 + 上下文）、`npx playwright show-report`。

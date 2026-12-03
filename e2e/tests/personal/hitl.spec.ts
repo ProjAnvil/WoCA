@@ -78,6 +78,15 @@ function isMachineTagNotice(m: Msg): boolean {
   return MACHINE_TAG_PREFIXES.some((p) => c.startsWith(p));
 }
 
+// The children's gated call is a real `npm install`, but offline: the suite
+// runs with the proxy variables stripped (loopback must stay direct, see
+// Makefile E2E_ENV), so a registry round-trip would hang behind a proxied
+// dev network — and an approval flow test should not depend on
+// registry.npmjs.org. `--offline` resolves from the npm cache (a miss fails
+// fast; either outcome is a tool result the script answers), and the grant
+// key is the same "bash:npm install*".
+const INSTALL = 'npm install --offline --no-audit --no-fund left-pad';
+
 /** The scripted model: parent turns are identified by the HITL-FANOUT
  * marker, child turns by FILE-A / FILE-B in the transcript. Children gated
  * call: Bash `npm install ...` (classifier non-readonly, grantable prefix)
@@ -94,14 +103,14 @@ function scriptFor(messages: Msg[]): { deltas: Record<string, unknown>[]; finish
   if (text.includes('FILE-B')) {
     if (hasToolResults) return { deltas: [{ content: 'child B done' }], finish: 'stop' };
     return {
-      deltas: [{ role: 'assistant', tool_calls: [toolCall('cb1', 'Bash', { command: 'npm install left-pad' })] }],
+      deltas: [{ role: 'assistant', tool_calls: [toolCall('cb1', 'Bash', { command: INSTALL })] }],
       finish: 'tool_calls',
     };
   }
   if (text.includes('FILE-A')) {
     if (hasToolResults) return { deltas: [{ content: 'child A done' }], finish: 'stop' };
     return {
-      deltas: [{ role: 'assistant', tool_calls: [toolCall('ca1', 'Bash', { command: 'npm install left-pad' })] }],
+      deltas: [{ role: 'assistant', tool_calls: [toolCall('ca1', 'Bash', { command: INSTALL })] }],
       finish: 'tool_calls',
     };
   }

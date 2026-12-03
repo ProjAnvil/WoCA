@@ -39,7 +39,7 @@ else
 fi
 
 cd "$WS"
-HOME="$HOME_DIR" WOCA_HOME="$HOME_DIR" "$BIN/woca" serve --addr "127.0.0.1:$REG_PORT_PERSONAL" >"$LOGS/personal-serve-p6.log" 2>&1 &
+HOME="$HOME_DIR" WOCA_HOME="$HOME_DIR" "$BIN/woca" serve --no-browser --addr "127.0.0.1:$REG_PORT_PERSONAL" >"$LOGS/personal-serve-p6.log" 2>&1 &
 reg_pid personal $!
 trap 'stop_pid personal; stop_pid fakemodel' EXIT
 wait_http "$PERSONAL/api/settings" 40 || die "serve did not come up (see $LOGS/personal-serve-p6.log)"

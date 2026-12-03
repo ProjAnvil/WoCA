@@ -68,8 +68,12 @@ wait_http "$FAKE/healthz" 20 || die "fake model did not come up (see $LOGS/fakem
 # The serve process's cwd is the workspace: MCP servers connect at agent
 # build time from <serve-cwd>/.woca/mcp.json (per-run workspaces do not
 # reconnect MCP — connections are process-wide by design).
+# HOME is overridden too: the personal form keeps sessions under
+# $HOME/.woca/sessions (session.DefaultDir does not read WOCA_HOME), so
+# WOCA_HOME alone would file the regression's transcripts in the
+# developer's real session list.
 cd "$WS"
-WOCA_HOME="$HOME_DIR" "$BIN/woca" serve --addr "127.0.0.1:$REG_PORT_PERSONAL" >"$LOGS/personal-serve.log" 2>&1 &
+HOME="$HOME_DIR" WOCA_HOME="$HOME_DIR" "$BIN/woca" serve --no-browser --addr "127.0.0.1:$REG_PORT_PERSONAL" >"$LOGS/personal-serve.log" 2>&1 &
 reg_pid personal $!
 wait_http "$PERSONAL/api/settings" 40 || die "woca serve did not come up (see $LOGS/personal-serve.log)"
 ok "fake model :$REG_PORT_FAKEMODEL, woca serve :$REG_PORT_PERSONAL"
