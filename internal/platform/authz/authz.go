@@ -50,6 +50,11 @@ const (
 	ScopeAgentWrite     = "agent:write"
 	ScopeModelsRead     = "models:read"
 	ScopeModelsWrite    = "models:write"
+	// Scheduled tasks trigger runs as the bound session, so their scopes sit
+	// with the run-control class: writes are member-and-above, reads are
+	// visible to viewers like the run list.
+	ScopeScheduledRead  = "scheduled:read"
+	ScopeScheduledWrite = "scheduled:write"
 )
 
 // Authorizer reports whether the tenancy context grants a scope.
@@ -126,6 +131,7 @@ func ScopesForRole(role string) []string {
 			ScopePluginsRead, ScopePluginsWrite,
 			ScopeAgentWrite,
 			ScopeModelsRead, ScopeModelsWrite,
+			ScopeScheduledRead, ScopeScheduledWrite,
 		}
 	case RoleMember:
 		return []string{
@@ -140,6 +146,7 @@ func ScopesForRole(role string) []string {
 			// credentials stay server-side); authoring presets stays a
 			// config-plane (admin) duty.
 			ScopeModelsRead, ScopeModelsWrite,
+			ScopeScheduledRead, ScopeScheduledWrite,
 		}
 	case RoleViewer:
 		return []string{
@@ -147,6 +154,7 @@ func ScopesForRole(role string) []string {
 			ScopeSessionsRead,
 			ScopeWorkspaceRead,
 			ScopeMemoryRead,
+			ScopeScheduledRead,
 		}
 	default:
 		return nil

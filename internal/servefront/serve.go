@@ -29,6 +29,7 @@ import (
 	"github.com/projanvil/woca/internal/logging"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/runstate"
+	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/settings"
@@ -392,6 +393,10 @@ type serveForm struct {
 	// the process-level sandbox flag (WOCA_SANDBOX_ENDPOINT) as the sandbox
 	// signal.
 	sandboxFlagged bool
+	// scheduled is the durable scheduled-task service (nil when the form has
+	// no settings database). Built by ServeWithEdition once the settings are
+	// open, after the agent build consumed the tool slot.
+	scheduled *scheduled.Service
 }
 
 // serveConfig layers the serve form's specifics over the shared base config
@@ -400,6 +405,7 @@ type serveForm struct {
 // BaseServerConfig set it — the consistency test pins that equivalence.
 func serveConfig(ap *agentbuild.App, f serveForm) server.Config {
 	cfg := ap.BaseServerConfig()
+	cfg.Scheduled = f.scheduled
 	cfg.Auth = f.authProv
 	// A non-local auth plane (serve --auth apikey, the bridge edition)
 	// owns the deployment: observability plugins are console-managed
@@ -526,10 +532,21 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 			return nil
 		}
 	}
+	// Durable scheduled tasks: the tool joins the agent toolset through a
+	// late-bound slot (the service needs the settings database the same
+	// build opens); the service itself is constructed right after, once the
+	// settings are available.
+	scheduledSlot := &scheduled.Slot{}
+	opts.ExtraTools = append(opts.ExtraTools, scheduled.TaskTools(scheduledSlot)...)
 	ap, err := agentbuild.BuildAgent(ctx, opts, log)
 	if err != nil {
 		_ = hs.Close()
 		return err
+	}
+	var scheduledSvc *scheduled.Service
+	if st := ap.Settings.DB(); st != nil {
+		scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st), scheduled.OwnerID(), nil)
+		scheduledSlot.Store(scheduledSvc)
 	}
 	defer ap.PluginMgr.Close()
 	defer ap.Agent.Close()
@@ -587,6 +604,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 		sessionDir:     sessionDir,
 		grafanaURL:     os.Getenv("WOCA_GRAFANA_URL"),
 		sandboxFlagged: opts.Sandbox != nil,
+		scheduled:      scheduledSvc,
 	}))
 	real := http.Handler(srv.Handler())
 	// HTTP span plane (obs): one telemetry span per request, attributed to

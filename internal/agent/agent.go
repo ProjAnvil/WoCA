@@ -631,7 +631,7 @@ func New(cfg Config) (*Agent, error) {
 
 	base := cfg.Registry.All()
 	if cfg.Subagent {
-		a.toolList = filterTools(base, "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "Task", "TaskOutput", "TaskStop", "Skill", "TaskCreate", "TaskGet", "TaskUpdate", "TaskList", "ScheduleCron", "GetGoal", "UpdateGoal")
+		a.toolList = filterTools(base, "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "Task", "TaskOutput", "TaskStop", "Skill", "TaskCreate", "TaskGet", "TaskUpdate", "TaskList", "ScheduleCron", "ScheduledTask", "GetGoal", "UpdateGoal")
 		a.toolList = append(a.toolList, a.memoryTools()...) // self-crops to read-only
 	} else {
 		a.toolList = append(append([]coretools.Tool(nil), base...), a.taskTools()...)

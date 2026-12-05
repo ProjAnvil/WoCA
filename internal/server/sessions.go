@@ -65,6 +65,17 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	// it a freshly added workspace group — would vanish on page refresh.
 	// Before, the session first materialized when its initial run completed.
 	_ = s.sessions.save(r.Context(), id, nil, ws)
+	// recordMeta unconditionally: save() only records workspace-carrying
+	// sessions (its guard keeps later saves from blanking a recorded
+	// workspace), but the index is also the existence oracle for scheduled
+	// tasks and the sidebar listing — a session created without a workspace
+	// must land in it immediately, not after its first run.
+	s.sessions.recordMeta(sessionMeta{
+		ID:            id,
+		Workspace:     ws,
+		WorkspaceName: workspaceDisplayName(ws),
+		UpdatedAt:     time.Now().Format(time.RFC3339),
+	})
 	if wsID != "" {
 		s.sessions.setWorkspaceID(id, wsID)
 	}

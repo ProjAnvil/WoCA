@@ -344,6 +344,16 @@ func (s *sessionStore) delete(ctx context.Context, id string) {
 	s.flushIndex()
 }
 
+// exists reports whether a session with this id is recorded. The index is
+// the single source of truth (startup reconcile folds legacy transcripts and
+// prunes zombies), so this is authoritative for "a run could target it".
+func (s *sessionStore) exists(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.index[id]
+	return ok && !s.tombstones[id]
+}
+
 // isDeleted reports whether the session was deleted in this process
 // (tombstone): the wake driver consults it so a deleted session is never
 // woken, even by a completion racing the release (D2).

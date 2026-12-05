@@ -58,6 +58,7 @@ var categoryByName = map[string]Category{
 	"TaskGet":         CatMeta,
 	"TaskUpdate":      CatMeta,
 	"ScheduleCron":    CatMeta,
+	"ScheduledTask":   CatMeta,
 	"GetGoal":         CatMeta,
 	"UpdateGoal":      CatMeta,
 	"McpAuth":         CatMeta,

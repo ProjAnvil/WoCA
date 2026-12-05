@@ -12,6 +12,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"sync"
 	"time"
 )
 
@@ -22,6 +24,16 @@ var ErrSessionGone = errors.New("scheduled: target session no longer exists")
 
 // ErrNotFound is returned for unknown task ids.
 var ErrNotFound = errors.New("scheduled: task not found")
+
+// OwnerID identifies a process in claim fence tokens, in the pid@host shape
+// the session_state owners use.
+func OwnerID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "localhost"
+	}
+	return fmt.Sprintf("%d@%s", os.Getpid(), host)
+}
 
 // Task is one durable scheduled task. Spec is a 5-field cron expression or
 // SpecOnce with DueAt set. NextFireAt is authoritative for scheduling; the
@@ -60,12 +72,30 @@ type FireFunc func(ctx context.Context, t Task) error
 // Service owns the task lifecycle and the firing loop.
 type Service struct {
 	backend Backend
+	fireMu  sync.Mutex
 	fire    FireFunc
 	owner   string
 	lease   time.Duration
 	batch   int
 	clock   func() time.Time
 	newID   func() string
+}
+
+// SetFire installs the delivery callback after construction. The embedding
+// order forces it: the agent toolset must exist before the agent builds, but
+// the fire callback closes over the server that owns the agent — so the
+// servefront assembly constructs the Service first, hands its tool to the
+// build, and only then (inside server.New) installs the delivery side.
+func (s *Service) SetFire(fn FireFunc) {
+	s.fireMu.Lock()
+	s.fire = fn
+	s.fireMu.Unlock()
+}
+
+func (s *Service) fireFn() FireFunc {
+	s.fireMu.Lock()
+	defer s.fireMu.Unlock()
+	return s.fire
 }
 
 // ServiceOption customizes a Service.
@@ -209,9 +239,13 @@ func (s *Service) FireDue(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	fire := s.fireFn()
+	if fire == nil {
+		return 0, errors.New("scheduled: fire callback is not installed")
+	}
 	delivered := 0
 	for _, t := range due {
-		fireErr := s.fire(ctx, t)
+		fireErr := fire(ctx, t)
 		next := t.NextFireAt
 		enabled := t.Enabled
 		fired := t.LastFiredAt

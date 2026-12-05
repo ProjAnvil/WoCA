@@ -19,6 +19,8 @@ import (
 
 	"github.com/spf13/pflag"
 
+	coretools "github.com/projanvil/langchain-golang/core/tools"
+
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/platform/executor"
 	"github.com/projanvil/woca/internal/settings"
@@ -77,6 +79,10 @@ type Options struct {
 	// sandbox executor instead of the host (design §8). Nil keeps the local
 	// executor — the personal-edition posture. See SandboxFromEnv.
 	Sandbox *executor.SandboxConfig
+	// ExtraTools appends host tools to the agent's toolset after the MCP
+	// and plugin tools (the same slot agent.Config.ExtraTools fills). The
+	// servefront form passes the durable scheduled-task tool here.
+	ExtraTools []coretools.Tool
 	// ToolGuards/ModelHooks are the in-process processing plugins passed
 	// through to the agent (the sdk's plugin surface). Nil keeps the
 	// un-instrumented paths byte-identical.

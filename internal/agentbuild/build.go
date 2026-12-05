@@ -190,6 +190,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	}
 	pluginMgr := pluginrt.NewManagerWithExecutor(pluginHome, cfg.WorkDir, log, x)
 	extraTools = append(extraTools, pluginMgr.Tools(dbSettings.BuiltinPlugins)...)
+	extraTools = append(extraTools, opts.ExtraTools...)
 
 	// Search telemetry. Backends fail in ways that are invisible without a
 	// record — an anti-bot page looks like an empty result, and a provider stuck

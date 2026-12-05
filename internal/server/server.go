@@ -27,6 +27,7 @@ import (
 	"github.com/projanvil/woca/internal/pluginrt"
 	"github.com/projanvil/woca/internal/quota"
 	"github.com/projanvil/woca/internal/runstate"
+	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/webfx"
@@ -191,6 +192,12 @@ type Config struct {
 	// The credential travels only between the catalog authority and this
 	// process — it never appears on a client surface.
 	ResolveModel func(ctx context.Context, id, provider, model string) (wocadb.ModelPreset, string, bool)
+	// Scheduled is the durable scheduled-task service. Nil disables the
+	// feature (routes answer 501, the agent tool is absent, no loop runs).
+	// The servefront assembly builds it over the settings database; the
+	// server installs its delivery callback here in New and starts the
+	// firing loop in ServeStarted.
+	Scheduled *scheduled.Service
 	// ActivityAPI mounts the session-activity surface (PM §4.3): the
 	// snapshot/output/stop routes and the activity_changed signal. The
 	// assembly layer decides — the personal edition serves it, the
@@ -221,6 +228,7 @@ type Server struct {
 	hostGateExempt []string
 	streamReauth   func(string) error
 	ledger         *runstate.Ledger
+	scheduled      *scheduled.Service
 	workerID       string
 	// dispatch enqueues runs for an executor to execute (Phase 3 wiring);
 	// runsOffHost opens the run surface to remote tenants; sandboxEnabled
@@ -351,6 +359,7 @@ func New(cfg Config) *Server {
 		extras:                  cfg.Extras,
 		audit:                   cfg.Audit,
 		ledger:                  cfg.RunLedger,
+		scheduled:               cfg.Scheduled,
 		msgplane:                cfg.MsgPlane,
 		workerID:                newWorkerID(),
 		dispatch:                cfg.DispatchToQueue && cfg.RunLedger != nil,
@@ -391,6 +400,12 @@ func New(cfg Config) *Server {
 	// a nil-func panic on the request path.
 	if s.sandboxEnabled == nil {
 		s.sandboxEnabled = func() bool { return false }
+	}
+	if s.scheduled != nil {
+		// The delivery side closes over this server; the service itself was
+		// built earlier so the agent tool could join the toolset at build
+		// time (see scheduled.Slot).
+		s.scheduled.SetFire(s.fireScheduled)
 	}
 	if cfg.Agent != nil {
 		// Idle wake driver (Task 8, wake.go): a notification queued for an
@@ -474,6 +489,13 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /api/sessions/{id}/background/tasks/{task}/output", authz.ScopeSessionsRead, s.handleTaskOutput)
 	s.route(mux, "POST /api/sessions/{id}/background/tasks/{task}/stop", authz.ScopeRunsWrite, s.handleTaskStop)
 	s.route(mux, "DELETE /api/sessions/{id}/background/crons/{cron}", authz.ScopeRunsWrite, s.handleCronDelete)
+	// Durable scheduled tasks (design 2026-12-06): the global CRUD the panel
+	// and other agents' clients share. Always mounted like the activity
+	// surface — unsupported forms answer 501 from the handlers.
+	s.route(mux, "GET /api/scheduled", authz.ScopeScheduledRead, s.handleListScheduledTasks)
+	s.route(mux, "POST /api/scheduled", authz.ScopeScheduledWrite, s.handleCreateScheduledTask)
+	s.route(mux, "PATCH /api/scheduled/{id}", authz.ScopeScheduledWrite, s.handleUpdateScheduledTask)
+	s.route(mux, "DELETE /api/scheduled/{id}", authz.ScopeScheduledWrite, s.handleDeleteScheduledTask)
 	s.route(mux, "GET /api/workspace", authz.ScopeWorkspaceRead, s.handleWorkspace)
 	// Checkpoint/changes plane (web review tab): pending-change diffs,
 	// workspace rollback, conversation truncation and /btw side runs.
@@ -569,6 +591,9 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 // agent was built): it waits for serveErr or ctx cancellation, then stops
 // admission and shuts the server down gracefully.
 func (s *Server) ServeStarted(ctx context.Context, srv *http.Server, serveErr <-chan error) error {
+	// Durable scheduled tasks: claim due rows and deliver them (once per
+	// deployment; cross-replica claims make a second loop safe anyway).
+	s.startScheduledLoop(ctx)
 	// Periodic lease reconciliation: re-queue runs whose owning instance
 	// died, so another instance (or the Phase 3 worker) can take them over.
 	if s.ledger != nil {
