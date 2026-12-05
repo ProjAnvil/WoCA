@@ -185,11 +185,14 @@ func TestRunAccumulatorResumeReplayDedup(t *testing.T) {
 	}
 }
 
-// Id-less messages (the unit fixtures' shape; hand-built graphs) keep the
-// historical append behavior — the dedup keys on the graph-stamped ids only.
+// Id-less messages keep the historical append behavior — the dedup keys on
+// message ids only. Since langchain-golang v0.15.0 the constructors stamp an
+// auto id (Python ensure_id parity), so the fixture must clear it to reach
+// the id-less branch.
 func TestRunAccumulatorWithoutIDsStillAppends(t *testing.T) {
 	r := newPartialRun()
 	m := messages.Tool("c1", "result")
+	m.ID = ""
 	r.render(updatesChunk(m))
 	r.render(updatesChunk(m))
 	partial := r.partialTranscript()

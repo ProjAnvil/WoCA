@@ -87,9 +87,18 @@ func TestInvokeOutputLimitRecovery(t *testing.T) {
 }
 
 func TestInvokeOutputLimitExhaustion(t *testing.T) {
+	// Since langchain-golang v0.15.0 the message constructors stamp an auto
+	// id (Python ensure_id parity), and a re-delivered id is one message to
+	// the add_messages reducer. A cycled single response would therefore
+	// collapse to one AI message. Real providers mint a fresh id per reply,
+	// so the fake gets one distinct truncated response per expected turn.
+	responses := make([]messages.Message, 0, 1+MaxOutputTokensRecoveries)
+	for range 1 + MaxOutputTokensRecoveries {
+		responses = append(responses, truncatedAI("still cut"))
+	}
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
-		language.WithResponses(truncatedAI("still cut")),
+		language.WithResponses(responses...),
 	)
 	a, err := New(Config{
 		Model:          model,
