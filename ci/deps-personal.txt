@@ -78,6 +78,7 @@ github.com/projanvil/langchain-golang/core/language
 github.com/projanvil/langchain-golang/core/lcerrors
 github.com/projanvil/langchain-golang/core/messages
 github.com/projanvil/langchain-golang/core/modelconfig
+github.com/projanvil/langchain-golang/core/mustache
 github.com/projanvil/langchain-golang/core/outputparser
 github.com/projanvil/langchain-golang/core/outputs
 github.com/projanvil/langchain-golang/core/prompts
@@ -90,6 +91,7 @@ github.com/projanvil/langchain-golang/core/security
 github.com/projanvil/langchain-golang/core/stores
 github.com/projanvil/langchain-golang/core/streamevents
 github.com/projanvil/langchain-golang/core/structuredoutput
+github.com/projanvil/langchain-golang/core/structuredquery
 github.com/projanvil/langchain-golang/core/tools
 github.com/projanvil/langchain-golang/core/tracers
 github.com/projanvil/langchain-golang/core/utils
@@ -158,6 +160,7 @@ github.com/projanvil/woca/internal/runexec
 github.com/projanvil/woca/internal/runner
 github.com/projanvil/woca/internal/runstate
 github.com/projanvil/woca/internal/runws
+github.com/projanvil/woca/internal/scheduled
 github.com/projanvil/woca/internal/sdkout
 github.com/projanvil/woca/internal/searchapi
 github.com/projanvil/woca/internal/servefront
