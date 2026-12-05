@@ -149,7 +149,7 @@ async function submit() {
         <p class="panel-subtitle">{{ t('scheduled.subtitle') }}</p>
       </div>
       <div class="panel-actions">
-        <button class="icon-btn" :title="t('scheduled.refresh')" :aria-label="t('scheduled.refresh')" @click="scheduled.load()">
+        <button class="icon-btn" data-testid="scheduled-refresh" :title="t('scheduled.refresh')" :aria-label="t('scheduled.refresh')" @click="scheduled.load()">
           <RefreshCw :size="16" />
         </button>
         <button class="btn btn-primary" data-testid="scheduled-new" @click="openCreate">

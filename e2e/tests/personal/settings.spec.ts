@@ -60,10 +60,10 @@ test('language switches instantly and back', async ({ page }) => {
 
   await page.locator('.lang-choice button.theme-option').filter({ hasText: 'English' }).click();
   // The footer button flips without a reload (applied-instantly contract).
-  await expect(page.locator('.footer-settings-btn')).toContainText('Settings');
+  await expect(page.locator('.footer-settings-btn', { hasText: 'Settings' })).toContainText('Settings');
 
   await page.locator('.lang-choice button.theme-option').filter({ hasText: '简体中文' }).click();
-  await expect(page.locator('.footer-settings-btn')).toContainText('设置');
+  await expect(page.locator('.footer-settings-btn', { hasText: '设置' })).toContainText('设置');
 });
 
 test('the dark theme choice toggles the html class', async ({ page }) => {

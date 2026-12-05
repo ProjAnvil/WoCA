@@ -394,6 +394,52 @@ body=$(ph_assert GET /api/claude-env 200)
 expect_json "claude env selected" '.selected.skills == ["reg-claude-skill"] and .selected.mcp == ["regmcp"]' "$body"
 ok "GET lists ~/.claude; PUT links the skill, writes ~/.woca/mcp.json, the skill is listed in /api/completions"
 
+# ── durable scheduled tasks ────────────────────────────────────────────
+section "scheduled tasks"
+sch_sid=$(ph_new_session)
+[ -n "$sch_sid" ] || die "no session for the scheduled-task surface"
+body=$(ph_assert POST /api/scheduled 201 -H "$JSON" \
+  -d '{"session_id":"'"$sch_sid"'","name":"reg-nightly","prompt":"regression nightly check","spec":"0 3 * * *"}')
+expect_json "scheduled create" '.task.spec == "0 3 * * *" and .task.enabled == true and (.task.next_fire_at | type) == "string"' "$body"
+sch_id=$(printf '%s' "$body" | jq -r '.task.id')
+[ -n "$sch_id" ] || die "create gave no task id: $body"
+body=$(ph_assert GET /api/scheduled 200)
+expect_json "scheduled list" '(.tasks | length) >= 1 and (.tasks | map(.id) | index("'"$sch_id"'") != null)' "$body"
+body=$(ph_assert PATCH "/api/scheduled/$sch_id" 200 -H "$JSON" -d '{"enabled":false}')
+expect_json "scheduled pause" '.task.enabled == false' "$body"
+body=$(ph_assert PATCH "/api/scheduled/$sch_id" 200 -H "$JSON" -d '{"spec":"30 4 * * *"}')
+expect_json "scheduled reschedule" '.task.spec == "30 4 * * *" and .task.enabled == false' "$body"
+body=$(ph_assert POST /api/scheduled 400 -H "$JSON" \
+  -d '{"session_id":"no-such-session","prompt":"x","spec":"* * * * *"}')
+expect_json "scheduled unknown session" '.code == "S-B-0100"' "$body"
+body=$(ph_assert POST /api/scheduled 400 -H "$JSON" \
+  -d '{"session_id":"'"$sch_sid"'","prompt":"x","spec":"99 * * * *"}')
+expect_json "scheduled bad spec" '.code == "S-B-0100"' "$body"
+# A past-due one-shot fires on the loop's next tick (30s) and lands in the
+# target session's transcript as a scheduled-task notification.
+past_due=$(date -u -v-5M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '5 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+body=$(ph_assert POST /api/scheduled 201 -H "$JSON" \
+  -d '{"session_id":"'"$sch_sid"'","name":"reg-once","prompt":"regression one-shot check","due_at":"'"$past_due"'"}')
+once_id=$(printf '%s' "$body" | jq -r '.task.id')
+[ -n "$once_id" ] || die "one-shot create gave no id: $body"
+expect_json "one-shot spec" '.task.spec == "@once"' "$body"
+fired=0
+for i in $(seq 1 16); do
+  sleep 5
+  body=$(curl -s "$PH_BASE/api/scheduled")
+  if printf '%s' "$body" | jq -e --arg id "$once_id" '(.tasks[] | select(.id == $id) | .enabled == false and (.last_fired_at | length > 0))' >/dev/null; then
+    fired=1
+    break
+  fi
+done
+[ "$fired" = "1" ] || die "the past-due one-shot never fired (waited 80s)"
+ok "one-shot fired and disabled itself"
+body=$(ph_assert DELETE "/api/scheduled/$sch_id" 204)
+body=$(ph_assert GET /api/scheduled 200)
+expect_json "scheduled after delete" '(.tasks | map(.id) | index("'"$sch_id"'")) == null' "$body"
+ph_assert DELETE "/api/scheduled/$once_id" 204 >/dev/null
+ok "CRUD + one-shot fire: create/list/pause/reschedule/validation/fire/delete"
+
 # ── web-search settings ───────────────────────────────────────────────
 section "web-search settings"
 body=$(ph_assert GET /api/websearch 200)

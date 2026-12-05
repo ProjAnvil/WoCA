@@ -24,7 +24,9 @@ test.describe('personal settings → web search', () => {
   async function openWebSearch(page: import('@playwright/test').Page) {
     await page.goto(PERSONAL);
     await expect(page.locator('aside.sidebar')).toBeVisible();
-    await page.locator('.footer-settings-btn').click();
+    // The footer's scheduled-tasks entry shares the class — select the
+    // settings button by its zh label, the openSettings helper's posture.
+    await page.getByRole('button', { name: '设置' }).click();
     await page.locator('.settings-nav-item', { hasText: '网络搜索' }).click();
     await expect(page.locator('[data-testid="ws-row-ddg-html"]')).toBeVisible();
   }
