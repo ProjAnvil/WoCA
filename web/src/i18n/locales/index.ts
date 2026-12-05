@@ -18,6 +18,7 @@ import memoryEn from './en/memory'
 import memoryStoreEn from './en/memoryStore'
 import nativeEn from './en/native'
 import paletteEn from './en/palette'
+import scheduledEn from './en/scheduled'
 import sessionsEn from './en/sessions'
 import settingsEn from './en/settings'
 import sidebarEn from './en/sidebar'
@@ -39,6 +40,7 @@ import memoryZh from './zh-CN/memory'
 import memoryStoreZh from './zh-CN/memoryStore'
 import nativeZh from './zh-CN/native'
 import paletteZh from './zh-CN/palette'
+import scheduledZh from './zh-CN/scheduled'
 import sessionsZh from './zh-CN/sessions'
 import settingsZh from './zh-CN/settings'
 import sidebarZh from './zh-CN/sidebar'
@@ -61,6 +63,7 @@ export const zhCN = {
   api: apiZh,
   agent: agentZh,
   sessions: sessionsZh,
+  scheduled: scheduledZh,
   workspace: workspaceZh,
   memoryStore: memoryStoreZh,
   native: nativeZh,
@@ -85,6 +88,7 @@ export const en = {
   api: apiEn,
   agent: agentEn,
   sessions: sessionsEn,
+  scheduled: scheduledEn,
   workspace: workspaceEn,
   memoryStore: memoryStoreEn,
   native: nativeEn,

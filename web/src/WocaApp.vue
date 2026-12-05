@@ -7,6 +7,7 @@ import WorkspaceSplitHandle from './components/WorkspaceSplitHandle.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import GoalPanel from './components/GoalPanel.vue'
 import MemoryPanel from './components/MemoryPanel.vue'
+import ScheduledPanel from './components/ScheduledPanel.vue'
 import InterruptModal from './components/InterruptModal.vue'
 import HitlStack from './components/hitl/HitlStack.vue'
 import LoginGate from './components/LoginGate.vue'
@@ -23,6 +24,7 @@ import { useWorkspaceStore } from './stores/workspace'
 import { useSessionStore } from './stores/sessions'
 import { useUiStore } from './stores/ui'
 import { useMemoryStore } from './stores/memory'
+import { useScheduledStore } from './stores/scheduled'
 import { useCompletionsStore } from './stores/completions'
 
 // Initializing the settings store applies the persisted/system theme.
@@ -32,6 +34,7 @@ const workspace = useWorkspaceStore()
 const sessions = useSessionStore()
 const ui = useUiStore()
 const memory = useMemoryStore()
+const scheduled = useScheduledStore()
 const completions = useCompletionsStore()
 const auth = useAuthStore()
 const palette = usePaletteStore()
@@ -138,6 +141,9 @@ watch(
     </Transition>
     <Transition name="panel-pop">
       <MemoryPanel v-if="memory.panelOpen" />
+    </Transition>
+    <Transition name="panel-pop">
+      <ScheduledPanel v-if="scheduled.panelOpen" />
     </Transition>
     <!-- Approval surfaces: the multi-card stack for pauses HitlStack owns
          (multi-card / approvals / NS-keyed cards), the legacy InterruptModal

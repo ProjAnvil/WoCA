@@ -14,6 +14,7 @@ vi.mock('../api/client', async (importOriginal) => {
 import Sidebar from './Sidebar.vue'
 import WorkspaceSidebar from './WorkspaceSidebar.vue'
 import { useUiStore } from '../stores/ui'
+import { useScheduledStore } from '../stores/scheduled'
 import { useSessionStore } from '../stores/sessions'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { BridgeStatus } from '../api/client'
@@ -102,10 +103,20 @@ describe('Sidebar footer', () => {
     mountSidebar()
     await flushPromises()
 
-    expect(footerLabels()).toEqual(['Settings'])
+    expect(footerLabels()).toEqual(['Scheduled tasks', 'Settings'])
     expect(w?.find('.status-lamp').exists()).toBe(false)
     // Mount probe only — the 20s poll never arms without the surface.
     expect(api.getStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('scheduled-tasks entry opens the panel', async () => {
+    api.getStatus.mockRejectedValue(new Error('spa fallback'))
+    mountSidebar()
+    await flushPromises()
+    const scheduledStore = useScheduledStore()
+    expect(scheduledStore.panelOpen).toBe(false)
+    await w?.find('[data-testid="sidebar-scheduled"]').trigger('click')
+    expect(scheduledStore.panelOpen).toBe(true)
   })
 
   it('bridge deployment: status entry appears with the lamp', async () => {
@@ -114,7 +125,7 @@ describe('Sidebar footer', () => {
     mountSidebar()
     await flushPromises()
 
-    expect(footerLabels()).toEqual(['Status', 'Settings'])
+    expect(footerLabels()).toEqual(['Status', 'Scheduled tasks', 'Settings'])
     expect(w?.find('.status-lamp').exists()).toBe(true)
   })
 })
@@ -284,7 +295,7 @@ describe('Sidebar tablet rail (641-1023px band)', () => {
     // Personal serve has no status surface: sessions, new-workspace,
     // settings — the status button stays hidden with the 280px footer's
     // own condition.
-    expect(railButtons()).toEqual(['Sessions', 'New workspace', 'Settings'])
+    expect(railButtons()).toEqual(['Sessions', 'New workspace', 'Scheduled tasks', 'Settings'])
     // The 280px column content moved into the flyout (Task 2); it must
     // not render inside the rail band.
     expect(w?.find('.sidebar-body').exists()).toBe(false)
@@ -296,7 +307,7 @@ describe('Sidebar tablet rail (641-1023px band)', () => {
     mountSidebar()
     await flushPromises()
 
-    expect(railButtons()).toEqual(['Sessions', 'New workspace', 'Status', 'Settings'])
+    expect(railButtons()).toEqual(['Sessions', 'New workspace', 'Status', 'Scheduled tasks', 'Settings'])
     expect(w?.find('.rail-btn .rail-lamp').exists()).toBe(true)
   })
 

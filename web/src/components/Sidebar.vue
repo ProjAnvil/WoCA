@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-vue-next'
+import { Activity, CalendarClock, FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-vue-next'
 import FolderPicker from "./FolderPicker.vue";
 import StatusModal from "./StatusModal.vue";
 import SessionList from "./SessionList.vue";
 import { useSessionStore } from "../stores/sessions";
+import { useScheduledStore } from "../stores/scheduled";
 import { useSettingsStore } from "../stores/settings";
 import { useStatusStore } from "../stores/status";
 import { useUiStore } from "../stores/ui";
@@ -16,6 +17,7 @@ import { useFocusTrap } from "../composables/useFocusTrap";
 const { t } = useI18n();
 const sessions = useSessionStore();
 const settings = useSettingsStore();
+const scheduled = useScheduledStore();
 const statusStore = useStatusStore();
 
 // ≤640px drawer state (hamburger in ChatPanel's header toggles it; on
@@ -268,6 +270,15 @@ async function pickWorkspace(path: string) {
       <div class="rail-spacer" />
       <button
         class="rail-btn"
+        :title="t('scheduled.title')"
+        :aria-label="t('scheduled.title')"
+        data-testid="rail-scheduled"
+        @click="scheduled.openPanel()"
+      >
+        <CalendarClock :size="17" />
+      </button>
+      <button
+        class="rail-btn"
         :title="t('sidebar.settings')"
         :aria-label="t('sidebar.settings')"
         @click="settings.openPanel()"
@@ -302,6 +313,10 @@ async function pickWorkspace(path: string) {
         <span class="status-lamp" :class="'lamp-' + statusStore.lamp" />
         <Activity :size="15" />
         <span>{{ t("status.entry") }}</span>
+      </button>
+      <button class="footer-settings-btn" data-testid="sidebar-scheduled" @click="scheduled.openPanel()">
+        <CalendarClock :size="16" />
+        <span>{{ t("scheduled.title") }}</span>
       </button>
       <button class="footer-settings-btn" @click="settings.openPanel()">
         <Settings :size="16" />

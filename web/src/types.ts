@@ -663,6 +663,21 @@ export interface BackgroundTask {
 }
 
 /** One scheduled prompt (ScheduleCron). */
+/** A durable scheduled task (GET/POST/PATCH/DELETE /api/scheduled). */
+export interface ScheduledTask {
+  id: string
+  session_id: string
+  name: string
+  prompt: string
+  /** Cron 5-field spec, or "@once" (with due_at) for a one-shot reminder. */
+  spec: string
+  due_at: string
+  enabled: boolean
+  next_fire_at: string
+  last_fired_at: string
+  created_at: string
+}
+
 export interface CronEntry {
   id: string
   name: string
