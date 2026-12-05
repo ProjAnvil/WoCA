@@ -39,7 +39,7 @@ func TestCronParser(t *testing.T) {
 				t.Errorf("parseCron(%q): %v", tc.spec, err)
 				continue
 			}
-			if !m.matches(tc.match) {
+			if !m.Matches(tc.match) {
 				t.Errorf("%q should match %v", tc.spec, tc.match)
 			}
 		} else if tc.spec == "* * * *" || tc.spec == "99 * * * *" {
@@ -50,7 +50,7 @@ func TestCronParser(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseCron(%q): %v", tc.spec, err)
 			}
-			if m.matches(tc.match) {
+			if m.Matches(tc.match) {
 				t.Errorf("%q should NOT match %v", tc.spec, tc.match)
 			}
 		}
@@ -155,15 +155,15 @@ func TestCronVixieDayFieldRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	friday14th := time.Date(2026, 8, 14, 0, 0, 0, 0, time.Local)
-	if !m.matches(friday14th) {
+	if !m.Matches(friday14th) {
 		t.Error("Friday the 14th must match via day-of-week despite dom=13")
 	}
 	thursday13th := time.Date(2026, 8, 13, 0, 0, 0, 0, time.Local)
-	if !m.matches(thursday13th) {
+	if !m.Matches(thursday13th) {
 		t.Error("the 13th must match via day-of-month despite dow=Friday")
 	}
 	saturday15th := time.Date(2026, 8, 15, 0, 0, 0, 0, time.Local)
-	if m.matches(saturday15th) {
+	if m.Matches(saturday15th) {
 		t.Error("neither the 13th nor a Friday: must not match")
 	}
 
@@ -172,7 +172,7 @@ func TestCronVixieDayFieldRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.matches(friday14th) {
+	if m.Matches(friday14th) {
 		t.Error("dom-only spec must require day 13")
 	}
 }
@@ -276,7 +276,7 @@ func TestCronMatcherNext(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parseCron(%q): %v", tc.spec, err)
 		}
-		got, ok := m.next(tc.after, tc.horizon)
+		got, ok := m.Next(tc.after, tc.horizon)
 		if ok != tc.ok || (ok && !got.Equal(tc.want)) {
 			t.Errorf("next(%q, %v, %v) = %v,%v want %v,%v", tc.spec, tc.after, tc.horizon, got, ok, tc.want, tc.ok)
 		}

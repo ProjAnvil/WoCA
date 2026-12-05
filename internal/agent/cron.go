@@ -3,13 +3,13 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
+	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/tracing"
 )
@@ -110,7 +110,7 @@ func (s *cronScheduler) Add(session, name, prompt, spec string) (string, error) 
 	s.mu.Lock()
 	onChange := s.onChange
 	now := time.Now()
-	next, ok := m.next(now, cronNextHorizon)
+	next, ok := m.Next(now, cronNextHorizon)
 	s.next++
 	id := fmt.Sprintf("cron-%d", s.next)
 	s.entries = append(s.entries, &cronEntry{
@@ -205,11 +205,9 @@ func (s *cronScheduler) InfoFor(session string) []CronInfo {
 	return infos
 }
 
-// cronNextHorizon bounds the next-fire minute scan. Ten years covers every
-// real-world gap between matching dates (the rarest sane spec, February
-// 29th, recurs at most eight years apart) while ordinary schedules match
-// within days and never approach the bound.
-const cronNextHorizon = 10 * 365 * 24 * time.Hour
+// cronNextHorizon bounds the next-fire minute scan; the bound lives in
+// internal/scheduled now (see NextHorizon there for the rationale).
+const cronNextHorizon = scheduled.NextHorizon
 
 // fireDue fires every entry whose schedule matches now's minute. Split out
 // from the ticker loop so tests can drive it deterministically. Each fired
@@ -219,9 +217,9 @@ func (s *cronScheduler) fireDue(now time.Time) {
 	due := make([]*cronEntry, 0, len(s.entries))
 	minute := now.Truncate(time.Minute)
 	for _, e := range s.entries {
-		if e.matcher.matches(now) && !e.lastFired.Equal(minute) {
+		if e.matcher.Matches(now) && !e.lastFired.Equal(minute) {
 			e.lastFired = minute
-			e.nextFire, e.nextFireOK = e.matcher.next(minute, cronNextHorizon)
+			e.nextFire, e.nextFireOK = e.matcher.Next(minute, cronNextHorizon)
 			due = append(due, e)
 		}
 	}
@@ -266,105 +264,12 @@ func (e *cronEntry) displayName() string {
 	return e.ID
 }
 
-// cronMatcher matches a 5-field cron expression against a time (minute
-// granularity, local time).
-type cronMatcher struct {
-	fields [5]map[int]bool
-	// bothDayFields tracks the Vixie rule: when day-of-month and day-of-week
-	// are both restricted (neither is "*"), a time matches when EITHER field
-	// matches instead of both (see matches).
-	bothDayFields bool
-}
+// Cron parsing lives in internal/scheduled (the shared home of durable
+// scheduled tasks); the aliases keep this file's call sites and tests
+// unchanged.
+type cronMatcher = scheduled.Matcher
 
-func parseCron(spec string) (cronMatcher, error) {
-	fields := strings.Fields(spec)
-	if len(fields) != 5 {
-		return cronMatcher{}, fmt.Errorf("cron: expected 5 fields (min hour dom month dow), got %d in %q", len(fields), spec)
-	}
-	bounds := [][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 6}}
-	var m cronMatcher
-	for i, f := range fields {
-		set, err := parseCronField(f, bounds[i][0], bounds[i][1])
-		if err != nil {
-			return cronMatcher{}, err
-		}
-		m.fields[i] = set
-	}
-	m.bothDayFields = fields[2] != "*" && fields[4] != "*"
-	return m, nil
-}
-
-func parseCronField(field string, min, max int) (map[int]bool, error) {
-	set := map[int]bool{}
-	for part := range strings.SplitSeq(field, ",") {
-		step := 1
-		if idx := strings.IndexByte(part, '/'); idx >= 0 {
-			n, err := strconv.Atoi(part[idx+1:])
-			if err != nil || n < 1 {
-				return nil, fmt.Errorf("cron: invalid step in %q", field)
-			}
-			step = n
-			part = part[:idx]
-		}
-		lo, hi := min, max
-		switch {
-		case part == "*" || part == "":
-		case strings.Contains(part, "-"):
-			loS, hiS, _ := strings.Cut(part, "-")
-			a, errA := strconv.Atoi(loS)
-			b, errB := strconv.Atoi(hiS)
-			if errA != nil || errB != nil {
-				return nil, fmt.Errorf("cron: invalid range %q", part)
-			}
-			lo, hi = a, b
-		default:
-			n, err := strconv.Atoi(part)
-			if err != nil {
-				return nil, fmt.Errorf("cron: invalid value %q", part)
-			}
-			lo, hi = n, n
-		}
-		if lo < min || hi > max || lo > hi {
-			return nil, fmt.Errorf("cron: %q out of range %d-%d", field, min, max)
-		}
-		for v := lo; v <= hi; v += step {
-			set[v] = true
-		}
-	}
-	if len(set) == 0 {
-		return nil, fmt.Errorf("cron: empty field %q", field)
-	}
-	return set, nil
-}
-
-func (m cronMatcher) matches(t time.Time) bool {
-	if !m.fields[0][t.Minute()] || !m.fields[1][t.Hour()] || !m.fields[3][int(t.Month())] {
-		return false
-	}
-	// Vixie cron: with both day fields restricted, either one matching is
-	// enough; otherwise both must match.
-	if m.bothDayFields {
-		return m.fields[2][t.Day()] || m.fields[4][int(t.Weekday())]
-	}
-	return m.fields[2][t.Day()] && m.fields[4][int(t.Weekday())]
-}
-
-// next returns the first matching minute strictly after `after`, scanning
-// minute by minute in local time up to horizon; ok=false when no matching
-// minute exists within the horizon (e.g. "0 0 31 2 *": February 31st never
-// exists). The scan starts at the next whole minute so an entry firing at
-// `after`'s minute reports its following occurrence.
-func (m cronMatcher) next(after time.Time, horizon time.Duration) (time.Time, bool) {
-	t := after.Truncate(time.Minute).Add(time.Minute)
-	limit := after.Add(horizon)
-	for !t.After(limit) {
-		if m.matches(t) {
-			return t, true
-		}
-		t = t.Add(time.Minute)
-	}
-	return time.Time{}, false
-}
+var parseCron = scheduled.ParseCron
 
 const scheduleCronDescription = `Schedule a recurring or one-shot scheduled prompt using a cron expression (5 fields: minute hour day-of-month month day-of-week, local time). When an entry is due, its prompt is delivered to you as a <scheduled-task> notification — act on it like new user input. Entries live for the current session only and are scoped to the creating session: list and delete only see entries your session created (plus unscoped ones from single-session surfaces).
 
