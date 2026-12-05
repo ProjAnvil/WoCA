@@ -297,6 +297,25 @@ func (d *DB) migrate() error {
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
 			)`,
+			// Durable scheduled tasks (spec 2026-12-06): due rows are claimed
+			// by the gateway firing loop the way workers claim the runs
+			// queue, so the lease columns mirror runs; tenant visibility
+			// follows the runs treatment (RLS enabled, never forced — the
+			// loop is a queue operator over every tenant's rows).
+			`CREATE TABLE IF NOT EXISTS scheduled_tasks (
+				id TEXT PRIMARY KEY,
+				session_id TEXT NOT NULL,
+				name TEXT NOT NULL DEFAULT '',
+				prompt TEXT NOT NULL,
+				spec TEXT NOT NULL,
+				due_at BIGINT NOT NULL DEFAULT 0,
+				next_fire_at BIGINT NOT NULL DEFAULT 0,
+				last_fired_at BIGINT NOT NULL DEFAULT 0,
+				enabled BOOLEAN NOT NULL DEFAULT TRUE,
+				created_at BIGINT NOT NULL,
+				lease_owner TEXT NOT NULL DEFAULT '',
+				lease_until BIGINT NOT NULL DEFAULT 0
+			)`,
 			`ALTER TABLE runs ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE config_acks ADD COLUMN IF NOT EXISTS load BIGINT NOT NULL DEFAULT 0`,
 		}
@@ -306,7 +325,7 @@ func (d *DB) migrate() error {
 		// ALTER above.
 		stmts = append(stmts, `CREATE UNIQUE INDEX IF NOT EXISTS one_running_run_per_workspace
 			ON runs(workspace_id) WHERE status='running' AND workspace_id<>''`)
-		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events"} {
+		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events", "scheduled_tasks"} {
 			stmts = append(stmts,
 				`ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT `+tenantGUCDefault,
 				// Reset the default every migrate: an earlier Phase 1 build
@@ -345,6 +364,12 @@ func (d *DB) migrate() error {
 		// themselves through SET LOCAL transactions (store.begin,
 		// runstate.begin), so un-forcing widens only the operator paths.
 		stmts = append(stmts, `ALTER TABLE runs NO FORCE ROW LEVEL SECURITY`)
+		// scheduled_tasks gets the runs treatment for the same reason: the
+		// gateway firing loop claims due rows of every tenant, while each
+		// tenant's reads and writes stay scoped through SET LOCAL and the
+		// tenant_isolation policy. Like runs, this must run AFTER the
+		// per-table loop above.
+		stmts = append(stmts, `ALTER TABLE scheduled_tasks NO FORCE ROW LEVEL SECURITY`)
 		// Checkpoint tenant ownership (design §6.3.4 / 2026-08-20 decision): the
 		// upstream langgraph/checkpoint/postgres saver's tables are pre-created
 		// here in a dedicated schema (they share the name "checkpoints" with
@@ -512,6 +537,22 @@ func (d *DB) migrate() error {
 				state TEXT NOT NULL DEFAULT 'active',
 				created_at INTEGER NOT NULL,
 				updated_at INTEGER NOT NULL
+			)`,
+			// Durable scheduled tasks; see the postgres branch. Sqlite is the
+			// single-tenant backend, so there is no tenant_id column here.
+			`CREATE TABLE IF NOT EXISTS scheduled_tasks (
+				id TEXT PRIMARY KEY,
+				session_id TEXT NOT NULL,
+				name TEXT NOT NULL DEFAULT '',
+				prompt TEXT NOT NULL,
+				spec TEXT NOT NULL,
+				due_at INTEGER NOT NULL DEFAULT 0,
+				next_fire_at INTEGER NOT NULL DEFAULT 0,
+				last_fired_at INTEGER NOT NULL DEFAULT 0,
+				enabled INTEGER NOT NULL DEFAULT 1,
+				created_at INTEGER NOT NULL,
+				lease_owner TEXT NOT NULL DEFAULT '',
+				lease_until INTEGER NOT NULL DEFAULT 0
 			)`,
 		}
 	}
