@@ -11,10 +11,10 @@ Spec:docs/superpowers/specs/2026-12-06-scheduled-tasks-design.md。每步全绿(
 - `internal/wocadb/scheduledtask.go`:Create/List/Get/Update/Delete/ClaimDue/Complete,`switch d.Dialect` 占位符,pg 走 `beginTenant`;ClaimDue pg 用 `UPDATE…RETURNING`、sqlite 事务 select-then-update(模板 runstate.go:230-305)。
 - 测试 `scheduledtask_test.go`:sqlite 真库全操作 + ClaimDue 并发(两 goroutine 各 claim,无重叠);pg 方言 SQL 形状断言(照既有 wocadb pg 测试的跳过/形状模式)。
 
-## B3 internal/scheduled 服务 + aoa 后端
-- `scheduled.go`:Task/Backend/Service(Add/List/Get/Update/Delete/Toggle/FireDue;re-arm;失败顺延;会话缺失停用);`Fire func(ctx, Task) error` 注入。
-- `aoabackend.go`:aoa `pkg/store` 映射(Payload=JSON 编码 spec/enabled/due_at/prompt);`NewAoaBackend(st *store.Store)`。
-- 测试:两后端共用服务级用例表(接口驱动);aoa 后端 `store.Open(t.TempDir())`;并发 ClaimDue;ticker 驱动 FireDue。
+## B3 internal/scheduled 服务(wocadb 后端;R1 修订,aoa 降参照)
+- `scheduled.go`:Task/Backend/Service(Add/List/Get/Update/Toggle/FireDue;re-arm;失败顺延;会话缺失停用);`Fire func(ctx, Task) error` 注入。
+- `wocadb_backend.go`:wocadb `scheduled_tasks` 适配(Task time.Time ↔ int64 millis)。
+- 测试:服务级用例(re-arm/@once 终态/失败顺延/ErrSessionGone 停用);并发 FireDue;ticker 驱动。
 
 ## B4 server 接线:循环 + REST + 工具
 - `internal/server/`:Server 增 `scheduled *scheduled.Service`(nil-gated);`ServeStarted` 起 30s ticker → `FireDue`;fire 回调 = `startRunWith(wakeCtx(session), …, trigger:"scheduled-task")`(照 wake.go:128)。

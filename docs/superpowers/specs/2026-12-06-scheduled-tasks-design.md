@@ -99,8 +99,9 @@ type Backend interface { // 装配缝:个人=aoa,EE=wocadb
 
 ## 3. 裁定记录
 
-- **R1 aoa 只做个人版后端**:EE pg 无 aoa 位置;两后端经接口缝并存,不散落 if-form 分支。用户疑虑「EE 放 remote」核证成立:EE 任务在服务端共享 wocadb,不在 edge/bridge/worker 本地。
-- **R2 触发复用 wake 路径而非 aoa worker**:定时任务跑的是 woca harness run(会话上下文/技能/HITL 全量),不是 aoa 内置 CreateReactAgent——「参考其他 harness agent 的设计」的题中之义;aoa 的 worker/inbox/outbox 不采纳。
-- **R3 cron 头脑单点在服务层**,两后端只存 `due`+`status`;aoa periodic 语义不用(与 cron 表达式语义二选一,归一头)。
+- **R1(修订于 B2 后)统一 wocadb 后端,aoa 降为设计参照**。初稿拟「个人版=aoa pkg/store timers、EE=wocadb scheduled_tasks」双后端。落码前核对 aoa v0.3.0 timer 管理 API 的生命周期约束,硬冲突三条:①`fired`/`cancelled` 均为终态且无 re-enable(`UpdateTimer` 保留 status,`CancelTimer` 不可逆)——woca 产品面需要「停用/启用」开关;②`last_fired_at` 只能经 `MarkTimerFired` 写入,而 follow-up 定时器一旦 fired 即终态,cron re-arm 必须另起行,行 ID 稳定性要靠 payload 对账兜底;③sqlite-only,EE pg 无位置。为个人版单造一层行对账兜底违反「修在语义归属层」。故两形态统一 `scheduled_tasks`(B2 已含双方言+RLS+claim);aoa 的贡献=v0.3.0 的 timers 表设计、claim/fence 语义与 embedding 指南(「loops once per deployment」)。aoa require 随 tidy 移出 go.mod;langchain v0.15.0 对齐保留。日后 aoa 若补齐 re-arm/enable 语义,可在 `scheduled.Backend` 接口后挂适配器。
+- **R1′ EE 位置(用户疑虑核证成立)**:EE 任务在服务端共享 wocadb(pg,RLS runs 式处理——operator 可见全租户 due 行),触发循环在 dispatch 网关 serve 进程;不在 edge/bridge/worker 本地。个人版本地 `~/.woca/woca.db`。
+- **R2 触发复用 wake 路径而非 aoa worker**:定时任务跑的是 woca harness run(会话上下文/技能/HITL 全量),不是 aoa 内置 CreateReactAgent;aoa 的 worker/inbox/outbox 不采纳。
+- **R3 cron 头脑单点在服务层**,后端只存 `next_fire_at`+`enabled`;一次性 `@once` fire 后置 `Enabled=false` 保留行。
 - **R4 旧 ScheduleCron 原样保留**(会话内存提醒);面板只展示持久任务。统一留待后续拍板。
 - **R5 `@once` 支持进 v1**:产品上一次性提醒是高频诉求,e2e 也要靠它做确定性触发验证。
