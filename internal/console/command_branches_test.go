@@ -26,7 +26,6 @@ import (
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
 )
@@ -133,16 +132,10 @@ func (e *emptyRecallEngine) Recall(ctx context.Context, q, ws string, k int) ([]
 func TestMemoryCommandBranches(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("kv fallback without engine or agent", func(t *testing.T) {
-		c := New(Deps{Memory: store.NewMemory()})
-		if _, err := c.Execute(ctx, "memory", []string{"put", "ns", "k", "v"}, &Session{}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Execute(ctx, "memory", []string{"kv"}, &Session{}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Execute(ctx, "memory", []string{"kv", "list", "ns"}, &Session{}); err != nil {
-			t.Fatal(err)
+	t.Run("disabled without engine or agent", func(t *testing.T) {
+		c := New(Deps{})
+		if _, err := c.Execute(ctx, "memory", []string{"list"}, &Session{}); err == nil || !strings.Contains(err.Error(), "memory is disabled") {
+			t.Fatalf("err = %v, want the disabled error", err)
 		}
 	})
 

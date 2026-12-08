@@ -14,7 +14,6 @@ import (
 
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
 )
 
 // Relevant-memory prefetch and attachments: at the start of each
@@ -36,7 +35,6 @@ const maxMemoryAttachments = 5
 
 // memoryPrefetch is the turn-scoped prefetch state.
 type memoryPrefetch struct {
-	entries    []store.Entry
 	engineHits []memory.Hit
 	injected   map[string]bool // keys already attached (per agent lifetime)
 }
@@ -51,8 +49,7 @@ const injectedMemoryLimit = 256
 type memoryRuntime struct {
 	mu           sync.Mutex
 	engine       memory.Engine
-	store        *store.Store // keyword-match fallback when engine is nil
-	workspace    string       // explicit override ("" = none)
+	workspace    string // explicit override ("" = none)
 	prefetch     memoryPrefetch
 	lastSystem2  map[string]int64 // per-workspace throttle (unix seconds)
 	loadSettings func() settings.Settings
@@ -60,10 +57,9 @@ type memoryRuntime struct {
 }
 
 // init wires the runtime at Agent construction (idempotent, lock-guarded).
-func (m *memoryRuntime) init(store *store.Store, engine memory.Engine, loadSettings func() settings.Settings, log func(string, string, map[string]any)) {
+func (m *memoryRuntime) init(engine memory.Engine, loadSettings func() settings.Settings, log func(string, string, map[string]any)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.store = store
 	m.engine = engine
 	m.loadSettings = loadSettings
 	m.log = log
@@ -135,7 +131,6 @@ func (m *memoryRuntime) Begin(ctx context.Context, msgs []messages.Message, ws s
 	}
 	m.mu.Lock()
 	eng := m.engine
-	kv := m.store
 	m.mu.Unlock()
 	if eng != nil {
 		query := lastHumanQuery(msgs)
@@ -159,41 +154,6 @@ func (m *memoryRuntime) Begin(ctx context.Context, msgs []messages.Message, ws s
 		}()
 		return
 	}
-	if kv == nil {
-		return
-	}
-	terms := memoryTerms(msgs)
-	if len(terms) == 0 {
-		return
-	}
-	go func() {
-		entries, err := kv.List(context.WithoutCancel(ctx), "", "")
-		if err != nil {
-			return
-		}
-		var hits []store.Entry
-		for _, e := range entries {
-			value := strings.ToLower(string(e.Value))
-			for _, term := range terms {
-				if strings.Contains(value, term) || strings.Contains(strings.ToLower(e.Namespace+"/"+e.Key), term) {
-					hits = append(hits, e)
-					break
-				}
-			}
-			if len(hits) >= maxMemoryAttachments*2 {
-				break
-			}
-		}
-		if scope := memoryScopeFrom(ctx); scope != nil {
-			scope.mu.Lock()
-			scope.entries = hits
-			scope.mu.Unlock()
-			return
-		}
-		m.mu.Lock()
-		m.prefetch.entries = hits
-		m.mu.Unlock()
-	}()
 }
 
 // TakeAttachments drains the run's prefetch results into <relevant-memory>
@@ -202,23 +162,23 @@ func (m *memoryRuntime) Begin(ctx context.Context, msgs []messages.Message, ws s
 func (m *memoryRuntime) TakeAttachments(ctx context.Context) []messages.Message {
 	if scope := memoryScopeFrom(ctx); scope != nil {
 		scope.mu.Lock()
-		entries, hits := scope.entries, scope.engineHits
-		scope.entries, scope.engineHits = nil, nil
+		hits := scope.engineHits
+		scope.engineHits = nil
 		scope.mu.Unlock()
-		return m.buildAttachments(entries, hits)
+		return m.buildAttachments(hits)
 	}
 	m.mu.Lock()
-	entries, hits := m.prefetch.entries, m.prefetch.engineHits
-	m.prefetch.entries, m.prefetch.engineHits = nil, nil
+	hits := m.prefetch.engineHits
+	m.prefetch.engineHits = nil
 	m.mu.Unlock()
-	return m.buildAttachments(entries, hits)
+	return m.buildAttachments(hits)
 }
 
 // buildAttachments formats settled prefetch results into <relevant-memory>
 // human messages. The injected dedup table is agent-level shared state and
 // stays under m.mu: concurrent runs must not mark it outside the lock (Go
 // fatals on concurrent map writes).
-func (m *memoryRuntime) buildAttachments(entries []store.Entry, hits []memory.Hit) []messages.Message {
+func (m *memoryRuntime) buildAttachments(hits []memory.Hit) []messages.Message {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.prefetch.injected == nil {
@@ -253,25 +213,6 @@ func (m *memoryRuntime) buildAttachments(entries []store.Entry, hits []memory.Hi
 		}
 		out = append(out, messages.Human(
 			"<relevant-memory>\n"+line+"\n</relevant-memory>"))
-	}
-	for _, e := range entries {
-		if len(out) >= maxMemoryAttachments {
-			break
-		}
-		id := e.Namespace + "/" + e.Key
-		if injected[id] {
-			continue
-		}
-		injected[id] = true
-		value := strings.TrimSpace(trimJSONString(e.Value))
-		if value == "" {
-			continue
-		}
-		if len(value) > 2000 {
-			value = clampUTF8(value, 2000) + "…"
-		}
-		out = append(out, messages.Human(
-			"<relevant-memory>\n"+id+"\n"+value+"\n</relevant-memory>"))
 	}
 	if len(injected) > injectedMemoryLimit {
 		m.prefetch.injected = map[string]bool{} // reset rather than grow unbounded

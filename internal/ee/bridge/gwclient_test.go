@@ -113,18 +113,12 @@ func TestGatewayClientEnrollPullApply(t *testing.T) {
 func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	store, url, st, home := newGWPair(t, "gen-1", map[string]string{
 		"checkpoint-backend":       "postgres",
-		"memory-backend":           "postgres",
 		"memory-engine":            "remote",
 		"checkpoint-pg-host":       "pg.corp.example",
 		"checkpoint-pg-port":       "5432",
 		"checkpoint-pg-db":         "woca_checkpoints",
 		"checkpoint-pg-user":       "woca",
 		"checkpoint-pg-password":   "cp-secret",
-		"memory-pg-host":           "pg.corp.example",
-		"memory-pg-port":           "5433",
-		"memory-pg-db":             "woca_memory",
-		"memory-pg-user":           "woca",
-		"memory-pg-password":       "mem-secret",
 		"ladym-endpoint":           "https://ladym.corp.example",
 		"ladym-api-username":       "bridge",
 		"ladym-api-password":       "lm-secret",
@@ -158,9 +152,6 @@ func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	if got.CheckpointPGHost != "pg.corp.example" || got.CheckpointPGDB != "woca_checkpoints" {
 		t.Fatalf("checkpoint pg overlay = %+v", got)
 	}
-	if got.MemoryPGHost != "pg.corp.example" || got.MemoryPGPort != "5433" {
-		t.Fatalf("memory pg overlay = %+v", got)
-	}
 	if got.LadyMEndpoint != "https://ladym.corp.example" || got.LadyMAPIUsername != "bridge" {
 		t.Fatalf("ladym overlay = %+v", got)
 	}
@@ -175,7 +166,6 @@ func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	}
 	for secret, want := range map[string]string{
 		settings.SecretCheckpointPGPassword: "cp-secret",
-		settings.SecretMemoryPGPassword:     "mem-secret",
 		settings.SecretLadyMAPIPassword:     "lm-secret",
 		settings.SecretLangfuseSecretKey:    "lf-secret",
 	} {

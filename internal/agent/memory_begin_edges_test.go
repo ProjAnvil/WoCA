@@ -9,7 +9,6 @@ package agent
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -38,7 +37,6 @@ import (
 	"github.com/projanvil/woca/internal/permissions"
 	"github.com/projanvil/woca/internal/runws"
 	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -168,51 +166,6 @@ func (c *failConnector) Connect(context.Context) (driver.Conn, error) {
 
 func (c *failConnector) Driver() driver.Driver { return nil }
 
-func TestMemoryBeginKVListErrorSkipsAttachments(t *testing.T) {
-	fc := &failConnector{called: make(chan struct{})}
-	fc.signalOnce = sync.OnceFunc(func() { close(fc.called) })
-	kv := store.NewSQL(sql.OpenDB(fc), "sqlite", "broken")
-	m := memoryRuntime{store: kv}
-	m.Begin(t.Context(), []messages.Message{messages.Human("alpha beta")}, "/ws")
-	select {
-	case <-fc.called:
-	case <-time.After(2 * time.Second):
-		t.Fatal("store.List never attempted the connection")
-	}
-	if got := m.TakeAttachments(t.Context()); len(got) != 0 {
-		t.Fatalf("failed list must produce no attachments: %v", got)
-	}
-}
-
-func TestMemoryBeginKVCapsHitsAndUsesScope(t *testing.T) {
-	kv := store.NewMemory()
-	ctx := t.Context()
-	for i := range 12 {
-		if err := kv.Put(ctx, "ns", fmt.Sprintf("k%d", i), fmt.Sprintf("alpha note %d", i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	m := memoryRuntime{store: kv}
-	scopeCtx := WithMemoryScope(ctx)
-	m.Begin(scopeCtx, []messages.Message{messages.Human("alpha")}, "/ws")
-	sc := memoryScopeFrom(scopeCtx)
-	waitFor(t, 2*time.Second, func() bool {
-		sc.mu.Lock()
-		defer sc.mu.Unlock()
-		return sc.entries != nil
-	}, "scoped kv prefetch to settle")
-	sc.mu.Lock()
-	got := len(sc.entries)
-	sc.mu.Unlock()
-	if got != maxMemoryAttachments*2 {
-		t.Fatalf("scoped hits = %d, want the %d cap", got, maxMemoryAttachments*2)
-	}
-	atts := m.TakeAttachments(scopeCtx)
-	if len(atts) != maxMemoryAttachments {
-		t.Fatalf("attachments = %d, want %d", len(atts), maxMemoryAttachments)
-	}
-}
-
 func TestMemoryBeginEngineUsesScope(t *testing.T) {
 	f := &fakeEngine{hits: []memory.Hit{{
 		ID: "h1", Layer: "L2", Type: "fact", Summary: "scoped hit", Content: "scoped content", Score: 0.5,
@@ -231,20 +184,21 @@ func TestBuildAttachmentsSkipsEmptyAndCapsEntries(t *testing.T) {
 	m := memoryRuntime{}
 	// A hit whose summary and content are both empty is marked injected but
 	// produces no attachment.
-	out := m.buildAttachments(nil, []memory.Hit{{ID: "h-empty", Layer: "L", Type: "fact"}})
+	out := m.buildAttachments([]memory.Hit{{ID: "h-empty", Layer: "L", Type: "fact"}})
 	if len(out) != 0 {
 		t.Fatalf("empty hit produced attachments: %+v", out)
 	}
-	// The entries loop stops at the attachment cap.
-	entries := make([]store.Entry, 0, 7)
+	// The hits loop stops at the attachment cap.
+	hits := make([]memory.Hit, 0, 7)
 	for i := range 7 {
-		entries = append(entries, store.Entry{
-			Namespace: "ns", Key: fmt.Sprintf("k%d", i), Value: []byte(fmt.Sprintf(`"value %d"`, i)),
+		hits = append(hits, memory.Hit{
+			ID: fmt.Sprintf("h%d", i), Layer: "L", Type: "fact",
+			Summary: fmt.Sprintf("value %d", i), Content: fmt.Sprintf("value %d", i),
 		})
 	}
-	out = m.buildAttachments(entries, nil)
+	out = m.buildAttachments(hits)
 	if len(out) != maxMemoryAttachments {
-		t.Fatalf("entry attachments = %d, want %d", len(out), maxMemoryAttachments)
+		t.Fatalf("hit attachments = %d, want %d", len(out), maxMemoryAttachments)
 	}
 }
 

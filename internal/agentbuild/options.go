@@ -26,7 +26,6 @@ import (
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/platform/executor"
 	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
 )
 
 // Options carries the agent configuration shared by every frontend. The
@@ -71,9 +70,6 @@ type Options struct {
 	// CheckpointSaver, when set, is the graph checkpointer verbatim (the
 	// sqlite/postgres savers are built by the assembly layer).
 	CheckpointSaver lgcheckpoint.Saver
-	// MemoryStore, when set, is the memoryStore verbatim (in-memory or a
-	// SQL backend the assembly layer opened).
-	MemoryStore *store.Store
 	// MemoryEngine, when set, is the factual-memory engine verbatim (a
 	// host-supplied implementation or one built by MemoryBuilder).
 	MemoryEngine memory.Engine

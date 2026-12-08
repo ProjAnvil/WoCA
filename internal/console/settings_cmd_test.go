@@ -214,7 +214,7 @@ func TestSettingsSetRebuildMessages(t *testing.T) {
 		t.Fatalf("max-tokens = %+v %v", res, err)
 	}
 	// Backend keys report the restart requirement.
-	for _, key := range []string{"checkpoint", "memory", "checkpoint-dir"} {
+	for _, key := range []string{"checkpoint", "checkpoint-dir"} {
 		res, err = c.Execute(ctx, "settings", []string{"set", key, "sqlite"}, s)
 		if err != nil || !strings.Contains(res.Output, "restart woca") {
 			t.Fatalf("%s = %+v %v", key, res, err)

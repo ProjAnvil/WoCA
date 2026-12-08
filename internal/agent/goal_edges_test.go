@@ -22,7 +22,6 @@ import (
 	"github.com/projanvil/woca/internal/hooks"
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/permissions"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -835,37 +834,10 @@ func TestWorktreeErrorPaths(t *testing.T) {
 // --- memorystore.go stragglers ---
 
 func TestBeginEmptyTermsNoop(t *testing.T) {
-	kv := store.NewMemory()
 	m := memoryRuntime{}
-	m.init(kv, nil, nil, nil)
+	m.init(nil, nil, nil)
 	// A human message with no long-enough terms: no prefetch starts.
 	m.Begin(t.Context(), []messages.Message{messages.Human("hi")}, "/ws")
-}
-
-func TestTakeAttachmentsInjectedAndLongEntries(t *testing.T) {
-	m := memoryRuntime{}
-	long := strings.Repeat("z", 3000)
-	m.mu.Lock()
-	m.prefetch.entries = []store.Entry{
-		{Namespace: "ns", Key: "dup", Value: []byte(`"first"`)},
-		{Namespace: "ns", Key: "dup", Value: []byte(`"second"`)}, // duplicate id: skipped
-		{Namespace: "ns", Key: "blank", Value: nil},              // empty value: skipped
-		{Namespace: "ns", Key: "long", Value: []byte(long)},
-	}
-	m.mu.Unlock()
-	out := m.TakeAttachments(t.Context())
-	if len(out) != 2 {
-		t.Fatalf("attachments = %d: %+v", len(out), out)
-	}
-	var longLine string
-	for _, m := range out {
-		if strings.Contains(m.Content, "ns/long") {
-			longLine = m.Content
-		}
-	}
-	if longLine == "" || !strings.HasSuffix(longLine, "…\n</relevant-memory>") {
-		t.Fatalf("long entry not clamped: %q", longLine)
-	}
 }
 
 func TestTakeAttachmentsEngineHitClampAndDup(t *testing.T) {

@@ -2,7 +2,6 @@ package console
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,9 +11,7 @@ import (
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/wocadb"
 )
 
 // fakeMemEngine is an in-memory memory.Engine for /memory command tests.
@@ -154,68 +151,6 @@ func TestMemoryEngineCommandSurface(t *testing.T) {
 			t.Fatalf("expected error for %v", args)
 		}
 	}
-	// The kv subcommand still reaches the store under an engine.
-	out, err = exec("kv", "put", "ns", "k", "value")
-	if err != nil || !strings.Contains(out, "stored") {
-		t.Fatalf("kv put = %q %v", out, err)
-	}
-	out, err = exec("kv", "get", "ns", "k")
-	if err != nil || !strings.Contains(out, "value") {
-		t.Fatalf("kv get = %q %v", out, err)
-	}
-}
-
-func TestMemoryKVCommandSurface(t *testing.T) {
-	// No engine wired: the KV store is the surface.
-	c, _ := newAgentConsole(t, nil)
-	c.deps.Memory = store.NewMemory()
-	ctx := t.Context()
-	s := &Session{}
-
-	res, err := c.Execute(ctx, "memory", []string{"list"}, s)
-	out := res.Output
-	if err != nil || !strings.Contains(out, "empty") {
-		t.Fatalf("empty list = %q %v", out, err)
-	}
-	// Put/get/del round trip with namespace listing.
-	for _, args := range [][]string{
-		{"put", "ns", "k1", "v1"},
-		{"put", "ns2", "k2", "v2"},
-	} {
-		if _, err := c.Execute(ctx, "memory", args, s); err != nil {
-			t.Fatalf("%v = %v", args, err)
-		}
-	}
-	res, _ = c.Execute(ctx, "memory", []string{"list"}, s)
-	out = res.Output
-	if !strings.Contains(out, `ns/k1 = "v1"`) {
-		t.Fatalf("list = %q", out)
-	}
-	res, _ = c.Execute(ctx, "memory", []string{"get", "ns", "k1"}, s)
-	out = res.Output
-	if !strings.Contains(out, "v1") {
-		t.Fatalf("get = %q", out)
-	}
-	res, _ = c.Execute(ctx, "memory", []string{"get", "ns", "missing"}, s)
-	out = res.Output
-	if !strings.Contains(out, "not found") {
-		t.Fatalf("missing get = %q", out)
-	}
-	if _, err := c.Execute(ctx, "memory", []string{"del", "ns", "k1"}, s); err != nil {
-		t.Fatal(err)
-	}
-	// Usage errors.
-	for _, args := range [][]string{{"get", "ns"}, {"put", "ns", "k"}, {"del", "ns"}, {"bogus"}} {
-		if _, err := c.Execute(ctx, "memory", args, s); err == nil {
-			t.Fatalf("expected error for %v", args)
-		}
-	}
-
-	// Neither engine nor store: helpful error.
-	c2, _ := newAgentConsole(t, nil)
-	if _, err := c2.Execute(ctx, "memory", nil, &Session{}); err == nil {
-		t.Fatal("expected disabled error")
-	}
 }
 
 func TestMemoryEngineErrorPaths(t *testing.T) {
@@ -254,35 +189,5 @@ func TestMemoryEngineErrorPaths(t *testing.T) {
 	})
 	if out, err := c2.Execute(ctx, "memory", []string{"list"}, s); err != nil || !strings.Contains(out.Output, "no memories yet") {
 		t.Fatalf("empty engine list = %+v %v", out, err)
-	}
-}
-
-func TestMemoryKVErrorPaths(t *testing.T) {
-	c, _ := newAgentConsole(t, nil)
-	mem := store.NewMemory()
-	c.deps.Memory = mem
-	ctx := t.Context()
-	s := &Session{}
-	// Seed one entry, then close the backend so every op errors.
-	if err := mem.Put(ctx, "ns", "k", "v"); err != nil {
-		t.Fatal(err)
-	}
-	// A closed sqlite store makes every op error.
-	home := t.TempDir()
-	db, err := wocadb.Open(filepath.Join(home, "m.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlStore := store.NewSQL(db.DB, string(db.Dialect), db.Path)
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	c.deps.Memory = sqlStore
-	for _, args := range [][]string{
-		{"list"}, {"get", "ns", "k"}, {"put", "ns", "k", "v"}, {"del", "ns", "k"},
-	} {
-		if _, err := c.Execute(ctx, "memory", args, s); err == nil {
-			t.Errorf("expected error for %v", args)
-		}
 	}
 }

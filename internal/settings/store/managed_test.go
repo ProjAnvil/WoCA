@@ -109,7 +109,7 @@ func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 	base := settings.Settings{
 		Provider: "openai", Model: "m1", MaxTokens: 111, Temperature: 0.4,
 		AnthropicBaseURL: "http://a", OpenAIBaseURL: "http://o", GLMBaseURL: "http://g", DeepSeekBaseURL: "http://d",
-		CheckpointBackend: settings.CheckpointPostgres, MemoryBackend: settings.MemoryPostgres, CheckpointDir: "/ck",
+		CheckpointBackend: settings.CheckpointPostgres, CheckpointDir: "/ck",
 		OutputStyle: "concise", MemoryEngine: settings.MemoryEngineNone, LadyMDBPath: "/lady.db",
 		LadyMEmbedding: settings.LadyMEmbeddingOpenAI, LadyMEmbeddingModel: "emb-1", LadyMEmbeddingBaseURL: "http://emb",
 		LadyMLLM: settings.LadyMLLMNone, LadyMTopK: 9, LadyMSystem2Interval: 90,
@@ -119,7 +119,7 @@ func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 	if got.Provider != "openai" || got.Model != "m1" || got.MaxTokens != 111 || got.Temperature != 0.4 {
 		t.Fatalf("overlay scalars = %+v", got)
 	}
-	if got.CheckpointBackend != settings.CheckpointPostgres || got.MemoryBackend != settings.MemoryPostgres || got.CheckpointDir != "/ck" {
+	if got.CheckpointBackend != settings.CheckpointPostgres || got.CheckpointDir != "/ck" {
 		t.Fatalf("overlay backends = %+v", got)
 	}
 	if got.OutputStyle != "concise" || got.MemoryEngine != settings.MemoryEngineNone || got.LadyMDBPath != "/lady.db" {
@@ -157,7 +157,6 @@ func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 		func(s *settings.Settings) { s.AnthropicBaseURL = "x" },
 		func(s *settings.Settings) { s.OpenAIBaseURL = "x" },
 		func(s *settings.Settings) { s.CheckpointBackend = settings.CheckpointFile },
-		func(s *settings.Settings) { s.MemoryBackend = settings.MemorySQLite },
 		func(s *settings.Settings) { s.CheckpointDir = "x" },
 		func(s *settings.Settings) { s.OutputStyle = "x" },
 		func(s *settings.Settings) { s.MemoryEngine = settings.MemoryEngineLadyM },

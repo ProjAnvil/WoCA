@@ -244,36 +244,24 @@ func TestBuildAgentCheckpointerVariants(t *testing.T) {
 	// In-memory memoryStore backend.
 	seedSettings(t,
 		[2]string{"memory-engine", "none"},
-		[2]string{"memory", "memory"},
 	)
 	ap = build(func(o *Options) {})
-	if ap.Memory == nil {
-		t.Fatal("in-memory store missing")
-	}
 	ap.PluginMgr.Close()
 	ap.Agent.Close()
 
 	// SQLite memoryStore backend.
 	seedSettings(t,
 		[2]string{"memory-engine", "none"},
-		[2]string{"memory", "sqlite"},
 	)
 	ap = build(func(o *Options) {})
-	if ap.Memory == nil {
-		t.Fatal("sqlite store missing")
-	}
 	ap.PluginMgr.Close()
 	ap.Agent.Close()
 
 	// Postgres memoryStore without DSN: nil store.
 	seedSettings(t,
 		[2]string{"memory-engine", "none"},
-		[2]string{"memory", "postgres"},
 	)
 	ap = build(func(o *Options) {})
-	if ap.Memory != nil {
-		t.Fatal("postgres store should degrade to nil without a DSN")
-	}
 	ap.PluginMgr.Close()
 	ap.Agent.Close()
 }
@@ -671,7 +659,6 @@ func TestBuildAgentPostgresBackends(t *testing.T) {
 	for _, kv := range [][2]string{
 		{"memory-engine", "none"},
 		{"checkpoint", "postgres"},
-		{"memory", "postgres"},
 	} {
 		if err := settings.Apply(&cfg, kv[0], kv[1]); err != nil {
 			t.Fatal(err)
@@ -693,9 +680,6 @@ func TestBuildAgentPostgresBackends(t *testing.T) {
 	}
 	defer ap.PluginMgr.Close()
 	defer ap.Agent.Close()
-	if ap.Memory != nil {
-		t.Fatal("postgres memory backend should degrade to nil")
-	}
 }
 
 func TestBuildAgentMemoryEngineBuildFailure(t *testing.T) {

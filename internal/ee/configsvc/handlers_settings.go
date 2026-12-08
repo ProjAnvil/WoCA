@@ -51,7 +51,6 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		GLMBaseURL:              cfg.GLMBaseURL,
 		DeepSeekBaseURL:         cfg.DeepSeekBaseURL,
 		CheckpointBackend:       cfg.CheckpointBackend,
-		MemoryBackend:           cfg.MemoryBackend,
 		CheckpointDir:           cfg.CheckpointDir,
 		Database:                s.settings.Path(),
 		DebugLog:                cfg.DebugLog,
@@ -74,11 +73,6 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		CheckpointPGDB:          orDefault(cfg.CheckpointPGDB, "woca"),
 		CheckpointPGUser:        cfg.CheckpointPGUser,
 		CheckpointPGPasswordSet: s.settings.HasSecret(settings.SecretCheckpointPGPassword),
-		MemoryPGHost:            cfg.MemoryPGHost,
-		MemoryPGPort:            orDefault(cfg.MemoryPGPort, "5432"),
-		MemoryPGDB:              orDefault(cfg.MemoryPGDB, "woca"),
-		MemoryPGUser:            cfg.MemoryPGUser,
-		MemoryPGPasswordSet:     s.settings.HasSecret(settings.SecretMemoryPGPassword),
 		MsgPlaneMode:            orDefault(cfg.MsgPlaneMode, "pg"),
 		MsgPlaneNATSURL:         cfg.MsgPlaneNATSURL,
 		MsgPlaneSubject:         orDefault(cfg.MsgPlaneSubject, "runs.dispatch"),
@@ -123,7 +117,7 @@ func (s *Service) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		// persistence (product ruling: no embedded sqlite/file/memory
 		// stores behind the enterprise console) — reject anything else
 		// before it reaches the settings tables.
-		if (p.key == settings.KeyCheckpoint || p.key == settings.KeyMemory) && *p.value != "postgres" {
+		if p.key == settings.KeyCheckpoint && *p.value != "postgres" {
 			writeError(w, http.StatusBadRequest, "the enterprise config plane only supports the postgres backend for checkpoint and memory (got "+*p.value+")")
 			return
 		}
@@ -176,7 +170,7 @@ func (s *Service) handleExport(w http.ResponseWriter, r *http.Request) {
 			settings.SecretAnthropicAPIKey, settings.SecretOpenAIAPIKey,
 			settings.SecretGLMAPIKey, settings.SecretDeepSeekAPIKey,
 			settings.SecretPostgresURL, settings.SecretLadyMEmbeddingAPIKey,
-			settings.SecretCheckpointPGPassword, settings.SecretMemoryPGPassword,
+			settings.SecretCheckpointPGPassword,
 			settings.SecretLangfuseSecretKey,
 		} {
 			if v := s.settings.GetSecret(name); v != "" {

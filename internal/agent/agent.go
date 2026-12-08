@@ -47,7 +47,6 @@ import (
 	"github.com/projanvil/woca/internal/runws"
 	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/skills"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -258,13 +257,9 @@ type Config struct {
 	// model so newly available tools (e.g. hot-added MCP tools) are usable
 	// in the next round.
 	RefreshTools func(ctx context.Context) []coretools.Tool
-	// Memory is the long-term memoryStore; when set, relevant memories are
-	// prefetched at turn start and attached after tool rounds as
-	// memory attachments.
-	Memory *store.Store
-	// MemoryEngine is the factual-memory engine (ladyM). When set, the
-	// per-turn prefetch runs semantic Recall instead of the KV keyword
-	// match. Nil disables the subsystem.
+	// MemoryEngine is the memory engine. When set, the per-turn prefetch
+	// runs semantic Recall and attaches the hits as memory attachments.
+	// Nil disables the subsystem.
 	MemoryEngine memory.Engine
 	// LoadSettings re-reads persisted settings per run (nil-safe to omit in
 	// tests); the memory paths read ladym-topk / ladym-autoretain /
@@ -589,7 +584,7 @@ func New(cfg Config) (*Agent, error) {
 	})
 	// The memory runtime takes its dependencies as inputs: the KV store,
 	// the engine, the settings loader and a nil-safe obs log sink.
-	a.mem.init(cfg.Memory, cfg.MemoryEngine, cfg.LoadSettings, a.obsLogSink())
+	a.mem.init(cfg.MemoryEngine, cfg.LoadSettings, a.obsLogSink())
 	if cfg.ToolResultBudgetChars == 0 {
 		a.toolBudget = DefaultToolResultBudgetChars
 	} else {

@@ -16,7 +16,6 @@ import (
 	"github.com/projanvil/woca/internal/obslog"
 	"github.com/projanvil/woca/internal/session"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -102,7 +101,6 @@ func newFullConsole(t *testing.T) (*Console, *fakeEngine) {
 		Cfg:          cfg,
 		Version:      "test",
 		Settings:     st,
-		Memory:       store.NewMemory(),
 		MemoryEngine: eng,
 		SessionDir:   filepath.Join(home, "sessions"),
 		AgentsDir:    filepath.Join(home, "agents"),

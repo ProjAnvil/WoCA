@@ -36,7 +36,6 @@ func TestSettingsRoundTrip(t *testing.T) {
 		Temperature:       0.5,
 		AnthropicBaseURL:  "https://proxy.example",
 		CheckpointBackend: settings.CheckpointPostgres,
-		MemoryBackend:     settings.MemorySQLite,
 		CheckpointDir:     "/tmp/cp",
 	}
 	if err := st.Save(cfg); err != nil {
@@ -45,7 +44,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	got := st.Load()
 	if got.Provider != "openai" || got.Model != "gpt-4o" || got.MaxTokens != 4096 ||
 		got.Temperature != 0.5 || got.AnthropicBaseURL != "https://proxy.example" ||
-		got.CheckpointBackend != settings.CheckpointPostgres || got.MemoryBackend != settings.MemorySQLite ||
+		got.CheckpointBackend != settings.CheckpointPostgres ||
 		got.CheckpointDir != "/tmp/cp" {
 		t.Fatalf("round trip mismatch: %+v", got)
 	}
@@ -54,8 +53,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 func TestDefaultBackends(t *testing.T) {
 	st := openTest(t)
 	got := st.Load()
-	if got.CheckpointBackend != settings.CheckpointSQLite || got.MemoryBackend != settings.MemorySQLite {
-		t.Fatalf("defaults = %q/%q, want sqlite/sqlite", got.CheckpointBackend, got.MemoryBackend)
+	if got.CheckpointBackend != settings.CheckpointSQLite {
+		t.Fatalf("default checkpoint backend = %q, want sqlite", got.CheckpointBackend)
 	}
 	if got.Provider != "anthropic" {
 		t.Fatalf("default provider = %q", got.Provider)
@@ -97,9 +96,6 @@ func TestApplyValidates(t *testing.T) {
 	}
 	if err := settings.Apply(&cfg, settings.KeyCheckpoint, "oracle"); err == nil {
 		t.Fatal("expected checkpoint validation error")
-	}
-	if err := settings.Apply(&cfg, settings.KeyMemory, "sqlite"); err != nil {
-		t.Fatalf("valid memory backend rejected: %v", err)
 	}
 	if err := settings.Apply(&cfg, settings.KeyMaxTokens, "-3"); err == nil {
 		t.Fatal("expected max-tokens validation error")
@@ -151,7 +147,7 @@ func TestNormalizeDefaultsAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Provider != "anthropic" || out.CheckpointBackend != settings.CheckpointNone || out.MemoryBackend != settings.MemoryNone {
+	if out.Provider != "anthropic" || out.CheckpointBackend != settings.CheckpointNone {
 		t.Fatalf("defaults = %+v", out)
 	}
 	if out.MemoryEngine != settings.MemoryEngineLadyM || out.LadyMEmbedding != settings.LadyMEmbeddingInherit || out.LadyMLLM != settings.LadyMLLMInherit {
@@ -164,7 +160,6 @@ func TestNormalizeDefaultsAndErrors(t *testing.T) {
 	for _, s := range []settings.Settings{
 		{Provider: "nope"},
 		{CheckpointBackend: "nope"},
-		{MemoryBackend: "nope"},
 		{MemoryEngine: "nope"},
 		{LadyMEmbedding: "nope"},
 		{LadyMLLM: "nope"},

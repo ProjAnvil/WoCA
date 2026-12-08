@@ -19,7 +19,6 @@ import (
 	"github.com/projanvil/woca/internal/hooks"
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -291,63 +290,6 @@ func TestMemoryRuntimeSetEngineAndGuards(t *testing.T) {
 	m.Begin(t.Context(), nil, "/ws")
 }
 
-func TestMemoryBeginKVPathAndAttachments(t *testing.T) {
-	kv := store.NewMemory()
-	ctx := t.Context()
-	if err := kv.Put(ctx, "ns", "authkey", "holds the auth token"); err != nil {
-		t.Fatal(err)
-	}
-	if err := kv.Put(ctx, "ns", "empty", ""); err != nil {
-		t.Fatal(err)
-	}
-	long := strings.Repeat("y", 3000)
-	if err := kv.Put(ctx, "ns", "longkey", long); err != nil {
-		t.Fatal(err)
-	}
-	a := &Agent{workdir: "/ws"}
-	a.mem.init(kv, nil, nil, nil)
-
-	a.mem.Begin(ctx, []messages.Message{messages.Human("please find the auth token")}, "/ws")
-	waitFor(t, 5*time.Second, func() bool {
-		a.mem.mu.Lock()
-		defer a.mem.mu.Unlock()
-		return len(a.mem.prefetch.entries) > 0
-	}, "KV prefetch settle")
-
-	first := a.mem.TakeAttachments(ctx)
-	found := false
-	for _, m := range first {
-		if strings.Contains(m.Content, "ns/authkey") && strings.Contains(m.Content, "auth token") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("attachments missing the auth entry: %+v", first)
-	}
-	// Second take is empty: the injected set deduplicates.
-	if again := a.mem.TakeAttachments(ctx); len(again) != 0 {
-		t.Fatalf("duplicate attachments: %+v", again)
-	}
-
-	// A fresh runtime with the same store skips empty values and clamps long ones.
-	b := &Agent{workdir: "/ws"}
-	b.mem.init(kv, nil, nil, nil)
-	b.mem.Begin(ctx, []messages.Message{messages.Human("the long value please")}, "/ws")
-	waitFor(t, 5*time.Second, func() bool {
-		b.mem.mu.Lock()
-		defer b.mem.mu.Unlock()
-		return len(b.mem.prefetch.entries) > 0
-	}, "second KV prefetch settle")
-	for _, m := range b.mem.TakeAttachments(t.Context()) {
-		if strings.Contains(m.Content, "ns/empty\n\n") {
-			t.Fatalf("empty entry attached: %q", m.Content)
-		}
-		if len(m.Content) > 2100 {
-			t.Fatalf("long entry not clamped: %d chars", len(m.Content))
-		}
-	}
-}
-
 func TestTakeAttachmentsBoundsAndReset(t *testing.T) {
 	m := memoryRuntime{}
 	m.mu.Lock()
@@ -434,7 +376,7 @@ func TestRetainRunAndGoalPaths(t *testing.T) {
 	// Only synthetic messages: no question, nothing retained.
 	f := &fakeEngine{}
 	m := memoryRuntime{}
-	m.init(nil, f, nil, nil)
+	m.init(f, nil, nil)
 	m.RetainRun(ctx, "/ws", []messages.Message{
 		messages.Human("<relevant-memory>\nx\n</relevant-memory>"),
 		messages.Human("<queued-user-input>\ny\n</queued-user-input>"),
@@ -454,20 +396,20 @@ func TestRetainRunAndGoalPaths(t *testing.T) {
 	// RecordEvent/Remember failures only warn.
 	failing := &fakeEngine{eventErr: errors.New("e1"), rememberErr: errors.New("e2")}
 	m2 := memoryRuntime{}
-	m2.init(nil, failing, nil, nil)
+	m2.init(failing, nil, nil)
 	m2.RetainRun(ctx, "/ws", []messages.Message{messages.Human("q")}, []messages.Message{messages.AI("answer")}, nil, nil)
 	m2.RetainGoal(ctx, "/ws", "objective", string(GoalComplete), "summary", nil, nil)
 	m2.RecordTaskEvent(ctx, "/ws", "sub", "desc", "report", errors.New("task boom"))
 	// A System 2 cycle with a failing Consolidate also only warns.
 	m3 := memoryRuntime{}
-	m3.init(nil, &consolidatingEngine{fakeEngine: &fakeEngine{}, err: errors.New("c1")},
+	m3.init(&consolidatingEngine{fakeEngine: &fakeEngine{}, err: errors.New("c1")},
 		func() settings.Settings { return settings.Settings{LadyMSystem2: true} }, nil)
 	m3.RetainRun(ctx, "/ws", []messages.Message{messages.Human("q")}, nil, nil, nil)
 
 	// RetainGoal outcome mapping and its subagent gates.
 	g := &fakeEngine{}
 	agent := &Agent{mem: memoryRuntime{}}
-	agent.mem.init(nil, g, nil, nil)
+	agent.mem.init(g, nil, nil)
 	agent.RetainGoal(ctx, "obj", string(GoalBlocked), "", nil, nil)
 	if len(g.events) != 1 || !strings.Contains(g.events[0], "goal:blocked") {
 		t.Fatalf("goal events = %v", g.events)
@@ -1078,7 +1020,7 @@ func TestRetainRunRecordsFileOperation(t *testing.T) {
 
 	f := &fakeEngine{}
 	m := memoryRuntime{}
-	m.init(nil, f, nil, nil)
+	m.init(f, nil, nil)
 
 	// A mixed create+update run maps to the canonical "update" action and
 	// carries the deduplicated touched paths as resources.
@@ -1134,7 +1076,7 @@ func TestRetainGoalRecordsFileOperation(t *testing.T) {
 
 	f := &fakeEngine{}
 	m := memoryRuntime{}
-	m.init(nil, f, nil, nil)
+	m.init(f, nil, nil)
 
 	// A goal that touched files records one operation with the goal's
 	// objective as the summary and the mapped goal status as the outcome.

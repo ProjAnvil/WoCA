@@ -17,14 +17,6 @@ const (
 	CheckpointPostgres = "postgres"
 )
 
-// Memory-store backends.
-const (
-	MemoryNone     = "none"
-	MemoryInMem    = "memory"
-	MemorySQLite   = "sqlite"
-	MemoryPostgres = "postgres"
-)
-
 // Memory-engine selectors (the ladyM factual-memory subsystem).
 const (
 	MemoryEngineLadyM  = "ladym"
@@ -69,7 +61,6 @@ const (
 	SecretLadyMEmbeddingAPIKey = "ladym_embedding_api_key"
 	SecretLadyMAPIPassword     = "ladym_api_password"
 	SecretCheckpointPGPassword = "checkpoint_pg_password"
-	SecretMemoryPGPassword     = "memory_pg_password"
 	SecretRelayKey             = "relay_key"
 	SecretLangfuseSecretKey    = "langfuse_secret_key"
 	SecretSearchCustomKey      = "search_custom_key"
@@ -92,7 +83,6 @@ type Settings struct {
 	GLMBaseURL            string `json:"glm_base_url"`
 	DeepSeekBaseURL       string `json:"deepseek_base_url"`
 	CheckpointBackend     string `json:"checkpoint_backend"`
-	MemoryBackend         string `json:"memory_backend"`
 	CheckpointDir         string `json:"checkpoint_dir"`
 	OutputStyle           string `json:"output_style"`
 	MemoryEngine          string `json:"memory_engine"`
@@ -130,10 +120,6 @@ type Settings struct {
 	CheckpointPGPort string `json:"checkpoint_pg_port"`
 	CheckpointPGDB   string `json:"checkpoint_pg_db"`
 	CheckpointPGUser string `json:"checkpoint_pg_user"`
-	MemoryPGHost     string `json:"memory_pg_host"`
-	MemoryPGPort     string `json:"memory_pg_port"`
-	MemoryPGDB       string `json:"memory_pg_db"`
-	MemoryPGUser     string `json:"memory_pg_user"`
 	// ClaudeSkills lists the ~/.claude skill names enabled for the agent
 	// (checkbox selection in settings; JSON array in the DB).
 	ClaudeSkills []string `json:"claude_skills"`
@@ -206,7 +192,6 @@ func Default() Settings {
 	return Settings{
 		Provider:               "anthropic",
 		CheckpointBackend:      CheckpointSQLite,
-		MemoryBackend:          MemorySQLite,
 		MemoryEngine:           MemoryEngineLadyM,
 		LadyMAutoRetain:        true,
 		LadyMSystem2:           true,
@@ -233,13 +218,6 @@ func (s Settings) Normalize() (Settings, error) {
 	case CheckpointFile, CheckpointSQLite, CheckpointPostgres:
 	default:
 		return out, fmt.Errorf("settings: unknown checkpoint backend %q", out.CheckpointBackend)
-	}
-	switch out.MemoryBackend {
-	case "", MemoryNone:
-		out.MemoryBackend = MemoryNone
-	case MemoryInMem, MemorySQLite, MemoryPostgres:
-	default:
-		return out, fmt.Errorf("settings: unknown memory backend %q", out.MemoryBackend)
 	}
 	switch out.MemoryEngine {
 	case "":

@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/store"
 )
 
 // memoryScope carries one run's memory prefetch slot (runws-style ctx
@@ -14,7 +13,6 @@ import (
 // fall back to the agent-level memoryRuntime.prefetch field.
 type memoryScope struct {
 	mu         sync.Mutex
-	entries    []store.Entry
 	engineHits []memory.Hit
 }
 

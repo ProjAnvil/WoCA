@@ -259,7 +259,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// is the woca binaries' keyword fallback for when no memory engine is
 	// wired — an engine host gets the in-memory Engine below instead, so no
 	// default here: one memory surface, the Engine.
-	checkpointer, memoryStore := opts.CheckpointSaver, opts.MemoryStore
+	checkpointer := opts.CheckpointSaver
 
 	// Factual-memory engine: a fixed host engine or the builder the
 	// assembly layer installed (the LadyM engine). Startup build degrades
@@ -391,7 +391,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 			return append(fresh, pluginMgr.Tools(st.Load().BuiltinPlugins)...)
 		},
 		// Long-term memory attachments: prefetch relevant entries per turn.
-		Memory:       memoryStore,
+
 		MemoryEngine: memEngine,
 		// Live settings for the memory-engine paths (top-k, autoretain…);
 		// Store.Load is nil-safe so a failed settings open keeps working.
@@ -409,7 +409,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		return nil, err
 	}
 	a.SetMemoryWorkspace(cfg.WorkDir)
-	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, Memory: memoryStore, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil
+	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil
 }
 
 // wocaRoot returns ~/.woca (best-effort; ".woca" relative when the home

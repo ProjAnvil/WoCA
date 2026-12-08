@@ -29,7 +29,6 @@ import (
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/scheduled"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -115,7 +114,6 @@ type Config struct {
 	Settings *settingsstore.Store
 	// Memory is the memoryStore (currently informational; used by future
 	// memory APIs).
-	Memory *store.Store
 	// MemoryEngine is the construction-time fallback engine for /api/memory:
 	// handlers resolve the engine live per request via memEngineLive (the
 	// agent's accessor first, which survives live rebuilds), so this field is
@@ -254,7 +252,6 @@ type Server struct {
 	workdir       string
 	grafanaURL    string // ops console link from WOCA_GRAFANA_URL (design §12.3)
 	settings      *settingsstore.Store
-	memory        *store.Store
 	memEngine     memory.Engine
 	rebuildMemory func() error
 	rebuildModel  func() error
@@ -377,7 +374,6 @@ func New(cfg Config) *Server {
 		workdir:                 cfg.WorkDir,
 		grafanaURL:              cfg.GrafanaURL,
 		settings:                cfg.Settings,
-		memory:                  cfg.Memory,
 		memEngine:               cfg.MemoryEngine,
 		rebuildMemory:           cfg.RebuildMemory,
 		rebuildModel:            cfg.RebuildModel,

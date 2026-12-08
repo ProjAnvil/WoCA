@@ -21,7 +21,6 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyBuiltinPlugins, `["browser"]`},
 		{KeyDisabledPlugins, `["toolkit"]`},
 		{KeyCheckpoint, "file"},
-		{KeyMemory, "postgres"},
 		{KeyCheckpointDir, "/tmp/ck"},
 		{KeyMemoryEngine, "none"},
 		{KeyLadyMDBPath, "/tmp/ladym.db"},
@@ -44,7 +43,7 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 	if cfg.Provider != "glm" || cfg.Model != "gpt-4o" || cfg.MaxTokens != 4096 || cfg.Temperature != 0.5 {
 		t.Fatalf("cfg scalars = %+v", cfg)
 	}
-	if cfg.ThinkingBudget != 2048 || cfg.CheckpointBackend != "file" || cfg.MemoryBackend != "postgres" {
+	if cfg.ThinkingBudget != 2048 || cfg.CheckpointBackend != "file" {
 		t.Fatalf("cfg backends = %+v", cfg)
 	}
 	if cfg.MemoryEngine != "none" || cfg.LadyMEmbedding != "openai" || cfg.LadyMLLM != "none" {
@@ -79,7 +78,6 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyBuiltinPlugins, "not json"},
 		{KeyDisabledPlugins, "not json"},
 		{KeyCheckpoint, "bamboo"},
-		{KeyMemory, "bamboo"},
 		{KeyMemoryEngine, "bamboo"},
 		{KeyLadyMEmbedding, "bamboo"},
 		{KeyLadyMLLM, "bamboo"},
@@ -130,14 +128,13 @@ func TestKeyValueAllKeys(t *testing.T) {
 		Provider: "openai", Model: "m", MaxTokens: 5, Temperature: 1.5, ThinkingBudget: 7,
 		AnthropicBaseURL: "a", OpenAIBaseURL: "o", GLMBaseURL: "g", DeepSeekBaseURL: "d",
 		ClaudeSkills: []string{"s"}, ClaudeMCP: []string{"m"}, BuiltinPlugins: []string{"b"},
-		CheckpointBackend: "file", MemoryBackend: "memory", CheckpointDir: "cd",
+		CheckpointBackend: "file", CheckpointDir: "cd",
 		MemoryEngine: "none", LadyMDBPath: "lp", LadyMEmbedding: "openai",
 		LadyMEmbeddingModel: "em", LadyMEmbeddingBaseURL: "eb", LadyMLLM: "none",
 		LadyMAutoRetain: true, LadyMTopK: 3, LadyMSystem2: true, LadyMSystem2Interval: 61, LadyMEndpoint: "http://ladym:8080", LadyMAPIUsername: "woca-worker",
 		DebugLog:     true,
 		MsgPlaneMode: "pg+nats", MsgPlaneNATSURL: "nats://n:4222", MsgPlaneSubject: "runs.dispatch",
 		CheckpointPGHost: "ck", CheckpointPGPort: "5433", CheckpointPGDB: "ckdb", CheckpointPGUser: "cku",
-		MemoryPGHost: "mm", MemoryPGPort: "5434", MemoryPGDB: "mmdb", MemoryPGUser: "mmu",
 		LangfuseEnabled: true, LangfuseBaseURL: "https://lf.example", LangfusePublicKey: "pk-lf",
 		SearchProviders: []string{"ddg-html"}, SearchSearXNGEndpoint: "https://searx.example",
 		SearchCustomEndpoint: "https://search.example/api", SearchAllowedDomains: []string{"go.dev"},

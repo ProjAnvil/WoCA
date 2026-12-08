@@ -750,7 +750,6 @@ func newConsole(ap *agentbuild.App, st *settingsstore.Store) *console.Console {
 		Version:      version,
 		OpenBrowser:  agentbuild.OpenBrowser,
 		Settings:     st,
-		Memory:       ap.Memory,
 		MemoryEngine: ap.MemEngine,
 		MemoryWorkspace: func() string {
 			return a.MemoryWorkspace()

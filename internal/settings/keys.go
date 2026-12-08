@@ -31,7 +31,6 @@ const (
 	KeyBuiltinSkills          = "builtin-skills"
 	KeyDisabledPlugins        = "disabled-plugins"
 	KeyCheckpoint             = "checkpoint"
-	KeyMemory                 = "memory"
 	KeyCheckpointDir          = "checkpoint-dir"
 	KeyPostgresURL            = "postgres-url"
 	KeyMemoryEngine           = "memory-engine"
@@ -54,10 +53,6 @@ const (
 	KeyCheckpointPGPort       = "checkpoint-pg-port"
 	KeyCheckpointPGDB         = "checkpoint-pg-db"
 	KeyCheckpointPGUser       = "checkpoint-pg-user"
-	KeyMemoryPGHost           = "memory-pg-host"
-	KeyMemoryPGPort           = "memory-pg-port"
-	KeyMemoryPGDB             = "memory-pg-db"
-	KeyMemoryPGUser           = "memory-pg-user"
 	KeyMsgPlaneNATSURL        = "msg-plane-nats-url"
 	KeyMsgPlaneSubject        = "msg-plane-subject"
 	KeyModelWhitelist         = "model-whitelist"
@@ -122,7 +117,7 @@ func KeyNames() []string {
 		KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyGLMAPIKey, KeyDeepSeekAPIKey,
 		KeyClaudeSkills, KeyClaudeMCP, KeyBuiltinPlugins, KeyBuiltinSkills,
 		KeyDisabledPlugins,
-		KeyCheckpoint, KeyMemory, KeyCheckpointDir, KeyPostgresURL,
+		KeyCheckpoint, KeyCheckpointDir, KeyPostgresURL,
 		KeyMemoryEngine, KeyLadyMDBPath, KeyLadyMEmbedding, KeyLadyMEmbeddingModel,
 		KeyLadyMEmbeddingBaseURL, KeyLadyMEmbeddingAPIKey, KeyLadyMLLM, KeyLadyMAutoRetain,
 		KeyLadyMTopK, KeyLadyMSystem2, KeyLadyMSystem2Interval,
@@ -130,7 +125,6 @@ func KeyNames() []string {
 		KeyDebugLog,
 		KeyMsgPlaneMode, KeyMsgPlaneNATSURL, KeyMsgPlaneSubject,
 		KeyCheckpointPGHost, KeyCheckpointPGPort, KeyCheckpointPGDB, KeyCheckpointPGUser,
-		KeyMemoryPGHost, KeyMemoryPGPort, KeyMemoryPGDB, KeyMemoryPGUser,
 		KeyLangfuseEnabled, KeyLangfuseBaseURL, KeyLangfusePublicKey, KeyLangfuseSecretKey,
 		KeySandboxArchiveMaxBytes,
 		KeyAutoWake, KeyAutoWakeLimit,
@@ -160,8 +154,6 @@ func SecretFor(key string) (string, bool) {
 		return SecretLadyMAPIPassword, true
 	case "checkpoint-pg-password":
 		return SecretCheckpointPGPassword, true
-	case "memory-pg-password":
-		return SecretMemoryPGPassword, true
 	case KeyLangfuseSecretKey:
 		return SecretLangfuseSecretKey, true
 	case KeySearchCustomKey:
@@ -180,7 +172,6 @@ var ManagedSecretKeys = map[string]string{
 	"glm-api-key":            SecretGLMAPIKey,
 	"deepseek-api-key":       SecretDeepSeekAPIKey,
 	"checkpoint-pg-password": SecretCheckpointPGPassword,
-	"memory-pg-password":     SecretMemoryPGPassword,
 	"ladym-api-password":     SecretLadyMAPIPassword,
 	"langfuse-secret-key":    SecretLangfuseSecretKey,
 	"search-custom-key":      SecretSearchCustomKey,
@@ -227,8 +218,6 @@ func KeyHelp(key string) string {
 		return "installed plugin names skipped at load as a JSON array (empty = all enabled; see /plugins)"
 	case KeyCheckpoint:
 		return "checkpoint backend: none | file | sqlite | postgres (default sqlite; file keeps a sqlite checkpoints.db inside checkpoint-dir)"
-	case KeyMemory:
-		return "memoryStore backend: none | memory | sqlite | postgres (default sqlite)"
 	case KeyCheckpointDir:
 		return "directory for the file checkpoint backend"
 	case KeyPostgresURL:
@@ -279,14 +268,6 @@ func KeyHelp(key string) string {
 		return "checkpoint postgres database (default woca)"
 	case KeyCheckpointPGUser:
 		return "checkpoint postgres user"
-	case KeyMemoryPGHost:
-		return "memoryStore postgres host (shown when memory backend is postgres; password goes in the memory-pg-password secret)"
-	case KeyMemoryPGPort:
-		return "memoryStore postgres port (default 5432)"
-	case KeyMemoryPGDB:
-		return "memoryStore postgres database (default woca)"
-	case KeyMemoryPGUser:
-		return "memoryStore postgres user"
 	case KeyLangfuseEnabled:
 		return "langfuse observability plugin: true | false (personal forms; enterprise forms receive it from the console)"
 	case KeyLangfuseBaseURL:
@@ -397,13 +378,6 @@ func Apply(cfg *Settings, key, value string) error {
 			return fmt.Errorf("checkpoint must be none|file|sqlite|postgres, got %q", value)
 		}
 		cfg.CheckpointBackend = value
-	case KeyMemory:
-		switch value {
-		case MemoryNone, MemoryInMem, MemorySQLite, MemoryPostgres:
-		default:
-			return fmt.Errorf("memory must be none|memory|sqlite|postgres, got %q", value)
-		}
-		cfg.MemoryBackend = value
 	case KeyCheckpointDir:
 		cfg.CheckpointDir = value
 	case KeyMemoryEngine:
@@ -512,19 +486,6 @@ func Apply(cfg *Settings, key, value string) error {
 		cfg.LangfuseBaseURL = value
 	case KeyLangfusePublicKey:
 		cfg.LangfusePublicKey = value
-	case KeyMemoryPGHost:
-		cfg.MemoryPGHost = value
-	case KeyMemoryPGPort:
-		if value != "" {
-			if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 65535 {
-				return fmt.Errorf("memory-pg-port must be an integer in [1,65535], got %q", value)
-			}
-		}
-		cfg.MemoryPGPort = value
-	case KeyMemoryPGDB:
-		cfg.MemoryPGDB = value
-	case KeyMemoryPGUser:
-		cfg.MemoryPGUser = value
 	case KeyRelayURL:
 		if value != "" {
 			if !strings.Contains(value, "://") {
@@ -689,7 +650,6 @@ func Describe(cfg Settings, secretSet func(string) bool, dbPath string) string {
 	fmt.Fprintf(&b, "builtin-skills: %s\n", orDefault(FormatNameList(cfg.BuiltinSkills), "(all)"))
 	fmt.Fprintf(&b, "disabled-plugins: %s\n", orDefault(FormatNameList(cfg.DisabledPlugins), "(none)"))
 	fmt.Fprintf(&b, "checkpoint: %s\n", orDefault(cfg.CheckpointBackend, CheckpointSQLite))
-	fmt.Fprintf(&b, "memory: %s\n", orDefault(cfg.MemoryBackend, MemorySQLite))
 	fmt.Fprintf(&b, "checkpoint-dir: %s\n", orDefault(cfg.CheckpointDir, "(default)"))
 	fmt.Fprintf(&b, "postgres-url: %s\n", mask(SecretPostgresURL))
 	fmt.Fprintf(&b, "memory-engine: %s\n", orDefault(cfg.MemoryEngine, MemoryEngineLadyM))
@@ -711,10 +671,6 @@ func Describe(cfg Settings, secretSet func(string) bool, dbPath string) string {
 	fmt.Fprintf(&b, "checkpoint-pg-port: %s\n", orDefault(cfg.CheckpointPGPort, "5432"))
 	fmt.Fprintf(&b, "checkpoint-pg-db: %s\n", orDefault(cfg.CheckpointPGDB, "woca"))
 	fmt.Fprintf(&b, "checkpoint-pg-user: %s\n", orDefault(cfg.CheckpointPGUser, "(unset)"))
-	fmt.Fprintf(&b, "memory-pg-host: %s\n", orDefault(cfg.MemoryPGHost, "(unset)"))
-	fmt.Fprintf(&b, "memory-pg-port: %s\n", orDefault(cfg.MemoryPGPort, "5432"))
-	fmt.Fprintf(&b, "memory-pg-db: %s\n", orDefault(cfg.MemoryPGDB, "woca"))
-	fmt.Fprintf(&b, "memory-pg-user: %s\n", orDefault(cfg.MemoryPGUser, "(unset)"))
 	fmt.Fprintf(&b, "langfuse-enabled: %s\n", strconv.FormatBool(cfg.LangfuseEnabled))
 	fmt.Fprintf(&b, "langfuse-base-url: %s\n", orDefault(cfg.LangfuseBaseURL, "(unset)"))
 	fmt.Fprintf(&b, "langfuse-public-key: %s\n", orDefault(cfg.LangfusePublicKey, "(unset)"))
@@ -760,8 +716,6 @@ func KeyValue(cfg Settings, key string) string {
 		return FormatNameList(cfg.DisabledPlugins)
 	case KeyCheckpoint:
 		return cfg.CheckpointBackend
-	case KeyMemory:
-		return cfg.MemoryBackend
 	case KeyCheckpointDir:
 		return cfg.CheckpointDir
 	case KeyMemoryEngine:
@@ -804,14 +758,6 @@ func KeyValue(cfg Settings, key string) string {
 		return cfg.CheckpointPGDB
 	case KeyCheckpointPGUser:
 		return cfg.CheckpointPGUser
-	case KeyMemoryPGHost:
-		return cfg.MemoryPGHost
-	case KeyMemoryPGPort:
-		return cfg.MemoryPGPort
-	case KeyMemoryPGDB:
-		return cfg.MemoryPGDB
-	case KeyMemoryPGUser:
-		return cfg.MemoryPGUser
 	case KeyRelayURL:
 		return cfg.RelayURL
 	case KeyLangfuseEnabled:

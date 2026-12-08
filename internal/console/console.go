@@ -23,7 +23,6 @@ import (
 	"github.com/projanvil/woca/internal/quota"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/slashcmds"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tokens"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
@@ -75,7 +74,6 @@ type Deps struct {
 	Settings *settingsstore.Store
 	// Memory is the memoryStore (/memory kv). Nil disables the legacy KV
 	// surface.
-	Memory *store.Store
 	// MemoryEngine is the factual-memory engine (/memory engine subcommands).
 	// When set, /memory surfaces the engine; the legacy KV memoryStore moves
 	// under `kv`. Nil falls back to the KV store command. /memory resolves

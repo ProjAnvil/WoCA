@@ -295,7 +295,6 @@ func (u *update) patches() []patch {
 		{settings.KeyGLMBaseURL, u.GLMBaseURL},
 		{settings.KeyDeepSeekBaseURL, u.DeepSeekBaseURL},
 		{settings.KeyCheckpoint, u.CheckpointBackend},
-		{settings.KeyMemory, u.MemoryBackend},
 		{settings.KeyCheckpointDir, u.CheckpointDir},
 		{settings.KeyMemoryEngine, u.MemoryEngine},
 		{settings.KeyLadyMDBPath, u.LadyMDBPath},
@@ -314,10 +313,6 @@ func (u *update) patches() []patch {
 		{settings.KeyCheckpointPGPort, u.CheckpointPGPort},
 		{settings.KeyCheckpointPGDB, u.CheckpointPGDB},
 		{settings.KeyCheckpointPGUser, u.CheckpointPGUser},
-		{settings.KeyMemoryPGHost, u.MemoryPGHost},
-		{settings.KeyMemoryPGPort, u.MemoryPGPort},
-		{settings.KeyMemoryPGDB, u.MemoryPGDB},
-		{settings.KeyMemoryPGUser, u.MemoryPGUser},
 		{settings.KeyMsgPlaneMode, u.MsgPlaneMode},
 		{settings.KeyMsgPlaneNATSURL, u.MsgPlaneNATSURL},
 		{settings.KeyMsgPlaneSubject, u.MsgPlaneSubject},
@@ -352,7 +347,6 @@ func (u *update) patches() []patch {
 func (u *update) secretPatches() []patch {
 	return []patch{
 		{settings.SecretCheckpointPGPassword, u.CheckpointPGPassword},
-		{settings.SecretMemoryPGPassword, u.MemoryPGPassword},
 		{settings.SecretPostgresURL, u.PostgresURL},
 		{settings.SecretLadyMAPIPassword, u.LadyMAPIPassword},
 		{settings.SecretAnthropicAPIKey, u.AnthropicAPIKey},

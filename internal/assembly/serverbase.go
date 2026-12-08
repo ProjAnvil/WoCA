@@ -58,7 +58,6 @@ func BaseServerConfig(ap *agentbuild.App, st *store.Store) server.Config {
 		SessionDir:   sessionDir,
 		WorkDir:      ap.Cfg.WorkDir,
 		Settings:     st,
-		Memory:       ap.Memory,
 		MemoryEngine: ap.MemEngine,
 		RebuildMemory: func() error {
 			return ap.RebuildMemory()
@@ -93,7 +92,7 @@ func BaseServerConfig(ap *agentbuild.App, st *store.Store) server.Config {
 // absent (each form wires its own frontend); MemoryEngine and SessionDir may
 // legitimately hold their zero value.
 var sharedBaseConfigFields = []string{
-	"Agent", "Logger", "SessionDir", "WorkDir", "Settings", "Memory",
+	"Agent", "Logger", "SessionDir", "WorkDir", "Settings",
 	"MemoryEngine", "RebuildMemory", "RebuildModel", "CfgLive",
 	"SetThinkingBudget", "Quota", "ApplyClaudeEnv", "Plugins",
 	"InstallPlugin", "ActivityAPI",

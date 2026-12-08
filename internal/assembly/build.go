@@ -63,14 +63,12 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*agentbu
 		dbSettings = st.Load()
 	}
 
-	checkpointer, memoryStore := openStorageBackends(ctx, opts.Options, dbSettings, st, log)
 	// Guard the typed-nil trap: a nil *store.Store boxed into the interface
 	// is non-nil there and would bypass the none-posture normalization.
 	if st != nil {
 		opts.Options.Settings = st
 	}
-	opts.Options.CheckpointSaver = checkpointer
-	opts.Options.MemoryStore = memoryStore
+	opts.Options.CheckpointSaver = openStorageBackends(ctx, opts.Options, dbSettings, st, log)
 	opts.Options.MemoryBuilder = ladyMBuilder(opts, log)
 
 	ap, err := agentbuild.BuildAgent(ctx, opts.Options, log)

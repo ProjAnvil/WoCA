@@ -1,10 +1,10 @@
 package agent
 
 import (
+	"github.com/projanvil/woca/internal/memory"
+
 	"strings"
 	"testing"
-
-	"github.com/projanvil/woca/internal/store"
 )
 
 // Two concurrent runs doing Begin/TakeAttachments each must not overwrite one
@@ -15,8 +15,8 @@ func TestMemoryScopeIsolatesConcurrentRuns(t *testing.T) {
 	ctxB := WithMemoryScope(t.Context())
 
 	scopeA, scopeB := memoryScopeFrom(ctxA), memoryScopeFrom(ctxB)
-	scopeA.entries = []store.Entry{{Namespace: "ns", Key: "a-1", Value: []byte(`"alpha"`)}}
-	scopeB.entries = []store.Entry{{Namespace: "ns", Key: "b-1", Value: []byte(`"beta"`)}}
+	scopeA.engineHits = []memory.Hit{{ID: "a-1", Summary: "alpha", Content: "alpha"}}
+	scopeB.engineHits = []memory.Hit{{ID: "b-1", Summary: "beta", Content: "beta"}}
 
 	gotA := m.TakeAttachments(ctxA)
 	if len(gotA) != 1 || !strings.Contains(gotA[0].Content, "alpha") {
@@ -36,7 +36,7 @@ func TestMemoryScopeIsolatesConcurrentRuns(t *testing.T) {
 // path must not regress).
 func TestTakeAttachmentsFallbackWithoutScope(t *testing.T) {
 	m := &memoryRuntime{}
-	m.prefetch.entries = []store.Entry{{Namespace: "ns", Key: "x", Value: []byte(`"legacy"`)}}
+	m.prefetch.engineHits = []memory.Hit{{ID: "x", Summary: "legacy", Content: "legacy"}}
 	got := m.TakeAttachments(t.Context())
 	if len(got) != 1 {
 		t.Fatalf("fallback take = %+v, want 1 attachment", got)

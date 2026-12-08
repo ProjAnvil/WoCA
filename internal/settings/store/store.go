@@ -216,9 +216,6 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	if v, ok := pairs["checkpoint_backend"]; ok {
 		out.CheckpointBackend = v
 	}
-	if v, ok := pairs["memory_backend"]; ok {
-		out.MemoryBackend = v
-	}
 	if v, ok := pairs["checkpoint_dir"]; ok {
 		out.CheckpointDir = v
 	}
@@ -265,18 +262,6 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	}
 	if v, ok := pairs["checkpoint_pg_user"]; ok {
 		out.CheckpointPGUser = v
-	}
-	if v, ok := pairs["memory_pg_host"]; ok {
-		out.MemoryPGHost = v
-	}
-	if v, ok := pairs["memory_pg_port"]; ok {
-		out.MemoryPGPort = v
-	}
-	if v, ok := pairs["memory_pg_db"]; ok {
-		out.MemoryPGDB = v
-	}
-	if v, ok := pairs["memory_pg_user"]; ok {
-		out.MemoryPGUser = v
 	}
 	if v, ok := pairs["memory_engine"]; ok {
 		out.MemoryEngine = v
@@ -380,7 +365,6 @@ func (s *Store) Save(cfg settings.Settings) error {
 		{"glm_base_url", cfg.GLMBaseURL},
 		{"deepseek_base_url", cfg.DeepSeekBaseURL},
 		{"checkpoint_backend", cfg.CheckpointBackend},
-		{"memory_backend", cfg.MemoryBackend},
 		{"checkpoint_dir", cfg.CheckpointDir},
 		{"output_style", cfg.OutputStyle},
 		{"memory_engine", cfg.MemoryEngine},
@@ -409,10 +393,6 @@ func (s *Store) Save(cfg settings.Settings) error {
 		field{"checkpoint_pg_port", orDefaultStr(cfg.CheckpointPGPort, "5432")},
 		field{"checkpoint_pg_db", orDefaultStr(cfg.CheckpointPGDB, "woca")},
 		field{"checkpoint_pg_user", cfg.CheckpointPGUser},
-		field{"memory_pg_host", cfg.MemoryPGHost},
-		field{"memory_pg_port", orDefaultStr(cfg.MemoryPGPort, "5432")},
-		field{"memory_pg_db", orDefaultStr(cfg.MemoryPGDB, "woca")},
-		field{"memory_pg_user", cfg.MemoryPGUser},
 		// Search lists always serialize to at least "[]", so they survive
 		// the empty-means-skip loop below and clearing one persists.
 		field{"search_providers", settings.FormatNameList(cfg.SearchProviders)},
@@ -683,9 +663,6 @@ func (m *managedState) applyOverlay(out *settings.Settings) {
 	if o.CheckpointBackend != "" {
 		out.CheckpointBackend = o.CheckpointBackend
 	}
-	if o.MemoryBackend != "" {
-		out.MemoryBackend = o.MemoryBackend
-	}
 	if o.CheckpointDir != "" {
 		out.CheckpointDir = o.CheckpointDir
 	}
@@ -733,12 +710,6 @@ func (m *managedState) applyOverlay(out *settings.Settings) {
 		out.CheckpointPGPort = o.CheckpointPGPort
 		out.CheckpointPGDB = o.CheckpointPGDB
 		out.CheckpointPGUser = o.CheckpointPGUser
-	}
-	if o.MemoryPGHost != "" {
-		out.MemoryPGHost = o.MemoryPGHost
-		out.MemoryPGPort = o.MemoryPGPort
-		out.MemoryPGDB = o.MemoryPGDB
-		out.MemoryPGUser = o.MemoryPGUser
 	}
 	if o.LadyMEndpoint != "" {
 		out.LadyMEndpoint = o.LadyMEndpoint
@@ -814,13 +785,11 @@ func (m *managedState) lockedFields() []string {
 	add(settings.KeyAnthropicBaseURL, o.AnthropicBaseURL)
 	add(settings.KeyOpenAIBaseURL, o.OpenAIBaseURL)
 	add(settings.KeyCheckpoint, o.CheckpointBackend)
-	add(settings.KeyMemory, o.MemoryBackend)
 	add(settings.KeyCheckpointDir, o.CheckpointDir)
 	add(settings.KeyOutputStyle, o.OutputStyle)
 	add(settings.KeyMemoryEngine, o.MemoryEngine)
 	add(settings.KeyModelWhitelist, o.ModelWhitelist)
 	add(settings.KeyCheckpointPGHost, o.CheckpointPGHost)
-	add(settings.KeyMemoryPGHost, o.MemoryPGHost)
 	add(settings.KeyLadyMEndpoint, o.LadyMEndpoint)
 	add(settings.KeyLadyMAPIUsername, o.LadyMAPIUsername)
 	if len(o.BuiltinPlugins) > 0 {
@@ -872,13 +841,11 @@ func (m *managedState) checkWritable(cfg settings.Settings) error {
 		{settings.KeyAnthropicBaseURL, o.AnthropicBaseURL, cfg.AnthropicBaseURL},
 		{settings.KeyOpenAIBaseURL, o.OpenAIBaseURL, cfg.OpenAIBaseURL},
 		{settings.KeyCheckpoint, o.CheckpointBackend, cfg.CheckpointBackend},
-		{settings.KeyMemory, o.MemoryBackend, cfg.MemoryBackend},
 		{settings.KeyCheckpointDir, o.CheckpointDir, cfg.CheckpointDir},
 		{settings.KeyOutputStyle, o.OutputStyle, cfg.OutputStyle},
 		{settings.KeyMemoryEngine, o.MemoryEngine, cfg.MemoryEngine},
 		{settings.KeyModelWhitelist, o.ModelWhitelist, cfg.ModelWhitelist},
 		{settings.KeyCheckpointPGHost, o.CheckpointPGHost, cfg.CheckpointPGHost},
-		{settings.KeyMemoryPGHost, o.MemoryPGHost, cfg.MemoryPGHost},
 		{settings.KeyLadyMEndpoint, o.LadyMEndpoint, cfg.LadyMEndpoint},
 		{settings.KeyLadyMAPIUsername, o.LadyMAPIUsername, cfg.LadyMAPIUsername},
 		{"ladym_db_path", o.LadyMDBPath, cfg.LadyMDBPath},

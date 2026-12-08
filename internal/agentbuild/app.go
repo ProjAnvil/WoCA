@@ -15,7 +15,6 @@ import (
 	"github.com/projanvil/woca/internal/pluginrt"
 	"github.com/projanvil/woca/internal/quota"
 	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
 )
 
 // App bundles the assembled runtime: the agent, its effective config, the
@@ -28,7 +27,6 @@ type App struct {
 	Cfg       config.Config
 	Opts      Options
 	Settings  settings.Source
-	Memory    *store.Store
 	PluginMgr *pluginrt.Manager
 	// Workdir is the resolved (absolute) working directory the agent runs
 	// in; skill reloads after a claude-env selection change re-read from it.

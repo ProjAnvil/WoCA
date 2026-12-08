@@ -40,7 +40,6 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 		"glm-base-url":       cfg.GLMBaseURL,
 		"deepseek-base-url":  cfg.DeepSeekBaseURL,
 		"checkpoint-backend": cfg.CheckpointBackend,
-		"memory-backend":     cfg.MemoryBackend,
 		"memory-engine":      cfg.MemoryEngine,
 		"model-whitelist":    cfg.ModelWhitelist,
 	}
@@ -57,12 +56,6 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 		kv["checkpoint-pg-port"] = cfg.CheckpointPGPort
 		kv["checkpoint-pg-db"] = cfg.CheckpointPGDB
 		kv["checkpoint-pg-user"] = cfg.CheckpointPGUser
-	}
-	if cfg.MemoryPGHost != "" {
-		kv["memory-pg-host"] = cfg.MemoryPGHost
-		kv["memory-pg-port"] = cfg.MemoryPGPort
-		kv["memory-pg-db"] = cfg.MemoryPGDB
-		kv["memory-pg-user"] = cfg.MemoryPGUser
 	}
 	if cfg.LadyMEndpoint != "" {
 		kv["ladym-endpoint"] = cfg.LadyMEndpoint
@@ -199,7 +192,6 @@ type payload struct {
 	GLMBaseURL            string `json:"glm_base_url"`
 	DeepSeekBaseURL       string `json:"deepseek_base_url"`
 	CheckpointBackend     string `json:"checkpoint_backend"`
-	MemoryBackend         string `json:"memory_backend"`
 	CheckpointDir         string `json:"checkpoint_dir"`
 	Database              string `json:"database"`
 	DebugLog              bool   `json:"debug_log"`
@@ -224,11 +216,6 @@ type payload struct {
 	CheckpointPGDB          string `json:"checkpoint_pg_db"`
 	CheckpointPGUser        string `json:"checkpoint_pg_user"`
 	CheckpointPGPasswordSet bool   `json:"checkpoint_pg_password_set"`
-	MemoryPGHost            string `json:"memory_pg_host"`
-	MemoryPGPort            string `json:"memory_pg_port"`
-	MemoryPGDB              string `json:"memory_pg_db"`
-	MemoryPGUser            string `json:"memory_pg_user"`
-	MemoryPGPasswordSet     bool   `json:"memory_pg_password_set"`
 
 	MsgPlaneMode    string `json:"msg_plane_mode"`
 	MsgPlaneNATSURL string `json:"msg_plane_nats_url"`
@@ -279,7 +266,6 @@ type update struct {
 	GLMAPIKey             *string  `json:"glm_api_key"`
 	DeepSeekAPIKey        *string  `json:"deepseek_api_key"`
 	CheckpointBackend     *string  `json:"checkpoint_backend"`
-	MemoryBackend         *string  `json:"memory_backend"`
 	CheckpointDir         *string  `json:"checkpoint_dir"`
 	DebugLog              *bool    `json:"debug_log"`
 	MemoryEngine          *string  `json:"memory_engine"`

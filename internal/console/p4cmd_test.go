@@ -222,7 +222,7 @@ func TestDoctorReportsChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"workdir", "tools", "model", "settings db", "credentials", "session storage", "memory store", "hooks", "permissions"} {
+	for _, want := range []string{"workdir", "tools", "model", "settings db", "credentials", "session storage", "hooks", "permissions"} {
 		if !strings.Contains(res.Output, want+":") {
 			t.Fatalf("doctor missing %q:\n%s", want, res.Output)
 		}
@@ -236,12 +236,11 @@ func TestDoctorWarnsWithoutDBAndMemory(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.SessionDir = filepath.Join(t.TempDir(), "sessions")
 	c.deps.Settings = nil
-	c.deps.Memory = nil
 	res, err := c.Execute(t.Context(), "doctor", nil, &Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.Output, "disabled") || !strings.Contains(res.Output, "not configured") {
+	if !strings.Contains(res.Output, "disabled") || !strings.Contains(res.Output, "none found") {
 		t.Fatalf("expected warnings:\n%s", res.Output)
 	}
 	if !strings.Contains(res.Output, "warning(s)") {

@@ -85,13 +85,6 @@ func (c *Console) doctorCmd() Result {
 		add("session storage", "✗", dir+" not writable")
 	}
 
-	// Memory store.
-	if d.Memory != nil {
-		add("memory store", "✔", "configured")
-	} else {
-		add("memory store", "⚠", "not configured (/memory disabled)")
-	}
-
 	// Hooks.
 	if hooks := d.Agent.HookSummary(); len(hooks) > 0 {
 		add("hooks", "✔", strings.Join(hooks, " "))

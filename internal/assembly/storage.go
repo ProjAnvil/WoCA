@@ -14,7 +14,6 @@ import (
 	"github.com/projanvil/woca/internal/cpserde"
 	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	memorystore "github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -25,50 +24,7 @@ import (
 // postgres_url secret still wins when no per-subsystem host is
 // configured, so older deployments keep working unchanged. Every failure
 // degrades to a warning (and a nil backend) — the harness always starts.
-func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSettings settings.Settings, st *settingsstore.Store, log zerolog.Logger) (lgcheckpoint.Saver, *memorystore.Store) {
-	openPostgresFor := func(subsystem, host, port, dbname, user, passwordSecret string) *wocadb.DB {
-		if st == nil {
-			return nil
-		}
-		password := st.GetSecret(passwordSecret)
-		if host == "" {
-			if legacy := st.GetSecret(settings.SecretPostgresURL); legacy != "" {
-				db, err := wocadb.Open("pg:" + legacy)
-				if err != nil {
-					log.Warn().Str("subsystem", subsystem).Err(err).Msg("postgres backend unavailable (legacy DSN)")
-					return nil
-				}
-				return db
-			}
-			log.Warn().Str("subsystem", subsystem).Msg("postgres backend selected but no host configured")
-			return nil
-		}
-		dsn := settings.PostgresDSN(host, port, dbname, user, password)
-		db, err := wocadb.Open("pg:" + dsn)
-		if err != nil {
-			log.Warn().Str("subsystem", subsystem).Err(err).Msg("postgres backend unavailable")
-			return nil
-		}
-		return db
-	}
-	// (The checkpoint saver opens its own connection from the assembled
-	// DSN — see CheckpointPostgresDSN — so only the memoryStore needs a
-	// shared handle here.)
-	var memDB *wocadb.DB
-	openMemoryPG := func() *wocadb.DB {
-		if memDB != nil {
-			return memDB
-		}
-		memDB = openPostgresFor("memoryStore", dbSettings.MemoryPGHost, dbSettings.MemoryPGPort,
-			dbSettings.MemoryPGDB, dbSettings.MemoryPGUser, settings.SecretMemoryPGPassword)
-		return memDB
-	}
-	localDB := func() *wocadb.DB {
-		if st == nil {
-			return nil
-		}
-		return st.DB()
-	}
+func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSettings settings.Settings, st *settingsstore.Store, log zerolog.Logger) lgcheckpoint.Saver {
 
 	// Checkpoint persistence uses the upstream langgraph/checkpoint
 	// savers (sqlite/postgres companion modules) with woca's typed serde
@@ -129,20 +85,7 @@ func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSetting
 		}
 	}
 
-	var memory *memorystore.Store
-	switch dbSettings.MemoryBackend {
-	case settings.MemoryInMem:
-		memory = memorystore.NewMemory()
-	case settings.MemoryPostgres:
-		if db := openMemoryPG(); db != nil {
-			memory = memorystore.NewSQL(db.DB, string(db.Dialect), db.Path)
-		}
-	case settings.MemorySQLite:
-		if db := localDB(); db != nil {
-			memory = memorystore.NewSQL(db.DB, string(db.Dialect), db.Path)
-		}
-	}
-	return checkpointer, memory
+	return checkpointer
 }
 
 // checkpointsDefaultPath is the default on-disk checkpoint database beside

@@ -14,7 +14,7 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
 	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/store"
+	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -203,18 +203,20 @@ func (s *countingSummarizer) Capabilities() caps { return capsV }
 // TestMemoryPrefetchAttachments verifies the memory attachments: entries
 // matching the latest user message are prefetched and attached once.
 func TestMemoryPrefetchAttachments(t *testing.T) {
-	mem := store.NewMemory()
+	// The engine's Recall answers whatever the query matched (the
+	// relevance decision is the engine's; the harness only attaches).
+	eng := &staticRecallEngine{hits: []memory.Hit{
+		{ID: "deploy-key", Layer: "fact", Type: "fact", Summary: "the deploy uses bluegreen strategy", Content: "the deploy uses bluegreen strategy"},
+		{ID: "deploy-runbook", Layer: "fact", Type: "fact", Summary: "see runbook before every deploy", Content: "see runbook before every deploy"},
+	}}
 	ctx := t.Context()
-	_ = mem.Put(ctx, "facts", "deploy-key", "the deploy uses bluegreen strategy")
-	_ = mem.Put(ctx, "docs", "deploy-runbook", `"see runbook before every deploy"`)
-	_ = mem.Put(ctx, "facts", "irrelevant", "completely unrelated content xyzzy")
 
 	a, err := New(Config{
 		Model:          language.NewFakeChatModel(language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true})),
 		Registry:       tools.NewRegistry(t.TempDir()),
 		SystemPrompt:   "test",
 		PermissionMode: config.ModeBypass,
-		Memory:         mem,
+		MemoryEngine:   eng,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,9 +242,6 @@ func TestMemoryPrefetchAttachments(t *testing.T) {
 	if !strings.Contains(joined, "bluegreen") || !strings.Contains(joined, "see runbook before every deploy") {
 		t.Fatalf("attachments missing matched memories:\n%s", joined)
 	}
-	if strings.Contains(joined, "unrelated") {
-		t.Fatalf("irrelevant memory attached:\n%s", joined)
-	}
 	// Already-injected entries are not attached again.
 	if again := a.takeMemoryAttachments(ctx); len(again) != 0 {
 		t.Fatalf("duplicate attachments: %+v", again)
@@ -266,3 +265,36 @@ func TestMemoryTerms(t *testing.T) {
 		t.Fatal("no human message must yield no terms")
 	}
 }
+
+// staticRecallEngine answers Recall with a fixed hit list.
+type staticRecallEngine struct {
+	hits []memory.Hit
+}
+
+func (e *staticRecallEngine) Recall(context.Context, string, string, int) ([]memory.Hit, error) {
+	return e.hits, nil
+}
+func (e *staticRecallEngine) SearchCode(context.Context, string, string, int) ([]memory.Hit, error) {
+	return nil, nil
+}
+func (e *staticRecallEngine) Remember(context.Context, string, string, []string, string) (string, error) {
+	return "", nil
+}
+func (e *staticRecallEngine) RecordEvent(context.Context, string, string, string, string, string) error {
+	return nil
+}
+func (e *staticRecallEngine) List(context.Context, string, string, int, int) ([]memory.Hit, error) {
+	return e.hits, nil
+}
+func (e *staticRecallEngine) Forget(context.Context, string) error { return nil }
+func (e *staticRecallEngine) Stats(context.Context, string) (*memory.Stats, error) {
+	return &memory.Stats{}, nil
+}
+func (e *staticRecallEngine) IndexCode(context.Context, string, string, bool) (string, error) {
+	return "", nil
+}
+func (e *staticRecallEngine) Consolidate(context.Context, string, float64) (string, error) {
+	return "", nil
+}
+func (e *staticRecallEngine) Description() string { return "static" }
+func (e *staticRecallEngine) Close() error        { return nil }

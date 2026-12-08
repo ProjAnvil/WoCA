@@ -338,18 +338,10 @@ func TestPerSubsystemPostgresRoundTrip(t *testing.T) {
 		out.CheckpointPort != "5433" || out.CheckpointUser != "cku" || !out.CheckpointPWSet {
 		t.Fatalf("checkpoint block = %+v", out)
 	}
-	// port/db fall back to defaults when not sent
-	if out.MemoryBackend != "postgres" || out.MemoryHost != "mm-pg" ||
-		out.MemoryDB != "mmdb" || out.MemoryPort != "5432" || !out.MemoryPWSet {
-		t.Fatalf("memory block = %+v", out)
-	}
 	// the assembled DSN the backend builds (credentials URL-escaped)
 	cfg := f.st.Load()
 	if dsn := settings.CheckpointPostgresDSN(cfg, f.st.GetSecret(settings.SecretCheckpointPGPassword)); dsn != "postgres://cku:ckpw@ck-pg:5433/woca?sslmode=disable" {
 		t.Fatalf("assembled checkpoint DSN = %q", dsn)
-	}
-	if dsn := settings.PostgresDSN("mm-pg", "", "mmdb", "", f.st.GetSecret(settings.SecretMemoryPGPassword)); dsn != "postgres://:mmpw@mm-pg:5432/mmdb?sslmode=disable" {
-		t.Fatalf("assembled memory DSN = %q", dsn)
 	}
 }
 
@@ -433,14 +425,14 @@ func (f *fixture) doRawCookie(method, path, cookie string) *http.Response {
 // non-postgres-grade persistence for checkpoint and memory.
 func TestPostgresOnlyBackends(t *testing.T) {
 	f := newFixture(t)
-	for _, key := range []string{"checkpoint_backend", "memory_backend"} {
+	for _, key := range []string{"checkpoint_backend"} {
 		resp := f.do("PUT", "/api/settings", "", map[string]any{key: "sqlite"})
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("%s=sqlite = %d want 400", key, resp.StatusCode)
 		}
 	}
-	resp := f.do("PUT", "/api/settings", "", map[string]any{"checkpoint_backend": "postgres", "memory_backend": "postgres"})
+	resp := f.do("PUT", "/api/settings", "", map[string]any{"checkpoint_backend": "postgres"})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("postgres backends = %d want 200", resp.StatusCode)
@@ -596,7 +588,6 @@ func TestStorageMemoryRidePackage(t *testing.T) {
 	payload, _ := fetchPayload(t, f.svc)
 	for _, k := range []string{
 		"checkpoint-pg-host", "checkpoint-pg-user", "checkpoint-pg-password",
-		"memory-pg-host", "memory-pg-password",
 		"ladym-endpoint", "ladym-api-username", "ladym-api-password",
 		"builtin-plugins",
 	} {

@@ -935,7 +935,6 @@ func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	set("glm-base-url", func(v string) { cfg.GLMBaseURL = v })
 	set("deepseek-base-url", func(v string) { cfg.DeepSeekBaseURL = v })
 	set("checkpoint-backend", func(v string) { cfg.CheckpointBackend = v })
-	set("memory-backend", func(v string) { cfg.MemoryBackend = v })
 	set("memory-engine", func(v string) { cfg.MemoryEngine = v })
 	set("model-whitelist", func(v string) { cfg.ModelWhitelist = v })
 	set("max-tokens", func(v string) { _, _ = fmt.Sscanf(v, "%d", &cfg.MaxTokens) })
@@ -948,10 +947,6 @@ func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	set("checkpoint-pg-port", func(v string) { cfg.CheckpointPGPort = v })
 	set("checkpoint-pg-db", func(v string) { cfg.CheckpointPGDB = v })
 	set("checkpoint-pg-user", func(v string) { cfg.CheckpointPGUser = v })
-	set("memory-pg-host", func(v string) { cfg.MemoryPGHost = v })
-	set("memory-pg-port", func(v string) { cfg.MemoryPGPort = v })
-	set("memory-pg-db", func(v string) { cfg.MemoryPGDB = v })
-	set("memory-pg-user", func(v string) { cfg.MemoryPGUser = v })
 	set("ladym-endpoint", func(v string) { cfg.LadyMEndpoint = v })
 	set("ladym-api-username", func(v string) { cfg.LadyMAPIUsername = v })
 	// The enterprise plugin set: a JSON array pinning the enabled
