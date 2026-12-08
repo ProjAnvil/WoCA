@@ -805,8 +805,8 @@ func bashInputTool(bg *BackgroundShells) coretools.Tool {
 		"Write to the standard input of a background shell started with Bash run_in_background — answer prompts, feed data to filters. Set close_stdin=true to signal EOF once you are done writing; stdin consumers (cat, read loops) usually finish only then.",
 		func(ctx context.Context, a struct {
 			ShellID    string `json:"shell_id"`
-			Input      string `json:"input"`
-			CloseStdin bool   `json:"close_stdin"`
+			Input      string `json:"input,omitempty"`
+			CloseStdin bool   `json:"close_stdin,omitempty"`
 		}) (coretools.Result, error) {
 			id := strings.TrimSpace(a.ShellID)
 			if err := bg.WriteStdinFor(sessionFromCtx(ctx), id, a.Input, a.CloseStdin); err != nil {

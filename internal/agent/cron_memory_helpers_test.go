@@ -256,9 +256,16 @@ func TestMemoryToolsErrorAndDisabledPaths(t *testing.T) {
 	}
 
 	// A nil engine after the tools were built: every tool degrades to a note.
+	// Each call stays inside its tool's schema — langchain v0.16.0 Invoke
+	// rejects unknown argument fields (pydantic parity).
 	a.mem.SetEngine(nil)
-	for _, name := range []string{"recall_memory", "search_code", "remember_fact", "index_code"} {
-		res, err := byName[name].Invoke(t.Context(), map[string]any{"query": "x", "content": "c"})
+	for name, args := range map[string]map[string]any{
+		"recall_memory": {"query": "x"},
+		"search_code":   {"query": "x"},
+		"remember_fact": {"content": "c"},
+		"index_code":    {"root": "/ws"},
+	} {
+		res, err := byName[name].Invoke(t.Context(), args)
 		if err != nil || res.Content != "memory disabled" {
 			t.Fatalf("%s with nil engine = %q, %v", name, res.Content, err)
 		}

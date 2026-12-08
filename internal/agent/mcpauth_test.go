@@ -38,9 +38,15 @@ func TestMcpAuthTool(t *testing.T) {
 	if authorized != "acme" || !strings.Contains(res.Content, "Authorized MCP server acme") {
 		t.Fatalf("result = %q authorized = %q", res.Content, authorized)
 	}
-	res, _ = tool.Invoke(t.Context(), map[string]any{})
+	// An empty server value reaches the tool's own guard; a call without
+	// the field is rejected earlier — langchain v0.16.0 Invoke validates
+	// required schema fields before the function runs.
+	res, _ = tool.Invoke(t.Context(), map[string]any{"server": ""})
 	if !strings.Contains(res.Content, "Error") {
 		t.Fatalf("missing server = %q", res.Content)
+	}
+	if _, err := tool.Invoke(t.Context(), map[string]any{}); err == nil {
+		t.Fatal("field-less call must fail schema validation")
 	}
 
 	// Without wiring the tool is omitted.

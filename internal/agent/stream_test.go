@@ -34,26 +34,83 @@ func TestMergeStreamChunksToolCalls(t *testing.T) {
 	}
 }
 
-func TestMergeStreamChunksDropsToolCallChunkFragments(t *testing.T) {
+func TestMergeStreamChunksToolCallFragmentsAssemble(t *testing.T) {
 	var full messages.Message
-	// openai chat-completions per-slice chunks (tool-call-delta protocol,
-	// fork v0.12+): the first slice seeds the message and carries only a
-	// fragment block; later slices carry args-only fragments.
+	// langchain v0.16.0 slice-only streaming: providers emit incremental
+	// ToolCallChunkBlock slices and never re-emit assembled calls — the
+	// consumer derives ToolCalls from the slices. openai chat-completions
+	// shape: the first slice seeds id/name, later slices carry args-only
+	// fragments keyed by Index.
 	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, ContentBlocks: []messages.ContentBlock{
-		messages.ToolCallChunkBlock{ID: "call_1", Name: "bash", Args: `{"command":"ec`},
+		messages.ToolCallChunkBlock{ID: "call_1", Name: "bash", Args: `{"command":"ec`, Index: 0},
 	}})
 	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, ContentBlocks: []messages.ContentBlock{
-		messages.ToolCallChunkBlock{Args: `ho hi"}`},
+		messages.ToolCallChunkBlock{Args: `ho hi"}`, Index: 0},
 	}})
-	// The terminal chunk still carries the assembled call via ToolCalls.
+	if len(full.ContentBlocks) != 2 {
+		t.Fatalf("ContentBlocks = %+v, want the two accumulating fragments", full.ContentBlocks)
+	}
+	if len(full.ToolCalls) != 1 {
+		t.Fatalf("ToolCalls = %+v, want one assembled call", full.ToolCalls)
+	}
+	call := full.ToolCalls[0]
+	if call.ID != "call_1" || call.Name != "bash" || call.Args["command"] != "echo hi" {
+		t.Fatalf("assembled call = %+v", call)
+	}
+	// Finishing the stream strips the accumulator blocks.
+	FinishToolCallMerge(&full)
+	if len(full.ContentBlocks) != 0 {
+		t.Fatalf("ContentBlocks = %+v, want fragments dropped after finish", full.ContentBlocks)
+	}
+}
+
+func TestMergeStreamChunksAnthropicSingleSlice(t *testing.T) {
+	var full messages.Message
+	// anthropic v0.16.0 shape: content_block_start emits one slice carrying
+	// id/name and the complete args; content_block_stop yields no chunk at
+	// all. The merge must assemble the call from that single slice.
+	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, ContentBlocks: []messages.ContentBlock{
+		messages.ToolCallChunkBlock{ID: "toolu_1", Name: "HostEcho", Args: `{"Text":"ping"}`, Index: 0},
+	}})
+	if len(full.ToolCalls) != 1 || full.ToolCalls[0].Name != "HostEcho" || full.ToolCalls[0].Args["Text"] != "ping" {
+		t.Fatalf("ToolCalls = %+v, want the assembled call", full.ToolCalls)
+	}
+	FinishToolCallMerge(&full)
+	if len(full.ContentBlocks) != 0 {
+		t.Fatalf("ContentBlocks = %+v, want the fragment dropped", full.ContentBlocks)
+	}
+}
+
+func TestMergeStreamChunksAssembledCallsStillMerge(t *testing.T) {
+	var full messages.Message
+	// A provider or gateway that still emits an assembled terminal call
+	// alongside (or instead of) the slices must not produce a duplicate:
+	// same-ID calls merge.
+	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, ContentBlocks: []messages.ContentBlock{
+		messages.ToolCallChunkBlock{ID: "call_1", Name: "bash", Args: `{"command":"echo hi"}`, Index: 0},
+	}})
 	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{
 		{ID: "call_1", Name: "bash", Args: map[string]any{"command": "echo hi"}},
 	}})
-	if len(full.ContentBlocks) != 0 {
-		t.Fatalf("ContentBlocks = %+v, want tool_call_chunk fragments dropped", full.ContentBlocks)
+	if len(full.ToolCalls) != 1 {
+		t.Fatalf("ToolCalls = %+v, want the duplicate merged away", full.ToolCalls)
 	}
-	if len(full.ToolCalls) != 1 || full.ToolCalls[0].Args["command"] != "echo hi" {
-		t.Fatalf("ToolCalls = %+v, want the assembled call", full.ToolCalls)
+}
+
+func TestMergeStreamChunksUsageAccumulates(t *testing.T) {
+	var full messages.Message
+	// anthropic streams usage split across events: message_start carries
+	// input tokens, message_delta the output tokens. Neither snapshot is
+	// complete, so the merge takes per-field maxima and re-derives the total.
+	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, UsageMetadata: messages.UsageMetadata{
+		InputTokens: 10, TotalTokens: 10,
+	}})
+	MergeStreamChunks(&full, messages.Message{Role: messages.RoleAI, UsageMetadata: messages.UsageMetadata{
+		OutputTokens: 5, TotalTokens: 5,
+	}})
+	um := full.UsageMetadata
+	if um.InputTokens != 10 || um.OutputTokens != 5 || um.TotalTokens != 15 {
+		t.Fatalf("usage = %+v, want in=10 out=5 total=15", um)
 	}
 }
 

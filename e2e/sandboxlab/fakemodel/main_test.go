@@ -15,6 +15,8 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/projanvil/langchain-golang/core/modelconfig"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
+
+	"github.com/projanvil/woca/internal/agent"
 )
 
 // startFake mounts the scripted handler on a throwaway listener.
@@ -26,8 +28,9 @@ func startFake(t *testing.T) *httptest.Server {
 }
 
 // collectStream drains the model's chunk stream into the aggregated
-// message, mirroring the agent's MergeStreamChunks semantics (internal/
-// agent/stream.go): text appends, tool calls merge by ID.
+// message by running the agent's own merge (internal/agent/stream.go):
+// langchain v0.16.0 streams tool calls as slices only, so the consumer
+// derives ToolCalls exactly the way the harness does.
 func collectStream(t *testing.T, m anthropic.ChatModel, input []messages.Message) messages.Message {
 	t.Helper()
 	stream, err := m.Stream(context.Background(), input)
@@ -42,17 +45,13 @@ func collectStream(t *testing.T, m anthropic.ChatModel, input []messages.Message
 			t.Fatalf("next: %v", err)
 		}
 		if !ok {
+			if full.Role == "" {
+				full = messages.AI("")
+			}
+			agent.FinishToolCallMerge(&full)
 			return full
 		}
-		if full.Role == "" {
-			full = chunk
-			continue
-		}
-		full.Content += chunk.Content
-		full.ToolCalls = append(full.ToolCalls, chunk.ToolCalls...)
-		if chunk.UsageMetadata.TotalTokens > 0 {
-			full.UsageMetadata = chunk.UsageMetadata
-		}
+		agent.MergeStreamChunks(&full, chunk)
 	}
 }
 

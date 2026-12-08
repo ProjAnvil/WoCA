@@ -40,8 +40,8 @@ func (c *Client) AsTool(serverName string, t Tool) coretools.Tool {
 			return coretools.Result{Content: out}, nil
 		})
 	if err != nil {
-		// Fall back to an empty object schema on validation failure.
-		tool, _ = coretools.NewFunc(name, t.Description, schema.Object(map[string]schema.Schema{}),
+		// Fall back to a permissive object schema on validation failure.
+		tool, _ = coretools.NewFunc(name, t.Description, permissiveSchema(),
 			func(ctx context.Context, input map[string]any) (coretools.Result, error) {
 				if err := sandboxGateErr(ctx); err != nil {
 					return coretools.Result{}, err
@@ -70,11 +70,22 @@ func (c *Client) AsTools(serverName string, tools []Tool) []coretools.Tool {
 func normalizeSchema(input map[string]any) schema.Schema {
 	s := schema.Schema(input)
 	if typ, _ := s["type"].(string); typ != "object" {
-		return schema.Object(map[string]schema.Schema{})
+		return permissiveSchema()
 	}
 	if _, ok := s["properties"]; !ok {
-		s["properties"] = map[string]any{}
+		// No declared properties: the MCP server owns the argument contract.
+		// An empty properties object alone would forbid every field under
+		// langchain v0.16.0's strict argument validation, so the wrapper
+		// passes arguments through instead.
+		s = permissiveSchema()
 	}
+	return s
+}
+
+// permissiveSchema is an object schema that accepts any fields.
+func permissiveSchema() schema.Schema {
+	s := schema.Object(map[string]schema.Schema{})
+	s["additionalProperties"] = true
 	return s
 }
 

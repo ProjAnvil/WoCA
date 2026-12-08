@@ -1710,12 +1710,19 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 				emit(ReasoningDelta{Text: r})
 			}
 			MergeStreamChunks(&full, chunk)
-			// Providers emit each tool call as one finished chunk when its
-			// content block closes; dispatch it while the stream continues.
-			// Buffered mode (model hooks installed) holds tool calls for
-			// the tools node: AfterModel may replace the whole reply.
-			for _, tc := range chunk.ToolCalls {
-				if !buffered && a.dispatchSpeculative(ctx, tc) {
+			// Slice-only streaming (langchain v0.16.0) never emits assembled
+			// calls, so dispatch from the merged ToolCalls: a call is ready
+			// once its accumulated args parse (Args non-nil). Buffered mode
+			// (model hooks installed) holds tool calls for the tools node:
+			// AfterModel may replace the whole reply.
+			for _, tc := range full.ToolCalls {
+				if buffered || tc.ID == "" || tc.Args == nil {
+					continue
+				}
+				if slices.Contains(specIDs, tc.ID) {
+					continue
+				}
+				if a.dispatchSpeculative(ctx, tc) {
 					specIDs = append(specIDs, tc.ID)
 				}
 			}
@@ -1723,6 +1730,9 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 		if full.Role == "" {
 			full = messages.AI("")
 		}
+		// The stream is done: strip the fragment accumulator blocks before
+		// the reply leaves the node.
+		FinishToolCallMerge(&full)
 		if buffered {
 			reply := &ModelReply{Text: full.Content}
 			for _, tc := range full.ToolCalls {
