@@ -1,8 +1,9 @@
-package sdk
+package engine
 
 import (
 	"io"
 
+	"github.com/projanvil/langchain-golang/core/language"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
 	"github.com/projanvil/woca/internal/agent"
@@ -30,6 +31,11 @@ type Options struct {
 	DB             string // sqlite path, postgres:// DSN, or "none"
 	FallbackModel  string
 	CheckpointDir  string
+	// ChatModel, when set, becomes the agent's model verbatim — the
+	// provider strings above then only label prompts and build the fallback.
+	// The host owns the instance (custom transport, wrapper chain, its own
+	// provider build).
+	ChatModel language.ChatModel
 	// AutoCompactThreshold pins the token-estimate threshold for context
 	// compaction; 0 (the default) derives it from the model's context
 	// window, the CLI's default posture.
@@ -104,6 +110,7 @@ func WithSandbox(endpoint, apiKey string) Option {
 func WithTools(ts ...coretools.Tool) Option {
 	return func(o *Options) { o.ExtraTools = append(o.ExtraTools, ts...) }
 }
+func WithChatModel(m language.ChatModel) Option { return func(o *Options) { o.ChatModel = m } }
 
 // buildOptions translates into the composition-root options. LogLevel is
 // pinned to error: an embedded agent must not spam the host process (the
@@ -131,6 +138,7 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.ExtraTools = o.ExtraTools
+	opts.ChatModel = o.ChatModel
 	opts.Sandbox = sandbox
 	return opts
 }

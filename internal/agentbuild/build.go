@@ -62,9 +62,16 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		return nil, err
 	}
 
-	model, err := config.BuildModel(cfg)
-	if err != nil {
-		return nil, err
+	// A host-supplied model instance wins verbatim (the engine's provider
+	// strings then only fill cfg: prompt labels, the fallback build, the
+	// escalator). Everything else — fallback, escalator — still builds its
+	// own instance from cfg.
+	model := opts.ChatModel
+	if model == nil {
+		model, err = config.BuildModel(cfg)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Optional fallback model for the retry/fallback router.

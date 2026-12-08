@@ -1,13 +1,13 @@
-# woca Go SDK
+# woca embedding engine
 
-Package `sdk` is the public, in-process Go SDK for the woca agent harness.
+Package `engine` is the public, in-process embedding engine for the woca agent harness.
 One `Query` call assembles the same agent the CLI runs — model, tools, hooks,
 skills, MCP servers, permissions — and streams its progress as typed events.
-Embedding `sdk` in your own Go program is equivalent to running
+Embedding `engine` in your own Go program is equivalent to running
 `woca -p "<prompt>"` from a subprocess, without the subprocess.
 
 ```go
-import "github.com/projanvil/woca/sdk"
+import "github.com/projanvil/woca/engine"
 ```
 
 ## Minimal example

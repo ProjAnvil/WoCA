@@ -6,7 +6,7 @@
 // "y" or "n" for permission and plan_approval interrupts, and AskUserAnswer
 // (one answer per question, in question order) for ask_user interrupts.
 // The SDK keeps resume values thin and does not wrap these types further.
-package sdk
+package engine
 
 import (
 	"encoding/json"

@@ -1,4 +1,4 @@
-package sdk
+package engine
 
 import (
 	"fmt"
@@ -93,13 +93,13 @@ type ListAnswer []CardAnswer
 func (o Options) interruptHandler() runner.InterruptHandler {
 	return func(cards []agent.PauseCard) (any, error) {
 		if len(cards) == 0 {
-			return nil, fmt.Errorf("sdk: pause carries no interrupts")
+			return nil, fmt.Errorf("engine: pause carries no interrupts")
 		}
 		for _, c := range cards {
 			switch c.Value.(type) {
 			case agent.PermissionRequest, agent.SubagentInterrupt, agent.PlanApprovalRequest, agent.AskUserRequest, agent.ApprovalRequest:
 			default:
-				return nil, fmt.Errorf("sdk: unknown interrupt value %T", c.Value)
+				return nil, fmt.Errorf("engine: unknown interrupt value %T", c.Value)
 			}
 		}
 		if o.OnInterrupt != nil {

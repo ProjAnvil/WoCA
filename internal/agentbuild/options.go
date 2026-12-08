@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/projanvil/langchain-golang/core/language"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
 	"github.com/projanvil/woca/internal/agent"
@@ -83,6 +84,13 @@ type Options struct {
 	// and plugin tools (the same slot agent.Config.ExtraTools fills). The
 	// servefront form passes the durable scheduled-task tool here.
 	ExtraTools []coretools.Tool
+	// ChatModel, when set, is used as the agent's model verbatim instead of
+	// building one from the resolved provider config (the fallback model and
+	// the max-tokens escalator still build from cfg — they need their own
+	// instances). Hosts embedding the engine supply a fully configured
+	// language.ChatModel here (custom transport, wrapper chain, their own
+	// provider build).
+	ChatModel language.ChatModel
 	// ToolGuards/ModelHooks are the in-process processing plugins passed
 	// through to the agent (the sdk's plugin surface). Nil keeps the
 	// un-instrumented paths byte-identical.

@@ -1,9 +1,9 @@
-package sdk
+package engine
 
 // F5 alias contract guard (docs/superpowers/specs/2026-11-08-arch-cleanup-design.md,
 // decision F5; audit woca-internal-docs/arch-review-2026-11-08.md, section F5).
 //
-// The sdk package is the official projection of internal/agent: every
+// The engine package is the official projection of internal/agent: every
 // `X = agent.X` re-export below is public Go API (and carries the semantics
 // the python/typescript bindings build on). This test pins the exact set so
 // the external contract cannot drift silently:
@@ -17,10 +17,10 @@ package sdk
 //   - deleting a binding outright also breaks compilation of the anchors
 //     at the bottom of this file.
 //
-// If this test fails because you deliberately changed the sdk surface:
+// If this test fails because you deliberately changed the engine surface:
 // update the pinned lists (expectedAgentBindings and
 // expectedLanguageBindings, plus typeAliasIdentities and the anchors
-// below) in the SAME change, and call out the API change in sdk/README.md
+// below) in the SAME change, and call out the API change in engine/README.md
 // and the release notes. Do not "fix" the test by deleting it or by
 // widening the contract without review.
 //
@@ -55,10 +55,10 @@ const agentImportPath = "github.com/projanvil/woca/internal/agent"
 // at (the model abstraction the plugin surface hands to wrappers).
 const languageImportPath = "github.com/projanvil/langchain-golang/core/language"
 
-// sdkImportPath is this package's own import path, used to relocate the sdk
+// engineImportPath is this package's own import path, used to relocate the engine
 // sources on disk when -trimpath has rewritten runtime.Caller paths (see
 // pkgSourceDir).
-const sdkImportPath = "github.com/projanvil/woca/sdk"
+const engineImportPath = "github.com/projanvil/woca/engine"
 
 // Declaration kinds, matching token.TYPE/CONST/VAR String() forms.
 const (
@@ -73,8 +73,8 @@ type bindingSpec struct {
 	target string // identifier inside package agent
 }
 
-// expectedAgentBindings is the pinned sdk->agent contract: sdk name ->
-// agent target. All bindings currently live in sdk/plugin.go.
+// expectedAgentBindings is the pinned engine->agent contract: engine name ->
+// agent target. All bindings currently live in engine/plugin.go.
 var expectedAgentBindings = map[string]bindingSpec{
 	// Plugin gating/transformation surface (type aliases).
 	"ToolGuard":         {kindType, "ToolGuard"},
@@ -101,7 +101,7 @@ var expectedAgentBindings = map[string]bindingSpec{
 	"ToolFeedback": {kindVar, "ToolFeedback"},
 }
 
-// expectedLanguageBindings pins the sdk's non-agent re-exports: names
+// expectedLanguageBindings pins the engine's non-agent re-exports: names
 // aliased at the langchain-golang model abstraction rather than at
 // internal/agent. Same rules as the agent map above.
 var expectedLanguageBindings = map[string]bindingSpec{
@@ -170,7 +170,7 @@ func TestAgentAliasContract(t *testing.T) {
 							"- sdk.%s: binding removed or renamed; contract pins %s sdk.%s = %s.%s. "+
 								"If the removal is intentional, delete its entry from %s "+
 								"in sdk/alias_contract_test.go in the same change and call out the API break "+
-								"in sdk/README.md and the release notes.",
+								"in engine/README.md and the release notes.",
 							name, want.kind, name, c.pkg, want.target, c.mapName))
 						continue
 					}
@@ -194,7 +194,7 @@ func TestAgentAliasContract(t *testing.T) {
 				}
 
 				if len(problems) > 0 {
-					t.Fatalf("sdk %s alias contract drift (arch-cleanup spec F5).\n"+
+					t.Fatalf("engine %s alias contract drift (arch-cleanup spec F5).\n"+
 						"The `X = %s.X` re-exports in this package are pinned public API; "+
 						"resolve each item before committing:\n%s",
 						c.pkg, c.pkg, strings.Join(problems, "\n"))
@@ -206,10 +206,10 @@ func TestAgentAliasContract(t *testing.T) {
 	t.Run("type aliases are identical runtime types", func(t *testing.T) {
 		for _, id := range typeAliasIdentities {
 			if id.got != id.want {
-				t.Errorf("sdk.%s is not the same runtime type as %s (sdk: %v, target: %v); "+
+				t.Errorf("engine.%s is not the same runtime type as %s (engine: %v, target: %v); "+
 					"it must stay a pure alias (`type %s = %s`). A distinct type with the "+
 					"same name is a silent breaking change: restore the alias, or update this "+
-					"guard AND sdk/README.md deliberately as a contract change.",
+					"guard AND engine/README.md deliberately as a contract change.",
 					id.name, id.target, id.got, id.want, id.name, id.target)
 			}
 		}
@@ -223,7 +223,7 @@ func TestAgentAliasContract(t *testing.T) {
 func bindingsInSource(t *testing.T, importPath string) map[string]bindingSpec {
 	t.Helper()
 
-	dir := pkgSourceDir(t, sdkImportPath)
+	dir := pkgSourceDir(t, engineImportPath)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -239,7 +239,7 @@ func bindingsInSource(t *testing.T, importPath string) map[string]bindingSpec {
 		}
 		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
 		if err != nil {
-			t.Fatalf("sdk source %s no longer parses: %v", name, err)
+			t.Fatalf("engine source %s no longer parses: %v", name, err)
 		}
 
 		// Identifiers in this file that qualify the aliased package

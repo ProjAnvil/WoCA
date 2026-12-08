@@ -1,4 +1,4 @@
-package sdk
+package engine
 
 import (
 	"context"
@@ -21,10 +21,10 @@ import (
 // Sentinel errors returned by Ask.
 var (
 	// ErrSessionClosed: the session was closed; further asks are rejected.
-	ErrSessionClosed = errors.New("sdk: session closed")
+	ErrSessionClosed = errors.New("engine: session closed")
 	// ErrAskInProgress: one turn is still streaming; wait for its result
 	// event (or Close) before asking again.
-	ErrAskInProgress = errors.New("sdk: previous ask still in progress")
+	ErrAskInProgress = errors.New("engine: previous ask still in progress")
 )
 
 // Session is one conversational agent session: the agent is assembled once
@@ -75,7 +75,7 @@ func NewSession(ctx context.Context, opts ...Option) (*Session, error) {
 
 	// A non-empty prompt marker keeps build-time decisions on the headless
 	// posture (tool-use summaries are interactive-UI only).
-	ap, err := agentbuild.BuildAgent(ctx, o.buildOptions("sdk-session"), log)
+	ap, err := agentbuild.BuildAgent(ctx, o.buildOptions("engine-session"), log)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (s *Session) observeMessage(ctx context.Context, msg *Message, runID string
 // for the Query form, at Close otherwise).
 func (s *Session) endSession() {
 	s.endOnce.Do(func() {
-		reason := "sdk-session"
+		reason := "engine-session"
 		if s.oneShot {
 			reason = "oneshot"
 		}

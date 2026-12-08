@@ -1,11 +1,11 @@
-package sdk_test
+package engine_test
 
 import (
 	"context"
 	"fmt"
 	"log"
 
-	"github.com/projanvil/woca/sdk"
+	"github.com/projanvil/woca/engine"
 )
 
 // reportingPlugin shows the smallest useful plugin: an observe-only audit
@@ -16,16 +16,16 @@ type reportingPlugin struct {
 
 func (p *reportingPlugin) Name() string { return "reporting" }
 
-func (p *reportingPlugin) Observe(_ context.Context, ev sdk.RunEvent) {
+func (p *reportingPlugin) Observe(_ context.Context, ev engine.RunEvent) {
 	switch ev.Kind {
-	case sdk.RunEventStart:
+	case engine.RunEventStart:
 		p.runID = ev.RunID
 		fmt.Println("run started:", p.runID)
-	case sdk.RunEventMessage:
+	case engine.RunEventMessage:
 		if ev.Message != nil && ev.Message.Role == "assistant" && ev.Message.Content != "" {
 			fmt.Println("assistant:", ev.Message.Content)
 		}
-	case sdk.RunEventEnd:
+	case engine.RunEventEnd:
 		fmt.Println("run finished:", ev.Result.Subtype, "cost known:", ev.Result.CostUSD != nil)
 	}
 }
@@ -35,26 +35,26 @@ func (p *reportingPlugin) Observe(_ context.Context, ev sdk.RunEvent) {
 // it is enabled by the langfuse_* settings keys or WOCA_LANGFUSE_* env.
 type httpSink struct{}
 
-func (httpSink) Record(_ context.Context, sp sdk.Span) {
+func (httpSink) Record(_ context.Context, sp engine.Span) {
 	fmt.Println("span:", sp.Name, sp.Kind)
 }
 
 // ExampleQuery_withPlugins wires a custom reporting plugin and a custom
 // telemetry sink into one embedded run.
 func ExampleQuery_withPlugins() {
-	s, err := sdk.Query(context.Background(), "list the files in this repo",
-		sdk.WithModel("claude-sonnet-4-5"),
-		sdk.WithPermissionMode("bypassPermissions"),
-		sdk.WithMaxTurns(10),
-		sdk.WithPlugins(&reportingPlugin{}),
-		sdk.WithTelemetry(httpSink{}),
+	s, err := engine.Query(context.Background(), "list the files in this repo",
+		engine.WithModel("claude-sonnet-4-5"),
+		engine.WithPermissionMode("bypassPermissions"),
+		engine.WithMaxTurns(10),
+		engine.WithPlugins(&reportingPlugin{}),
+		engine.WithTelemetry(httpSink{}),
 	)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer s.Close()
 	for ev := range s.Events() {
-		if ev.Type == sdk.EventResult {
+		if ev.Type == engine.EventResult {
 			fmt.Println("done:", ev.Result.Subtype)
 		}
 	}
@@ -69,10 +69,10 @@ func ExampleNewSession() {
 		return "quarterly revenue is up" // a real plugin retrieves this
 	}}
 
-	s, err := sdk.NewSession(context.Background(),
-		sdk.WithModel("claude-sonnet-4-5"),
-		sdk.WithPermissionMode("bypassPermissions"),
-		sdk.WithPlugins(knowledge),
+	s, err := engine.NewSession(context.Background(),
+		engine.WithModel("claude-sonnet-4-5"),
+		engine.WithPermissionMode("bypassPermissions"),
+		engine.WithPlugins(knowledge),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -86,7 +86,7 @@ func ExampleNewSession() {
 			log.Fatal(err)
 		}
 		for ev := range evs {
-			if ev.Type == sdk.EventResult {
+			if ev.Type == engine.EventResult {
 				fmt.Println(q, "->", ev.Result.Subtype)
 			}
 		}
@@ -100,19 +100,19 @@ type knowledgePlugin struct {
 
 func (p knowledgePlugin) Name() string { return "knowledge" }
 
-func (p knowledgePlugin) BeforeModel(_ context.Context, turn *sdk.ModelTurn) sdk.BeforeModelResult {
-	return sdk.BeforeModelResult{PrependContext: p.fetch(turn.Prompt)}
+func (p knowledgePlugin) BeforeModel(_ context.Context, turn *engine.ModelTurn) engine.BeforeModelResult {
+	return engine.BeforeModelResult{PrependContext: p.fetch(turn.Prompt)}
 }
 
-func (p knowledgePlugin) AfterModel(_ context.Context, _ *sdk.ModelTurn, r *sdk.ModelReply) *sdk.ModelReply {
+func (p knowledgePlugin) AfterModel(_ context.Context, _ *engine.ModelTurn, r *engine.ModelReply) *engine.ModelReply {
 	return nil // keep the reply unchanged
 }
 
 func ExampleQuery() {
-	s, err := sdk.Query(context.Background(), "list the files in this repo",
-		sdk.WithModel("claude-sonnet-4-5"),
-		sdk.WithPermissionMode("bypassPermissions"),
-		sdk.WithMaxTurns(10),
+	s, err := engine.Query(context.Background(), "list the files in this repo",
+		engine.WithModel("claude-sonnet-4-5"),
+		engine.WithPermissionMode("bypassPermissions"),
+		engine.WithMaxTurns(10),
 	)
 	if err != nil {
 		panic(err)
@@ -120,9 +120,9 @@ func ExampleQuery() {
 	defer s.Close()
 	for ev := range s.Events() {
 		switch ev.Type {
-		case sdk.EventAssistant:
+		case engine.EventAssistant:
 			fmt.Println("assistant:", ev.Message.Content)
-		case sdk.EventResult:
+		case engine.EventResult:
 			if ev.Result.CostUSD != nil {
 				fmt.Println("cost:", *ev.Result.CostUSD)
 			}
