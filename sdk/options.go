@@ -3,6 +3,8 @@ package sdk
 import (
 	"io"
 
+	coretools "github.com/projanvil/langchain-golang/core/tools"
+
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
 	"github.com/projanvil/woca/internal/platform/executor"
@@ -57,6 +59,10 @@ type Options struct {
 	Sandbox string
 	// SandboxAPIKey authenticates the sandbox executor (optional).
 	SandboxAPIKey string
+	// ExtraTools appends host tools to the agent's toolset after the built-in,
+	// MCP, and plugin tools (the same slot the servefront form fills with the
+	// scheduled-task tool). Repeat calls accumulate.
+	ExtraTools []coretools.Tool
 }
 
 // Option mutates Options (functional-option style).
@@ -95,6 +101,9 @@ func WithLogLevel(l string) Option     { return func(o *Options) { o.LogLevel = 
 func WithSandbox(endpoint, apiKey string) Option {
 	return func(o *Options) { o.Sandbox, o.SandboxAPIKey = endpoint, apiKey }
 }
+func WithTools(ts ...coretools.Tool) Option {
+	return func(o *Options) { o.ExtraTools = append(o.ExtraTools, ts...) }
+}
 
 // buildOptions translates into the composition-root options. LogLevel is
 // pinned to error: an embedded agent must not spam the host process (the
@@ -121,6 +130,7 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	opts.AllowCommands, opts.DenyCommands, opts.DB, opts.MaxTurns = o.AllowCommands, o.DenyCommands, o.DB, o.MaxTurns
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
+	opts.ExtraTools = o.ExtraTools
 	opts.Sandbox = sandbox
 	return opts
 }
