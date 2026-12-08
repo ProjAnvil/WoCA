@@ -7,7 +7,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/skillsvc"
 	"github.com/projanvil/woca/internal/ee/tenant"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/rs/zerolog"
 )
 
@@ -31,7 +31,7 @@ type Assembly struct {
 // never per entry point. The caller keeps its listener/mux/SPA posture
 // and decides how a failure terminates (Fatal or degrade): Assemble only
 // reports the error, with the failing link named.
-func Assemble(st *settings.Store, log zerolog.Logger) (*Assembly, error) {
+func Assemble(st *settingsstore.Store, log zerolog.Logger) (*Assembly, error) {
 	gw, err := entrygw.NewStore(st.DB())
 	if err != nil {
 		return nil, fmt.Errorf("gateway registry store: %w", err)

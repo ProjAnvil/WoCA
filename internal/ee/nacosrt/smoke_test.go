@@ -18,6 +18,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 func TestSmokeRealNacos(t *testing.T) {
@@ -68,7 +69,7 @@ func TestSmokeRealNacos(t *testing.T) {
 	}
 
 	// Pack delivery end-to-end through the runtime.
-	st, err := settings.Open("sqlite:" + t.TempDir() + "/smoke.db")
+	st, err := settingsstore.Open("sqlite:" + t.TempDir() + "/smoke.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,6 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
-	lgcpsqlite "github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 	lgruntime "github.com/projanvil/langchain-golang/langgraph/runtime"
 	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
@@ -669,18 +668,13 @@ func New(cfg Config) (*Agent, error) {
 
 	// A Saver is mandatory for in-node interrupts to be resumable: default
 	// to the in-process MemorySaver (per-run isolation comes from distinct
-	// thread IDs), upgrade to a durable backend when configured.
+	// thread IDs), upgrade to a durable backend when one is injected. The
+	// sqlite/postgres saver constructors live behind the assembly layer —
+	// the engine core links no database driver; CheckpointDir alone (no
+	// injected saver) keeps the in-process saver.
 	switch {
 	case cfg.Checkpointer != nil:
 		a.saver = cfg.Checkpointer
-	case cfg.CheckpointDir != "":
-		// Upstream sqlite saver inside the checkpoint directory (the legacy
-		// per-thread JSON file saver is gone).
-		if s, err := lgcpsqlite.New(filepath.Join(cfg.CheckpointDir, "checkpoints.db"), cpserde.NewSerializer()); err == nil {
-			a.saver = s
-		} else {
-			a.saver = lgcheckpoint.NewMemorySaver()
-		}
 	default:
 		a.saver = lgcheckpoint.NewMemorySaver()
 	}

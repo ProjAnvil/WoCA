@@ -5,16 +5,17 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // openSettingsStore backs the round-trip test with a temp sqlite database and
 // the crypto key under a temp HOME (mirrors internal/settings' own test
 // helper; this package needs it because ConfigFromSettings consumes a
-// settings.Store snapshot).
-func openSettingsStore(t *testing.T) *settings.Store {
+// settingsstore.Store snapshot).
+func openSettingsStore(t *testing.T) *settingsstore.Store {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	st, err := settings.Open("sqlite:" + filepath.Join(t.TempDir(), "test.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

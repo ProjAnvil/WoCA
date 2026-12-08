@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // TestMain swaps in a no-op browser opener for the whole package, so no test
@@ -39,7 +41,7 @@ func isolateEnv(t *testing.T) string {
 // saves.
 func seedSettings(t *testing.T, pairs ...[2]string) {
 	t.Helper()
-	st, err := settings.Open(os.Getenv("WOCA_DB"))
+	st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,15 +86,15 @@ func fakeOpenAI(t *testing.T, content string) string {
 
 // baseOpts returns agentbuild.Options wired to an isolated environment with
 // the OpenAI provider pointed at url and a temp workdir.
-func baseOpts(t *testing.T, url string) agentbuild.Options {
+func baseOpts(t *testing.T, url string) assembly.Options {
 	t.Helper()
-	return agentbuild.Options{
+	return assembly.Options{Options: agentbuild.Options{
 		Provider: "openai",
 		Model:    "gpt-test",
 		APIKey:   "test-key",
 		BaseURL:  url,
 		Workdir:  t.TempDir(),
-	}
+	}}
 }
 
 func quoteJSONString(s string) string {

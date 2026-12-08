@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/server"
 	webdist "github.com/projanvil/woca/web"
 )
@@ -16,7 +16,7 @@ import (
 // serveConfig must agree with the TUI /web config (the bare base) on every
 // shared field, so the TUI's embedded web UI and `woca serve` cannot drift
 // apart again. The shared field set is not re-declared here: it is consumed
-// from agentbuild.SharedBaseConfigFields, the single canonical list next to
+// from assembly.SharedBaseConfigFields, the single canonical list next to
 // BaseServerConfig, so a new base field is covered by this test the moment
 // it joins the base. Func-typed fields cannot be compared for identity in
 // Go; for those the test asserts both sides are wired (non-nil), which is
@@ -25,7 +25,7 @@ func TestServeConfigPersonalMatchesTUIBase(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
 	url := fakeOpenAI(t, "hi")
-	ap, err := agentbuild.BuildAgent(t.Context(), baseOpts(t, url), zerolog.Nop())
+	ap, st, err := assembly.BuildAgent(t.Context(), baseOpts(t, url), zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,12 +35,12 @@ func TestServeConfigPersonalMatchesTUIBase(t *testing.T) {
 	})
 
 	// The TUI /web form: the shared base itself (cmd/woca only adds Static).
-	tui := ap.BaseServerConfig()
+	tui := assembly.BaseServerConfig(ap, st)
 
 	// The personal non-dispatch serve form, assembled the way the woca
 	// binary's serve command does: the personal edition (embedded static,
 	// local trust), no auth plane, no dispatch, default FS and session dir.
-	got := serveConfig(ap, serveForm{
+	got := serveConfig(ap, st, serveForm{
 		ed:             Edition{Static: webdist.DistFS()},
 		sessionDir:     serveSessionDir(),
 		fsSvc:          defaultFS("127.0.0.1:3484"),
@@ -52,7 +52,7 @@ func TestServeConfigPersonalMatchesTUIBase(t *testing.T) {
 		t.Fatal("personal serve form must keep ActivityAPI on (no dispatch)")
 	}
 
-	for _, name := range agentbuild.SharedBaseConfigFields() {
+	for _, name := range assembly.SharedBaseConfigFields() {
 		f, ok := reflect.TypeOf(server.Config{}).FieldByName(name)
 		if !ok {
 			t.Fatalf("server.Config has no field %s", name)

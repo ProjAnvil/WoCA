@@ -1,7 +1,7 @@
 # The woca/engine Package: Interface-Only Embedding Core
 
 Date: 2026-12-08
-Status: implementing
+Status: implemented
 
 ## Problem
 
@@ -122,3 +122,26 @@ the in-memory memoryStore — the engine proper.
   the builder inversion — covered by existing settings-reload tests.
 - sdk_test fakes rely on the none posture already; the WithDB("none") calls
   become plain absence of a store.
+
+## Implementation notes (2026-12-08)
+
+- `internal/cronexpr` was carved out of `internal/scheduled` (the parser the
+  session-scoped cron tool needs; `scheduled` keeps the wocadb-backed durable
+  service) — the agent core must not drag the DB backend through it.
+- The agent core's CheckpointDir sqlite fallback is gone: a CheckpointDir
+  without an injected saver now keeps the in-process MemorySaver; the
+  assembly layer builds the durable saver from the same flag, so the CLI
+  behavior is unchanged.
+- Typed-nil trap: `opts.Options.Settings = st` with a nil `*store.Store`
+  boxes a non-nil interface and bypasses the none-posture normalization —
+  the assembly guards `st != nil` before assigning.
+- `pluginListOrEmpty` gained a nil-Source guard (tests pass a nil interface,
+  unlike the old typed-nil store).
+- Tests moved with their subject: the default-assembly suites (build,
+  storage, memory builder, BaseServerConfig) live in `internal/assembly`;
+  the pure-core suites (connectMCP, claude MCP startup specs, browser
+  opener, langfuse install, layers) stayed in `internal/agentbuild` with
+  local helpers.
+- The enterprise memory constraint moved into the assembly's LadyM builder
+  (it governs the default implementation, not the core); servefront sets
+  `assembly.Options.EnterpriseMemory` exactly where it set the old field.

@@ -17,7 +17,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -42,7 +42,7 @@ type Identity struct {
 // buffered signal coalesces a burst — the probe re-reads the fingerprint,
 // not the payload). st or db nil disables the corresponding half (no
 // database: nothing to watch; no ack store: watch without inventory).
-func Watch(ctx context.Context, st *settings.Store, db *wocadb.DB, id Identity, log zerolog.Logger, wake <-chan struct{}, onChange func()) {
+func Watch(ctx context.Context, st *settingsstore.Store, db *wocadb.DB, id Identity, log zerolog.Logger, wake <-chan struct{}, onChange func()) {
 	if st == nil {
 		return
 	}

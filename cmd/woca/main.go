@@ -39,6 +39,7 @@ import (
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/hooks"
@@ -54,6 +55,7 @@ import (
 	"github.com/projanvil/woca/internal/servefront"
 	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/tui"
 	"github.com/projanvil/woca/internal/webgui"
@@ -69,7 +71,7 @@ func main() {
 }
 
 func newRootCmd() *cobra.Command {
-	opts := &agentbuild.Options{}
+	opts := &assembly.Options{}
 	root := &cobra.Command{
 		Use:          "woca",
 		Short:        "woca is a langgraph-style coding-agent harness",
@@ -82,7 +84,7 @@ func newRootCmd() *cobra.Command {
 	}
 	// Persistent flags are inherited by subcommands (tui, serve, ...) so the
 	// agent configuration can be set after the subcommand name as well.
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -100,14 +102,14 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 			log := logging.NewConsole(os.Stderr, level)
-			ap, err := agentbuild.BuildAgent(cmd.Context(), *opts, log)
+			ap, st, err := assembly.BuildAgent(cmd.Context(), *opts, log)
 			if err != nil {
 				return err
 			}
 			defer ap.PluginMgr.Close()
 			defer ap.Agent.Close()
-			cons := newConsole(ap)
-			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(ap.Settings))
+			cons := newConsole(ap, st)
+			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
 			_ = ap.Agent.RunSessionEnd(cmd.Context(), "exit")
 			return runErr
 		},
@@ -137,7 +139,7 @@ func newRootCmd() *cobra.Command {
 			mux.Handle("POST /api/relay/disconnect", relaySvc.DisconnectHandler())
 		},
 		OnSettings: relaySvc.SetSettings,
-		Start: func(ctx context.Context, _ servefront.Observability, st *settings.Store, log zerolog.Logger) {
+		Start: func(ctx context.Context, _ servefront.Observability, st *settingsstore.Store, log zerolog.Logger) {
 			relaySvc.Run(ctx, st, log)
 		},
 	}))
@@ -165,7 +167,7 @@ func newMcpAuthCmd() *cobra.Command {
 			if dbTarget == "" {
 				dbTarget = os.Getenv("WOCA_DB")
 			}
-			st, err := settings.Open(dbTarget)
+			st, err := settingsstore.Open(dbTarget)
 			if err != nil {
 				return err
 			}
@@ -273,7 +275,7 @@ func pluginDisabledList(cmd *cobra.Command) []string {
 	if dbTarget == "" {
 		dbTarget = os.Getenv("WOCA_DB")
 	}
-	st, err := settings.Open(dbTarget)
+	st, err := settingsstore.Open(dbTarget)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "woca:", err)
 		return nil
@@ -318,12 +320,12 @@ func newConfigCmd() *cobra.Command {
 	}
 	// The --db flag is parsed at Execute time (after this constructor ran),
 	// so read it off the command instead of capturing an options copy.
-	open := func(cmd *cobra.Command) (*settings.Store, error) {
+	open := func(cmd *cobra.Command) (*settingsstore.Store, error) {
 		dbTarget, _ := cmd.Flags().GetString("db")
 		if dbTarget == "" {
 			dbTarget = os.Getenv("WOCA_DB")
 		}
-		st, err := settings.Open(dbTarget)
+		st, err := settingsstore.Open(dbTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -413,12 +415,12 @@ func newRelayCmd(svc *relayclient.Service) *cobra.Command {
 		Short: "Manage the personal remote relay (connect | status | disconnect)",
 	}
 	// Same --db/WOCA_DB pattern as `woca config` (parsed at Execute time).
-	open := func(cmd *cobra.Command) (*settings.Store, error) {
+	open := func(cmd *cobra.Command) (*settingsstore.Store, error) {
 		dbTarget, _ := cmd.Flags().GetString("db")
 		if dbTarget == "" {
 			dbTarget = os.Getenv("WOCA_DB")
 		}
-		st, err := settings.Open(dbTarget)
+		st, err := settingsstore.Open(dbTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -585,14 +587,14 @@ func login(ctx context.Context) error {
 	return nil
 }
 
-func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, stderr io.Writer) error {
+func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, stderr io.Writer) error {
 	level, err := logging.ParseLevel(opts.LogLevel)
 	if err != nil {
 		return err
 	}
 	log := logging.NewConsole(stderr, level)
 
-	ap, err := agentbuild.BuildAgent(ctx, opts, log)
+	ap, st, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		return err
 	}
@@ -697,12 +699,12 @@ func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, 
 	}
 
 	// Interactive REPL with a slash-command registry.
-	cons := newConsole(ap)
+	cons := newConsole(ap, st)
 
 	// Interactive: launch the TUI on a terminal, else fall back to the plain
 	// line-based REPL (piped input / tests).
 	if isTerminal(stdin) {
-		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(ap.Settings))
+		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
 		_ = a.RunSessionEnd(context.Background(), "exit")
 		return err
 	}
@@ -716,13 +718,13 @@ func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, 
 
 // newConsole builds the shared slash-command layer used by both the TUI and
 // the line REPL, including the on-demand web GUI (/web) and settings (/settings).
-func newConsole(ap *agentbuild.App) *console.Console {
+func newConsole(ap *agentbuild.App, st *settingsstore.Store) *console.Console {
 	a, cfg := ap.Agent, ap.Cfg
 	// The TUI's embedded web UI starts from the shared base config — the
 	// same fields the serve path assembles from — and adds only its
 	// specifics: the embedded frontend. agentbuild stays webdist-free so
 	// headless roles never link the chat UI, hence Static is wired here.
-	webCfg := ap.BaseServerConfig()
+	webCfg := assembly.BaseServerConfig(ap, st)
 	webCfg.Static = webdist.DistFS()
 	web := webgui.New(webCfg)
 	factory := func(name string) (language.ChatModel, error) {
@@ -747,7 +749,7 @@ func newConsole(ap *agentbuild.App) *console.Console {
 		ModelFactory: factory,
 		Version:      version,
 		OpenBrowser:  agentbuild.OpenBrowser,
-		Settings:     ap.Settings,
+		Settings:     st,
 		Memory:       ap.Memory,
 		MemoryEngine: ap.MemEngine,
 		MemoryWorkspace: func() string {

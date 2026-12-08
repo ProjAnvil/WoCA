@@ -38,7 +38,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/opsui"
 	"github.com/projanvil/woca/internal/ee/skillsvcui"
 	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/rs/zerolog"
 )
@@ -138,7 +138,7 @@ func skillsSPA() http.Handler {
 // same chain woca-scheduler's management listener builds; this assembly
 // only adds the facade's own mounts (console API subtree + the two SPAs).
 func directAssembly(log zerolog.Logger, dsn string) http.Handler {
-	st, err := settings.Open(dsn)
+	st, err := settingsstore.Open(dsn)
 	if err != nil {
 		log.Fatal().Err(err).Msg("woca-ops: settings store open failed")
 	}

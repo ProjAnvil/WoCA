@@ -23,7 +23,6 @@ func TestQueryWithChatModel(t *testing.T) {
 	defer cancel()
 
 	s, err := engine.Query(ctx, "say hi",
-		engine.WithDB("none"),
 		engine.WithWorkdir(t.TempDir()),
 		engine.WithChatModel(fake),
 	)

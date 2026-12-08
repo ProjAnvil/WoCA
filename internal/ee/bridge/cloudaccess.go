@@ -26,7 +26,7 @@ import (
 
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -77,7 +77,7 @@ func (kv *LocalKV) Delete(key string) error {
 // the encrypted secrets store.
 type settingsPersist struct {
 	kv *LocalKV
-	st *settings.Store
+	st *settingsstore.Store
 }
 
 // Load reads the persisted machine identity.
@@ -134,7 +134,7 @@ type CloudAccessStatus struct {
 // the scenario-four tunnel. Reconfigure at runtime restarts the channel.
 type CloudAccess struct {
 	kv  *LocalKV
-	st  *settings.Store
+	st  *settingsstore.Store
 	log zerolog.Logger
 
 	// OnChannel attaches the freshly (re)built gateway client to a
@@ -167,7 +167,7 @@ type CloudAccess struct {
 }
 
 // NewCloudAccess builds the manager over the settings store.
-func NewCloudAccess(st *settings.Store, log zerolog.Logger) *CloudAccess {
+func NewCloudAccess(st *settingsstore.Store, log zerolog.Logger) *CloudAccess {
 	// v1.5 naming is canonical; the v1.4 gateway spellings stay as
 	// fallbacks so enrolled deployments keep working.
 	url := os.Getenv("WOCA_EDGE_URL")

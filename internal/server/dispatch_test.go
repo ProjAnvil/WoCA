@@ -20,6 +20,7 @@ import (
 	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -216,7 +217,7 @@ func TestRunsOffHostGate(t *testing.T) {
 // (no restart flag): the plane resolver reads the store per operation.
 func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 // console-managed flag false.
 func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +384,7 @@ func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 // regardless of role.
 func TestLangfusePluginEnterpriseWriteRejected(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

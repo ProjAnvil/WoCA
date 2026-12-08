@@ -32,7 +32,7 @@ import (
 	"github.com/projanvil/woca/internal/promptref"
 	"github.com/projanvil/woca/internal/repl"
 	"github.com/projanvil/woca/internal/runner"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/skills"
 	"github.com/projanvil/woca/internal/tools"
 )
@@ -146,7 +146,7 @@ type Model struct {
 	// lastPrompt feeds the observability run_start event.
 	lastPrompt string
 	// settings backs the per-run debug-log dynamic refresh (optional).
-	settings *settings.Store
+	settings *settingsstore.Store
 	// cancelRun aborts the in-flight run goroutine (double-esc or ctrl+c
 	// while running). Nil when the session is idle.
 	cancelRun context.CancelFunc
@@ -1494,7 +1494,7 @@ func WithConsole(c *console.Console) Option {
 
 // WithSettingsStore enables the per-run debug-log dynamic refresh (toggles
 // made in other processes apply to this TUI on its next run).
-func WithSettingsStore(st *settings.Store) Option {
+func WithSettingsStore(st *settingsstore.Store) Option {
 	return func(m *Model) { m.settings = st }
 }
 

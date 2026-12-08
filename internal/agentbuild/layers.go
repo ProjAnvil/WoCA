@@ -322,7 +322,7 @@ func mergeMCPSpecsLayered(flag, workspace, user, plugin, managed []string, log z
 
 // connectMCP starts MCP servers and returns their tools plus the clients
 // (kept for between-turn tool refreshes). Server processes spawn through x.
-func connectMCP(ctx context.Context, log zerolog.Logger, servers []string, st *settings.Store, x executor.Executor) ([]coretools.Tool, []*mcp.Client) {
+func connectMCP(ctx context.Context, log zerolog.Logger, servers []string, st settings.Source, x executor.Executor) ([]coretools.Tool, []*mcp.Client) {
 	var out []coretools.Tool
 	var clients []*mcp.Client
 	for _, spec := range servers {

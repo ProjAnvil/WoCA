@@ -25,20 +25,20 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/bridge"
 	"github.com/projanvil/woca/internal/servefront"
 )
 
 func main() {
-	opts := &agentbuild.Options{}
+	opts := &assembly.Options{}
 	root := &cobra.Command{
 		Use:           "woca-bridge",
 		Short:         "woca bridge (private-cloud execution plane)",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 	if f := root.PersistentFlags().Lookup("log-level"); f != nil {
 		f.DefValue = "info"
 		_ = f.Value.Set("info")

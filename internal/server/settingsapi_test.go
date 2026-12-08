@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // TestSettingsAPIDegradedPaths covers the endpoints without a settings store
@@ -34,7 +34,7 @@ func TestSettingsAPIDegradedPaths(t *testing.T) {
 	}
 
 	// With a store, malformed bodies are 400s.
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestSettingsAPIDegradedPaths(t *testing.T) {
 
 func TestSettingsFloatPatchAndRebuildModel(t *testing.T) {
 	var modelErr = errors.New("model rebuild failed")
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestSettingsFloatPatchAndRebuildModel(t *testing.T) {
 }
 
 func TestSettingsRebuildErrorsConcatenate(t *testing.T) {
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestSettingsRebuildErrorsConcatenate(t *testing.T) {
 }
 
 func TestSettingsSaveFailureAfterClose(t *testing.T) {
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/skillsvc"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/machineid"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -35,7 +35,7 @@ type fixture struct {
 	keys *tenant.Store
 	srv  *httptest.Server
 	db   *wocadb.DB
-	st   *settings.Store
+	st   *settingsstore.Store
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "ops.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "ops.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

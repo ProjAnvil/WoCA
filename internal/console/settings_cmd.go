@@ -9,6 +9,7 @@ import (
 
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/store"
 )
 
@@ -57,7 +58,7 @@ func (c *Console) settingsCmd(args []string) (Result, error) {
 
 // settingsSet applies one update, immediately rebuilding the chat model when
 // provider credentials changed so the next turn uses them.
-func (c *Console) settingsSet(st *settings.Store, key, value string) (Result, error) {
+func (c *Console) settingsSet(st *settingsstore.Store, key, value string) (Result, error) {
 	if name, ok := settings.SecretFor(key); ok {
 		if err := st.SetSecret(name, value); err != nil {
 			return Result{}, err

@@ -31,6 +31,7 @@ import (
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/machineid"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // Gateway cadences: poll/heartbeat interval, token renewal margin, and the
@@ -676,7 +677,7 @@ func (g *GatewayClient) Renew(ctx context.Context) error {
 // steady loop of config pulls, heartbeats, and token renewal. The loop is
 // failure-tolerant by design — gateway outages mark STALE and never stop
 // the bridge.
-func (g *GatewayClient) Run(ctx context.Context, st *settings.Store) {
+func (g *GatewayClient) Run(ctx context.Context, st *settingsstore.Store) {
 	lg := g.logger()
 	if st != nil && g.Apply == nil {
 		g.Apply = func(kv map[string]string) error { return applyManaged(st, kv) }
@@ -894,7 +895,7 @@ var ErrLayerViolation = errors.New("bridge: config plane pushed infrastructure k
 // Infrastructure keys (the bridge-local edge.* layer) reject the package
 // up front; unknown-but-innocuous keys are stripped with a warning —
 // single-field isolation, §3.2.
-func applyManaged(st *settings.Store, kv map[string]string) error {
+func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	for k := range kv {
 		if strings.HasPrefix(k, "edge.") {
 			return fmt.Errorf("%w: %s", ErrLayerViolation, k)

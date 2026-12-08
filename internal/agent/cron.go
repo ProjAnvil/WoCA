@@ -9,7 +9,7 @@ import (
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/internal/scheduled"
+	"github.com/projanvil/woca/internal/cronexpr"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/tracing"
 )
@@ -207,7 +207,7 @@ func (s *cronScheduler) InfoFor(session string) []CronInfo {
 
 // cronNextHorizon bounds the next-fire minute scan; the bound lives in
 // internal/scheduled now (see NextHorizon there for the rationale).
-const cronNextHorizon = scheduled.NextHorizon
+const cronNextHorizon = cronexpr.NextHorizon
 
 // fireDue fires every entry whose schedule matches now's minute. Split out
 // from the ticker loop so tests can drive it deterministically. Each fired
@@ -267,9 +267,9 @@ func (e *cronEntry) displayName() string {
 // Cron parsing lives in internal/scheduled (the shared home of durable
 // scheduled tasks); the aliases keep this file's call sites and tests
 // unchanged.
-type cronMatcher = scheduled.Matcher
+type cronMatcher = cronexpr.Matcher
 
-var parseCron = scheduled.ParseCron
+var parseCron = cronexpr.ParseCron
 
 const scheduleCronDescription = `Schedule a recurring or one-shot scheduled prompt using a cron expression (5 fields: minute hour day-of-month month day-of-week, local time). When an entry is due, its prompt is delivered to you as a <scheduled-task> notification — act on it like new user input. Entries live for the current session only and are scoped to the creating session: list and delete only see entries your session created (plus unscoped ones from single-session surfaces).
 

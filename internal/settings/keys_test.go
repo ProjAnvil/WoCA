@@ -195,9 +195,6 @@ func TestDescribeAndParseHelpers(t *testing.T) {
 	if FormatNameList(nil) != "[]" || FormatNameList([]string{"a"}) != `["a"]` {
 		t.Error("FormatNameList")
 	}
-	if parseNameList("bad") != nil || parseNameList("") != nil || len(parseNameList(`["a"]`)) != 1 {
-		t.Error("parseNameList")
-	}
 }
 
 // sandbox-archive-max-bytes bounds the worker's workspace archive

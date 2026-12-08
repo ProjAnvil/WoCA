@@ -7,7 +7,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // IdleWaiter surfaces the waiter edition.Plane embedded; nil, foreign and
@@ -23,7 +23,7 @@ func TestIdleWaiter(t *testing.T) {
 		t.Fatalf("IdleWaiter(foreign) = %T, want nil", w)
 	}
 
-	st, err := settings.Open(filepath.Join(t.TempDir(), "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

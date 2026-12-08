@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -40,8 +40,8 @@ type Config struct {
 	Service   string // nacos service name: woca-scheduler / woca-worker / woca-edge
 	Advertise string // host:port this instance serves (host empty = autodetect)
 
-	St       *settings.Store // materialization target (nil = no pack apply)
-	DB       *wocadb.DB      // pack tables + config acks (nil = no ack)
+	St       *settingsstore.Store // materialization target (nil = no pack apply)
+	DB       *wocadb.DB           // pack tables + config acks (nil = no ack)
 	Identity settingswatch.Identity
 	OnChange func()      // rebuild hooks after every applied pack
 	RawPack  func(*Pack) // raw delivery for DB-less subscribers (edge)

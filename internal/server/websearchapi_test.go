@@ -11,7 +11,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/websearch"
 )
@@ -21,7 +21,7 @@ import (
 func newWebSearchServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	t.Setenv("WOCA_HOME", t.TempDir())
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

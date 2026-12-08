@@ -17,7 +17,7 @@ import (
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -27,7 +27,7 @@ import (
 func newDeps(t *testing.T, reply string) (servefront.RunLoopDeps, *runstate.Ledger) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := settings.Open(filepath.Join(dir, "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(dir, "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/spf13/cobra"
@@ -58,7 +58,7 @@ func main() {
 			if target == "" || target == "none" {
 				return fmt.Errorf("the config plane requires the shared database (set --db or WOCA_DB)")
 			}
-			st, err := settings.Open(target)
+			st, err := settingsstore.Open(target)
 			if err != nil {
 				return fmt.Errorf("settings store: %w", err)
 			}

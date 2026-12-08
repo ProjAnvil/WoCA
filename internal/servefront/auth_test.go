@@ -12,7 +12,7 @@ import (
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // staticKeys is a test authn.Provider mapping tokens to tenancy contexts.
@@ -44,7 +44,7 @@ func TestServeAuthnEditionSeam(t *testing.T) {
 			authz.ScopeRunsRead, authz.ScopeRunsWrite,
 		}},
 	}
-	ed := Edition{Authn: func(*settings.Store) (authn.Provider, server.NativeAuth, error) {
+	ed := Edition{Authn: func(*settingsstore.Store) (authn.Provider, server.NativeAuth, error) {
 		return keys, nil, nil
 	}}
 

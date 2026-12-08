@@ -69,7 +69,6 @@ func sessionOpts(t *testing.T, srv *httptest.Server) []Option {
 		WithModel("claude-sonnet-4-5"),
 		WithAPIKey("test-key"),
 		WithBaseURL(srv.URL),
-		WithDB("none"),
 		WithWorkdir(t.TempDir()),
 	}
 }

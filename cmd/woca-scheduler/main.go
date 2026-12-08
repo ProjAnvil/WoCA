@@ -24,7 +24,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/edition"
@@ -36,7 +36,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/schedulerloop"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
@@ -44,18 +44,18 @@ import (
 
 func main() {
 	discovery.Install()
-	opts := &agentbuild.Options{}
+	opts := &assembly.Options{}
 	// sandboxSettings captures the settings store the serve path opens
 	// (before the server assembles) so the SandboxEnabled probe reads the
 	// same database the nacos pack apply materialized into.
-	var sandboxSettings *settings.Store
+	var sandboxSettings *settingsstore.Store
 	root := &cobra.Command{
 		Use:           "woca-scheduler",
 		Short:         "woca enterprise server role (no interactive surfaces)",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 	// The agentbuild default (warn) keeps the personal terminal quiet; a
 	// server role must not run silent — its config watcher and message-plane
 	// lifelines are operational signals. Server roles default to info.
@@ -110,7 +110,7 @@ func main() {
 		// sandbox_backends table (the nacos pack apply maintains it). The
 		// settings store is captured when the serve path opens it
 		// (OnSettings, before the server assembles — no race).
-		OnSettings: func(st *settings.Store) { sandboxSettings = st },
+		OnSettings: func(st *settingsstore.Store) { sandboxSettings = st },
 		SandboxEnabled: func() bool {
 			if sandboxSettings == nil {
 				return false
@@ -146,7 +146,7 @@ func main() {
 		// the public entry is woca-edge, never this listener, and the edge
 		// forwards /gw/* machine routes exclusively — the console is never
 		// exposed through it.
-		Start: func(ctx context.Context, obsserve servefront.Observability, st *settings.Store, log zerolog.Logger) {
+		Start: func(ctx context.Context, obsserve servefront.Observability, st *settingsstore.Store, log zerolog.Logger) {
 			addr := os.Getenv("WOCA_GW_ADDR")
 			if addr == "" || st == nil {
 				return

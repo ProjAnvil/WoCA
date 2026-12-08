@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/spf13/cobra"
 )
 
@@ -26,7 +27,7 @@ func TestServeFunc(t *testing.T) {
 }
 
 func TestServeBadLogLevel(t *testing.T) {
-	opts := agentbuild.Options{LogLevel: "bogus"}
+	opts := assembly.Options{Options: agentbuild.Options{LogLevel: "bogus"}}
 	if err := Serve(t.Context(), opts, "127.0.0.1:0", true, ""); err == nil {
 		t.Fatal("expected log-level error")
 	}
@@ -39,8 +40,8 @@ func TestServeCmdNoBrowser(t *testing.T) {
 	url := fakeOpenAI(t, "hi")
 
 	root := &cobra.Command{Use: "woca"}
-	opts := &agentbuild.Options{}
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	opts := &assembly.Options{}
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 	root.AddCommand(NewServeCmdWithEdition(opts, Edition{}))
 	root.SetArgs([]string{"serve", "--addr", "127.0.0.1:0", "--no-browser",
 		"--provider", "openai", "--model", "m", "--api-key", "k", "--base-url", url,

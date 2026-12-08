@@ -11,14 +11,14 @@ import (
 
 	"github.com/projanvil/woca/internal/agents"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 func loadTestAgents(dir string) ([]agents.Definition, error) { return agents.Load(dir) }
 
 func TestOutputStyleCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
-	st, err := settings.Open(filepath.Join(t.TempDir(), "test.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestPluginsContributionsAndToggle(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	root := filepath.Join(t.TempDir(), "plugins")
 	c.deps.PluginsRoot = root
-	st, err := settings.Open(filepath.Join(t.TempDir(), "test.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

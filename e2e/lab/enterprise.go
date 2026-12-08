@@ -16,7 +16,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/bridge"
 	"github.com/projanvil/woca/internal/ee/edgegw"
@@ -25,6 +25,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/servefront"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -164,7 +165,7 @@ func runEnterprise() {
 	}
 	state := &bridge.ServeState{}
 	state.AuthMode.Store("apikey")
-	opts := agentbuild.NewOptions()
+	opts := assembly.NewOptions()
 	opts.Provider, opts.Model, opts.APIKey = "openai", "gpt-test", "test-key"
 	opts.BaseURL, opts.Workdir, opts.LogLevel = coreBase+"/fake-llm", filepath.Join(tmp, "work"), "warn"
 	serveDone := make(chan error, 1)
@@ -301,7 +302,7 @@ func liveBridgeID(edge string) string {
 }
 
 func seedSettings(path string, pairs ...[2]string) error {
-	st, err := settings.Open(path)
+	st, err := settingsstore.Open(path)
 	if err != nil {
 		return err
 	}

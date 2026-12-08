@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tracing"
 )
 
@@ -35,9 +36,9 @@ func newLangfuseCapture(t *testing.T) (*langfuseCapture, *httptest.Server) {
 	return c, srv
 }
 
-func newSettingsStore(t *testing.T) *settings.Store {
+func newSettingsStore(t *testing.T) *settingsstore.Store {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/test.db")
+	st, err := settingsstore.Open(t.TempDir() + "/test.db")
 	if err != nil {
 		t.Fatal(err)
 	}

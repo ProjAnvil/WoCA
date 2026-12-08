@@ -1,6 +1,8 @@
 package scheduled
 
 import (
+	"github.com/projanvil/woca/internal/cronexpr"
+
 	"context"
 	"fmt"
 	"strings"
@@ -142,7 +144,7 @@ func TaskTools(slot *Slot) []coretools.Tool {
 				}
 				spec := args.Spec
 				if spec == "" && !dueAt.IsZero() {
-					spec = SpecOnce
+					spec = cronexpr.SpecOnce
 				}
 				task, err := svc.Add(ctx, session, args.Name, args.Prompt, spec, dueAt)
 				if err != nil {

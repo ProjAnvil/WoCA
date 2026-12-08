@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/memory"
+	"github.com/projanvil/woca/internal/memory/ladym"
 )
 
 func TestMemoryMigrateCmdExportImport(t *testing.T) {
@@ -19,7 +19,7 @@ func TestMemoryMigrateCmdExportImport(t *testing.T) {
 	dbPath := filepath.Join(dir, "ladym.db")
 
 	// Seed the personal engine with one fact.
-	eng, err := memory.Build(memory.BuildInput{
+	eng, err := ladym.Build(ladym.BuildInput{
 		EngineEnabled: true, DBPath: dbPath, DefaultWorkspace: "/repo",
 		Embedding: "hashing", LLM: "none",
 	})

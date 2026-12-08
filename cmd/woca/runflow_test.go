@@ -20,6 +20,7 @@ import (
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/runner"
 	"github.com/projanvil/woca/internal/session"
@@ -105,7 +106,7 @@ func TestRunOneShotModelError(t *testing.T) {
 }
 
 func TestRunBadLogLevel(t *testing.T) {
-	opts := agentbuild.Options{LogLevel: "bogus", Prompt: "x"}
+	opts := assembly.Options{Options: agentbuild.Options{LogLevel: "bogus", Prompt: "x"}}
 	var out, errBuf bytes.Buffer
 	if err := run(t.Context(), opts, strings.NewReader(""), &out, &errBuf); err == nil {
 		t.Fatal("expected log-level error")
@@ -507,7 +508,7 @@ func TestRunREPLModelFromSettingsAndMemory(t *testing.T) {
 	// No provider flag: the model factory resolves from live settings. The
 	// default memory engine (ladym) is built so /memory lists it.
 	url := fakeOpenAI(t, "mem-ok")
-	opts := agentbuild.Options{APIKey: "k", BaseURL: url, Workdir: t.TempDir()}
+	opts := assembly.Options{Options: agentbuild.Options{APIKey: "k", BaseURL: url, Workdir: t.TempDir()}}
 
 	var out, errBuf bytes.Buffer
 	if err := run(t.Context(), opts, strings.NewReader("/model other\n/memory\n/quit\n"), &out, &errBuf); err != nil {

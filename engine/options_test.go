@@ -16,7 +16,7 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 		PermissionMode: "bypassPermissions", MaxTurns: 3, MaxTokens: 4096,
 		ThinkingBudget: 1024, Temperature: 0.5,
 		MCPServers: []string{"s=cmd"}, AllowCommands: []string{"git"},
-		DenyCommands: []string{"rm -rf"}, DB: "none",
+		DenyCommands:  []string{"rm -rf"},
 		FallbackModel: "gpt-4o", CheckpointDir: "/tmp/cp",
 	}
 	bo := o.buildOptions("do it")
@@ -27,12 +27,12 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 		ExtraPrompt: "be brief", LogLevel: "error", MCPServers: []string{"s=cmd"},
 		FallbackModel: "gpt-4o", CheckpointDir: "/tmp/cp",
 		AllowCommands: []string{"git"}, DenyCommands: []string{"rm -rf"},
-		DB: "none", MaxTurns: 3,
+		MaxTurns: 3,
 	}
 	if bo.Prompt != want.Prompt || bo.Model != want.Model || bo.Provider != want.Provider ||
 		bo.APIKey != want.APIKey || bo.BaseURL != want.BaseURL || bo.MaxTokens != want.MaxTokens ||
 		bo.Mode != want.Mode ||
-		bo.DB != want.DB || bo.MaxTurns != want.MaxTurns || bo.LogLevel != want.LogLevel ||
+		bo.MaxTurns != want.MaxTurns || bo.LogLevel != want.LogLevel ||
 		bo.CompactLimit != agent.AutoCompactThreshold ||
 		bo.Workdir != want.Workdir || bo.ExtraPrompt != want.ExtraPrompt ||
 		bo.FallbackModel != want.FallbackModel || bo.CheckpointDir != want.CheckpointDir ||

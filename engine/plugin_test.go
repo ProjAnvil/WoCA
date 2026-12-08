@@ -58,7 +58,6 @@ func TestQueryDispatchesRunEvents(t *testing.T) {
 		WithModel("claude-sonnet-4-5"),
 		WithAPIKey("test-key"),
 		WithBaseURL(srv.URL),
-		WithDB("none"),
 		WithWorkdir(t.TempDir()),
 		WithPlugins(rec, nameOnlyPlugin{}),
 	)
@@ -225,7 +224,6 @@ func TestQueryPluginFullChain(t *testing.T) {
 		WithModel("claude-sonnet-4-5"),
 		WithAPIKey("test-key"),
 		WithBaseURL(url),
-		WithDB("none"),
 		WithWorkdir(t.TempDir()),
 		WithPermissionMode("bypassPermissions"),
 		WithPlugins(p),
@@ -322,7 +320,6 @@ func TestQueryModelWrapper(t *testing.T) {
 		WithModel("claude-sonnet-4-5"),
 		WithAPIKey("test-key"),
 		WithBaseURL(srv.URL),
-		WithDB("none"),
 		WithWorkdir(t.TempDir()),
 		WithPlugins(p),
 	)

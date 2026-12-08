@@ -43,7 +43,6 @@ func TestWithTelemetryReceivesModelSpan(t *testing.T) {
 		WithModel("claude-sonnet-4-5"),
 		WithAPIKey("test-key"),
 		WithBaseURL(srv.URL),
-		WithDB("none"),
 		WithWorkdir(t.TempDir()),
 		WithTelemetry(cap),
 	)

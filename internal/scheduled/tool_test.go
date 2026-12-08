@@ -1,6 +1,8 @@
 package scheduled
 
 import (
+	"github.com/projanvil/woca/internal/cronexpr"
+
 	"context"
 	"path/filepath"
 	"strings"
@@ -103,7 +105,7 @@ func TestScheduledTaskToolCreateDefaults(t *testing.T) {
 		t.Fatalf("@once create out = %q", out)
 	}
 	tasks, _ := svc.List(t.Context())
-	if len(tasks) != 1 || tasks[0].Spec != SpecOnce {
+	if len(tasks) != 1 || tasks[0].Spec != cronexpr.SpecOnce {
 		t.Fatalf("tasks = %+v", tasks)
 	}
 

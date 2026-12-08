@@ -17,7 +17,7 @@ import (
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/obslog"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -116,7 +116,7 @@ func TestObsBeginEnd(t *testing.T) {
 	m.obsEnd(run, []messages.Message{messages.AI("x")}, errors.New("kaput"))
 
 	// A settings store re-reads the debug-log switch before each run.
-	st, err := settings.Open(filepath.Join(dir, "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(dir, "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestRunHeadlessFailsWithoutTTY(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	cfg := config.Config{}
 	c := console.New(console.Deps{Agent: a, Cfg: &cfg})
-	st, err := settings.Open(filepath.Join(t.TempDir(), "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

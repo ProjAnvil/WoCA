@@ -2,11 +2,6 @@ package memory
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"path/filepath"
-
-	ladymstorage "github.com/ProjAnvil/LadyM/storage"
 )
 
 // CJKDictStatus is the panel/API view of the CJK dictionary state. The
@@ -31,40 +26,4 @@ type CJKDictStatus struct {
 type DictManager interface {
 	CJKDictStatus() CJKDictStatus
 	CJKDictDownload(ctx context.Context) (CJKDictStatus, error)
-}
-
-// DefaultDictDir returns ~/.woca/dict (empty on home-dir failure). The
-// dictionary lives under woca's home; LadyM's own default (~/.ladyM/dict)
-// is another application's home.
-func DefaultDictDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".woca", "dict")
-}
-
-// CJKDictStatus implements DictManager: a read over LadyM's global
-// tokenizer state (the dict dir was routed at Build time).
-func (l *LadyM) CJKDictStatus() CJKDictStatus {
-	st := ladymstorage.CJKDictStatusNow()
-	return CJKDictStatus{
-		Available: st.Available, Source: st.Source, Variant: string(st.Variant),
-		Dir: st.Dir, Bytes: st.Bytes,
-	}
-}
-
-// CJKDictDownload implements DictManager: fetch, verify, install, reload —
-// one blocking call (~9MB over CDN mirrors). Failure leaves the previously
-// installed dictionary coherent (downloads complete before anything is
-// written into place).
-func (l *LadyM) CJKDictDownload(_ context.Context) (CJKDictStatus, error) {
-	st, err := ladymstorage.DownloadCJKDictTo("", l.dictDir, "")
-	if err != nil {
-		return CJKDictStatus{}, fmt.Errorf("memory: cjk dict download: %w", err)
-	}
-	return CJKDictStatus{
-		Available: st.Available, Source: st.Source, Variant: string(st.Variant),
-		Dir: st.Dir, Bytes: st.Bytes,
-	}, nil
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/rs/zerolog"
 )
 
@@ -36,7 +36,7 @@ func mountScheduler(asm *Assembly) http.Handler {
 
 func newAssembly(t *testing.T) *Assembly {
 	t.Helper()
-	st, err := settings.Open("sqlite:" + filepath.Join(t.TempDir(), "ops.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "ops.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

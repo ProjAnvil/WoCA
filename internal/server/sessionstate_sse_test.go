@@ -24,7 +24,7 @@ import (
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -127,7 +127,7 @@ func TestSessionContextWithoutAgent(t *testing.T) {
 }
 
 func TestPutPluginsAndSettingsOnClosedDB(t *testing.T) {
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

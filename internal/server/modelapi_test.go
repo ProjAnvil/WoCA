@@ -17,12 +17,13 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
 func newSeamServer(t *testing.T, catalog func(context.Context) ([]wocadb.ModelPreset, error), resolve serverResolver) *Server {
 	t.Helper()
-	st, err := settings.Open("sqlite:" + filepath.Join(t.TempDir(), "seam.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "seam.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

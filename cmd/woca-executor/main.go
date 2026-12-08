@@ -42,7 +42,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/worker"
 	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
@@ -106,7 +106,7 @@ func newExecutorRoot() *cobra.Command {
 				return err
 			}
 			defer func() { _ = db.Close() }()
-			st, err := settings.OpenFromDB(db)
+			st, err := settingsstore.OpenFromDB(db)
 			if err != nil {
 				return fmt.Errorf("settings store: %w", err)
 			}
@@ -317,7 +317,7 @@ func labelsFor(executorID string) func(workspaceID string) map[string]string {
 // WARNs (the executor then trusts its fronting network, design §9.2).
 // A key landed or rotated later applies on restart (the pack OnChange
 // refresh re-arms the params half live).
-func apiKeyFor(db *wocadb.DB, st *settings.Store, params *executor.ParamsSource, log zerolog.Logger) string {
+func apiKeyFor(db *wocadb.DB, st *settingsstore.Store, params *executor.ParamsSource, log zerolog.Logger) string {
 	if !params.Snapshot().Enabled {
 		log.Warn().Msg("executor: no enabled sandbox backend — serving unauthenticated (empty API key); enabling a backend and restarting arms the key")
 		return ""

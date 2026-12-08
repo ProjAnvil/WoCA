@@ -28,7 +28,7 @@ import (
 	"github.com/projanvil/woca/internal/quota"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/scheduled"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
@@ -112,7 +112,7 @@ type Config struct {
 	GrafanaURL string
 	// Settings is the persisted settings store backing /api/settings. Nil
 	// disables the settings API.
-	Settings *settings.Store
+	Settings *settingsstore.Store
 	// Memory is the memoryStore (currently informational; used by future
 	// memory APIs).
 	Memory *store.Store
@@ -253,7 +253,7 @@ type Server struct {
 	hub           eventbus.Bus      // global SSE broadcast (/api/events)
 	workdir       string
 	grafanaURL    string // ops console link from WOCA_GRAFANA_URL (design §12.3)
-	settings      *settings.Store
+	settings      *settingsstore.Store
 	memory        *store.Store
 	memEngine     memory.Engine
 	rebuildMemory func() error

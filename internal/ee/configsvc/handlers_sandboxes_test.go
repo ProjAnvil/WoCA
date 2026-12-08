@@ -16,6 +16,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/nacosrt"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -379,7 +380,7 @@ func TestSandboxOptionsLegacyColumnUpgrade(t *testing.T) {
 		VALUES ('sb-old', 'legacy', 'contract-http', 'http://old:1', 120000, 0, 1, 2)`); err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(path)
+	st, err := settingsstore.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

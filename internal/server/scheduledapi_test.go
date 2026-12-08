@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/projanvil/woca/internal/cronexpr"
 	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -177,8 +178,8 @@ func TestScheduledFireQueuesNotificationAndDisablesOnSessionGone(t *testing.T) {
 		Task scheduledTaskDTO `json:"task"`
 	}
 	decodeInto(t, created, &createBody)
-	if createBody.Task.Spec != scheduled.SpecOnce {
-		t.Fatalf("spec = %q, want %q", createBody.Task.Spec, scheduled.SpecOnce)
+	if createBody.Task.Spec != cronexpr.SpecOnce {
+		t.Fatalf("spec = %q, want %q", createBody.Task.Spec, cronexpr.SpecOnce)
 	}
 
 	if n, err := env.svc.FireDue(t.Context()); err != nil || n != 1 {

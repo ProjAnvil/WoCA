@@ -21,6 +21,7 @@ import (
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/msgplane"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
@@ -85,10 +86,10 @@ func newWorkerRoot() *cobra.Command {
 			// is a server artifact (design §5.1): the embedded ladyM engine
 			// is excluded — memory is remote (ladyM enterprise) or none,
 			// enforced with the same enterprise gate woca-scheduler uses.
-			opts := agentbuild.NewOptions()
+			opts := assembly.NewOptions()
 			opts.LogLevel, opts.EnterpriseMemory, opts.Sandbox = logLevel, true, agentbuild.SandboxFromEnv()
 			opts.CompactLimit = autoCompact
-			db, err := openWorkerDB(cmd, &opts)
+			db, err := openWorkerDB(cmd, &opts.Options)
 			if err != nil {
 				return err
 			}
@@ -98,7 +99,7 @@ func newWorkerRoot() *cobra.Command {
 				return fmt.Errorf("run ledger: %w", err)
 			}
 
-			ap, err := agentbuild.BuildAgent(cmd.Context(), opts, log)
+			ap, st, err := assembly.BuildAgent(cmd.Context(), opts, log)
 			if err != nil {
 				return err
 			}
@@ -174,7 +175,7 @@ func newWorkerRoot() *cobra.Command {
 			}
 			rt, err := nacosrt.New(nacosrt.Config{
 				Server: nacosBase, Service: "woca-worker", Advertise: obsAddr,
-				St: ap.Settings, DB: db,
+				St: st, DB: db,
 				Identity: settingswatch.Identity{
 					ServiceID: workerID(), Role: "worker", Addr: obsAddr,
 					// Refreshed live by the heartbeat below: the marker rides

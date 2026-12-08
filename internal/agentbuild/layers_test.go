@@ -15,6 +15,7 @@ import (
 	"github.com/projanvil/woca/internal/merge"
 	"github.com/projanvil/woca/internal/plugins"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/skills"
 )
 
@@ -283,7 +284,7 @@ func TestLoadOAuthAccessToken(t *testing.T) {
 
 func TestResolveKey(t *testing.T) {
 	home := isolateEnv(t)
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

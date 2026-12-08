@@ -13,14 +13,14 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // newMemorySettingsServer builds a Server whose settings store lives in a
 // temp database and whose rebuildMemory hook is fn (nil disables it).
 func newMemorySettingsServer(t *testing.T, fn func() error) *httptest.Server {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,24 +3,17 @@ package agentbuild
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/langchain-golang/core/language"
-
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/pluginrt"
 	"github.com/projanvil/woca/internal/quota"
-	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/store"
 )
@@ -34,7 +27,7 @@ type App struct {
 	Agent     *agent.Agent
 	Cfg       config.Config
 	Opts      Options
-	Settings  *settings.Store
+	Settings  settings.Source
 	Memory    *store.Store
 	PluginMgr *pluginrt.Manager
 	// Workdir is the resolved (absolute) working directory the agent runs
@@ -62,102 +55,9 @@ func (ap *App) CurrentCfg() config.Config {
 	return ap.Cfg
 }
 
-// BaseServerConfig returns the shared base for every server.Config assembly
-// (arch-cleanup 2026-11-08 F2): the fields the two former hand-built
-// construction sites — the TUI /web embedded UI (cmd/woca) and the serve
-// deployment form (internal/servefront) — set identically. Both start here
-// and override only their form specifics, so a new shared field cannot drift
-// between the two web surfaces again.
-//
-// Fields owned by the base: Agent, Logger, SessionDir, WorkDir, Settings,
-// Memory, MemoryEngine, RebuildMemory, RebuildModel, CfgLive,
-// SetThinkingBudget, Quota, ApplyClaudeEnv, Plugins, InstallPlugin, and
-// ActivityAPI.
-//
-// ActivityAPI defaults to true: the personal single-process posture serves
-// the session-activity surface from this process's agent. A deployment form
-// whose sessions run elsewhere (queue dispatch) overrides it to false so the
-// activity endpoints answer 501 instead of an empty panel.
-//
-// Fields deliberately NOT set here, with their owners:
-//   - Static: each form wires its own frontend (the TUI and the personal
-//     serve command embed webdist; headless API roles serve none). agentbuild
-//     must not import webdist — headless roles (woca-scheduler, woca-worker)
-//     link this package and must stay free of the chat UI.
-//   - SessionDir's WOCA_SESSION_DIR override: servefront's shared-session
-//     deployments resolve it; the base keeps the personal default
-//     (<session.DefaultDir>/sessions), which servefront overrides.
-//   - The serve-form specifics (Auth, Authz, NativeAuth, RunLedger,
-//     DispatchToQueue, RunsOffHost, Sandbox*, WorkspaceRoot, MsgPlane,
-//     GrafanaURL, FS, Audit, Extras, AnonymousAPIPaths,
-//     HostGateExemptPrefixes, StreamReauth, ModelCatalog, ResolveModel):
-//     servefront layers these over the base.
-//
-// Call after BuildAgent has fully assembled the App.
-func (ap *App) BaseServerConfig() server.Config {
-	sessionDir := ""
-	if d := session.DefaultDir(); d != "" {
-		sessionDir = filepath.Join(d, "sessions")
-	}
-	return server.Config{
-		Agent:        ap.Agent,
-		Logger:       ap.Log,
-		SessionDir:   sessionDir,
-		WorkDir:      ap.Cfg.WorkDir,
-		Settings:     ap.Settings,
-		Memory:       ap.Memory,
-		MemoryEngine: ap.MemEngine,
-		RebuildMemory: func() error {
-			return ap.RebuildMemory()
-		},
-		RebuildModel: func() error {
-			return ap.RebuildModel()
-		},
-		CfgLive:           func() config.Config { return ap.CurrentCfg() },
-		SetThinkingBudget: ap.SetThinkingBudget,
-		Quota:             ap.FetchQuota,
-		ApplyClaudeEnv:    ap.ApplyClaudeEnv,
-		Plugins: func(enabled []string) []pluginrt.Status {
-			return ap.PluginMgr.Statuses(enabled)
-		},
-		InstallPlugin: func(ctx context.Context, name string, reinstall bool) error {
-			if reinstall {
-				return ap.PluginMgr.Reinstall(ctx, name)
-			}
-			return ap.PluginMgr.Install(ctx, name)
-		},
-		// Session activity surface: on by default — the personal posture
-		// serves it from this process's agent (see the doc comment).
-		ActivityAPI: true,
-	}
-}
-
-// sharedBaseConfigFields is the canonical list of server.Config fields the
-// shared base owns (see BaseServerConfig). It lives here, next to the base
-// literal it mirrors, so the list cannot drift from the guards that pin it:
-// agentbuild's TestBaseServerConfigFieldCoverage (which fails when the base
-// literal and this list disagree) and servefront's cross-form consistency
-// test both consume it via SharedBaseConfigFields. Static is deliberately
-// absent (each form wires its own frontend); MemoryEngine and SessionDir may
-// legitimately hold their zero value.
-var sharedBaseConfigFields = []string{
-	"Agent", "Logger", "SessionDir", "WorkDir", "Settings", "Memory",
-	"MemoryEngine", "RebuildMemory", "RebuildModel", "CfgLive",
-	"SetThinkingBudget", "Quota", "ApplyClaudeEnv", "Plugins",
-	"InstallPlugin", "ActivityAPI",
-}
-
-// SharedBaseConfigFields returns the server.Config field names owned by the
-// shared base (BaseServerConfig) — the set every deployment form must agree
-// on (arch-cleanup 2026-11-08 F2). The returned slice is a copy; iterating
-// it is the supported use, and mutating it does not affect the base.
-func SharedBaseConfigFields() []string {
-	return slices.Clone(sharedBaseConfigFields)
-}
-
 // effectiveProvider resolves the provider the same way RebuildModel does:
 // startup flag first, then the settings database.
-func (ap *App) effectiveProvider() string {
+func (ap *App) EffectiveProvider() string {
 	if ap.Opts.Provider != "" {
 		return ap.Opts.Provider
 	}
@@ -199,7 +99,7 @@ func (ap *App) SetThinkingBudget(budget int) error {
 // must name the model the agent runs, not the one it started with.
 func (ap *App) RebuildModel() error {
 	dbSettings := ap.Settings.Load()
-	provider := ap.effectiveProvider()
+	provider := ap.EffectiveProvider()
 	cfg := ap.CurrentCfg()
 	cfg.Provider = config.Provider(provider)
 	cfg.APIKey = ResolveKey(ap.Opts.APIKey, provider, ap.Settings)
@@ -237,7 +137,15 @@ const memoryCloseGrace = 60 * time.Second
 // Close.
 func (ap *App) RebuildMemory() error {
 	dbSettings := ap.Settings.Load()
-	eng, err := buildMemoryEngine(ap, dbSettings, ap.Agent.CurrentModel(), false)
+	if ap.Opts.MemoryBuilder == nil {
+		return nil
+	}
+	eng, err := ap.Opts.MemoryBuilder(MemoryInput{
+		Settings:  dbSettings,
+		ChatModel: ap.Agent.CurrentModel(),
+		Secrets:   ap.Settings,
+		Workdir:   ap.Cfg.WorkDir,
+	})
 	if err != nil {
 		return err
 	}
@@ -260,67 +168,9 @@ func (ap *App) RebuildMemory() error {
 // subscriptions) with the credentials the chat model uses.
 func (ap *App) FetchQuota(ctx context.Context) (quota.Info, error) {
 	dbSettings := ap.Settings.Load()
-	provider := ap.effectiveProvider()
+	provider := ap.EffectiveProvider()
 	return quota.Fetch(ctx, provider,
 		ResolveBaseURL(ap.Opts.BaseURL, provider, dbSettings),
 		ResolveKey(ap.Opts.APIKey, provider, ap.Settings),
 		nil)
-}
-
-// buildMemoryEngine constructs the memory engine from current settings.
-// engine=none returns (nil, nil); build failures degrade to nil (logged by
-// the caller) so woca always starts.
-func buildMemoryEngine(ap *App, dbSettings settings.Settings, chatModel language.ChatModel, enterprise bool) (memory.Engine, error) {
-	if dbSettings.MemoryEngine == settings.MemoryEngineNone {
-		return nil, nil
-	}
-	if dbSettings.MemoryEngine == settings.MemoryEngineRemote {
-		// The ladyM service address and its data-plane credentials are
-		// infrastructure config (design §12.2): environment values win over
-		// the settings rows so deployments wire the endpoint without
-		// seeding the database, while personal editions keep using settings.
-		rcfg := memory.RemoteConfig{
-			Endpoint: dbSettings.LadyMEndpoint,
-			Username: dbSettings.LadyMAPIUsername,
-			Password: ap.Settings.GetSecret(settings.SecretLadyMAPIPassword),
-		}
-		if v := os.Getenv("WOCA_LADYM_ENDPOINT"); v != "" {
-			rcfg.Endpoint = v
-		}
-		if v := os.Getenv("WOCA_LADYM_API_USERNAME"); v != "" {
-			rcfg.Username = v
-		}
-		if v := os.Getenv("WOCA_LADYM_API_PASSWORD"); v != "" {
-			rcfg.Password = v
-		}
-		return memory.BuildRemote(rcfg)
-	}
-	if enterprise {
-		// The embedded engine keeps its database inside this process; a
-		// multi-tenant deployment must not mix tenant memory into one local
-		// store. Only the remote ladyM enterprise API (or none) is allowed.
-		return nil, fmt.Errorf("enterprise deployments require memory-engine remote (with ladym-endpoint) or none; the embedded ladyM engine is not available")
-	}
-	dbPath := memory.ExpandHome(dbSettings.LadyMDBPath)
-	if dbPath == "" {
-		dbPath = memory.DefaultDBPath()
-	}
-	in := memory.BuildInput{
-		EngineEnabled:    true,
-		DBPath:           dbPath,
-		DefaultWorkspace: ap.Cfg.WorkDir,
-		Embedding:        dbSettings.LadyMEmbedding,
-		EmbeddingModel:   dbSettings.LadyMEmbeddingModel,
-		EmbeddingBaseURL: dbSettings.LadyMEmbeddingBaseURL,
-		EmbeddingAPIKey:  ap.Settings.GetSecret(settings.SecretLadyMEmbeddingAPIKey),
-		LLM:              dbSettings.LadyMLLM,
-		ChatModel:        chatModel,
-		OpenAIKey:        ap.Settings.GetSecret(settings.SecretOpenAIAPIKey),
-		OpenAIBaseURL:    dbSettings.OpenAIBaseURL,
-	}
-	eng, err := memory.Build(in)
-	if err != nil {
-		return nil, err
-	}
-	return eng, nil
 }

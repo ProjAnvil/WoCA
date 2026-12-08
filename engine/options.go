@@ -28,7 +28,6 @@ type Options struct {
 	MCPServers     []string // name=command or name=http(s)://endpoint
 	AllowCommands  []string
 	DenyCommands   []string
-	DB             string // sqlite path, postgres:// DSN, or "none"
 	FallbackModel  string
 	CheckpointDir  string
 	// ChatModel, when set, becomes the agent's model verbatim — the
@@ -88,7 +87,6 @@ func WithTemperature(v float64) Option     { return func(o *Options) { o.Tempera
 func WithMCPServers(v ...string) Option    { return func(o *Options) { o.MCPServers = v } }
 func WithAllowCommands(v ...string) Option { return func(o *Options) { o.AllowCommands = v } }
 func WithDenyCommands(v ...string) Option  { return func(o *Options) { o.DenyCommands = v } }
-func WithDB(v string) Option               { return func(o *Options) { o.DB = v } }
 func WithFallbackModel(v string) Option    { return func(o *Options) { o.FallbackModel = v } }
 func WithCheckpointDir(v string) Option    { return func(o *Options) { o.CheckpointDir = v } }
 func WithAutoCompact(tokens int) Option    { return func(o *Options) { o.AutoCompactThreshold = tokens } }
@@ -134,7 +132,7 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	opts.BaseURL, opts.MaxTokens, opts.ThinkingBudget, opts.Temperature = o.BaseURL, o.MaxTokens, o.ThinkingBudget, o.Temperature
 	opts.Mode, opts.Workdir, opts.ExtraPrompt, opts.LogLevel = o.PermissionMode, o.Workdir, o.ExtraPrompt, "error"
 	opts.MCPServers, opts.FallbackModel, opts.CheckpointDir = o.MCPServers, o.FallbackModel, o.CheckpointDir
-	opts.AllowCommands, opts.DenyCommands, opts.DB, opts.MaxTurns = o.AllowCommands, o.DenyCommands, o.DB, o.MaxTurns
+	opts.AllowCommands, opts.DenyCommands, opts.MaxTurns = o.AllowCommands, o.DenyCommands, o.MaxTurns
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.ExtraTools = o.ExtraTools

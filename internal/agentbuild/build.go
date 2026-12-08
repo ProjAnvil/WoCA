@@ -34,7 +34,6 @@ import (
 	"github.com/projanvil/woca/internal/skills"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/websearch"
-	"github.com/projanvil/woca/internal/wocadb"
 )
 
 // BuildAgent constructs the configured agent (model, prompt, hooks, skills,
@@ -55,7 +54,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 
 	mode := resolveMode(opts.Mode, opts.SkipPerms, opts.AcceptEdits, opts.ReadOnly, opts.Plan)
 
-	st, dbSettings := openSettings(ctx, opts, log)
+	// The settings source comes injected (nil = the none posture); the
+	// assembly layer owns opening the wocadb-backed store, the managed
+	// overlay, and the pre-build hook.
+	st := opts.Settings
+	if st == nil {
+		st = settings.None{}
+	}
+	dbSettings := st.Load()
 
 	cfg, err := resolveChatConfig(opts, dbSettings, st, mode, workdir)
 	if err != nil {
@@ -246,15 +252,24 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 
 	reg := tools.NewRegistryWithExecutor(cfg.WorkDir, x)
 
-	checkpointer, memory := openStorageBackends(ctx, opts, dbSettings, st, log)
+	// Storage backends arrive injected (the sqlite/postgres constructors
+	// live in the assembly layer); nil keeps the no-persistence posture.
+	checkpointer, memory := opts.CheckpointSaver, opts.MemoryStore
 
-	// Factual-memory engine (ladyM): startup build degrades to nil on
-	// failure so the harness always comes up; settings changes rebuild it
-	// live via app.RebuildMemory.
-	memEngine, memErr := buildMemoryEngine(&App{Cfg: cfg, Settings: st}, dbSettings, model, opts.EnterpriseMemory)
-	if memErr != nil {
-		log.Warn().Err(memErr).Msg("memory engine unavailable; continuing without memory")
-		memEngine = nil
+	// Factual-memory engine: a fixed host engine or the builder the
+	// assembly layer installed (the LadyM engine). Startup build degrades
+	// to nil on failure so the harness always comes up; settings changes
+	// rebuild it live via app.RebuildMemory.
+	memEngine := opts.MemoryEngine
+	if memEngine == nil && opts.MemoryBuilder != nil {
+		eng, err := opts.MemoryBuilder(MemoryInput{
+			Settings: dbSettings, ChatModel: model, Secrets: st, Workdir: cfg.WorkDir,
+		})
+		if err != nil {
+			log.Warn().Err(err).Msg("memory engine unavailable; continuing without memory")
+		} else {
+			memEngine = eng
+		}
 	}
 
 	// Max-output-tokens escalation for the recovery path (an 8k→64k retry):
@@ -465,7 +480,7 @@ func resolveMode(mode string, skipPerms, acceptEdits, readOnly, plan bool) confi
 
 // resolveKey resolves the provider API key in order: CLI flag → environment
 // variable → settings database (encrypted) → OAuth token.
-func ResolveKey(flagKey, provider string, st *settings.Store) string {
+func ResolveKey(flagKey, provider string, st settings.Source) string {
 	if flagKey != "" {
 		return flagKey
 	}
@@ -628,14 +643,18 @@ func (ap *App) ApplyClaudeEnv(skills, mcp []string) error {
 // disabled-plugins setting skips whole plugins), swallowing errors: a
 // broken plugin tree must not break a live skill reload. BuildAgent
 // surfaces load errors via plugins.LoadWithSkipped directly.
-func pluginListOrEmpty(st *settings.Store) []plugins.Plugin {
-	list, _, _ := plugins.LoadWithSkipped(plugins.DefaultRoot(), st.Load().DisabledPlugins)
+func pluginListOrEmpty(st settings.Source) []plugins.Plugin {
+	var disabled []string
+	if st != nil {
+		disabled = st.Load().DisabledPlugins
+	}
+	list, _, _ := plugins.LoadWithSkipped(plugins.DefaultRoot(), disabled)
 	return list
 }
 
 // McpAuthRunner builds the OAuth runner shared by the McpAuth tool and
 // `woca mcp auth`: tokens persist encrypted in the secrets table.
-func McpAuthRunner(st *settings.Store) func(ctx context.Context, server string) error {
+func McpAuthRunner(st settings.Source) func(ctx context.Context, server string) error {
 	return func(ctx context.Context, server string) error {
 		if st == nil {
 			return fmt.Errorf("settings store unavailable; run `woca mcp auth %s <endpoint>` with the database enabled", server)
@@ -667,24 +686,4 @@ func McpAuthRunner(st *settings.Store) func(ctx context.Context, server string) 
 		}
 		return fmt.Errorf("MCP server %q is not configured with an https endpoint (start woca with --mcp %s=https://…)", server, server)
 	}
-}
-
-// checkpointsDefaultPath is the default on-disk checkpoint database beside
-// the settings database (~/.woca/checkpoints.db).
-func checkpointsDefaultPath() string {
-	return filepath.Join(filepath.Dir(wocadb.DefaultPath()), "checkpoints.db")
-}
-
-// dsnWithLgcpSchema points a postgres DSN's search_path at the lgcp schema
-// (URL and key=value forms both accepted; pgx treats the parameter as a
-// runtime param applied to every pooled session).
-func dsnWithLgcpSchema(dsn string) string {
-	const param = "search_path=lgcp"
-	if strings.Contains(dsn, "://") {
-		if strings.Contains(dsn, "?") {
-			return dsn + "&" + param
-		}
-		return dsn + "?" + param
-	}
-	return dsn + " " + param
 }

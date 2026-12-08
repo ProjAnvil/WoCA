@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // rebuildCounter records RebuildMemory/RebuildModel invocations; memErr makes
@@ -43,7 +44,7 @@ func (r *rebuildCounter) counts() (memory, model int) {
 // rebuild hooks stubbed by rc.
 func newSettingsConsole(t *testing.T, memErr error) (*Console, *rebuildCounter) {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/projanvil/woca/internal/cronexpr"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/scheduled"
 )
@@ -133,7 +134,7 @@ func (s *Server) handleCreateScheduledTask(w http.ResponseWriter, r *http.Reques
 	}
 	spec := req.Spec
 	if spec == "" && !dueAt.IsZero() {
-		spec = scheduled.SpecOnce
+		spec = cronexpr.SpecOnce
 	}
 	task, err := s.scheduled.Add(r.Context(), req.SessionID, req.Name, req.Prompt, spec, dueAt)
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/quota"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/slashcmds"
 	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tokens"
@@ -72,7 +72,7 @@ type Deps struct {
 	OpenBrowser func(url string)
 	// Settings persists runtime configuration (/settings). Nil disables the
 	// command with a helpful message.
-	Settings *settings.Store
+	Settings *settingsstore.Store
 	// Memory is the memoryStore (/memory kv). Nil disables the legacy KV
 	// surface.
 	Memory *store.Store

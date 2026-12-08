@@ -29,6 +29,7 @@ import (
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -79,7 +80,7 @@ func newWakeAgent(t *testing.T, perCallDelay time.Duration, responses ...message
 }
 
 // newWakeServer serves a wake-test server; st may be nil (policy defaults).
-func newWakeServer(t *testing.T, a *agent.Agent, st *settings.Store) (*Server, *httptest.Server) {
+func newWakeServer(t *testing.T, a *agent.Agent, st *settingsstore.Store) (*Server, *httptest.Server) {
 	t.Helper()
 	s := New(Config{
 		Agent:      a,
@@ -96,9 +97,9 @@ func newWakeServer(t *testing.T, a *agent.Agent, st *settings.Store) (*Server, *
 
 // wakeSettings opens a persisted settings store with the auto-wake keys
 // applied (kv is key/value pairs).
-func wakeSettings(t *testing.T, kv ...string) *settings.Store {
+func wakeSettings(t *testing.T, kv ...string) *settingsstore.Store {
 	t.Helper()
-	st, err := settings.Open(filepath.Join(t.TempDir(), "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

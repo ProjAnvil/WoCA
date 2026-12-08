@@ -1,6 +1,8 @@
 package scheduled
 
 import (
+	"github.com/projanvil/woca/internal/cronexpr"
+
 	"context"
 	"errors"
 	"fmt"
@@ -50,7 +52,7 @@ func TestServiceAddComputesSchedule(t *testing.T) {
 	}
 
 	// A one-shot schedules exactly at its due time.
-	once, err := svc.Add(t.Context(), "sess-1", "reminder", "check build", SpecOnce, t0.Add(time.Hour))
+	once, err := svc.Add(t.Context(), "sess-1", "reminder", "check build", cronexpr.SpecOnce, t0.Add(time.Hour))
 	if err != nil || !once.NextFireAt.Equal(t0.Add(time.Hour)) {
 		t.Fatalf("Add @once = %+v err=%v", once, err)
 	}
@@ -65,7 +67,7 @@ func TestServiceAddComputesSchedule(t *testing.T) {
 	if _, err := svc.Add(t.Context(), "s", "n", "p", "61 * * * *", time.Time{}); err == nil {
 		t.Error("invalid cron should fail")
 	}
-	if _, err := svc.Add(t.Context(), "s", "n", "p", SpecOnce, time.Time{}); err == nil {
+	if _, err := svc.Add(t.Context(), "s", "n", "p", cronexpr.SpecOnce, time.Time{}); err == nil {
 		t.Error("@once without due time should fail")
 	}
 }
@@ -133,7 +135,7 @@ func TestFireDueLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	onceTask, err := svc.Add(t.Context(), "sess-1", "once", "once prompt", SpecOnce, t0.Add(time.Minute))
+	onceTask, err := svc.Add(t.Context(), "sess-1", "once", "once prompt", cronexpr.SpecOnce, t0.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +179,7 @@ func TestFireDueFailureSemantics(t *testing.T) {
 	clock, advance := fixedClock(t0)
 	boom := errors.New("session busy")
 	svc := NewService(backend, "loop", func(_ context.Context, task Task) error {
-		if task.Spec == SpecOnce {
+		if task.Spec == cronexpr.SpecOnce {
 			return boom
 		}
 		return ErrSessionGone
@@ -187,7 +189,7 @@ func TestFireDueFailureSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	onceTask, err := svc.Add(t.Context(), "sess-busy", "once", "once prompt", SpecOnce, t0.Add(time.Minute))
+	onceTask, err := svc.Add(t.Context(), "sess-busy", "once", "once prompt", cronexpr.SpecOnce, t0.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +323,7 @@ func TestServiceListAndErrorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row.Spec, row.DueAt = SpecOnce, time.Time{}
+	row.Spec, row.DueAt = cronexpr.SpecOnce, time.Time{}
 	if err := backend.Update(t.Context(), row); err != nil {
 		t.Fatal(err)
 	}

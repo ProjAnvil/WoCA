@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 )
 
@@ -118,7 +119,7 @@ func TestSettingsStoreRoundTrip(t *testing.T) {
 	t.Setenv("WOCA_HOME", home)
 
 	dbPath := filepath.Join(home, "woca.db")
-	st, err := settings.Open(dbPath)
+	st, err := settingsstore.Open(dbPath)
 	if err != nil {
 		t.Fatalf("settings.Open: %v", err)
 	}
@@ -151,7 +152,7 @@ func TestSettingsStoreRoundTrip(t *testing.T) {
 	_ = st.Close()
 
 	// Reopen: proves it hit the disk rather than staying in memory.
-	reopened, err := settings.Open(dbPath)
+	reopened, err := settingsstore.Open(dbPath)
 	if err != nil {
 		t.Fatalf("reopen settings.Open: %v", err)
 	}

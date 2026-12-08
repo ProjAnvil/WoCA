@@ -35,7 +35,7 @@ import (
 	"github.com/projanvil/woca/internal/gateway"
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -47,7 +47,7 @@ type Service struct {
 	gw        *entrygw.Store
 	auth      *authcore.Service
 	keys      *tenant.Store
-	st        *settings.Store
+	st        *settingsstore.Store
 	db        *wocadb.DB
 	log       zerolog.Logger
 	console   *consoleauth.Gate
@@ -69,7 +69,7 @@ func (s *Service) AttachPublisher(p nacosrt.Publisher) { s.publisher = p }
 // New builds the console service (and seeds the gateway posture from the
 // startup environment — the certificate-less bridge switch is a
 // deployment decision made at process start, never a page toggle, R6).
-func New(st *settings.Store, gw *entrygw.Store, auth *authcore.Service, keys *tenant.Store, log zerolog.Logger) *Service {
+func New(st *settingsstore.Store, gw *entrygw.Store, auth *authcore.Service, keys *tenant.Store, log zerolog.Logger) *Service {
 	s := &Service{gw: gw, auth: auth, keys: keys, st: st, db: st.DB(), log: log, console: consoleauth.New()}
 	s.seedGatewayPosture()
 	return s

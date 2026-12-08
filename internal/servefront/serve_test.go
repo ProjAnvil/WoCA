@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 )
 
 func TestServeAPIDrivesClosures(t *testing.T) {
@@ -197,7 +197,7 @@ func TestWebCmdSubcommands(t *testing.T) {
 // the agent builds.
 func TestServeCmdInvalidAuthMode(t *testing.T) {
 	isolateEnv(t)
-	cmd := NewServeCmdWithEdition(&agentbuild.Options{}, Edition{})
+	cmd := NewServeCmdWithEdition(&assembly.Options{}, Edition{})
 	cmd.SetArgs([]string{"--auth", "bogus"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("bogus auth mode accepted")

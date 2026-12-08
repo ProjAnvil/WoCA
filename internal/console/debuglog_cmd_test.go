@@ -13,7 +13,7 @@ import (
 	"github.com/projanvil/woca/internal/config"
 	"github.com/projanvil/woca/internal/obslog"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
 )
@@ -32,7 +32,7 @@ func newObsConsole(t *testing.T) (*Console, *agent.Agent, *obslog.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

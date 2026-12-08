@@ -2,6 +2,7 @@ package agentbuild
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -9,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 const mcpHelperServer = `package main
@@ -70,7 +71,7 @@ func main() {
 
 func TestConnectMCPWithToken(t *testing.T) {
 	home := isolateEnv(t)
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func TestConnectMCPWithToken(t *testing.T) {
 
 func TestNewMcpAuthRunnerNonHTTPSpec(t *testing.T) {
 	home := isolateEnv(t)
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestNewMcpAuthRunnerFullFlow(t *testing.T) {
 	home := isolateEnv(t)
 	stubBrowserOpen(t, true)
 	auth := fakeAuthServerMux(t)
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,4 +240,24 @@ func fakeAuthServerMux(t *testing.T) string {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return "http://" + ln.Addr().String()
+}
+
+func stubBrowserOpen(t *testing.T, fetch bool) *[]string {
+	t.Helper()
+	var got []string
+	old := OpenBrowser
+	OpenBrowser = func(url string) {
+		got = append(got, url)
+		if !fetch {
+			return
+		}
+		resp, err := http.Get(url)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	t.Cleanup(func() { OpenBrowser = old })
+	return &got
 }

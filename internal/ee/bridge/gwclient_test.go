@@ -20,11 +20,12 @@ import (
 
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
 // newGWPair spins an entry gateway plus a settings store for the client.
-func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.Store, string, *settings.Store, string) {
+func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.Store, string, *settingsstore.Store, string) {
 	t.Helper()
 	gwdb, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gw.db"))
 	if err != nil {
@@ -45,7 +46,7 @@ func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.St
 	t.Cleanup(ts.Close)
 
 	home := t.TempDir()
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

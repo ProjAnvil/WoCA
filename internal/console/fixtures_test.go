@@ -15,7 +15,7 @@ import (
 	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/obslog"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 )
@@ -91,7 +91,7 @@ func newFullConsole(t *testing.T) (*Console, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

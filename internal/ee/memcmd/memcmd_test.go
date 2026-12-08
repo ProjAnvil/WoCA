@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/projanvil/woca/internal/memory"
+	"github.com/projanvil/woca/internal/memory/ladym"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +25,7 @@ func TestExportImportRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "ladym.db")
 
-	eng, err := memory.Build(memory.BuildInput{
+	eng, err := ladym.Build(ladym.BuildInput{
 		EngineEnabled: true, DBPath: dbPath, DefaultWorkspace: "/w",
 		Embedding: "hashing", LLM: "none",
 	})

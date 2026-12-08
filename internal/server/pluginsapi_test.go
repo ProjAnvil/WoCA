@@ -14,14 +14,14 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/pluginrt"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // newPluginsServer builds a Server with a temp settings DB and the optional
 // plugin hooks.
 func newPluginsServer(t *testing.T, statuses func([]string) []pluginrt.Status, install func(name string, reinstall bool) error) *httptest.Server {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestPluginsDegradedAndValidation(t *testing.T) {
 
 func TestPluginsPutWithAgentAndInstallError(t *testing.T) {
 	// A PUT with an agent wired refreshes its tool binding inline.
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestPluginsPutWithAgentAndInstallError(t *testing.T) {
 }
 
 func TestPluginsPutSaveFailureAfterClose(t *testing.T) {
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

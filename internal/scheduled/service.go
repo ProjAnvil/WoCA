@@ -7,6 +7,8 @@
 package scheduled
 
 import (
+	"github.com/projanvil/woca/internal/cronexpr"
+
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -36,7 +38,7 @@ func OwnerID() string {
 }
 
 // Task is one durable scheduled task. Spec is a 5-field cron expression or
-// SpecOnce with DueAt set. NextFireAt is authoritative for scheduling; the
+// cronexpr.SpecOnce with DueAt set. NextFireAt is authoritative for scheduling; the
 // service recomputes it on every create, edit, enable, and fire.
 type Task struct {
 	ID          string
@@ -132,17 +134,17 @@ func NewService(b Backend, owner string, fire FireFunc, opts ...ServiceOption) *
 // nextFire computes a spec's next occurrence strictly after from. One-shot
 // tasks fire exactly at their DueAt.
 func nextFire(spec string, dueAt, from time.Time) (time.Time, error) {
-	if spec == SpecOnce {
+	if spec == cronexpr.SpecOnce {
 		if dueAt.IsZero() {
 			return time.Time{}, errors.New("scheduled: @once task requires a due time")
 		}
 		return dueAt, nil
 	}
-	m, err := ParseCron(spec)
+	m, err := cronexpr.ParseCron(spec)
 	if err != nil {
 		return time.Time{}, err
 	}
-	next, ok := m.Next(from, NextHorizon)
+	next, ok := m.Next(from, cronexpr.NextHorizon)
 	if !ok {
 		return time.Time{}, fmt.Errorf("scheduled: spec %q has no future occurrence", spec)
 	}
@@ -253,13 +255,13 @@ func (s *Service) FireDue(ctx context.Context) (int, error) {
 		case fireErr == nil:
 			delivered++
 			fired = now
-			if t.Spec == SpecOnce {
+			if t.Spec == cronexpr.SpecOnce {
 				enabled = false
 			} else {
-				m, err := ParseCron(t.Spec)
+				m, err := cronexpr.ParseCron(t.Spec)
 				if err != nil {
 					enabled = false // a corrupted spec must not loop forever
-				} else if n, ok := m.Next(now, NextHorizon); ok {
+				} else if n, ok := m.Next(now, cronexpr.NextHorizon); ok {
 					next = n
 				} else {
 					enabled = false
@@ -267,15 +269,15 @@ func (s *Service) FireDue(ctx context.Context) (int, error) {
 			}
 		case errors.Is(fireErr, ErrSessionGone):
 			enabled = false
-		case t.Spec == SpecOnce:
+		case t.Spec == cronexpr.SpecOnce:
 			// Transient failure on a one-shot: keep it armed; the next tick
 			// claims it again (still due).
 			continue
 		default:
 			// Transient failure on a cron task: defer one period, preserving
 			// LastFiredAt so the panel does not show a phantom fire.
-			if m, err := ParseCron(t.Spec); err == nil {
-				if n, ok := m.Next(now, NextHorizon); ok {
+			if m, err := cronexpr.ParseCron(t.Spec); err == nil {
+				if n, ok := m.Next(now, cronexpr.NextHorizon); ok {
 					next = n
 				}
 			}

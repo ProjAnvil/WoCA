@@ -12,7 +12,6 @@
 package agentbuild
 
 import (
-	"context"
 	"os"
 	"strconv"
 	"time"
@@ -21,10 +20,13 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
+	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
 	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/platform/executor"
 	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/internal/store"
 )
 
 // Options carries the agent configuration shared by every frontend. The
@@ -39,7 +41,6 @@ type Options struct {
 	MaxTokens        int
 	ThinkingBudget   int
 	OutputFormat     string
-	ManagedSettings  string
 	Temperature      float64
 	Mode             string
 	SkipPerms        bool
@@ -60,21 +61,26 @@ type Options struct {
 	ResumeValue      string
 	AllowCommands    []string
 	DenyCommands     []string
-	DB               string
 	MaxTurns         int
 	DebugLog         bool
-	// EnterpriseMemory marks a multi-tenant deployment (serve --auth
-	// apikey). The embedded ladyM engine is then forbidden: memory is the
-	// remote ladyM enterprise client or none (design §6.3.2/§6.3.8).
-	EnterpriseMemory bool
-	// OnSettingsReady runs once the settings store exists but before any
-	// setting is read or any build-time connection opens — the bridge form
-	// installs its managed overlay here with a blocking initial config
-	// pull, so the postgres/remote-memory coordinates the config plane
-	// delivers are already effective when the storage backends build. An
-	// error is logged and never fatal: standalone operation must survive a
-	// dead channel.
-	OnSettingsReady func(ctx context.Context, st *settings.Store) error
+	// Settings is the settings source the build reads (nil = the none
+	// posture: defaults, no secrets). The woca binaries' assembly layer
+	// opens the wocadb-backed store and passes it here; engine hosts pass
+	// their own implementation.
+	Settings settings.Source
+	// CheckpointSaver, when set, is the graph checkpointer verbatim (the
+	// sqlite/postgres savers are built by the assembly layer).
+	CheckpointSaver lgcheckpoint.Saver
+	// MemoryStore, when set, is the memoryStore verbatim (in-memory or a
+	// SQL backend the assembly layer opened).
+	MemoryStore *store.Store
+	// MemoryEngine, when set, is the factual-memory engine verbatim (a
+	// host-supplied implementation or one built by MemoryBuilder).
+	MemoryEngine memory.Engine
+	// MemoryBuilder constructs a fresh memory engine from live settings —
+	// RebuildMemory calls it on settings changes. The LadyM builder is
+	// installed by the assembly layer; nil keeps the current engine.
+	MemoryBuilder func(MemoryInput) (memory.Engine, error)
 	// Sandbox, when set, routes every process side effect (shell and file
 	// tools, hooks, MCP stdio servers, plugin runtimes) through the remote
 	// sandbox executor instead of the host (design §8). Nil keeps the local
@@ -97,6 +103,15 @@ type Options struct {
 	ToolGuards    []agent.ToolGuard
 	ModelHooks    []agent.ModelHook
 	ModelWrappers []agent.ModelWrapper
+}
+
+// MemoryInput is what a MemoryBuilder receives: the live settings
+// snapshot, the current chat model, the secret source, and the workspace.
+type MemoryInput struct {
+	Settings  settings.Settings
+	ChatModel language.ChatModel
+	Secrets   settings.Source
+	Workdir   string
 }
 
 // NewOptions returns the default posture of the composition root — the one
@@ -140,7 +155,6 @@ func RegisterFlags(fl *pflag.FlagSet, o *Options) {
 	fl.IntVar(&o.MaxTokens, "max-tokens", 0, "maximum output tokens")
 	fl.IntVar(&o.ThinkingBudget, "thinking-budget", 0, "extended-thinking budget in tokens (0 = off; anthropic provider only, minimum 1024)")
 	fl.StringVar(&o.OutputFormat, "output-format", "", "headless output format for --prompt runs: json or stream-json (default plain text)")
-	fl.StringVar(&o.ManagedSettings, "managed-settings", "", "enterprise managed settings file (overrides and locks settings; env WOCA_MANAGED_SETTINGS)")
 	fl.Float64Var(&o.Temperature, "temperature", 0, "sampling temperature")
 	fl.StringVar(&o.Mode, "permission-mode", "", "default | acceptEdits | bypassPermissions | readOnly | plan")
 	fl.BoolVar(&o.SkipPerms, "dangerously-skip-permissions", false, "allow all tools without prompting")
@@ -162,6 +176,5 @@ func RegisterFlags(fl *pflag.FlagSet, o *Options) {
 	fl.StringArrayVar(&o.AllowCommands, "allow-command", nil, "Bash command prefix to allow (repeatable); when set, only these may run")
 	fl.StringArrayVar(&o.DenyCommands, "deny-command", nil, "Bash command substring to block (repeatable)")
 	fl.IntVar(&o.MaxTurns, "max-turns", 0, "cap the model rounds per turn (0 = unlimited)")
-	fl.StringVar(&o.DB, "db", "", "settings database: sqlite path, postgres:// DSN, or \"none\" (default ~/.woca/woca.db; env WOCA_DB)")
 	fl.BoolVar(&o.DebugLog, "debug-log", false, "enable the harness observability log (graph/state/session/message traces to ~/.woca/logs; also settable via settings debug-log)")
 }

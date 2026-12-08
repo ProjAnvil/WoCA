@@ -25,6 +25,7 @@ import (
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/logging"
 	"github.com/projanvil/woca/internal/platform/authn"
@@ -32,7 +33,7 @@ import (
 	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/webd"
@@ -76,11 +77,11 @@ type Edition struct {
 	// Authn builds the API-key authn provider plus the native-client
 	// credential surface over the settings store (the multi-tenant
 	// posture). Required for --auth apikey; nil makes that mode an error.
-	Authn func(st *settings.Store) (authn.Provider, server.NativeAuth, error)
+	Authn func(st *settingsstore.Store) (authn.Provider, server.NativeAuth, error)
 	// Plane builds the run-dispatch message plane reading its config live
 	// from the settings store, including the config-plane wake channel.
 	// Nil keeps pure-PG dispatch (poll-only, no NATS overlay).
-	Plane func(st *settings.Store, log zerolog.Logger) server.MsgPlane
+	Plane func(st *settingsstore.Store, log zerolog.Logger) server.MsgPlane
 	// FS overrides the workspace folder-browser service (product design
 	// §4.1). Nil wires the default: roots from WOCA_FS_ROOTS (home when
 	// unset), permissive — whole-filesystem browsing — only on loopback
@@ -99,14 +100,14 @@ type Edition struct {
 	// assembled — in every auth posture (local included), so edition
 	// subsystems that are not auth-dependent (the bridge's cloud-access
 	// channel) exist even on loopback-trust bridges. Nil ignores it.
-	OnSettings func(st *settings.Store)
+	OnSettings func(st *settingsstore.Store)
 	// PreBuildConfig runs inside the agent build, after the settings store
 	// opens but before any setting is read or any build-time connection
 	// opens — the bridge installs its managed overlay here with one
 	// blocking initial config pull, so config-delivered storage/memory
 	// coordinates are effective when the backends build. The hook's own
 	// failures are logged, never fatal. Nil does nothing.
-	PreBuildConfig func(ctx context.Context, st *settings.Store, log zerolog.Logger)
+	PreBuildConfig func(ctx context.Context, st *settingsstore.Store, log zerolog.Logger)
 	// ObservabilityConsoleManaged marks editions whose observability
 	// configuration is owned by the enterprise console even when their
 	// auth posture is local-trust (the bridge: its users are enterprise
@@ -145,7 +146,7 @@ type Edition struct {
 	// obs instance is handed over so extra listeners mount the same
 	// healthz/metrics plane and the HTTP span middleware — one observability
 	// identity per process instead of per-listener ad-hoc setups.
-	Start func(ctx context.Context, obs Observability, st *settings.Store, log zerolog.Logger)
+	Start func(ctx context.Context, obs Observability, st *settingsstore.Store, log zerolog.Logger)
 	// RunLoop starts the edition's embedded run-execution loop (the
 	// scheduler role: this process also claims dispatched runs off the
 	// shared queue). It runs in its own goroutine until the serve context
@@ -211,7 +212,7 @@ type NacosAssembly struct {
 
 // NacosWiring is the serve path's half of the assembly.
 type NacosWiring struct {
-	St        *settings.Store
+	St        *settingsstore.Store
 	DB        *wocadb.DB
 	Identity  settingswatch.Identity
 	OnChange  func()
@@ -235,7 +236,7 @@ type NacosRuntime interface {
 // it only carries the pieces every posture agrees on.
 type RunLoopDeps struct {
 	Agent      *agent.Agent
-	Settings   *settings.Store
+	Settings   *settingsstore.Store
 	Ledger     *runstate.Ledger
 	Plane      server.MsgPlane
 	SessionDir string
@@ -252,7 +253,7 @@ type RunLoopDeps struct {
 // edition assembly attached (see Edition). The entry point states its
 // form explicitly — Static carries the frontend for UI roles (personal
 // woca, bridge), nil keeps a pageless API for headless roles.
-func NewServeCmdWithEdition(opts *agentbuild.Options, ed Edition) *cobra.Command {
+func NewServeCmdWithEdition(opts *assembly.Options, ed Edition) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the embedded web UI server (frontend + SSE API)",
@@ -403,8 +404,8 @@ type serveForm struct {
 // (arch-cleanup 2026-11-08 F2). The personal non-dispatch form (no auth
 // plane, no dispatch) leaves every shared base field exactly as
 // BaseServerConfig set it — the consistency test pins that equivalence.
-func serveConfig(ap *agentbuild.App, f serveForm) server.Config {
-	cfg := ap.BaseServerConfig()
+func serveConfig(ap *agentbuild.App, st *settingsstore.Store, f serveForm) server.Config {
+	cfg := assembly.BaseServerConfig(ap, st)
 	cfg.Scheduled = f.scheduled
 	cfg.Auth = f.authProv
 	// A non-local auth plane (serve --auth apikey, the bridge edition)
@@ -453,14 +454,14 @@ func serveConfig(ap *agentbuild.App, f serveForm) server.Config {
 
 // Serve runs the embedded web UI server (personal-edition posture: local
 // telemetry only).
-func Serve(ctx context.Context, opts agentbuild.Options, addr string, noBrowser bool, authMode string) error {
+func Serve(ctx context.Context, opts assembly.Options, addr string, noBrowser bool, authMode string) error {
 	return ServeWithEdition(ctx, opts, addr, noBrowser, authMode, Edition{})
 }
 
 // ServeWithEdition runs the embedded web UI server with an enterprise
 // edition assembly attached (observability, API-key auth, message plane);
 // the zero Edition keeps the personal-edition posture.
-func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string, noBrowser bool, authMode string, ed Edition) error {
+func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, noBrowser bool, authMode string, ed Edition) error {
 	// An unset log level disables zerolog entirely (logging.ParseLevel maps
 	// "" to Disabled) — a server role running silent hides its watcher and
 	// message-plane lifelines from operators. Default server roles to info.
@@ -527,7 +528,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	opts.Sandbox = agentbuild.SandboxFromEnv()
 	if ed.PreBuildConfig != nil {
 		hook := ed.PreBuildConfig
-		opts.OnSettingsReady = func(ctx context.Context, st *settings.Store) error {
+		opts.OnSettingsReady = func(ctx context.Context, st *settingsstore.Store) error {
 			hook(ctx, st, log)
 			return nil
 		}
@@ -538,14 +539,14 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	// settings are available.
 	scheduledSlot := &scheduled.Slot{}
 	opts.ExtraTools = append(opts.ExtraTools, scheduled.TaskTools(scheduledSlot)...)
-	ap, err := agentbuild.BuildAgent(ctx, opts, log)
+	ap, st, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		_ = hs.Close()
 		return err
 	}
 	var scheduledSvc *scheduled.Service
-	if st := ap.Settings.DB(); st != nil {
-		scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st), scheduled.OwnerID(), nil)
+	if st != nil && st.DB() != nil {
+		scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st.DB()), scheduled.OwnerID(), nil)
 		scheduledSlot.Store(scheduledSvc)
 	}
 	defer ap.PluginMgr.Close()
@@ -558,7 +559,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 
 	var native server.NativeAuth
 	if authMode != "" && authMode != "local" {
-		authProv, native, err = ed.Authn(ap.Settings)
+		authProv, native, err = ed.Authn(st)
 		if err != nil {
 			_ = hs.Close()
 			return err
@@ -573,15 +574,15 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	// on top of the always-on PG queue. Personal deployments keep the
 	// poll-only PG queue.
 	var plane server.MsgPlane
-	if ed.Plane != nil && ap.Settings != nil {
-		plane = ed.Plane(ap.Settings, log)
+	if ed.Plane != nil && st != nil {
+		plane = ed.Plane(st, log)
 		defer plane.Close()
 	}
 	if ed.OnSettings != nil {
-		ed.OnSettings(ap.Settings)
+		ed.OnSettings(st)
 	}
 	var runLedger *runstate.Ledger
-	if st := ap.Settings.DB(); st != nil {
+	if st := st.DB(); st != nil {
 		runLedger, err = runstate.New(st)
 		if err != nil {
 			_ = hs.Close()
@@ -592,7 +593,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	if fsSvc == nil {
 		fsSvc = defaultFS(addr)
 	}
-	srv := server.New(serveConfig(ap, serveForm{
+	srv := server.New(serveConfig(ap, st, serveForm{
 		ed:             ed,
 		authProv:       authProv,
 		native:         native,
@@ -635,7 +636,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	defer stop()
 
 	if ed.Start != nil {
-		go ed.Start(ctx, obs, ap.Settings, log)
+		go ed.Start(ctx, obs, st, log)
 	}
 
 	// Config-plane watcher (design §16.3/§16.7): the config service owns
@@ -691,8 +692,8 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 			advertise = addr
 		}
 		rt, err := ed.Nacos.Build(*ed.Nacos, NacosWiring{
-			St:        ap.Settings,
-			DB:        ap.Settings.DB(),
+			St:        st,
+			DB:        st.DB(),
 			Identity:  settingswatch.Identity{ServiceID: "srv-" + shortHost(), Role: "server", Addr: advertise},
 			OnChange:  rebuild,
 			Advertise: advertise,
@@ -708,7 +709,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 		}
 		go rt.Loop(ctx)
 	} else {
-		go settingswatch.Watch(ctx, ap.Settings, ap.Settings.DB(), settingswatch.Identity{
+		go settingswatch.Watch(ctx, st, st.DB(), settingswatch.Identity{
 			ServiceID: "srv-" + shortHost(), Role: "server",
 		}, log, cfgWake, rebuild)
 	}
@@ -720,7 +721,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	// keeps the personal posture: nothing claims the run queue here.
 	if ed.RunLoop != nil {
 		go ed.RunLoop(ctx, RunLoopDeps{
-			Agent: ap.Agent, Settings: ap.Settings, Ledger: runLedger,
+			Agent: ap.Agent, Settings: st, Ledger: runLedger,
 			Plane: plane, SessionDir: sessionDir, Obs: obs, Log: log,
 			NacosGeneration: nacosGen,
 		})

@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
-func openTestSettings(t *testing.T) *settings.Store {
+func openTestSettings(t *testing.T) *settingsstore.Store {
 	t.Helper()
-	st, err := settings.Open(filepath.Join(t.TempDir(), "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

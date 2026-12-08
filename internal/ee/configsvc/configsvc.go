@@ -33,6 +33,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -43,7 +44,7 @@ var spaFS embed.FS
 
 // Service wires the config plane over a settings store and a tenant store.
 type Service struct {
-	settings *settings.Store
+	settings *settingsstore.Store
 	tenants  *tenant.Store
 	db       *wocadb.DB
 	log      zerolog.Logger
@@ -86,7 +87,7 @@ func (s *Service) broadcast() {
 
 // New builds the service (both stores over the same shared database). db
 // backs the config-ack inventory and the pack's shared tables.
-func New(st *settings.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger) (*Service, error) {
+func New(st *settingsstore.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger) (*Service, error) {
 	// Timestamp columns hold unix milliseconds — BIGINT on postgres
 	// (int4 overflows; the house convention).
 	tsCol := "INTEGER"

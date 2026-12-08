@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -72,7 +73,7 @@ type Pack struct {
 // ExportPack snapshots the config plane's stores into a Pack. Generation
 // is the config plane's fingerprint at export time — subscribers ack it,
 // so the config plane's status view stays meaningful.
-func ExportPack(ctx context.Context, st *settings.Store, db *wocadb.DB) (*Pack, error) {
+func ExportPack(ctx context.Context, st *settingsstore.Store, db *wocadb.DB) (*Pack, error) {
 	p := &Pack{
 		Version:    packVersion,
 		Generation: st.Generation(),
@@ -185,7 +186,7 @@ type Publisher interface {
 
 // PublishPack is the single producer-side step: snapshot the stores and
 // deliver the pack. A failure means the save failed — no partial truth.
-func PublishPack(ctx context.Context, p Publisher, st *settings.Store, db *wocadb.DB) error {
+func PublishPack(ctx context.Context, p Publisher, st *settingsstore.Store, db *wocadb.DB) error {
 	pack, err := ExportPack(ctx, st, db)
 	if err != nil {
 		return fmt.Errorf("nacosrt: config export: %w", err)

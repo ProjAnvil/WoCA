@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 func TestMcpAuthFlowCancelled(t *testing.T) {
@@ -53,7 +53,7 @@ func TestMcpAuthCmdFullFlow(t *testing.T) {
 	if err := execCmd(t, "--db", db, "mcp", "auth", "srv", auth+"/mcp"); err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(db)
+	st, err := settingsstore.Open(db)
 	if err != nil {
 		t.Fatal(err)
 	}

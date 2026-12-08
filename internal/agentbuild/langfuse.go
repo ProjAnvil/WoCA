@@ -44,7 +44,7 @@ func otelExportOwnsExport() bool {
 // The sink installs for every form that runs through BuildAgent (CLI, TUI,
 // serve, sdk); enterprise deployments receive the keys from the config
 // plane instead of user writes (the settings API rejects them there).
-func installLangfuseSink(st *settings.Store, log zerolog.Logger) func() {
+func installLangfuseSink(st settings.Source, log zerolog.Logger) func() {
 	if otelExportOwnsExport() {
 		return nil
 	}

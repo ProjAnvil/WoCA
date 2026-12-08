@@ -25,6 +25,7 @@ import (
 	"github.com/projanvil/woca/internal/quota"
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
@@ -33,9 +34,9 @@ import (
 // newGapConsole builds a console over a settings store the test controls,
 // with optional rebuild hooks, so persistence and rebuild failures can be
 // injected.
-func newGapConsole(t *testing.T, mutate func(*Deps)) (*Console, *settings.Store) {
+func newGapConsole(t *testing.T, mutate func(*Deps)) (*Console, *settingsstore.Store) {
 	t.Helper()
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +440,7 @@ func TestDebugLogRootlessAndPersistFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+		st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 		if err != nil {
 			t.Fatal(err)
 		}
