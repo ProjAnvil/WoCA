@@ -75,6 +75,16 @@ func New(ctx context.Context, opts ...Option) (*Engine, error) {
 	return e, nil
 }
 
+// MemoryEngineDescription names the wired memory engine ("" when the
+// memory subsystem is off) — the host's visibility into what the assembly
+// carries.
+func (e *Engine) MemoryEngineDescription() string {
+	if e.ap.MemEngine == nil {
+		return ""
+	}
+	return e.ap.MemEngine.Description()
+}
+
 // Close releases the engine's assembly (plugin manager, agent, build-time
 // teardown). Sessions already opened keep their transcripts but reject new
 // turns only after their own Close; closing the engine while a turn is in

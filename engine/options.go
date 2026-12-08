@@ -30,6 +30,9 @@ type Options struct {
 	DenyCommands   []string
 	FallbackModel  string
 	CheckpointDir  string
+	// DisableMemory turns the memory subsystem off entirely — no embedded
+	// in-memory default, no KV fallback (see WithoutMemory).
+	DisableMemory bool
 	// ChatModel, when set, becomes the agent's model verbatim — the
 	// provider strings above then only label prompts and build the fallback.
 	// The host owns the instance (custom transport, wrapper chain, its own
@@ -109,6 +112,7 @@ func WithTools(ts ...coretools.Tool) Option {
 	return func(o *Options) { o.ExtraTools = append(o.ExtraTools, ts...) }
 }
 func WithChatModel(m language.ChatModel) Option { return func(o *Options) { o.ChatModel = m } }
+func WithoutMemory() Option                     { return func(o *Options) { o.DisableMemory = true } }
 
 // buildOptions translates into the composition-root options. LogLevel is
 // pinned to error: an embedded agent must not spam the host process (the
@@ -136,7 +140,7 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.ExtraTools = o.ExtraTools
-	opts.ChatModel = o.ChatModel
+	opts.ChatModel, opts.DisableMemory = o.ChatModel, o.DisableMemory
 	opts.Sandbox = sandbox
 	return opts
 }

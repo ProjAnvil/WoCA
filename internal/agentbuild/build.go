@@ -25,6 +25,7 @@ import (
 	contextx "github.com/projanvil/woca/internal/contextx"
 	"github.com/projanvil/woca/internal/hooks"
 	"github.com/projanvil/woca/internal/mcp"
+	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/obslog"
 	"github.com/projanvil/woca/internal/platform/executor"
 	"github.com/projanvil/woca/internal/pluginrt"
@@ -32,6 +33,7 @@ import (
 	"github.com/projanvil/woca/internal/prompt"
 	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/skills"
+	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/websearch"
 )
@@ -253,8 +255,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	reg := tools.NewRegistryWithExecutor(cfg.WorkDir, x)
 
 	// Storage backends arrive injected (the sqlite/postgres constructors
-	// live in the assembly layer); nil keeps the no-persistence posture.
-	checkpointer, memory := opts.CheckpointSaver, opts.MemoryStore
+	// live in the assembly layer). The checkpointer defaults to the
+	// in-process MemorySaver (the agent's own fallback), and the KV
+	// memoryStore defaults to the in-memory implementation for hosts that
+	// wired no assembly — same embedded default as the memory engine below.
+	checkpointer, memoryStore := opts.CheckpointSaver, opts.MemoryStore
+	if memoryStore == nil && opts.MemoryBuilder == nil && !opts.DisableMemory {
+		memoryStore = store.NewMemory()
+	}
 
 	// Factual-memory engine: a fixed host engine or the builder the
 	// assembly layer installed (the LadyM engine). Startup build degrades
@@ -270,6 +278,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		} else {
 			memEngine = eng
 		}
+	}
+	// The embedded default: a host that wired no builder (the engine form,
+	// not the woca binaries' assembly) still gets a working memory
+	// subsystem for the process's lifetime. A builder returning nil is an
+	// explicit none (memory-engine=none) and stays off; DisableMemory opts
+	// out entirely.
+	if memEngine == nil && opts.MemoryBuilder == nil && !opts.DisableMemory {
+		memEngine = memory.NewInMemory()
 	}
 
 	// Max-output-tokens escalation for the recovery path (an 8k→64k retry):
@@ -378,7 +394,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 			return append(fresh, pluginMgr.Tools(st.Load().BuiltinPlugins)...)
 		},
 		// Long-term memory attachments: prefetch relevant entries per turn.
-		Memory:       memory,
+		Memory:       memoryStore,
 		MemoryEngine: memEngine,
 		// Live settings for the memory-engine paths (top-k, autoretain…);
 		// Store.Load is nil-safe so a failed settings open keeps working.
@@ -396,7 +412,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		return nil, err
 	}
 	a.SetMemoryWorkspace(cfg.WorkDir)
-	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, Memory: memory, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil
+	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, Memory: memoryStore, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil
 }
 
 // wocaRoot returns ~/.woca (best-effort; ".woca" relative when the home

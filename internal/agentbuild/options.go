@@ -77,6 +77,9 @@ type Options struct {
 	// MemoryEngine, when set, is the factual-memory engine verbatim (a
 	// host-supplied implementation or one built by MemoryBuilder).
 	MemoryEngine memory.Engine
+	// DisableMemory turns the memory subsystem off entirely (no embedded
+	// default, no KV fallback) — the engine host's explicit opt-out.
+	DisableMemory bool
 	// MemoryBuilder constructs a fresh memory engine from live settings —
 	// RebuildMemory calls it on settings changes. The LadyM builder is
 	// installed by the assembly layer; nil keeps the current engine.

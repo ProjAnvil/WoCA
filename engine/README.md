@@ -77,6 +77,22 @@ secrets, no persisted settings (the woca binaries link their default
 assembly — wocadb settings, the LadyM memory engine, sqlite/postgres
 checkpoint savers — hosts never do unless they want to).
 
+### Built-in defaults
+
+Every part that can be has a process-internal, zero-dependency default —
+an engine built from nothing but a model still runs fully:
+
+| Part | Default when not supplied |
+|---|---|
+| settings | the none posture (`settings.None`: defaults, no secrets, nothing persisted) |
+| memory engine | `memory.InMemory` — facts and episodes for the process lifetime, keyword-scored recall, attention-gated duplicates (`WithoutMemory()` opts out) |
+| KV memoryStore | `store.NewMemory()` — the in-memory keyword fallback |
+| checkpoint saver | `lgcheckpoint.NewMemorySaver()` — in-process, resumed only within the process |
+| model | none — supply provider strings or `WithChatModel` |
+
+`Engine.MemoryEngineDescription()` reports the wired memory engine (""
+when off).
+
 ## Options
 
 Assembly options map to the equivalent `woca` CLI flags (same semantics as
@@ -104,6 +120,7 @@ Assembly options map to the equivalent `woca` CLI flags (same semantics as
 | `WithTools(...coretools.Tool)` | `ExtraTools` | — (host tools) |
 | `WithSettingsStore(settings.Source)` | `Settings` | — (see Host-supplied parts) |
 | `WithMemoryEngine(memory.Engine)` | `MemoryEngine` | — (see Host-supplied parts) |
+| `WithoutMemory()` | `DisableMemory` (turn the memory subsystem off — no in-memory default either) | — |
 | `WithCheckpointSaver(lgcheckpoint.Saver)` | `CheckpointSaver` | — (see Host-supplied parts) |
 | `WithAutoCompact(int)` | `AutoCompactThreshold` (pins the context-compaction threshold) | `--auto-compact <tokens>` |
 | `WithoutAutoCompact()` | `AutoCompactDisabled` | `--auto-compact 0` |
