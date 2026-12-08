@@ -5,10 +5,13 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
+	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
 	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/memory"
 	"github.com/projanvil/woca/internal/platform/executor"
+	"github.com/projanvil/woca/internal/settings"
 )
 
 // Options configures one headless run. The zero value is the CLI's default
@@ -33,6 +36,14 @@ type Options struct {
 	// DisableMemory turns the memory subsystem off entirely — no embedded
 	// in-memory default, no KV fallback (see WithoutMemory).
 	DisableMemory bool
+	// CheckpointSaver, when set, is the graph checkpointer verbatim (nil
+	// keeps the in-process MemorySaver).
+	CheckpointSaver lgcheckpoint.Saver
+	// MemoryEngine, when set, is the memory engine verbatim (nil keeps the
+	// embedded in-memory default; WithMemoryEngine(nil) disables).
+	MemoryEngine memory.Engine
+	// Settings is the settings source (nil = the none posture).
+	Settings settings.Source
 	// ChatModel, when set, becomes the agent's model verbatim — the
 	// provider strings above then only label prompts and build the fallback.
 	// The host owns the instance (custom transport, wrapper chain, its own
@@ -113,6 +124,21 @@ func WithTools(ts ...coretools.Tool) Option {
 }
 func WithChatModel(m language.ChatModel) Option { return func(o *Options) { o.ChatModel = m } }
 func WithoutMemory() Option                     { return func(o *Options) { o.DisableMemory = true } }
+func WithCheckpointSaver(s lgcheckpoint.Saver) Option {
+	return func(o *Options) { o.CheckpointSaver = s }
+}
+func WithMemoryEngine(e memory.Engine) Option {
+	return func(o *Options) {
+		if e == nil {
+			o.DisableMemory = true
+			return
+		}
+		o.MemoryEngine = e
+	}
+}
+func WithSettingsStore(src settings.Source) Option {
+	return func(o *Options) { o.Settings = src }
+}
 
 // buildOptions translates into the composition-root options. LogLevel is
 // pinned to error: an embedded agent must not spam the host process (the
@@ -141,6 +167,7 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.ExtraTools = o.ExtraTools
 	opts.ChatModel, opts.DisableMemory = o.ChatModel, o.DisableMemory
+	opts.CheckpointSaver, opts.MemoryEngine, opts.Settings = o.CheckpointSaver, o.MemoryEngine, o.Settings
 	opts.Sandbox = sandbox
 	return opts
 }
