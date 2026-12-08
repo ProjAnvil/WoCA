@@ -4,9 +4,9 @@ import (
 	"context"
 )
 
-// Operation is one structured operation record: what the agent did to which
-// workspace resources (LadyM v0.7.0 resource slots). Action is normalized by
-// the engine onto its canonical vocabulary (read/write/…/refactor/…).
+// Operation is one structured operation record: what the agent did to
+// which workspace resources. Action is normalized by the engine onto its
+// canonical vocabulary (read/write/…/refactor/…).
 type Operation struct {
 	Resources []string
 	Action    string
@@ -24,11 +24,11 @@ type OperationHit struct {
 	Score   float64
 }
 
-// OperationEngine is the recall_ops capability (LadyM v0.7.0): structured
+// OperationEngine is the optional structured-operations capability:
 // operation records answering "how did I last operate on X?". This is a
-// capability interface, not part of Engine: the embedded ladym engine
-// implements it; the remote data-plane has no HTTP route for operations, so
-// enterprise deployments type-assert and find the feature off.
+// capability interface, not part of Engine — consumers type-assert, and an
+// implementation without the capability simply does not carry it (the
+// remote LadyM data-plane has no HTTP route for operations, for instance).
 type OperationEngine interface {
 	// RecordOperation stores one structured operation episode and links it
 	// to workspace L2 resource entities. Best-effort callers treat errors

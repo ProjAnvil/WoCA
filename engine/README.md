@@ -85,13 +85,14 @@ an engine built from nothing but a model still runs fully:
 | Part | Default when not supplied |
 |---|---|
 | settings | the none posture (`settings.None`: defaults, no secrets, nothing persisted) |
-| memory engine | `memory.InMemory` — facts and episodes for the process lifetime, keyword-scored recall, attention-gated duplicates (`WithoutMemory()` opts out) |
-| KV memoryStore | `store.NewMemory()` — the in-memory keyword fallback |
+| memory engine | `memory.InMemory` — facts and episodes for the process lifetime, keyword-scored recall, duplicate-gated (`WithoutMemory()` opts out) |
 | checkpoint saver | `lgcheckpoint.NewMemorySaver()` — in-process, resumed only within the process |
 | model | none — supply provider strings or `WithChatModel` |
 
 `Engine.MemoryEngineDescription()` reports the wired memory engine (""
-when off).
+when off). The memory surface is exactly one part, `memory.Engine` — layer
+names and the distillation model are the implementation's own vocabulary
+(InMemory uses "fact"/"episode").
 
 ## Options
 

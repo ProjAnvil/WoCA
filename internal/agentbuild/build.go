@@ -33,7 +33,6 @@ import (
 	"github.com/projanvil/woca/internal/prompt"
 	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/skills"
-	"github.com/projanvil/woca/internal/store"
 	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/websearch"
 )
@@ -256,13 +255,11 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 
 	// Storage backends arrive injected (the sqlite/postgres constructors
 	// live in the assembly layer). The checkpointer defaults to the
-	// in-process MemorySaver (the agent's own fallback), and the KV
-	// memoryStore defaults to the in-memory implementation for hosts that
-	// wired no assembly — same embedded default as the memory engine below.
+	// in-process MemorySaver (the agent's own fallback). The KV memoryStore
+	// is the woca binaries' keyword fallback for when no memory engine is
+	// wired — an engine host gets the in-memory Engine below instead, so no
+	// default here: one memory surface, the Engine.
 	checkpointer, memoryStore := opts.CheckpointSaver, opts.MemoryStore
-	if memoryStore == nil && opts.MemoryBuilder == nil && !opts.DisableMemory {
-		memoryStore = store.NewMemory()
-	}
 
 	// Factual-memory engine: a fixed host engine or the builder the
 	// assembly layer installed (the LadyM engine). Startup build degrades

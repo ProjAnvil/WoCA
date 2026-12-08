@@ -10,12 +10,11 @@ import (
 
 // InMemory is the process-lifetime Engine: facts and episodes kept in
 // memory, keyword-scored recall, no persistence, no consolidation. It is
-// the engine's default memory (a host that links no LadyM still gets a
+// the engine's default memory (a host that wires no engine still gets a
 // working memory subsystem for the process's lifetime) and the reference
 // implementation of the Engine interface for embedders.
 //
-// Layer vocabulary follows the LadyM convention: L1 episodic tuples,
-// L3 semantic facts.
+// Layer vocabulary: "episode" (RecordEvent) and "fact" (Remember).
 type InMemory struct {
 	mu       sync.Mutex
 	next     int
@@ -31,7 +30,7 @@ type inMemItem struct {
 // NewInMemory returns an empty in-memory engine.
 func NewInMemory() *InMemory { return &InMemory{} }
 
-// Remember stores a semantic fact (L3). An exact duplicate of the content
+// Remember stores a semantic fact. An exact duplicate of the content
 // in the same workspace is dropped — the minimal attention gate.
 func (m *InMemory) Remember(_ context.Context, workspace, content string, tags []string, source string) (string, error) {
 	m.mu.Lock()
@@ -44,14 +43,14 @@ func (m *InMemory) Remember(_ context.Context, workspace, content string, tags [
 	m.next++
 	id := fmt.Sprintf("inmem-%d", m.next)
 	m.facts = append(m.facts, inMemItem{workspace: workspace, Hit: Hit{
-		ID: id, Layer: "L3", Type: "fact",
+		ID: id, Layer: "fact", Type: "fact",
 		Content: content, Source: source, Tags: tags,
 		UpdatedAt: float64(time.Now().Unix()),
 	}})
 	return id, nil
 }
 
-// RecordEvent stores one L1 episodic tuple.
+// RecordEvent stores one episodic event.
 func (m *InMemory) RecordEvent(_ context.Context, workspace, agentName, action, observation, outcome string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -59,7 +58,7 @@ func (m *InMemory) RecordEvent(_ context.Context, workspace, agentName, action, 
 	id := fmt.Sprintf("inmem-%d", m.next)
 	content := strings.TrimSpace(strings.Join([]string{agentName, action, observation, outcome}, " | "))
 	m.episodes = append(m.episodes, inMemItem{workspace: workspace, Hit: Hit{
-		ID: id, Layer: "L1", Type: "episode",
+		ID: id, Layer: "episode", Type: "episode",
 		Content: content, Source: agentName,
 		UpdatedAt: float64(time.Now().Unix()),
 	}})
