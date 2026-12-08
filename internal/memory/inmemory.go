@@ -24,6 +24,7 @@ type InMemory struct {
 
 type inMemItem struct {
 	workspace string
+	seq       int64 // insertion order: the UpdatedAt tie-break (second granularity)
 	Hit
 }
 
@@ -42,7 +43,7 @@ func (m *InMemory) Remember(_ context.Context, workspace, content string, tags [
 	}
 	m.next++
 	id := fmt.Sprintf("inmem-%d", m.next)
-	m.facts = append(m.facts, inMemItem{workspace: workspace, Hit: Hit{
+	m.facts = append(m.facts, inMemItem{workspace: workspace, seq: int64(m.next), Hit: Hit{
 		ID: id, Layer: "fact", Type: "fact",
 		Content: content, Source: source, Tags: tags,
 		UpdatedAt: float64(time.Now().Unix()),
@@ -57,7 +58,7 @@ func (m *InMemory) RecordEvent(_ context.Context, workspace, agentName, action, 
 	m.next++
 	id := fmt.Sprintf("inmem-%d", m.next)
 	content := strings.TrimSpace(strings.Join([]string{agentName, action, observation, outcome}, " | "))
-	m.episodes = append(m.episodes, inMemItem{workspace: workspace, Hit: Hit{
+	m.episodes = append(m.episodes, inMemItem{workspace: workspace, seq: int64(m.next), Hit: Hit{
 		ID: id, Layer: "episode", Type: "episode",
 		Content: content, Source: agentName,
 		UpdatedAt: float64(time.Now().Unix()),
@@ -76,6 +77,7 @@ func (m *InMemory) Recall(_ context.Context, query, workspace string, topK int) 
 	defer m.mu.Unlock()
 	type scored struct {
 		hit   Hit
+		seq   int64
 		score int
 	}
 	var out []scored
@@ -91,7 +93,7 @@ func (m *InMemory) Recall(_ context.Context, query, workspace string, topK int) 
 				}
 			}
 			if s > 0 {
-				out = append(out, scored{it.Hit, s})
+				out = append(out, scored{hit: it.Hit, seq: it.seq, score: s})
 			}
 		}
 	}
@@ -100,7 +102,7 @@ func (m *InMemory) Recall(_ context.Context, query, workspace string, topK int) 
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0; j-- {
 			a, b := out[j-1], out[j]
-			if b.score > a.score || (b.score == a.score && b.hit.UpdatedAt > a.hit.UpdatedAt) {
+			if b.score > a.score || (b.score == a.score && b.seq > a.seq) {
 				out[j-1], out[j] = out[j], out[j-1]
 			} else {
 				break
@@ -130,7 +132,11 @@ func (m *InMemory) List(_ context.Context, workspace, layer string, limit, offse
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var all []Hit
+	type listed struct {
+		hit Hit
+		seq int64
+	}
+	var all []listed
 	for _, group := range [][]inMemItem{m.facts, m.episodes} {
 		for _, it := range group {
 			if it.workspace != workspace {
@@ -139,12 +145,13 @@ func (m *InMemory) List(_ context.Context, workspace, layer string, limit, offse
 			if layer != "" && it.Hit.Layer != layer {
 				continue
 			}
-			all = append(all, it.Hit)
+			all = append(all, listed{it.Hit, it.seq})
 		}
 	}
-	// Newest first.
+	// Newest first (insertion order — the seq tie-break beats second-
+	// granularity timestamps).
 	for i := 1; i < len(all); i++ {
-		for j := i; j > 0 && all[j].UpdatedAt > all[j-1].UpdatedAt; j-- {
+		for j := i; j > 0 && all[j].seq > all[j-1].seq; j-- {
 			all[j], all[j-1] = all[j-1], all[j]
 		}
 	}
@@ -155,7 +162,11 @@ func (m *InMemory) List(_ context.Context, workspace, layer string, limit, offse
 	if len(all) > limit {
 		all = all[:limit]
 	}
-	return all, nil
+	hits := make([]Hit, len(all))
+	for i, l := range all {
+		hits[i] = l.hit
+	}
+	return hits, nil
 }
 
 // Forget deletes one memory by id (either layer).

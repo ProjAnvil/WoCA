@@ -3,6 +3,7 @@ package assembly
 import (
 	"testing"
 
+	"github.com/projanvil/woca/internal/agent"
 	"github.com/projanvil/woca/internal/agentbuild"
 )
 
@@ -17,5 +18,17 @@ func TestSandboxFromEnv(t *testing.T) {
 	cfg := agentbuild.SandboxFromEnv()
 	if cfg == nil || cfg.Endpoint != "http://sbx:8080" || cfg.APIKey != "k" || cfg.Timeout.Milliseconds() != 1500 {
 		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+// TestNewOptionsSmoke pins the assembly default posture: the composition
+// root's defaults plus the assembly-owned zero values.
+func TestNewOptionsSmoke(t *testing.T) {
+	o := NewOptions()
+	if o.CompactLimit != agent.AutoCompactThreshold {
+		t.Fatalf("compact limit = %d, want the derived default", o.CompactLimit)
+	}
+	if o.DB != "" || o.EnterpriseMemory {
+		t.Fatalf("assembly defaults = %+v", o)
 	}
 }
