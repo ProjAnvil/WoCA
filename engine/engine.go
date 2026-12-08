@@ -27,38 +27,22 @@ var (
 	ErrAskInProgress = errors.New("engine: previous ask still in progress")
 )
 
-// Session is one conversational agent session: the agent is assembled once
-// (NewSession) and reused across turns (Ask), with the transcript carried
-// between turns. Ask returns one event stream per turn, ending with exactly
-// one EventResult. Close cancels any in-flight turn and releases the agent,
-// plugin manager, and build-time teardown hooks.
-type Session struct {
-	opts      Options
-	ap        *agentbuild.App
-	sessionID string
-	observers []EventPlugin
+// Engine is the assembled agent: the parts (model, tools, hooks, skills,
+// MCP servers, permissions, memory, storage) built once by New and shared
+// by every session it runs. New assembles; Engine.Session opens
+// conversations on that one assembly; Engine.Close releases it.
+type Engine struct {
+	opts Options
+	ap   *agentbuild.App
 
-	mu         sync.Mutex
-	history    []messages.Message // next turn's input (system stripped)
-	busy       bool
-	closed     bool
-	turnCancel context.CancelFunc
-	turnDone   chan struct{}
-
-	// oneShot marks the Query form: the session ends with its single turn
-	// (session-end hooks run after the result event, not at Close).
-	oneShot bool
-
-	events    <-chan Event // one-shot view, set by Query
-	endOnce   sync.Once    // session-end hooks run exactly once
 	closeOnce func()
 }
 
-// NewSession assembles the agent (model, tools, hooks, skills, MCP,
-// permissions — the same assembly the CLI runs) and starts a session. Pair
-// with Ask for multi-turn conversations; Query wraps NewSession plus a
-// single Ask.
-func NewSession(ctx context.Context, opts ...Option) (*Session, error) {
+// New assembles the engine (model, tools, hooks, skills, MCP, permissions —
+// the same assembly the CLI runs). Assembly runs once: open any number of
+// sessions on the returned engine instead of rebuilding per conversation.
+// The engine must be Closed exactly once, after its last session.
+func New(ctx context.Context, opts ...Option) (*Engine, error) {
 	o := Options{}
 	for _, fn := range opts {
 		fn(&o)
@@ -80,11 +64,39 @@ func NewSession(ctx context.Context, opts ...Option) (*Session, error) {
 		return nil, err
 	}
 
+	e := &Engine{opts: o, ap: ap}
+	e.closeOnce = sync.OnceFunc(func() {
+		ap.PluginMgr.Close()
+		ap.Agent.Close()
+		for _, td := range ap.Teardown {
+			td()
+		}
+	})
+	return e, nil
+}
+
+// Close releases the engine's assembly (plugin manager, agent, build-time
+// teardown). Sessions already opened keep their transcripts but reject new
+// turns only after their own Close; closing the engine while a turn is in
+// flight is the host's error. Safe to call more than once.
+func (e *Engine) Close() error {
+	if e.closeOnce != nil {
+		e.closeOnce()
+	}
+	return nil
+}
+
+// Session starts one conversational session on the engine's assembly: the
+// session carries its own transcript across turns (Ask), while the parts
+// stay shared. Concurrent sessions are safe (the serve form runs the same
+// posture).
+func (e *Engine) Session(ctx context.Context) (*Session, error) {
 	s := &Session{
-		opts:      o,
-		ap:        ap,
+		eng:       e,
+		opts:      e.opts,
+		ap:        e.ap,
 		sessionID: newID(),
-		observers: eventObservers(o.Plugins),
+		observers: eventObservers(e.opts.Plugins),
 	}
 	s.closeOnce = sync.OnceFunc(func() {
 		s.mu.Lock()
@@ -98,21 +110,73 @@ func NewSession(ctx context.Context, opts ...Option) (*Session, error) {
 			<-done
 		}
 		s.endSession()
-		s.ap.PluginMgr.Close()
-		s.ap.Agent.Close()
-		for _, td := range s.ap.Teardown {
-			td()
+		// The one-shot forms (Query, NewSession) own their engine: closing
+		// the session releases the assembly too. Sessions opened on a
+		// host-owned Engine leave that to Engine.Close.
+		if s.ownEngine {
+			_ = s.eng.Close()
 		}
 	})
-	if fb, err := ap.Agent.RunSessionStart(ctx); err == nil && fb != "" {
-		ap.Log.Info().Str("feedback", fb).Msg("session-start hook feedback")
+	if fb, err := e.ap.Agent.RunSessionStart(ctx); err == nil && fb != "" {
+		e.ap.Log.Info().Str("feedback", fb).Msg("session-start hook feedback")
 	}
+	return s, nil
+}
+
+// Session is one conversational session on an Engine's assembly: the
+// transcript carries between turns, the parts stay shared. Ask returns one
+// event stream per turn, ending with exactly one EventResult. Close cancels
+// any in-flight turn and runs the session-end hooks; the engine's assembly
+// is released by Engine.Close (or by Close here, for the one-shot forms).
+type Session struct {
+	eng       *Engine
+	opts      Options
+	ap        *agentbuild.App
+	sessionID string
+	observers []EventPlugin
+
+	mu         sync.Mutex
+	history    []messages.Message // next turn's input (system stripped)
+	busy       bool
+	closed     bool
+	turnCancel context.CancelFunc
+	turnDone   chan struct{}
+
+	// oneShot marks the Query form: the session ends with its single turn
+	// (session-end hooks run after the result event, not at Close).
+	oneShot bool
+	// ownEngine marks the forms that built their engine for one session
+	// (Query, NewSession): closing the session releases the assembly.
+	ownEngine bool
+
+	events    <-chan Event // one-shot view, set by Query
+	endOnce   sync.Once    // session-end hooks run exactly once
+	closeOnce func()
+}
+
+// NewSession assembles a dedicated engine and starts one session on it —
+// the one-conversation convenience: Close releases the assembly too. For
+// many conversations over one set of parts, build an Engine with New and
+// open sessions on it.
+func NewSession(ctx context.Context, opts ...Option) (*Session, error) {
+	e, err := New(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	s, err := e.Session(ctx)
+	if err != nil {
+		_ = e.Close()
+		return nil, err
+	}
+	s.ownEngine = true
 	return s, nil
 }
 
 // Query starts one headless agent run and returns its session. The caller
 // must drain Events (or call Close) to avoid leaking the run goroutine.
-// Query is NewSession plus a single Ask; Events streams that one turn.
+// Query is a one-shot engine: New plus one session plus a single Ask — the
+// assembly is released when the session closes. Repeated queries should
+// share an Engine instead.
 func Query(ctx context.Context, prompt string, opts ...Option) (*Session, error) {
 	s, err := NewSession(ctx, opts...)
 	if err != nil {
@@ -263,6 +327,12 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// CLI's -p path; NewSession sessions end at Close.
 	if s.oneShot {
 		s.endSession()
+		// The one-shot form also releases its dedicated engine's assembly
+		// once the turn has fully finished: draining Events is then enough —
+		// the host that never calls Close still leaks nothing.
+		if s.ownEngine {
+			_ = s.eng.Close()
+		}
 	}
 }
 

@@ -81,11 +81,19 @@ implementation, not the core.
 
 ### engine (the public API)
 
-Rename only, plus the new options: `WithChatModel`, `WithMemoryEngine`,
-`WithCheckpointSaver`, `WithSettingsStore`. `WithDB` is dropped — a host
-either passes a Source or runs the none posture. Everything else (Ask/Query/
-plugins/telemetry/interrupt) is unchanged. Zero in-repo importers exist, so
-the rename is mechanical.
+Rename plus the host-part options: `WithChatModel`, `WithTools`,
+`WithSettingsStore`, `WithMemoryEngine`, `WithCheckpointSaver`. `WithDB` is
+dropped — a host either passes a Source or runs the none posture.
+
+**Engine/session shape (2026-12-09 revision)**: assembly and conversation
+are decoupled. `New(opts...)` assembles the parts once and returns an
+`Engine`; `Engine.Session(ctx)` opens a conversation on that shared
+assembly (own transcript, own turn lock, own session hooks); `Engine.Close`
+releases the assembly once. Concurrent sessions on one engine are the serve
+posture. `NewSession` and `Query` are the one-conversation conveniences:
+they build a dedicated engine whose release rides the session's Close (a
+drained Query is already fully released). Zero in-repo importers existed,
+so the rename was mechanical.
 
 ### What stays in the core closure
 

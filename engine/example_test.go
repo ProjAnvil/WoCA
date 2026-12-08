@@ -60,16 +60,17 @@ func ExampleQuery_withPlugins() {
 	}
 }
 
-// ExampleNewSession shows a multi-turn conversation plus a memory-style
-// model hook (the pattern the built-in ladyM memory uses internally):
-// retrieved context is attached ahead of each model request, scoped to
-// that request only.
-func ExampleNewSession() {
+// ExampleEngine shows the engine form: assemble once, converse over the
+// shared parts — with a memory-style model hook (the pattern the built-in
+// ladyM memory uses internally): retrieved context is attached ahead of
+// each model request, scoped to that request only.
+func ExampleEngine() {
 	knowledge := knowledgePlugin{fetch: func(prompt string) string {
 		return "quarterly revenue is up" // a real plugin retrieves this
 	}}
 
-	s, err := engine.NewSession(context.Background(),
+	ctx := context.Background()
+	eng, err := engine.New(ctx,
 		engine.WithModel("claude-sonnet-4-5"),
 		engine.WithPermissionMode("bypassPermissions"),
 		engine.WithPlugins(knowledge),
@@ -77,9 +78,14 @@ func ExampleNewSession() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer eng.Close()
+
+	s, err := eng.Session(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 	defer s.Close()
 
-	ctx := context.Background()
 	for _, q := range []string{"read the Makefile", "summarize what you saw"} {
 		evs, err := s.Ask(ctx, q)
 		if err != nil {
