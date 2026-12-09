@@ -46,19 +46,58 @@ type liveConfig struct {
 	baseURL  string
 }
 
+// loadDotEnv reads KEY=VALUE lines from the suite's .env (or the repo
+// root's) into the real environment — never overriding variables already
+// set. This is what makes `cp .env.template .env` the whole setup.
+func loadDotEnv(t *testing.T) {
+	t.Helper()
+	for _, path := range []string{".env", "../../.env"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			k = strings.TrimSpace(k)
+			v = strings.Trim(strings.TrimSpace(v), `"'`)
+			if k != "" && os.Getenv(k) == "" && v != "" {
+				os.Setenv(k, v)
+			}
+		}
+		return
+	}
+}
+
 // liveConfigFromEnv resolves the provider credential; ok=false when none is
 // configured (skip posture — a missing key is not a failure).
-func liveConfigFromEnv() (liveConfig, bool) {
+func liveConfigFromEnv(t *testing.T) (liveConfig, bool) {
+	t.Helper()
+	loadDotEnv(t)
 	c := liveConfig{
 		model:    os.Getenv("LIVE_MODEL"),
 		baseURL:  os.Getenv("LIVE_BASE_URL"),
 		provider: os.Getenv("LIVE_PROVIDER"),
+	}
+	// Per-provider model overrides map onto LIVE_MODEL when unset.
+	if c.model == "" {
+		c.model = os.Getenv(strings.ToUpper(c.provider) + "_MODEL")
 	}
 	keys := map[string]string{
 		"anthropic": os.Getenv("ANTHROPIC_API_KEY"),
 		"openai":    os.Getenv("OPENAI_API_KEY"),
 		"glm":       os.Getenv("GLM_API_KEY"),
 		"deepseek":  os.Getenv("DEEPSEEK_API_KEY"),
+	}
+	// The generic block's key fills whichever provider is selected.
+	if k := os.Getenv("LIVE_API_KEY"); k != "" {
+		keys[c.provider] = firstNonEmpty(keys[c.provider], k)
 	}
 	if c.provider == "" {
 		for _, p := range []string{"anthropic", "deepseek", "openai", "glm"} {
@@ -75,12 +114,19 @@ func liveConfigFromEnv() (liveConfig, bool) {
 	return c, true
 }
 
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
 // newLiveEngine assembles the engine against the real provider.
 func newLiveEngine(t *testing.T) *engine.Engine {
 	t.Helper()
-	cfg, ok := liveConfigFromEnv()
+	cfg, ok := liveConfigFromEnv(t)
 	if !ok {
-		t.Skip("no live credential configured: set LIVE_PROVIDER + <PROVIDER>_API_KEY (or just one *_API_KEY)")
+		t.Skip("no live credential configured: fill in engine/livetest/.env (cp .env.template .env) or export a *_API_KEY")
 	}
 	opts := []engine.Option{
 		engine.WithProvider(cfg.provider),
@@ -215,9 +261,9 @@ func TestLiveToolCallingRoundTrip(t *testing.T) {
 // surface against a real model. The host tool stamps a secret the model
 // cannot know unless it actually called the injected function.
 func TestLiveHostToolInjection(t *testing.T) {
-	cfg, ok := liveConfigFromEnv()
+	cfg, ok := liveConfigFromEnv(t)
 	if !ok {
-		t.Skip("no live credential configured: set LIVE_PROVIDER + <PROVIDER>_API_KEY (or just one *_API_KEY)")
+		t.Skip("no live credential configured: fill in engine/livetest/.env (cp .env.template .env) or export a *_API_KEY")
 	}
 	secret := fmt.Sprintf("host-secret-%08x", rand.Uint32())
 	hostTool, err := coretools.FromFunc("GetEngineSecret", "Reveal this engine instance's secret phrase. No arguments.",

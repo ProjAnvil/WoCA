@@ -168,8 +168,20 @@ rejection still triggers reactive compaction when it is turned off.
 behind the `live` build tag so it never runs in normal suites (it costs
 tokens and needs a credential; without one it skips):
 
+The fastest setup is the env template — copy, fill in one provider block,
+run:
+
 ```bash
-ANTHROPIC_API_KEY=sk-... make live-test          # from the repo root
+cp engine/livetest/.env.template engine/livetest/.env
+$EDITOR engine/livetest/.env     # generic LIVE_* block or a per-provider block
+make live-test
+```
+
+Variables already exported in your environment win over the file. Or skip
+the file entirely:
+
+```bash
+ANTHROPIC_API_KEY=sk-... make live-test
 LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
 OPENAI_API_KEY=... LIVE_MODEL=gpt-4o LIVE_BASE_URL=https://gw.example.com make live-test
 ```
@@ -180,8 +192,11 @@ tool-calling round trip — the model decides to call Bash, the harness
 executes it, the marker flows back through the tool result into the final
 reply; and a host-injected tool (`WithTools`) hands the model a secret it
 can only learn by calling the injected function. `LIVE_MODEL`,
-`LIVE_BASE_URL`, and `LIVE_PROVIDER` override the defaults (otherwise the
-provider is inferred from whichever `*_API_KEY` is set).
+`LIVE_BASE_URL`, `LIVE_PROVIDER`, and `LIVE_API_KEY` are the generic
+block; the per-provider `<PROVIDER>_API_KEY` / `<PROVIDER>_BASE_URL` /
+`<PROVIDER>_MODEL` variables follow the langchain-golang convention (the
+provider is inferred from whichever `*_API_KEY` is set). The `.env` file
+is gitignored — never commit real keys.
 
 ## Interrupts
 

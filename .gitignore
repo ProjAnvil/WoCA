@@ -61,3 +61,7 @@ e2e/.runtime/regression/
 deploy/cloud/.secrets/
 deploy/terraform/aws/.tfkeys/
 deploy/terraform/aws/terraform.tfvars
+
+# live smoke credentials — never commit real keys
+engine/livetest/.env
+.env
