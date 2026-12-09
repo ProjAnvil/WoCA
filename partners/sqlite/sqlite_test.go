@@ -9,6 +9,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
+	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
 	"github.com/projanvil/woca/engine"
 	"github.com/projanvil/woca/partners/sqlite"
@@ -74,5 +75,55 @@ func TestHostRunsWithSqliteSaver(t *testing.T) {
 	}
 	if result == nil || result.IsError || result.Text != "persisted ok" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+// TestSaverCheckpointRoundTrip pins the persistence contract end to end:
+// Put stores a checkpoint through woca's typed serde, GetTuple reads the
+// latest back with the channel values intact, DeleteThread cleans up.
+func TestSaverCheckpointRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s, err := sqlite.Saver(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := s.(interface{ Close() }); ok {
+		defer c.Close()
+	}
+	ctx := t.Context()
+
+	cp := lgcheckpoint.Checkpoint{
+		V: 1, ID: lgcheckpoint.NewID(1), TS: time.Now(),
+		ChannelValues: map[string]any{"messages": []string{"hello", "world"}},
+	}
+	stored, err := s.Put(ctx, lgcheckpoint.Config{ThreadID: "t-roundtrip"}, cp,
+		lgcheckpoint.Metadata{Source: "loop", Step: 0, RunID: "run-1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.CheckpointID == "" {
+		t.Fatal("Put returned no checkpoint id")
+	}
+
+	got, err := s.GetTuple(ctx, lgcheckpoint.Config{ThreadID: "t-roundtrip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("GetTuple found nothing")
+	}
+	msgs, _ := got.Checkpoint.ChannelValues["messages"].([]string)
+	if len(msgs) != 2 || msgs[0] != "hello" {
+		t.Fatalf("round-tripped values = %+v", got.Checkpoint.ChannelValues)
+	}
+	if got.Metadata.RunID != "run-1" {
+		t.Fatalf("metadata = %+v", got.Metadata)
+	}
+
+	if err := s.DeleteThread(ctx, "t-roundtrip"); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.GetTuple(ctx, lgcheckpoint.Config{ThreadID: "t-roundtrip"}); err != nil || again != nil {
+		t.Fatalf("after DeleteThread = %+v, %v", again, err)
 	}
 }
