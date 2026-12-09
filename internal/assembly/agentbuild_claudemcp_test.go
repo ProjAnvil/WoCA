@@ -1,6 +1,7 @@
 package assembly
 
 import (
+	"github.com/projanvil/woca/engine/agentbuild"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ func TestClaudeMCPStartupSpecs(t *testing.T) {
 	root := filepath.Join(home, ".woca")
 
 	// No selection and no materialized file: no specs.
-	specs, err := ClaudeMCPStartupSpecs(root, nil)
+	specs, err := agentbuild.ClaudeMCPStartupSpecs(root, nil)
 	if err != nil || len(specs) != 0 {
 		t.Fatalf("empty startup specs = %v %v", specs, err)
 	}
@@ -26,7 +27,7 @@ func TestClaudeMCPStartupSpecs(t *testing.T) {
 	}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	specs, err = ClaudeMCPStartupSpecs(root, []string{"alpha"})
+	specs, err = agentbuild.ClaudeMCPStartupSpecs(root, []string{"alpha"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,16 +36,16 @@ func TestClaudeMCPStartupSpecs(t *testing.T) {
 	}
 
 	// Empty selection keeps the previously materialized file.
-	specs, err = ClaudeMCPStartupSpecs(root, nil)
+	specs, err = agentbuild.ClaudeMCPStartupSpecs(root, nil)
 	if err != nil || len(specs) != 1 {
 		t.Fatalf("kept specs = %v %v", specs, err)
 	}
 
 	// Unchecking everything clears the file.
-	if _, err := SyncMCPConfig(root, nil); err != nil {
+	if _, err := agentbuild.SyncMCPConfig(root, nil); err != nil {
 		t.Fatal(err)
 	}
-	specs, err = ClaudeMCPStartupSpecs(root, nil)
+	specs, err = agentbuild.ClaudeMCPStartupSpecs(root, nil)
 	if err != nil || len(specs) != 0 {
 		t.Fatalf("cleared specs = %v %v", specs, err)
 	}
