@@ -20,8 +20,8 @@ github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsRe
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
-github.com/projanvil/langchain-golang v0.16.0 h1:pWHTPPdk+Lbs2qaSTo/8kmSxRQKqP0fx1e5w9d9bP9s=
-github.com/projanvil/langchain-golang v0.16.0/go.mod h1:JGzZlwer2R1kcM5Ll6TFNbc5Z0txLBg1m/EEKmF0C/I=
+github.com/projanvil/langchain-golang v0.16.1 h1:DG0dxPS2bji94FuBRUqzILeIInRDp4aBhfGT00C7Gz4=
+github.com/projanvil/langchain-golang v0.16.1/go.mod h1:JGzZlwer2R1kcM5Ll6TFNbc5Z0txLBg1m/EEKmF0C/I=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9 h1:Z+CDpe0WASrCGtljY7sZXVdAGKgAbwgJ4dJ9tOqdvbg=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=

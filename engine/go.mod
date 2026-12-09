@@ -4,7 +4,7 @@ go 1.26.4
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
-	github.com/projanvil/langchain-golang v0.16.0
+	github.com/projanvil/langchain-golang v0.16.1
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/pflag v1.1.0

@@ -13,7 +13,7 @@ require (
 	github.com/muesli/termenv v0.16.0
 	github.com/nats-io/nats-server/v2 v2.15.2
 	github.com/nats-io/nats.go v1.56.0
-	github.com/projanvil/langchain-golang v0.16.0
+	github.com/projanvil/langchain-golang v0.16.1
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
 	github.com/projanvil/woca/engine v0.1.0
 	github.com/projanvil/woca/partners v0.1.0
