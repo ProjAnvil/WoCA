@@ -62,7 +62,7 @@ import (
 	webdist "github.com/projanvil/woca/web"
 )
 
-const version = "0.3.0"
+const version = "0.2.0"
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {

@@ -240,7 +240,7 @@ func New(a *agent.Agent, history []messages.Message, cfg config.Config) *Model {
 		agent:        a,
 		history:      history,
 		cfg:          cfg,
-		version:      "0.3.0",
+		version:      "0.2.0",
 		viewport:     NewViewport(),
 		height:       24,
 		spinner:      spinner.New(spinner.WithSpinner(spinner.MiniDot)),

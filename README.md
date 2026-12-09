@@ -8,7 +8,7 @@
 [![Go Version](https://img.shields.io/badge/go-1.26%2B-00ADD8)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Features](#features) · [Install](#installation) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Extending](#extending-woca) · [HTTP API](#http-api)
+[Features](#features) · [Install](#installation) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Private cloud](#private-cloud-enterprise) · [Embedding](#embedding-woca-go-engine) · [Extending](#extending-woca) · [HTTP API](#http-api)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -44,7 +44,8 @@ every conversation is persisted as a resumable transcript.
 - [Permissions](#permissions)
 - [Architecture](#architecture)
 - [Editions & repository layout](#editions--repository-layout)
-  - [The bridge (private-cloud form)](#the-bridge-private-cloud-form)
+- [Private cloud (enterprise)](#private-cloud-enterprise)
+  - [Deployment](#deployment)
 - [Configuration](#configuration)
 - [Sessions, memory & undo](#sessions-memory--undo)
 - [Multi-agent](#multi-agent)
@@ -59,6 +60,9 @@ every conversation is persisted as a resumable transcript.
   - [Capability plugins](#capability-plugins)
   - [Reuse your existing setup](#reuse-your-existing-setup)
 - [Slash commands](#slash-commands)
+- [Embedding woca (Go engine)](#embedding-woca-go-engine)
+  - [Official batteries (partners)](#official-batteries-partners)
+  - [Subprocess SDKs (TypeScript / Python)](#subprocess-sdks-typescript--python)
 - [HTTP API](#http-api)
 - [Observability](#observability)
 - [Development](#development)
@@ -144,6 +148,20 @@ every conversation is persisted as a resumable transcript.
 - **Usage & quota**: per-session token accounting with estimated cost, and
   remaining-quota display for subscription plans (GLM Coding Plan,
   Anthropic/OpenAI OAuth logins, DeepSeek balance).
+- **Embeddable Go engine**: the whole harness as a library — the `engine`
+  package with zero heavy dependencies in its import closure, official
+  sqlite/postgres/ladym batteries under `partners/` — see
+  [Embedding woca](#embedding-woca-go-engine).
+
+**Enterprise & private cloud**
+
+- **Multi-tenant isolation**: tenant/user/API-key authentication with
+  PostgreSQL **row-level security** (RLS) enforced on every query.
+- **Sandboxed execution plane**: `woca-executor` runs agent shells and file
+  tools inside hardened Docker containers (GC, patrol, process reaping);
+  `executor-proxy` binds runs to workspaces statelessly.
+- **Fail-closed registry**: the enterprise roles hard-gate on nacos — no
+  registry, no start; there is no degraded local mode.
 
 ## Requirements
 
@@ -445,6 +463,10 @@ internal/ee/     enterprise-only: msgplane, tenant, configsvc, worker, obs,
                  (woca-scheduler's composition root)
 internal/platform/machineid  shared machine identity (enrollment tokens,
                  Ed25519 identities, opaque access tokens)
+engine/          public embedding engine (New/Session/Ask; no LadyM/sqlite/
+                 pgx/prometheus in its import closure) — engine/README.md
+partners/        official batteries: sqlite / postgres / ladym adapters
+                 (the host pays the dependency, the engine never does)
 web/             shared web UI (personal + enterprise web surface)
 ee/              enterprise web consoles (configsvc-web, opsconsole-web,
                  skillsvc-web)
@@ -458,75 +480,10 @@ deploy/collector/   OTLP trace bridge into Langfuse / the observability stack
 deploy/observability/  OTel Collector + Prometheus + Jaeger + Grafana stack
 deploy/terraform/   AWS zone-first deployment of the full stack
 cmd/woca         personal entry (everything)
-cmd/woca-*       enterprise role entries (no interactive surfaces)
+cmd/woca-*       enterprise role entries (scheduler, config, worker, bridge,
+                 edge, relay, tenant, executor + executor-proxy, ops) —
+                 no interactive surfaces
 ```
-
-### The bridge (private-cloud form)
-
-`woca-bridge` is the productized private-cloud execution plane: the same
-serve surface plus the product identity model — organization credentials
-issued by the tenant ops console on the private core (the bridge itself
-carries no key management; an unenrolled bridge keeps loopback
-trust only), URL+key login with cookie sessions (revocation cascades
-from the ops console through the config generation), the
-workspace folder browser (`/api/fs/*`, jailed with `os.OpenRoot`), and a
-fail-closed bind check (an unauthenticated non-loopback bind refuses to
-start). Registered bridges see exactly one control-plane peer — the
-stateless edge access point (`cmd/woca-edge`, `internal/ee/edgegw`;
-no database, no files, every machine-token check calls home to the
-service plane). Behind it the private core splits in two: the registry
-routes (`/gw/enroll|renew|heartbeat|resolve|bridges`, mounted on
-woca-scheduler's `WOCA_GW_ADDR` listener) and the config pull (`/gw/config`
-on woca-config). A one-time enrollment token exchanges for a local
-Ed25519 identity plus short-TTL opaque access tokens; pulled settings
-install as the managed overlay (locked, `managed_fields` in
-`/api/settings`), and a control-plane outage keeps the bridge running
-with a STALE flag on the status page. The same outbound channel carries
-the NAT-traversal data plane: client traffic parks at the edge until the
-bridge's tunnel picks it up and answers against its own handler stack
-(SSE streams pass with flushes intact), so any-place web commands a
-NAT-hidden bridge with zero inbound ports. Loopback bridges keep the
-zero-login personal experience; the personal `woca` binary links none of
-this.
-
-The full private-cloud stage ships with it: TLS direct termination
-(`WOCA_TLS_CERT/KEY`), the long-poll config channel (push semantics over
-pull), worker-led enrollment (fingerprint approval — no token pasting),
-the bridge's read-only operations view (live sessions + audit over HTTP +
-SPA; user credentials are organization keys issued by the tenant ops
-console — the bridge itself carries no key management), a global
-health lamp and Markdown diagnostics export, QR pairing on the login
-page, and the native client's embedded bridge (bundled binary, zero-login
-loopback profile, org-key login with TOFU pinning and OS-keychain key
-storage),
-the three-entry connection page (embedded / private cloud via the edge
-with target-bridge selection / direct bridge — one profile mechanism
-underneath), the bridge-local cloud-access settings (`edge.*` keys in the
-settings database, SPKI TOFU pin, env override with source labels, page
-at Settings → Cloud access), and the two dev compose groups (the
-microservices twin plus the edge compose group with `public`/`internal`
-network layering and the bridge as an independent container — see
-`deploy/selfhosted/BRIDGE.md` for the deployment runbook).
-
-The boundary is enforced, not aspirational: the personal binary never links
-`internal/ee` (its dependency baseline is pinned in `ci/deps-personal.txt`),
-the enterprise tree never links the interactive frontends, and core
-packages reach enterprise capabilities only through seams —
-`server.MsgPlane`, `server.NativeAuth`, `servefront.Edition`, and
-`wocadb.DSNResolver`. `make check-editions` guards all three directions.
-
-> **Layout changes (2026-08-22).** The enterprise packages moved under
-> `internal/ee/` (import paths changed accordingly — e.g.
-> `internal/msgplane` → `internal/ee/msgplane`; the enterprise web consoles
-> moved to `ee/`); `deploy/enterprise/` is now `deploy/selfhosted/`. The
-> personal binary no longer ships the `tenant` and `memory` subcommands
-> (use `woca-tenant`), and `woca serve --auth apikey` now requires the
-> `woca-scheduler` binary — multi-tenant auth is an enterprise capability.
-
-> **Upgrade note (graph-native HITL).** Sessions paused under the previous
-> interrupt-relay topology resume as `interrupted` markers: the affected
-> tool calls report "may or may not have run" and never re-execute —
-> re-approve by sending a new message.
 
 ### The agent graph
 
@@ -574,6 +531,78 @@ state persists per session and survives restarts. Manage the loop with
 `/goal status`, `/goal pause|resume`, `/goal budget`, `/goal clear`; the web
 UI shows cycle/token meters and per-cycle verdicts live.
 
+## Private cloud (enterprise)
+
+The bridge form puts the agent on machines the public internet cannot
+reach, yet commands them from anywhere:
+
+```
+browser ──▶ woca-edge (DMZ, stateless, the only public entrance)
+               │  outbound tunnel (NAT traversal, SSE streams pass intact)
+               ▼
+            woca-bridge (inside the NAT, zero inbound ports, org-key login)
+               ▲  outbound enrollment + config pull
+            private core: woca-scheduler (registry + tenant ops console)
+                          woca-config   (config plane)
+```
+
+- **Zero inbound ports**: the bridge dials out (enrollment, config
+  long-poll, and the data-plane tunnel); nothing ever listens on the
+  home network.
+- **Stateless edge**: every machine-token check calls home to the service
+  plane; a restarted edge validates nothing on its own.
+- **Enrollment → identity**: a one-time token exchanges for a local
+  Ed25519 identity plus short-TTL opaque access tokens; revocation
+  cascades from the ops console through the config generation.
+- **Managed overlay**: pulled settings install locked (`managed_fields`);
+  a control-plane outage keeps the bridge running under a STALE flag —
+  no fallback mode, it keeps last-known config and says so.
+- **Ops console on the private core** issues organization credentials and
+  runs the read-only bridge operations view; TLS terminates directly on
+  the bridge (`WOCA_TLS_CERT/KEY`).
+- **Personal relay**: `woca-relay` (a single VPS binary) gives personal
+  NAT-hidden woca instances the same outbound-only posture — clients
+  connect with a `wcr_` rendezvous key, and the relay carries no
+  business data.
+
+Deployment runbook and the v1.4 → v1.5/v1.7 topology evolution:
+[`deploy/selfhosted/BRIDGE.md`](deploy/selfhosted/BRIDGE.md).
+
+### Deployment
+
+| Form | Entry point | For |
+|------|-------------|-----|
+| Compose base stack | `deploy/selfhosted/` | single-machine evaluation |
+| Edge-bridge two-host | `docker-compose.edge.yml` + `edge-bridge.yml` | minimal private cloud |
+| Five-zone AWS stack | `deploy/terraform/aws` (`enable_full`) | production reference architecture |
+| Remote-bridge lab | same dir, `enable_edgebridge` profile + `deploy/cloud/bin` | cloud end-to-end verification |
+| Kubernetes + nacos | `deploy/k8s/` | container platforms |
+
+The terraform tree models the real network the compose stacks only
+simulate: `dmz / app / data / infra / mgmt` zones with NACL and ENI
+isolation — the compose isolation matrix becomes actual cloud security
+groups.
+
+The boundary is enforced, not aspirational: the personal binary never links
+`internal/ee` (its dependency baseline is pinned in `ci/deps-personal.txt`),
+the enterprise tree never links the interactive frontends, and core
+packages reach enterprise capabilities only through seams —
+`server.MsgPlane`, `server.NativeAuth`, `servefront.Edition`, and
+`wocadb.DSNResolver`. `make check-editions` guards all three directions.
+
+> **Layout changes (2026-08-22).** The enterprise packages moved under
+> `internal/ee/` (import paths changed accordingly — e.g.
+> `internal/msgplane` → `internal/ee/msgplane`; the enterprise web consoles
+> moved to `ee/`); `deploy/enterprise/` is now `deploy/selfhosted/`. The
+> personal binary no longer ships the `tenant` and `memory` subcommands
+> (use `woca-tenant`), and `woca serve --auth apikey` now requires the
+> `woca-scheduler` binary — multi-tenant auth is an enterprise capability.
+
+> **Upgrade note (graph-native HITL).** Sessions paused under the previous
+> interrupt-relay topology resume as `interrupted` markers: the affected
+> tool calls report "may or may not have run" and never re-execute —
+> re-approve by sending a new message.
+
 ## Configuration
 
 Settings live in a database under `~/.woca` — SQLite by default (pure Go,
@@ -588,13 +617,13 @@ $ woca config list
 ```
 
 - **Terminal**: `woca config get|set|list`
-- **Interactive**: `/settings`, `/memory list|put|get|del`
+- **Interactive**: `/settings`, `/memory list|recall|remember|stats`
 - **Web UI**: settings panel (`GET`/`PUT /api/settings`)
 
 Key resolution order: `--api-key` flag → `ANTHROPIC_API_KEY` /
 `OPENAI_API_KEY` → database (encrypted) → OAuth token. Graph checkpoints
-and the memory store each pick a backend (`sqlite`, `postgres`, `file`,
-`memory`, `none`).
+pick a backend (`sqlite`, `postgres`, `file`, `none`); the memory
+subsystem is the in-process engine by default, LadyM for the binaries.
 
 Behavior settings live in the same store: `auto-wake` (default on) starts a
 run when a notification queues for an idle session, and `auto-wake-limit`
@@ -633,7 +662,7 @@ as interrupted markers.
   resumable JSON, and `--resume <name|last>` continues anywhere.
 - **Memory**: with a memory backend configured, each turn prefetches
   memories relevant to your message and attaches them after tool rounds;
-  `/memory put` writes long-term context that reaches the model later.
+  `/memory remember` writes durable facts that reach the model later.
 - **Instruction files**: `CLAUDE.md` and `AGENTS.md` are injected from the
   user level down through every directory from the git root to your
   working directory.
@@ -845,13 +874,59 @@ completion):
 | `/rewind`, `/branch`, `/rename`, `/export` | session history navigation |
 | `/goal …` | autonomous goal loop (set/status/pause/resume/budget/clear) |
 | `/team` | agent team status |
-| `/memory …` | inspect and edit the memory store |
+| `/memory …` | inspect and manage the memory engine |
 | `/settings …` | persisted settings |
 | `/init` | generate an `AGENTS.md` project guide |
 | `/doctor` | check config, credentials, storage, hooks, permissions |
 | `/theme`, `/vim`, `/keybindings` | UI preferences (`/keybindings open` edits overrides) |
 | `/web [port\|off\|status]` | embedded web UI control |
 | `/output-style` | default \| explanatory \| learning |
+
+## Embedding woca (Go engine)
+
+The `woca` binary is itself the reference embedding: everything the CLI,
+TUI, and web server do is available in-process through the public
+[`engine`](engine/README.md) package — assemble once, run any number of
+conversations.
+
+```go
+import "github.com/projanvil/woca/engine"
+
+eng, _ := engine.New(ctx, engine.WithProvider("anthropic"),
+	engine.WithModel("claude-sonnet-4-5"))
+s, _ := eng.Session(ctx)
+for ev := range s.Ask(ctx, "read the Makefile") { /* stream events */ }
+```
+
+Parts you don't supply get zero-dependency in-process defaults (the
+none-posture settings, an in-memory memory engine, an in-memory
+checkpoint saver); the host-part interfaces (`WithChatModel`,
+`WithTools`, `WithCheckpointSaver`, `WithMemoryEngine`,
+`WithSettingsStore`) let you bring your own. Full guide:
+[`engine/README.md`](engine/README.md).
+
+### Official batteries (partners)
+
+Third-party backends ship as sibling packages under
+[`partners/`](partners/) — import the ones you want, pay only those
+dependencies; the engine core never imports them:
+
+| Package | Provides | Binary cost |
+|---------|----------|-------------|
+| `partners/sqlite` | checkpoint saver (file-backed) | +5.9 MB |
+| `partners/postgres` | checkpoint saver (DSN, migrations) | ~+4 MB |
+| `partners/ladym` | LadyM memory engine (embedded or remote) | +23.8 MB |
+
+The woca binaries run on these same packages.
+
+### Subprocess SDKs (TypeScript / Python)
+
+Prefer not to embed Go? The [TypeScript](engine/typescript/README.md) and
+[Python](engine/python/README.md) SDKs drive the `woca` binary as a child
+process over stream-json — the same event wire as the in-process engine.
+In-process Go engine vs subprocess SDK vs [HTTP API](#http-api):
+embedding shares memory, model, and config inside your process; the SDKs
+and HTTP API treat woca as an external service.
 
 ## HTTP API
 
