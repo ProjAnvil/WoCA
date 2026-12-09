@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/projanvil/woca/engine/agent"
@@ -12,14 +13,14 @@ import (
 // "approvals" (Task 5's ask envelope) sets Approvals; "multi" (Task 8)
 // sets Interrupts — every pending card of the pause, each with its NS key.
 type Interrupt struct {
-	Kind       string // permission | subagent_permission | ask_user | plan_approval | approvals | multi
-	NS         string // the card's fork key: the map-answer address (multi pauses)
-	Subagent   string
-	Permission *PermissionInterrupt
-	AskUser    *AskUserInterrupt
-	Plan       *PlanInterrupt
-	Approvals  *ApprovalsInterrupt
-	Interrupts []Interrupt
+	Kind       string               `json:"kind"` // permission | subagent_permission | ask_user | plan_approval | approvals | multi
+	NS         string               `json:"ns"`   // the card's fork key: the map-answer address (multi pauses)
+	Subagent   string               `json:"subagent,omitempty"`
+	Permission *PermissionInterrupt `json:"permission,omitempty"`
+	AskUser    *AskUserInterrupt    `json:"ask_user,omitempty"`
+	Plan       *PlanInterrupt       `json:"plan,omitempty"`
+	Approvals  *ApprovalsInterrupt  `json:"approvals,omitempty"`
+	Interrupts []Interrupt          `json:"interrupts,omitempty"`
 }
 
 type PermissionInterrupt struct {
@@ -86,12 +87,20 @@ type CardAnswer struct {
 // answered card. Cards without an entry re-pause.
 type ListAnswer []CardAnswer
 
-// interruptHandler returns the runner handler: the caller's OnInterrupt when
-// set, else the headless default matching the CLI's non-interactive posture
-// (deny permissions, empty answers, reject plans). A pause's cards arrive
-// as ONE Interrupt (the aggregate view for several pending cards).
+// interruptHandler returns the runner handler: the assembly's
+// Interrupts.Handler when set, else the headless default.
 func (o Options) interruptHandler() runner.InterruptHandler {
-	return func(cards []agent.PauseCard) (any, error) {
+	return interruptHandlerFor(o.Interrupts.Handler)
+}
+
+// interruptHandlerFor adapts one engine-level handler (assembly or
+// per-turn) into the runner handler: the caller's handler when set, else
+// the headless default matching the CLI's non-interactive posture (deny
+// permissions, empty answers, reject plans). A pause's cards arrive as
+// ONE Interrupt (the aggregate view for several pending cards); the
+// run's ctx passes through verbatim.
+func interruptHandlerFor(h InterruptHandler) runner.InterruptHandler {
+	return func(ctx context.Context, cards []agent.PauseCard) (any, error) {
 		if len(cards) == 0 {
 			return nil, fmt.Errorf("engine: pause carries no interrupts")
 		}
@@ -102,8 +111,8 @@ func (o Options) interruptHandler() runner.InterruptHandler {
 				return nil, fmt.Errorf("engine: unknown interrupt value %T", c.Value)
 			}
 		}
-		if o.OnInterrupt != nil {
-			v, err := o.OnInterrupt(interruptFromCards(cards))
+		if h != nil {
+			v, err := h(ctx, interruptFromCards(cards))
 			if err != nil {
 				return nil, err
 			}
@@ -222,4 +231,19 @@ func interruptFrom(value any) Interrupt {
 	default:
 		return Interrupt{Kind: fmt.Sprintf("unknown:%T", value)}
 	}
+}
+
+// resumeValueFromAnswers converts Resume's CardAnswers into the runner
+// resume value: a single card answers with its translated scalar; a
+// multi-card pause answers with the NS-keyed map (unanswered cards
+// re-pause).
+func resumeValueFromAnswers(cards []agent.PauseCard, answers []CardAnswer) any {
+	if len(cards) == 1 && len(answers) == 1 {
+		return translateAnswer(answers[0].Value)
+	}
+	out := make(map[string]any, len(answers))
+	for _, a := range answers {
+		out[a.Key] = translateAnswer(a.Value)
+	}
+	return out
 }

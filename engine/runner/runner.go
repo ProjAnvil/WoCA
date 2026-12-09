@@ -6,10 +6,13 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/projanvil/langchain-golang/core/messages"
@@ -21,7 +24,18 @@ import (
 	"github.com/projanvil/woca/engine/tokens"
 )
 
-// InterruptHandler resolves one graph pause into a resume answer. It
+// Run-limit sentinels: the limits family's typed failures (spec §6.1) —
+// the partial transcript rides the returned messages.
+var (
+	// ErrWallClockExceeded: the turn outlived Runner.WallClock.
+	ErrWallClockExceeded = errors.New("runner: wall-clock limit exceeded")
+	// ErrIdleTimeout: the run went quiet for Runner.IdleTimeout.
+	ErrIdleTimeout = errors.New("runner: idle timeout")
+)
+
+// InterruptHandler resolves one graph pause into a resume answer. The
+// ctx is the run's context, so handlers observe cancellation (the
+// engine-level contract carries it through verbatim). It
 // receives EVERY pending interrupt of the pause as a card (its fork NS/ID
 // plus the decoded value — one card per parallel child ask, or the main
 // graph's approval envelope; the goal relay's aggregate unwraps into the
@@ -30,7 +44,7 @@ import (
 // legacy NS-less interrupts) when several are pending. Partial maps are
 // allowed: unanswered cards re-pause and the handler runs again with only
 // the remainder.
-type InterruptHandler func(cards []agent.PauseCard) (any, error)
+type InterruptHandler func(ctx context.Context, cards []agent.PauseCard) (any, error)
 
 // Renderer observes one stream chunk (used for live progress display).
 type Renderer func(chunk lggraph.StreamChunk)
@@ -43,10 +57,22 @@ type Runner struct {
 	agent  *agent.Agent
 	handle InterruptHandler
 	render Renderer
+	// lastMsgs is the previous completed round's transcript (the limits'
+	// partial return); mu guards it.
+	mu       sync.Mutex
+	lastMsgs []messages.Message
 	// RenderSummary, when set, receives async tool-use summaries as they
 	// settle (consumed non-blockingly while rounds stream, plus a bounded
 	// wait at turn end).
 	RenderSummary func(agent.ToolUseSummary)
+	// WallClock caps the whole turn's age (0 = uncapped). Checked
+	// between rounds; firing returns ErrWallClockExceeded with the
+	// partial transcript.
+	WallClock time.Duration
+	// IdleTimeout is the quiet-time cutoff (0 = uncapped): no streamed
+	// activity for the window fires ErrIdleTimeout — the runaway/hung-run
+	// detector.
+	IdleTimeout time.Duration
 	// TokenBudget is the turn's cumulative output-token budget for
 	// auto-continue; 0 disables. Opt in per
 	// environment — normal conversations should end naturally.
@@ -137,8 +163,20 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 	budgetTracker := tokenBudgetTracker{}
 	seenHist := len(hist)
 	turnTokens := 0
+	started := time.Now()
+	var lastKick atomic.Value // time.Time — every pump chunk refreshes it
+	kick := func() { lastKick.Store(time.Now()) }
+	lastKick.Store(started)
 	for {
-		paused, values, streamErr := r.pump(ctx, stream)
+		if r.WallClock > 0 && time.Since(started) > r.WallClock {
+			return historySoFar(r, hist), ErrWallClockExceeded
+		}
+		if r.IdleTimeout > 0 {
+			if last, ok := lastKick.Load().(time.Time); ok && time.Since(last) > r.IdleTimeout {
+				return historySoFar(r, hist), ErrIdleTimeout
+			}
+		}
+		paused, values, streamErr := r.pump(ctx, stream, kick)
 		if streamErr != nil {
 			// Prompt-too-long recovery: compact once and retry the turn
 			// on the compacted history (single-attempt guard).
@@ -174,7 +212,7 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 				}}
 			}
 			cards := agent.PauseCards(paused)
-			answer, err := r.handle(cards)
+			answer, err := r.handle(ctx, cards)
 			if err != nil {
 				return nil, err
 			}
@@ -201,6 +239,9 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 			wcancel()
 		}
 		msgs := agent.MessagesFrom(values)
+		r.mu.Lock()
+		r.lastMsgs = msgs
+		r.mu.Unlock()
 
 		// Max-output-tokens recovery, ahead of Stop hooks (stop hooks
 		// are skipped on a truncated tail): retry once at the
@@ -253,10 +294,26 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 	}
 }
 
+// lastMessages carries the previous round's transcript for the limits'
+// partial returns (nil before the first round completes).
+// historySoFar yields it; a nil snapshot falls back to the input history.
+func historySoFar(r *Runner, hist []messages.Message) []messages.Message {
+	r.mu.Lock()
+	last := r.lastMsgs
+	r.mu.Unlock()
+	if last != nil {
+		return last
+	}
+	return hist
+}
+
 // pump consumes one stream to its end, rendering as it goes. It reports the
 // pause interrupts (non-empty when the run paused), the final values snapshot
 // (nil on pause or error), and the terminal stream error.
-func (r *Runner) pump(ctx context.Context, stream iter.Seq2[lggraph.StreamChunk, error]) (paused []lgtypes.Interrupt, values map[string]any, streamErr error) {
+func (r *Runner) pump(ctx context.Context, stream iter.Seq2[lggraph.StreamChunk, error], kick func()) (paused []lgtypes.Interrupt, values map[string]any, streamErr error) {
+	if kick == nil {
+		kick = func() {}
+	}
 	for chunk, cerr := range stream {
 		if cerr != nil {
 			streamErr = cerr

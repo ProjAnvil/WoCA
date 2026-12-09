@@ -3,12 +3,14 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
 
 	"github.com/projanvil/langchain-golang/core/messages"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
+	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/engine/agent"
@@ -48,6 +50,9 @@ func New(ctx context.Context, opts ...Option) (*Engine, error) {
 		fn(&o)
 	}
 
+	if o.Interrupts.Deferred && o.Interrupts.Handler != nil {
+		return nil, fmt.Errorf("engine: Interrupts.Handler and Interrupts.Deferred are mutually exclusive")
+	}
 	log, err := logFor(o)
 	if err != nil {
 		return nil, err
@@ -59,7 +64,11 @@ func New(ctx context.Context, opts ...Option) (*Engine, error) {
 
 	// A non-empty prompt marker keeps build-time decisions on the headless
 	// posture (tool-use summaries are interactive-UI only).
-	ap, err := agentbuild.BuildAgent(ctx, o.buildOptions("engine-session"), log)
+	abOpts, err := o.buildOptions("engine-session")
+	if err != nil {
+		return nil, err
+	}
+	ap, err := agentbuild.BuildAgent(ctx, abOpts, log)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +116,13 @@ func (e *Engine) Session(ctx context.Context) (*Session, error) {
 		ap:        e.ap,
 		sessionID: newID(),
 		observers: eventObservers(e.opts.Plugins),
+		stateless: e.opts.Stateless,
+	}
+	if e.opts.ThreadID != "" {
+		s.sessionID = e.opts.ThreadID // rehydration: rekey onto the prior identity
+	}
+	if seed := e.opts.SeedTranscript; len(seed) > 0 {
+		s.history = append([]messages.Message(nil), seed...)
 	}
 	s.closeOnce = sync.OnceFunc(func() {
 		s.mu.Lock()
@@ -147,6 +163,10 @@ type Session struct {
 
 	mu         sync.Mutex
 	history    []messages.Message // next turn's input (system stripped)
+	stateless  bool               // each turn sees only its own prompt (WithStatelessTurns)
+	park       *deferredPark      // the parked pause (deferred interrupts)
+	turnEvents chan Event         // the open turn's channel (event lane for the park)
+	turnCount  int                // 1-based ordinal of the next/running turn
 	busy       bool
 	closed     bool
 	turnCancel context.CancelFunc
@@ -208,9 +228,10 @@ func (s *Session) Events() <-chan Event { return s.events }
 
 // Ask runs one conversational turn and returns its event stream, which ends
 // with exactly one EventResult and then closes. The turn's transcript feeds
-// the next Ask. Only one turn may stream at a time; a second Ask while one
-// is in flight returns ErrAskInProgress.
-func (s *Session) Ask(ctx context.Context, prompt string) (<-chan Event, error) {
+// the next Ask. Turn options override the assembly for exactly this turn
+// (the ctx-bearing interrupt handler above all). Only one turn may stream
+// at a time; a second Ask while one is in flight returns ErrAskInProgress.
+func (s *Session) Ask(ctx context.Context, prompt string, opts ...TurnOption) (<-chan Event, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -223,14 +244,66 @@ func (s *Session) Ask(ctx context.Context, prompt string) (<-chan Event, error) 
 	s.busy = true
 	s.mu.Unlock()
 
+	var tc turnConfig
+	for _, opt := range opts {
+		opt(&tc)
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	events := make(chan Event, 64)
 	done := make(chan struct{})
 	s.mu.Lock()
 	s.turnCancel, s.turnDone = cancel, done
+	s.turnEvents = events
 	s.mu.Unlock()
-	go s.turn(runCtx, cancel, done, events, prompt)
+	go s.turn(runCtx, cancel, done, events, prompt, tc)
 	return events, nil
+}
+
+// TurnOption mutates one turn's configuration (Ask's variadic form).
+type TurnOption func(*turnConfig)
+
+type turnConfig struct {
+	interruptHandler InterruptHandler // overrides Options.Interrupts for this turn
+}
+
+// WithTurnInterruptHandler overrides the pause handler for exactly one
+// turn — the ctx-bearing per-turn contract (Corpit's scheduler shape).
+func WithTurnInterruptHandler(h InterruptHandler) TurnOption {
+	return func(tc *turnConfig) { tc.interruptHandler = h }
+}
+
+// CancelTurn cancels the in-flight turn WITHOUT ending the session: no
+// session-end hooks run, further Asks work, and the cancelled turn
+// flushes a best-effort EventResult (subtype "cancelled"). Safe when no
+// turn is in flight (no-op).
+func (s *Session) CancelTurn() {
+	s.mu.Lock()
+	cancel := s.turnCancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// ID returns the session's stable thread identity: the runner pins its
+// checkpoint thread to this id, so checkpoint state and rehydration key
+// on one identity.
+func (s *Session) ID() string { return s.sessionID }
+
+// Transcript returns the session's accumulated transcript in the public
+// message shape (assistant + tool results; the system prompt is not
+// carried). Exportable and re-seedable via WithTranscript on a fresh
+// session.
+func (s *Session) Transcript() []Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Message, 0, len(s.history))
+	for _, m := range s.history {
+		if m.Role == messages.RoleAI || m.Role == messages.RoleTool || m.Role == messages.RoleHuman {
+			out = append(out, *messageFrom(m))
+		}
+	}
+	return out
 }
 
 // Close cancels any in-flight turn, runs the session-end hooks (unless the
@@ -248,7 +321,7 @@ func (s *Session) Close() error {
 // branch): submit hooks prepend feedback, turns count tool messages + 1,
 // the result event mirrors sdkout.Final (with per-turn usage, not the
 // session cumulative totals).
-func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan struct{}, events chan Event, prompt string) {
+func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan struct{}, events chan Event, prompt string, tc turnConfig) {
 	defer close(done)
 	defer close(events)
 	defer func() {
@@ -256,6 +329,8 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 		s.mu.Lock()
 		s.busy = false
 		s.turnCancel, s.turnDone = nil, nil
+		s.turnEvents = nil
+		s.park = nil
 		s.mu.Unlock()
 	}()
 
@@ -265,6 +340,40 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// session/run identity, so an installed TelemetrySink — e.g. the
 	// Langfuse exporter — can group spans per run.
 	ctx = tracing.WithRun(ctx, runID, s.sessionID)
+	// The host prompt seam reads the turn ordinal off the run ctx (spec
+	// §3): sessions number their turns 1-based.
+	s.mu.Lock()
+	s.turnCount++
+	ctx = agent.WithPromptTurn(ctx, s.turnCount)
+	s.mu.Unlock()
+	// The tool lifecycle lane (spec §4.3): the agent's tools node observes
+	// into the event channel; the same events feed the EventPlugin lane.
+	ctx = agent.WithToolObserver(ctx, func(te agent.ToolEvent) {
+		typ := EventToolEnd
+		if te.Phase == agent.ToolPhaseStart {
+			typ = EventToolStart
+		}
+		send(ctx, events, Event{Type: typ, Tool: &te})
+		if len(s.observers) > 0 {
+			dispatchRunEvent(context.WithoutCancel(ctx), s.observers, RunEvent{
+				Kind: RunEventTool, SessionID: s.sessionID, RunID: runID, Tool: &te, At: time.Now(),
+			})
+		}
+	})
+	// The host event lane (spec §4.4): host tools Emit customs through the
+	// turn-scoped sink found on their invoke ctx.
+	ctx = WithEventSink(ctx, turnSink{ctx: ctx, events: events})
+	// The delta lane (spec §4.2): with WithStreamDeltas, the tap wrapper
+	// reads this lane off the run ctx and forwards increments.
+	if s.opts.StreamDeltas {
+		ctx = withDeltaLane(ctx, &deltaLane{emit: func(d Delta) {
+			typ := EventModelDelta
+			if d.BlockType == BlockThinking {
+				typ = EventReasoningDelta
+			}
+			send(ctx, events, Event{Type: typ, Delta: &d})
+		}})
+	}
 	dispatchRunEvent(ctx, s.observers, RunEvent{Kind: RunEventStart, SessionID: s.sessionID, RunID: runID, Prompt: prompt, At: time.Now()})
 
 	render := func(chunk lggraph.StreamChunk) {
@@ -292,16 +401,34 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 		}
 	}
 
-	r := runner.New(a, s.opts.interruptHandler(), render)
+	handler := s.opts.interruptHandler()
+	if s.opts.Interrupts.Deferred {
+		handler = s.deferredHandler()
+	} else if tc.interruptHandler != nil {
+		handler = interruptHandlerFor(tc.interruptHandler)
+	}
+	// The checkpoint thread pins to the session identity: ID() is the
+	// rehydration key (spec §5.2).
+	r := runner.New(a, handler, render).WithThreadID(s.sessionID)
+	r.TokenBudget = s.opts.Limits.OutputTokenBudget
+	r.WallClock = s.opts.Limits.WallClock
+	r.IdleTimeout = s.opts.Limits.IdleTimeout
 
 	if fb, err := a.RunUserPromptSubmit(ctx, prompt); err == nil && fb != "" {
-		prompt = fb + "\n\n" + prompt
+		prompt = fb + "\n" + prompt
 	}
 
 	s.mu.Lock()
-	hist := make([]messages.Message, 0, len(s.history)+1)
-	hist = append(hist, s.history...)
-	hist = append(hist, messages.Human(prompt))
+	var hist []messages.Message
+	if s.stateless {
+		// Stateless turns (Corpit's shape): every turn runs on its own
+		// prompt alone — the session accumulates nothing.
+		hist = []messages.Message{messages.Human(prompt)}
+	} else {
+		hist = make([]messages.Message, 0, len(s.history)+1)
+		hist = append(hist, s.history...)
+		hist = append(hist, messages.Human(prompt))
+	}
 	s.mu.Unlock()
 
 	before := a.Usage()
@@ -313,7 +440,9 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// the same strip the turn count uses.
 	s.mu.Lock()
 	stripped := stripSystem(result)
-	s.history = stripped
+	if !s.stateless {
+		s.history = stripped
+	}
 	s.mu.Unlock()
 
 	// Turn count mirrors the CLI's stripSystem(result) + tool-message count:
@@ -329,6 +458,19 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// run, the opts.Prompt branch), where sdkout.Final sees the run error and
 	// RunSessionEnd only affects the process exit code afterwards.
 	final := ResultEvent(result, delta, s.ap.Cfg.Model, turns, runErr)
+	// The rounds cap surfaces as its own subtype — an error result (the
+	// GraphRecursionError posture), distinguishable by subtype (spec §6.4).
+	if _, isRecursion := errors.AsType[*lgtypes.GraphRecursionError](runErr); isRecursion {
+		final.Result.Subtype = "max_rounds_reached"
+	} else if errors.Is(runErr, context.Canceled) {
+		// A cancelled turn (CancelTurn or the caller's ctx): its own
+		// subtype, still an error result — it did not complete.
+		final.Result.Subtype = "cancelled"
+	} else if errors.Is(runErr, runner.ErrWallClockExceeded) {
+		final.Result.Subtype = "wallclock_exceeded"
+	} else if errors.Is(runErr, runner.ErrIdleTimeout) {
+		final.Result.Subtype = "idle_timeout"
+	}
 	sendFinal(events, final)
 	dispatchRunEvent(context.WithoutCancel(ctx), s.observers, RunEvent{
 		Kind: RunEventEnd, SessionID: s.sessionID, RunID: runID, Result: final.Result, At: time.Now(),
@@ -374,11 +516,11 @@ func (s *Session) endSession() {
 // logFor builds the embedded agent's logger: silent by default (an embedded
 // agent must not spam the host process), overridable per option.
 func logFor(o Options) (zerolog.Logger, error) {
-	w := o.LogOutput
+	w := o.Logging.Output
 	if w == nil {
 		w = io.Discard
 	}
-	level := o.LogLevel
+	level := o.Logging.Level
 	if level == "" {
 		level = "error"
 	}
@@ -423,5 +565,91 @@ func sendFinal(events chan Event, ev Event) {
 	select {
 	case events <- ev:
 	default:
+	}
+}
+
+// ── Deferred interrupts (spec §5.3) ─────────────────────────────────
+//
+// Deferred posture: the turn goroutine parks at each pause instead of
+// calling a handler. The pause view lands on the Ask channel as
+// EventInterrupt (the stream stays open), Resume delivers the answers,
+// and the continuation + terminal result flow on the SAME channel.
+
+// deferredPark is one parked pause: the card views and the channel the
+// waiting handler blocks on.
+type deferredPark struct {
+	view  Interrupt
+	cards []agent.PauseCard
+	ch    chan []CardAnswer
+}
+
+// deferredHandler builds the parking handler: records the pause, streams
+// the EventInterrupt, and blocks until Resume (or the turn ctx dies).
+func (s *Session) deferredHandler() runner.InterruptHandler {
+	return func(ctx context.Context, cards []agent.PauseCard) (any, error) {
+		view := interruptFromCards(cards)
+		park := &deferredPark{view: view, cards: cards, ch: make(chan []CardAnswer, 1)}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return nil, ErrSessionClosed
+		}
+		s.park = park
+		s.mu.Unlock()
+		send(ctx, s.turnEvents, Event{Type: EventInterrupt, Interrupt: &view})
+		select {
+		case answers := <-park.ch:
+			s.mu.Lock()
+			s.park = nil
+			s.mu.Unlock()
+			return resumeValueFromAnswers(cards, answers), nil
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.park = nil
+			s.mu.Unlock()
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// PendingInterrupts returns the currently parked pause's view (empty
+// when no turn is parked).
+func (s *Session) PendingInterrupts() []Interrupt {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.park == nil {
+		return nil
+	}
+	if len(s.park.cards) == 1 {
+		return []Interrupt{s.park.view}
+	}
+	return s.park.view.Interrupts
+}
+
+// Resume answers the parked pause. The answers' keys must address the
+// pending cards (each card's NS — PendingInterrupts carries them); the
+// continuation and terminal result flow on the Ask channel that carried
+// the EventInterrupt.
+func (s *Session) Resume(ctx context.Context, answers ...CardAnswer) error {
+	s.mu.Lock()
+	park := s.park
+	s.mu.Unlock()
+	if park == nil {
+		return fmt.Errorf("engine: no pending interrupt to resume")
+	}
+	valid := map[string]bool{}
+	for _, c := range park.cards {
+		valid[agent.CardKey(c)] = true
+	}
+	for _, a := range answers {
+		if !valid[a.Key] {
+			return fmt.Errorf("engine: resume answer key %q addresses no pending card", a.Key)
+		}
+	}
+	select {
+	case park.ch <- answers:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }

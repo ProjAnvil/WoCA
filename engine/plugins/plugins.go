@@ -61,6 +61,15 @@ func DefaultRoot() string {
 	if err != nil {
 		return ""
 	}
+	return RootUnder(home)
+}
+
+// RootUnder returns the plugin installation root under the given home
+// ("" stays "") — the config-root posture derives it from its root.
+func RootUnder(home string) string {
+	if home == "" {
+		return ""
+	}
 	return filepath.Join(home, ".woca", "plugins")
 }
 

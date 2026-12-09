@@ -1,149 +1,323 @@
 package engine
 
 import (
+	"context"
 	"io"
+	"time"
 
 	"github.com/projanvil/langchain-golang/core/language"
-	coretools "github.com/projanvil/langchain-golang/core/tools"
+	"github.com/projanvil/langchain-golang/core/messages"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/permissions"
 	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
 )
 
-// Options configures one headless run. The zero value is the CLI's default
-// posture with headless-safe interrupt handling (everything denied).
+// Options configures one headless assembly. The zero value is the CLI's
+// default posture with headless-safe interrupt handling (everything
+// denied). The grouped structs (ModelSpec, PermissionSpec, LimitsSpec,
+// InterruptSpec, MemorySpec, StorageSpec, LogSpec) are defined ONCE and
+// embedded here — AgentSpec (spec.go) uses the same groups, so the two
+// syntaxes cannot drift.
 type Options struct {
-	Model          string
-	Provider       string // anthropic | openai | glm | deepseek
-	APIKey         string
-	BaseURL        string
-	Workdir        string
-	ExtraPrompt    string // appended to the system prompt
-	PermissionMode string // default | acceptEdits | bypassPermissions | readOnly | plan
-	MaxTurns       int
+	// Model names the model: provider strings + key/URL, or a host-owned
+	// ChatModel instance (provider strings then only label prompts and
+	// build the fallback).
+	Model ModelSpec
+
+	// Prompt supplies the system prompt per turn (nil = DefaultPrompt,
+	// the harness build). See prompt.go.
+	Prompt SystemPrompt
+
+	// Generation parameters (per model call).
 	MaxTokens      int
 	ThinkingBudget int
 	Temperature    float64
-	MCPServers     []string // name=command or name=http(s)://endpoint
-	AllowCommands  []string
-	DenyCommands   []string
-	FallbackModel  string
-	CheckpointDir  string
-	// DisableMemory turns the memory subsystem off entirely — no embedded
-	// in-memory default, no KV fallback (see WithoutMemory).
-	DisableMemory bool
-	// CheckpointSaver, when set, is the graph checkpointer verbatim (nil
-	// keeps the in-process MemorySaver).
-	CheckpointSaver lgcheckpoint.Saver
-	// MemoryEngine, when set, is the memory engine verbatim (nil keeps the
-	// embedded in-memory default; WithMemoryEngine(nil) disables).
-	MemoryEngine memory.Engine
-	// Settings is the settings source (nil = the none posture).
-	Settings settings.Source
-	// ChatModel, when set, becomes the agent's model verbatim — the
-	// provider strings above then only label prompts and build the fallback.
-	// The host owns the instance (custom transport, wrapper chain, its own
-	// provider build).
-	ChatModel language.ChatModel
-	// AutoCompactThreshold pins the token-estimate threshold for context
-	// compaction; 0 (the default) derives it from the model's context
-	// window, the CLI's default posture.
+
+	// Tools is the flat tool composition (spec §1): builtin references
+	// (Use/UseBuiltin) and host tools (HostTool, declared category) in one
+	// ordered list. Nil keeps the CLI posture (the whole default layer +
+	// the integration layer); a non-nil list is the entire builtin+host
+	// assembly.
+	Tools        []ToolDecl
+	ToolRegistry *tools.Registry
+
+	// MCPServers lists MCP servers as name=command or name=http(s)://endpoint.
+	MCPServers []string
+
+	// Permission is the mode, host rules, and the command policy — the
+	// three knobs the permission chain consumes.
+	Permission PermissionSpec
+
+	// Limits caps the run. Only the fields below are enforced today; the
+	// time-based controls (WallClock, IdleTimeout, GracePeriod) join with
+	// the governance batch.
+	Limits LimitsSpec
+
+	// Interrupts selects the pause posture (the ctx-bearing handler).
+	Interrupts InterruptSpec
+
+	// Memory wires the factual-memory engine (nil = embedded default;
+	// Disabled turns the subsystem off).
+	Memory MemorySpec
+
+	// Storage wires the graph checkpointer (nil = the in-process
+	// MemorySaver).
+	Storage StorageSpec
+
+	// Logging redirects the embedded agent's logs (silent by default).
+	Logging LogSpec
+
+	// Scalars.
+	Workdir              string
+	CheckpointDir        string
+	Sandbox              string
+	SandboxAPIKey        string
 	AutoCompactThreshold int
-	// AutoCompactDisabled turns auto-compaction off (reactive compaction
-	// after a prompt-too-long rejection still applies).
-	AutoCompactDisabled bool
-	// OnInterrupt overrides the headless default (deny everything). The
-	// returned value is the graph resume value — see package docs.
-	OnInterrupt func(Interrupt) (any, error)
-	// Plugins are processing plugins (see Plugin), injected at
-	// construction and observe-only today: EventPlugins receive the run
-	// lifecycle in stream order.
-	Plugins []Plugin
-	// Telemetry sinks receive harness spans (LLM calls, tool invocations,
-	// skill loads) — see TelemetrySink. Installed process-wide, deduped by
-	// identity; a host typically installs once and reuses across queries.
-	Telemetry []TelemetrySink
-	// LogOutput redirects the embedded agent's logs (silent by default).
-	LogOutput io.Writer
-	// LogLevel names a zerolog level ("debug", "info", "warn", "error");
-	// empty is "error".
-	LogLevel string
-	// Sandbox, when set, routes every process side effect (shell and file
-	// tools, hooks, MCP stdio servers, plugin runtimes) through the remote
-	// sandbox executor at endpoint instead of the host.
-	Sandbox string
-	// SandboxAPIKey authenticates the sandbox executor (optional).
-	SandboxAPIKey string
-	// ExtraTools appends host tools to the agent's toolset after the built-in,
-	// MCP, and plugin tools (the same slot the servefront form fills with the
-	// scheduled-task tool). Repeat calls accumulate.
-	ExtraTools []coretools.Tool
+	AutoCompactDisabled  bool
+	Settings             settings.Source
+	Plugins              []Plugin
+	Telemetry            []TelemetrySink
+
+	// ConfigRoot re-roots every host-level path under the given directory
+	// instead of the OS home (server-embedder isolation; host imports
+	// off). WithoutHostImports drops the host layers entirely.
+	ConfigRoot    string
+	NoHostImports bool
+	// MCPServerSpecs is the structured MCP server list (transport,
+	// command/args/env, url/headers) — superset of the MCPServers strings.
+	MCPServerSpecs []agentbuild.MCPServerSpec
+	// StreamDeltas installs the delta tap: streamed text/thinking
+	// increments surface as EventModelDelta/EventReasoningDelta (refinement
+	// — the full assistant message event still follows). Off by default.
+	StreamDeltas bool
+	// Stateless turns (Corpit's shape): every turn runs on its own prompt
+	// alone — the session accumulates no transcript.
+	Stateless bool
+	// ThreadID rekeys the session onto a prior identity (rehydration:
+	// checkpoint state and PendingInterrupts key on it). Empty mints a new
+	// one.
+	ThreadID string
+	// SeedTranscript is the session's opening history (WithTranscript) in
+	// the internal message shape (converted from the public Message).
+	SeedTranscript []messages.Message
+}
+
+// ModelSpec names the model: provider strings + key/URL, or a host-owned
+// ChatModel instance (the instance wins; the strings then only label
+// prompts and build the fallback). The host owns the instance (custom
+// transport, wrapper chain, its own provider build).
+type ModelSpec struct {
+	Name          string
+	Provider      string
+	APIKey        string
+	BaseURL       string
+	FallbackModel string
+	Model         language.ChatModel
+}
+
+// PermissionSpec is the mode, host rules, and the command policy. Rules
+// are the same allow/deny/ask strings the settings plane loads, merged
+// ahead of them (host entries win first-match within a list; the global
+// deny > ask > allow precedence is unchanged).
+type PermissionSpec struct {
+	Mode          config.PermissionMode
+	Rules         permissions.Rules
+	AllowCommands []string
+	DenyCommands  []string
+}
+
+// LimitsSpec is the run-limit family the engine enforces: turn count,
+// model-call rounds (compiled to supersteps via the exported
+// SuperstepsPerRound factor), and the output-token budget (the turn's
+// cumulative cap, NOT the per-call MaxTokens). These are run limits, not
+// a budget — there is deliberately no cost cap (see the spec's
+// Non-goals). The time-based controls (WallClock, IdleTimeout,
+// GracePeriod) land with the governance batch.
+type LimitsSpec struct {
+	MaxTurns          int           // 0 = the engine's default cap
+	MaxToolRounds     int           // 0 = the default graph recursion limit
+	OutputTokenBudget int           // 0 = uncapped (runner.TokenBudget, now exposed)
+	WallClock         time.Duration // hard age of one turn; 0 = uncapped
+	IdleTimeout       time.Duration // quiet-time cutoff (no streamed activity); 0 = uncapped
+}
+
+// InterruptSpec selects the pause posture: Handler resolves pauses
+// synchronously with the run's ctx (cancellation observable), or the
+// deferred posture parks each pause for Session.Resume — never both.
+type InterruptSpec struct {
+	Handler  InterruptHandler
+	Deferred bool
+}
+
+// InterruptHandler answers one pause. The ctx is the run's context. The
+// returned value is the graph resume value — see the package docs for
+// the per-kind answer conventions.
+type InterruptHandler func(ctx context.Context, i Interrupt) (any, error)
+
+// MemorySpec: nil Engine = the embedded in-memory default; Disabled
+// turns the memory subsystem off entirely.
+type MemorySpec struct {
+	Engine   memory.Engine
+	Disabled bool
+}
+
+// StorageSpec: nil Saver = the in-process MemorySaver.
+type StorageSpec struct {
+	Saver lgcheckpoint.Saver
+}
+
+// LogSpec mirrors the log plumbing: Output nil = silent; Level "" = "error".
+type LogSpec struct {
+	Output io.Writer
+	Level  string
 }
 
 // Option mutates Options (functional-option style).
 type Option func(*Options)
 
-func WithModel(v string) Option            { return func(o *Options) { o.Model = v } }
-func WithProvider(v string) Option         { return func(o *Options) { o.Provider = v } }
-func WithAPIKey(v string) Option           { return func(o *Options) { o.APIKey = v } }
-func WithBaseURL(v string) Option          { return func(o *Options) { o.BaseURL = v } }
-func WithWorkdir(v string) Option          { return func(o *Options) { o.Workdir = v } }
-func WithSystemPrompt(v string) Option     { return func(o *Options) { o.ExtraPrompt = v } }
-func WithPermissionMode(v string) Option   { return func(o *Options) { o.PermissionMode = v } }
-func WithMaxTurns(v int) Option            { return func(o *Options) { o.MaxTurns = v } }
-func WithMaxTokens(v int) Option           { return func(o *Options) { o.MaxTokens = v } }
-func WithThinkingBudget(v int) Option      { return func(o *Options) { o.ThinkingBudget = v } }
-func WithTemperature(v float64) Option     { return func(o *Options) { o.Temperature = v } }
-func WithMCPServers(v ...string) Option    { return func(o *Options) { o.MCPServers = v } }
-func WithAllowCommands(v ...string) Option { return func(o *Options) { o.AllowCommands = v } }
-func WithDenyCommands(v ...string) Option  { return func(o *Options) { o.DenyCommands = v } }
-func WithFallbackModel(v string) Option    { return func(o *Options) { o.FallbackModel = v } }
-func WithCheckpointDir(v string) Option    { return func(o *Options) { o.CheckpointDir = v } }
-func WithAutoCompact(tokens int) Option    { return func(o *Options) { o.AutoCompactThreshold = tokens } }
-func WithoutAutoCompact() Option           { return func(o *Options) { o.AutoCompactDisabled = true } }
-func WithInterruptHandler(f func(Interrupt) (any, error)) Option {
-	return func(o *Options) { o.OnInterrupt = f }
+func WithModel(v string) Option                 { return func(o *Options) { o.Model.Name = v } }
+func WithProvider(v string) Option              { return func(o *Options) { o.Model.Provider = v } }
+func WithAPIKey(v string) Option                { return func(o *Options) { o.Model.APIKey = v } }
+func WithBaseURL(v string) Option               { return func(o *Options) { o.Model.BaseURL = v } }
+func WithFallbackModel(v string) Option         { return func(o *Options) { o.Model.FallbackModel = v } }
+func WithChatModel(m language.ChatModel) Option { return func(o *Options) { o.Model.Model = m } }
+func WithWorkdir(v string) Option               { return func(o *Options) { o.Workdir = v } }
+func WithTemperature(v float64) Option          { return func(o *Options) { o.Temperature = v } }
+func WithMaxTokens(v int) Option                { return func(o *Options) { o.MaxTokens = v } }
+func WithThinkingBudget(v int) Option           { return func(o *Options) { o.ThinkingBudget = v } }
+
+// WithSystemPrompt appends to the harness prompt (compiles to
+// AppendTo(DefaultPrompt{}, v) — today's semantics).
+func WithSystemPrompt(v string) Option {
+	return func(o *Options) { o.Prompt = AppendTo(DefaultPrompt{}, v) }
 }
+
+// WithSystemPromptFrom installs a SystemPrompt implementation verbatim —
+// the interface override (StaticPrompt, host implementations). The name
+// is deliberately distinct from WithSystemPrompt because the semantics
+// differ (interface override vs append).
+func WithSystemPromptFrom(p SystemPrompt) Option { return func(o *Options) { o.Prompt = p } }
+
+func WithPermissionMode(v string) Option {
+	return func(o *Options) { o.Permission.Mode = config.PermissionMode(v) }
+}
+func WithAllowCommands(v ...string) Option {
+	return func(o *Options) { o.Permission.AllowCommands = v }
+}
+func WithDenyCommands(v ...string) Option {
+	return func(o *Options) { o.Permission.DenyCommands = v }
+}
+func WithPermissionRules(r permissions.Rules) Option {
+	return func(o *Options) { o.Permission.Rules = r }
+}
+func WithMaxTurns(v int) Option                   { return func(o *Options) { o.Limits.MaxTurns = v } }
+func WithMaxToolRounds(v int) Option              { return func(o *Options) { o.Limits.MaxToolRounds = v } }
+func WithOutputTokenBudget(v int) Option          { return func(o *Options) { o.Limits.OutputTokenBudget = v } }
+func WithWallClockTimeout(d time.Duration) Option { return func(o *Options) { o.Limits.WallClock = d } }
+func WithIdleTimeout(d time.Duration) Option      { return func(o *Options) { o.Limits.IdleTimeout = d } }
+func WithMCPServers(v ...string) Option           { return func(o *Options) { o.MCPServers = v } }
+func WithCheckpointDir(v string) Option           { return func(o *Options) { o.CheckpointDir = v } }
+func WithAutoCompact(tokens int) Option           { return func(o *Options) { o.AutoCompactThreshold = tokens } }
+func WithoutAutoCompact() Option                  { return func(o *Options) { o.AutoCompactDisabled = true } }
+
+// WithInterruptHandler installs the ctx-bearing pause handler (one named
+// contract at the assembly level and per turn).
+func WithInterruptHandler(h InterruptHandler) Option {
+	return func(o *Options) { o.Interrupts.Handler = h }
+}
+
+// WithDeferredInterrupts parks each pause instead of resolving it: the
+// EventInterrupt lands on the Ask stream, and Session.Resume answers it
+// (spec §5.3).
+func WithDeferredInterrupts() Option {
+	return func(o *Options) { o.Interrupts.Deferred = true }
+}
+
 func WithPlugins(ps ...Plugin) Option {
 	return func(o *Options) { o.Plugins = append(o.Plugins, ps...) }
 }
 func WithTelemetry(s ...TelemetrySink) Option {
 	return func(o *Options) { o.Telemetry = append(o.Telemetry, s...) }
 }
-func WithLogOutput(w io.Writer) Option { return func(o *Options) { o.LogOutput = w } }
-func WithLogLevel(l string) Option     { return func(o *Options) { o.LogLevel = l } }
+func WithLogOutput(w io.Writer) Option { return func(o *Options) { o.Logging.Output = w } }
+func WithLogLevel(l string) Option     { return func(o *Options) { o.Logging.Level = l } }
 func WithSandbox(endpoint, apiKey string) Option {
 	return func(o *Options) { o.Sandbox, o.SandboxAPIKey = endpoint, apiKey }
 }
-func WithTools(ts ...coretools.Tool) Option {
-	return func(o *Options) { o.ExtraTools = append(o.ExtraTools, ts...) }
+
+// WithTools is the flat tool composition (host tools + builtin refs
+// mixed; the whole assembled list). It replaced the v0.1 append-only
+// meaning (bare coretools.Tool after the builtins) — bare tools migrate
+// to HostTool(t, cat).
+func WithTools(ts ...ToolDecl) Option { return func(o *Options) { o.Tools = ts } }
+func WithToolRegistry(reg *tools.Registry) Option {
+	return func(o *Options) { o.ToolRegistry = reg }
 }
-func WithChatModel(m language.ChatModel) Option { return func(o *Options) { o.ChatModel = m } }
-func WithoutMemory() Option                     { return func(o *Options) { o.DisableMemory = true } }
-func WithCheckpointSaver(s lgcheckpoint.Saver) Option {
-	return func(o *Options) { o.CheckpointSaver = s }
-}
+func WithoutMemory() Option { return func(o *Options) { o.Memory.Disabled = true } }
 func WithMemoryEngine(e memory.Engine) Option {
 	return func(o *Options) {
 		if e == nil {
-			o.DisableMemory = true
+			o.Memory.Disabled = true
 			return
 		}
-		o.MemoryEngine = e
+		o.Memory.Engine = e
 	}
+}
+func WithCheckpointSaver(s lgcheckpoint.Saver) Option {
+	return func(o *Options) { o.Storage.Saver = s }
 }
 func WithSettingsStore(src settings.Source) Option {
 	return func(o *Options) { o.Settings = src }
 }
 
+// WithConfigRoot derives every host-level path (settings, skills,
+// agents, managed layer, mcp.json, hooks, plugins) under dir — the
+// multi-agent server posture; the OS home is untouched and the claudeenv
+// host imports are off.
+func WithConfigRoot(dir string) Option { return func(o *Options) { o.ConfigRoot = dir } }
+
+// WithoutHostImports drops the host-level layers entirely (only
+// workdir-scoped layers remain) and skips the claudeenv import pipeline.
+func WithoutHostImports() Option { return func(o *Options) { o.NoHostImports = true } }
+
+// WithMCPServerSpecs connects structured MCP server specs (transport,
+// command/args/env or url/headers) — the superset of WithMCPServers.
+func WithMCPServerSpecs(specs ...agentbuild.MCPServerSpec) Option {
+	return func(o *Options) { o.MCPServerSpecs = specs }
+}
+
+// WithStatelessTurns: every turn sees only its own prompt; the session
+// accumulates no transcript (Corpit's per-request shape).
+func WithStatelessTurns() Option { return func(o *Options) { o.Stateless = true } }
+
+// WithStreamDeltas installs the delta tap: token-level text and thinking
+// increments stream as model_delta/reasoning_delta events (spec §4.2).
+func WithStreamDeltas() Option { return func(o *Options) { o.StreamDeltas = true } }
+
+// WithThreadID rekeys the session onto a prior identity — rehydration
+// (checkpoint state keys on it; pair with WithCheckpointSaver).
+func WithThreadID(id string) Option { return func(o *Options) { o.ThreadID = id } }
+
+// WithTranscript seeds the session's history from a prior Transcript()
+// export — the DB round-trip (Sentia's shape). Reconstructs assistant,
+// tool-result, and human messages.
+func WithTranscript(msgs []Message) Option {
+	return func(o *Options) {
+		o.SeedTranscript = messagesFromPublic(msgs)
+	}
+}
+
 // buildOptions translates into the composition-root options. LogLevel is
 // pinned to error: an embedded agent must not spam the host process (the
 // logger itself is redirected by logFor, not by this field).
-func (o Options) buildOptions(prompt string) agentbuild.Options {
+func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 	var sandbox *executor.SandboxConfig
 	if o.Sandbox != "" {
 		sandbox = &executor.SandboxConfig{Endpoint: o.Sandbox, APIKey: o.SandboxAPIKey}
@@ -158,16 +332,45 @@ func (o Options) buildOptions(prompt string) agentbuild.Options {
 		compactLimit = o.AutoCompactThreshold
 	}
 	opts := agentbuild.NewOptions()
-	opts.Prompt, opts.Model, opts.Provider, opts.APIKey = prompt, o.Model, o.Provider, o.APIKey
-	opts.BaseURL, opts.MaxTokens, opts.ThinkingBudget, opts.Temperature = o.BaseURL, o.MaxTokens, o.ThinkingBudget, o.Temperature
-	opts.Mode, opts.Workdir, opts.ExtraPrompt, opts.LogLevel = o.PermissionMode, o.Workdir, o.ExtraPrompt, "error"
-	opts.MCPServers, opts.FallbackModel, opts.CheckpointDir = o.MCPServers, o.FallbackModel, o.CheckpointDir
-	opts.AllowCommands, opts.DenyCommands, opts.MaxTurns = o.AllowCommands, o.DenyCommands, o.MaxTurns
+	opts.Prompt, opts.Model, opts.Provider, opts.APIKey = prompt, o.Model.Name, o.Model.Provider, o.Model.APIKey
+	opts.BaseURL, opts.MaxTokens, opts.ThinkingBudget, opts.Temperature = o.Model.BaseURL, o.MaxTokens, o.ThinkingBudget, o.Temperature
+	opts.Mode, opts.Workdir, opts.LogLevel = string(o.Permission.Mode), o.Workdir, "error"
+	opts.MCPServers, opts.FallbackModel, opts.CheckpointDir = o.MCPServers, o.Model.FallbackModel, o.CheckpointDir
+	opts.AllowCommands, opts.DenyCommands, opts.MaxTurns = o.Permission.AllowCommands, o.Permission.DenyCommands, o.Limits.MaxTurns
+	opts.MaxToolRounds = o.Limits.MaxToolRounds
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
-	opts.ExtraTools = o.ExtraTools
-	opts.ChatModel, opts.DisableMemory = o.ChatModel, o.DisableMemory
-	opts.CheckpointSaver, opts.MemoryEngine, opts.Settings = o.CheckpointSaver, o.MemoryEngine, o.Settings
+	opts.StopGates, opts.CompactInjectors = stopGatesOf(o.Plugins), compactInjectorsOf(o.Plugins)
+	if o.StreamDeltas {
+		// Innermost: closest to the provider, after any host wrappers.
+		opts.ModelWrappers = append(opts.ModelWrappers, deltaTapWrapper{})
+	}
+	plan, err := toolPlanFor(o.Tools)
+	if err != nil {
+		return opts, err
+	}
+	opts.ToolPlan, opts.ToolRegistry, opts.Rules = plan, o.ToolRegistry, o.Permission.Rules
+	opts.ConfigRoot, opts.NoHostImports = o.ConfigRoot, o.NoHostImports
+	opts.MCPServerSpecs = o.MCPServerSpecs
+	opts.ChatModel, opts.DisableMemory = o.Model.Model, o.Memory.Disabled
+	opts.MemoryEngine = o.Memory.Engine
+	opts.CheckpointSaver = o.Storage.Saver
+	opts.Settings = o.Settings
 	opts.Sandbox = sandbox
-	return opts
+	// The prompt seam: an AppendTo(DefaultPrompt, extra) keeps the cached
+	// harness build via ExtraSystemPrompt; anything else (StaticPrompt,
+	// host implementations) takes the verbatim, uncached override.
+	if ap, ok := o.Prompt.(appendedPrompt); ok {
+		if _, isDefault := ap.base.(DefaultPrompt); isDefault {
+			opts.ExtraPrompt = ap.extra
+			return opts, nil
+		}
+	}
+	if o.Prompt != nil {
+		p := o.Prompt
+		opts.PromptOverride = func(ctx context.Context, ws, model string) string {
+			return p.ForTurn(ctx, PromptRequest{Workdir: ws, Model: model, Turn: agent.PromptTurnFrom(ctx)})
+		}
+	}
+	return opts, nil
 }

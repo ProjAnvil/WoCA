@@ -431,7 +431,11 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 		// Chat Completions API is the lowest common denominator for every
 		// compatible endpoint, including OpenAI itself, so it is the
 		// default here.
-		om := openai.NewChatModel(opts...).WithChatCompletions()
+		// WithReasoningContentKwargs surfaces the deepseek/OpenRouter
+		// reasoning fields the generic ChatOpenAI path drops (fork #2,
+		// v0.16.1): read-side only — no outbound wire change, absent on
+		// gateways that never send them.
+		om := openai.NewChatModel(opts...).WithChatCompletions().WithReasoningContentKwargs()
 		if cfg.ThinkingBudget > 0 {
 			// The budget ladder is translated to reasoning_effort; the
 			// effort knob is what the Chat Completions API accepts.

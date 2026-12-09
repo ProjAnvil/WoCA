@@ -21,7 +21,7 @@ func parkCardsForTest(t *testing.T, cards []agent.PauseCard) (*Run, context.Canc
 	r := newRun("mr", nil, ctx, cancel)
 	got := make(chan any, 1)
 	go func() {
-		v, err := r.handleInterrupt(cards)
+		v, err := r.handleInterrupt(context.Background(), cards)
 		if err != nil {
 			got <- err
 		} else {

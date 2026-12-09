@@ -29,8 +29,15 @@ import (
 // entries: hooks run together (append semantics, no dedupe), with project
 // entries first and plugin entries after.
 func LoadHooksConfig(workdir string, pluginList []plugins.Plugin) hooks.Config {
+	home, _ := os.UserHomeDir()
+	return loadHooksConfigFrom(home, workdir, pluginList)
+}
+
+// loadHooksConfigFrom is LoadHooksConfig with an explicit host home (""
+// skips the user-level file — the NoHostImports posture).
+func loadHooksConfigFrom(home, workdir string, pluginList []plugins.Plugin) hooks.Config {
 	paths := []string{}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home != "" {
 		paths = append(paths, filepath.Join(home, ".woca", "settings.json"))
 	}
 	paths = append(paths, filepath.Join(workdir, ".woca", "settings.json"))
@@ -76,8 +83,15 @@ func appendHookEvents(dst *hooks.Config, src hooks.Config, source string) {
 // loadPermissions loads permission rules from settings.json files (user and
 // project), merging them.
 func LoadPermissions(workdir string) *permissions.Rules {
+	home, _ := os.UserHomeDir()
+	return loadPermissionsFrom(home, workdir)
+}
+
+// loadPermissionsFrom is LoadPermissions with an explicit host home (""
+// skips the user-level file).
+func loadPermissionsFrom(home, workdir string) *permissions.Rules {
 	paths := []string{}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home != "" {
 		paths = append(paths, filepath.Join(home, ".woca", "settings.json"))
 	}
 	paths = append(paths, filepath.Join(workdir, ".woca", "settings.json"))
@@ -112,6 +126,15 @@ func managedRoot() string {
 	if err != nil {
 		return ""
 	}
+	return managedRootFrom(home)
+}
+
+// managedRootFrom derives the managed layer under the given home (""
+// stays "" - the NoHostImports posture).
+func managedRootFrom(home string) string {
+	if home == "" {
+		return ""
+	}
 	return filepath.Join(home, ".woca", "managed")
 }
 
@@ -143,6 +166,13 @@ func builtinSkills(allow []string) []skills.Skill {
 }
 
 func LoadSkills(workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger) []skills.Skill {
+	home, _ := os.UserHomeDir()
+	return LoadSkillsFrom(home, workdir, builtinAllow, pluginList, log)
+}
+
+// LoadSkillsFrom is LoadSkills with an explicit host home ("" drops the
+// user and managed layers - the NoHostImports posture).
+func LoadSkillsFrom(home, workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger) []skills.Skill {
 	var es []merge.Entry[skills.Skill]
 	// Builtin layer (lowest): method skills shipped in the binary.
 	for _, s := range builtinSkills(builtinAllow) {
@@ -152,7 +182,7 @@ func LoadSkills(workdir string, builtinAllow []string, pluginList []plugins.Plug
 	}
 	// Managed layer: operator-delivered skills from the config plane,
 	// materialized by the managed-config apply.
-	if root := managedRoot(); root != "" {
+	if root := managedRootFrom(home); root != "" {
 		if list, err := skills.Load(filepath.Join(root, "skills")); err == nil {
 			for _, s := range list {
 				es = append(es, merge.Entry[skills.Skill]{
@@ -187,7 +217,7 @@ func LoadSkills(workdir string, builtinAllow []string, pluginList []plugins.Plug
 			}
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home != "" {
 		if list, err := skills.Load(filepath.Join(home, ".woca", "skills")); err == nil {
 			for _, s := range list {
 				es = append(es, merge.Entry[skills.Skill]{
@@ -236,6 +266,13 @@ func SkillManifest(list []skills.Skill) string {
 // workDir/.woca/agents plus every ancestor's up to the git root, winning
 // over the user root ~/.woca/agents on name conflicts.
 func LoadAgents(workdir string, log zerolog.Logger) []agents.Definition {
+	home, _ := os.UserHomeDir()
+	return LoadAgentsFrom(home, workdir, log)
+}
+
+// LoadAgentsFrom is LoadAgents with an explicit host home ("" drops the
+// user layer).
+func LoadAgentsFrom(home, workdir string, log zerolog.Logger) []agents.Definition {
 	var es []merge.Entry[agents.Definition]
 	for i, dir := range merge.WorkspaceDirs(workdir) {
 		list, err := agents.Load(filepath.Join(dir, ".woca", "agents"))
@@ -249,7 +286,7 @@ func LoadAgents(workdir string, log zerolog.Logger) []agents.Definition {
 			})
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home != "" {
 		if list, err := agents.Load(filepath.Join(home, ".woca", "agents")); err == nil {
 			for _, d := range list {
 				es = append(es, merge.Entry[agents.Definition]{
@@ -276,7 +313,11 @@ func LoadAgents(workdir string, log zerolog.Logger) []agents.Definition {
 // loadManagedMCPSpecs reads the operator-delivered MCP specs (the config
 // plane materializes them as mcp.json inside the managed root).
 func loadManagedMCPSpecs() []string {
-	root := managedRoot()
+	return loadManagedMCPSpecsFrom(managedRoot())
+}
+
+func loadManagedMCPSpecsFrom(home string) []string {
+	root := managedRootFrom(home)
 	if root == "" {
 		return nil
 	}
@@ -289,6 +330,12 @@ func loadManagedMCPSpecs() []string {
 
 func MergeMCPSpecs(flag, workspace, user, plugin []string, log zerolog.Logger) []string {
 	return MergeMCPSpecsLayered(flag, workspace, user, plugin, loadManagedMCPSpecs(), log)
+}
+
+// MergeMCPSpecsFrom is MergeMCPSpecs with an explicit host home: the
+// managed layer derives from it ("" drops the managed layer).
+func MergeMCPSpecsFrom(home string, flag, workspace, user, plugin []string, log zerolog.Logger) []string {
+	return MergeMCPSpecsLayered(flag, workspace, user, plugin, loadManagedMCPSpecsFrom(home), log)
 }
 
 // MergeMCPSpecsLayered is mergeMCPSpecs with explicit plugin and managed

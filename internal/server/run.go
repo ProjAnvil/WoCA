@@ -399,7 +399,7 @@ func (r *Run) renderMessage(m messages.Message) {
 // interrupt event carries ALL pending cards; the answer body's per-card
 // entries build the resume value — the scalar for a single pending card,
 // the NS-keyed map for several (partial answers re-pause the remainder).
-func (r *Run) handleInterrupt(cards []agent.PauseCard) (any, error) {
+func (r *Run) handleInterrupt(ctx context.Context, cards []agent.PauseCard) (any, error) {
 	parked := make([]parkedCard, 0, len(cards))
 	for _, c := range cards {
 		pc, err := classifyCard(c)

@@ -1,7 +1,9 @@
 # Engine Host Plane: Tool Layers, Agent Specs, and the Embedded API v0.2
 
 Date: 2026-12-09
-Status: draft
+Status: implemented (all batches including 3b delta streaming, on fork
+  v0.16.1; cross-restart deferred-interrupt rehydration remains a
+  follow-up on the checkpoint seam)
 
 ## Problem
 
@@ -30,7 +32,8 @@ seams. Concretely:
    through a synchronous assembly-time handler (no cross-restart resume);
    history is private (no transcript import/export, no thread ID); cancel
    is `Close()` (runs session-end hooks, kills the session).
-5. **Governance.** No in-flight budget/timeout controls; MCP server specs
+5. **Governance.** No in-flight run limits (time-based controls; the
+   output-token budget is unexposed); MCP server specs
    are `"name=command"` strings (no env/args/headers/transport); config
    paths root at the host user's home (`~/.woca`, `~/.claude` imports) —
    unacceptable for multi-agent server embedders.
@@ -42,8 +45,8 @@ upstreams assemble their own sets from it.
 ## Goals
 
 - Hosts can: drop the builtin layer entirely, trim it by name, add host
-  tools with declared permission categories, and preapprove individual
-  tools (no prompt).
+  tools with declared permission categories, and let host allow/deny/ask
+  rules resolve prompts without new vocabulary.
 - One declarative `AgentSpec` syntax as the primary embedding entry;
   functional options remain and compile to the same spec.
 - Prompt override (static), prompt builder (per-session, per-turn), and the
@@ -52,7 +55,8 @@ upstreams assemble their own sets from it.
   event channel in the streamed event vocabulary and `WireJSON`.
 - Per-turn options on `Ask`; deferred (persistable) interrupts with
   `Resume`; transcript export/import with stable thread IDs; `CancelTurn`.
-- In-flight budget/timeout governance; structured MCP server specs; config
+- In-flight run limits and disposal (wall clock, idle timeout, cancel
+  grace — no cost caps); structured MCP server specs; config
   root isolation for server embedders.
 
 ## Non-goals
@@ -65,6 +69,11 @@ upstreams assemble their own sets from it.
   where a request came from.
 - No fork changes required for delta streaming (route A below); if route A
   proves insufficient a separate spec covers the fork.
+- **No cost budgeting.** The engine cannot price arbitrary host models
+  (`WithChatModel` installs instances whose pricing it never sees), so
+  MaxCostUSD-style caps are out of scope; monetary governance stays with
+  the host, which owns the provider account. `cost.Estimate` remains a
+  post-hoc report for models it knows.
 - Subagent/sandbox/EE planes unchanged.
 
 ## Design
@@ -78,9 +87,9 @@ The assembled toolset is three ordered layers; assembly order is unchanged
 
 | Layer | Contents | Control |
 |-------|----------|---------|
-| builtin | `defaultTools` (18) + Task family + goal/cron tools that `agentbuild` appends | `None` / `Only(names)` / `Omit(names)` / all (default) |
+| builtin | `defaultTools` (18) + Task family + goal/cron tools that `agentbuild` appends | `Use(names...)` / `UseBuiltin(except...)` / nil = whole layer (default) |
 | integration | MCP + plugin tools | already opt-in (`MCPServers`, `Plugins`); host-import side governed by §6.3 |
-| host | upstream tools | `ToolSpec.Extra` (supersedes `WithTools`, which remains as sugar) |
+| host | upstream tools | `ToolDecl{Tool, Category}` entries in the flat `Tools` list |
 
 #### 1.2 Registry API (`engine/tools`)
 
@@ -89,9 +98,13 @@ The assembled toolset is three ordered layers; assembly order is unchanged
 // shared plumbing (todo store, dir, file history, LSP pool, executor).
 func NewEmptyRegistry(workdir string, x executor.Executor) *Registry
 
-// NewRegistryWithTools builds a registry whose builtin layer is exactly
-// the named builtins, in given order. Unknown names are an error.
-func NewRegistryWithTools(workdir string, x executor.Executor, names ...string) (*Registry, error)
+// NewRegistryWithBuiltins builds a registry whose builtin layer is exactly
+// the named builtins, in given order. Unknown names are an error that
+// lists the valid names (see BuiltinNames).
+func NewRegistryWithBuiltins(workdir string, x executor.Executor, names ...string) (*Registry, error)
+
+// BuiltinNames lists the default layer's tool names (Use/UseBuiltin feed).
+func BuiltinNames() []string
 
 // RegisterCategorized adds a tool with a declared permission category.
 func (r *Registry) RegisterCategorized(t coretools.Tool, cat Category)
@@ -117,37 +130,44 @@ byte-identical.
 
 #### 1.3 Engine-side control (`engine.Options`)
 
+`Options` does not re-declare the spec's vocabulary — it embeds the
+grouped structs verbatim, so there is exactly one definition per knob:
+
 ```go
-// BuiltinTools selects the builtin layer: nil = all (default),
-// non-nil = exactly these names (Task-family and goal/cron names are
-// addressable here too).
-BuiltinTools []string
-
-// DisableBuiltinTools drops the builtin layer entirely (host-only sets).
-DisableBuiltinTools bool
-
-// ToolCategories declares categories for host tools (and overrides for
-// builtins). Applied to the assembled registry before the run.
-ToolCategories map[string]tools.Category
-
-// ToolRegistry, when set, is the assembled registry verbatim — full host
-// ownership (Corpit's WithToolRegistry). Agentbuild skips its own
-// construction. Lifecycle (Close) transfers to the engine.
-ToolRegistry *tools.Registry
-
-// PermissionSpec gains Preapproved (§1.4).
+type Options struct {
+    // ...existing scalar fields (Workdir, PermissionMode folds into
+    // Permission below, Sandbox, ...) stay as they are...
+    Model      ModelSpec
+    Prompt     SystemPrompt      // nil = DefaultPrompt
+    Tools      []ToolDecl        // nil = UseBuiltin
+    ToolRegistry *tools.Registry
+    Permission PermissionSpec    // subsumes PermissionMode + AllowCommands/DenyCommands
+    Limits     LimitsSpec        // subsumes MaxTurns/MaxTokens stays separate (per-call)
+    Interrupts InterruptSpec     // subsumes OnInterrupt (migrated to InterruptHandler)
+    Memory     MemorySpec        // subsumes DisableMemory/MemoryEngine
+    Storage    StorageSpec       // subsumes CheckpointSaver
+    Logging    LogSpec           // subsumes LogOutput/LogLevel
+    // ExtraTools is REMOVED — superseded by Tools (see Compatibility).
+}
 ```
 
 Options sugar:
 
 ```go
-func WithoutBuiltinTools() Option                        // DisableBuiltinTools
-func WithBuiltinTools(names ...string) Option            // Only
-func WithoutTools(names ...string) Option                // Omit (applied to the final assembled set)
-func WithToolCategory(name string, cat tools.Category) Option
+func WithTools(ts ...ToolDecl) Option                    // the Tools list (host tools + builtin refs mixed)
 func WithToolRegistry(reg *tools.Registry) Option
-func WithPreapprovedTools(names ...string) Option        // see §1.4
+func WithPermissionRules(r permissions.Rules) Option     // sets Permission.Rules (§1.4)
+func WithInterruptHandler(h InterruptHandler) Option     // sets Interrupts.Handler (ctx-bearing)
+func WithDeferredInterrupts() Option                     // sets Interrupts.Deferred
 ```
+
+`WithTools` changes meaning: it took bare `coretools.Tool` values
+(appended after the builtins) and now takes `ToolDecl`s. This is a
+deliberate v0.2 break (see Compatibility) — bare tools migrate to
+`HostTool(t, cat)`. `WithoutBuiltinTools()` /
+`WithBuiltinTools(...)` from the earlier draft are dropped: the flat list
+expresses all three (nil = whole layer; `Use(names...)` = exactly those;
+`UseBuiltin(except...)` = layer minus the exceptions).
 
 Naming note: this unifies the three hosts' proposals — Sentia's
 `WithToolSet`/`WithoutBuiltinTools`, Corpit's `WithToolRegistry`/
@@ -157,24 +177,31 @@ allowed in the public API; host tools stay "host tools".
 
 #### 1.4 Permission interactions
 
+The decision chain already exists (`Agent.evalPermission`,
+agent/approval.go): explicit rules → plan override → session grants →
+mode arms (category-driven). This spec adds no new arm and no new
+vocabulary — hosts enter the chain through the existing slots:
+
 - **Category resolution order** (authoritative): registry override table →
   builtin static table → `CatShell`. Fail-closed for unknowns is unchanged.
-- **readOnly mode**: a tool passes iff `CategoryOf(name).ReadOnly()` or the
-  category is `CatMeta`. With declared categories this now lets host tools
-  pass (kbcli's `kb_search` as `CatRead`) and keeps undeclared host tools
-  out — the host opts in per tool, no blanket trust.
-- **Preapproved** (`PermissionSpec.Preapproved`, sugar
-  `WithPreapprovedTools`): per-tool permanent allow grant, equivalent to
-  the user answering "always allow" once. Semantics:
-  - applies in `default`, `acceptEdits`, `readOnly` modes (a preapproved
-    write-category tool passes readOnly — the host declared trust);
-  - `bypassPermissions` already allows everything (no-op);
-  - `plan` mode keeps its own restrictions (plan semantics win over
-    preapproval);
-  - still audited and still emitted as tool lifecycle events (§4.3) —
-    preapproval skips the prompt, not the observation.
-- Headless default (no interrupt handler) unchanged: everything not
-  preapproved and not category-safe is denied.
+- **Declared categories drive the mode arms as usual.** kbcli's `kb_search`
+  declared `CatRead` is read-only, so `default` mode passes it without a
+  prompt (readOnly tools and `CatMeta` are the safe arms today) and
+  `readOnly` mode passes it too. No new mechanism: the category is the
+  engine's own language for what a tool does.
+- **Host rules** (`permissions.Rules` via `WithPermissionRules` / the
+  spec's `Permission.Rules`): the same allow/deny/ask rule strings the
+  settings plane loads (`"Bash(git *)"`, exact names, anchored regex),
+  injected ahead of the settings rules in the explicit-rules layer. This
+  is the answer for host write-category tools whose access control the
+  host already enforces internally (Sentia's RBAC'd tools): an
+  `Allow("corpit_*")` rule resolves without a prompt, in every mode where
+  explicit rules apply today. Deny/ask rules from the host work the same
+  way — the host can tighten, not only loosen.
+- Session grants, plan override, and the mode arms keep their current
+  precedence exactly; see `evalPermission` for the authoritative order.
+- Headless default (no interrupt handler) unchanged: everything the chain
+  does not allow is denied.
 
 ### 2. AgentSpec — the declarative agent syntax
 
@@ -188,106 +215,200 @@ assemblies.
 // ModelSpec names the model: provider strings + key/URL, or a host-owned
 // ChatModel instance (provider strings then only label prompts).
 type ModelSpec struct {
-    Name     string
-    Provider string
-    APIKey   string
-    BaseURL  string
-    Fallback string
-    Model    language.ChatModel // wins over the strings
+    Name          string
+    Provider      string
+    APIKey        string
+    BaseURL       string
+    FallbackModel string
+    Model         language.ChatModel // wins over the strings
 }
 
-// PromptSpec: exactly one strategy. Builder, when set, wins over Override;
-// both bypass the ws+model prompt cache. Extra appends to whatever the
-// winning strategy (or the engine default, when both are empty) produces.
-type PromptSpec struct {
-    Override string
-    Builder  func(ctx context.Context, ws string) string
-    Extra    string
-}
-
-// ToolSpec composes the three layers. Builtin: nil = all; *None = drop the
-// layer; *Only = exactly these; Omit subtracts from the final set.
-type ToolSpec struct {
-    Builtin *BuiltinSelection       // nil | None | Only(...) | All
-    Omit    []string                // subtract by name after assembly
-    Extra   []ToolDecl              // host tools, ordered, with categories
-    Registry *tools.Registry        // full ownership; ignores the above
-}
-
+// ToolDecl is one entry of the assembled tool list. Exactly one of the
+// three forms is valid (assembly validates and returns ErrInvalidToolDecl
+// otherwise); list order is assembly order:
+//   - a whole-layer reference: only via UseBuiltin (BuiltinName "*", with
+//     Omit carrying the exclusions — hosts do not hand-write this form)
+//   - a named builtin: BuiltinName set (resolved against the default
+//     layer; unknown name errors and names BuiltinNames())
+//   - a host tool: Tool set, Category required (zero Category errors)
 type ToolDecl struct {
-    Tool     coretools.Tool
-    Category tools.Category         // required; zero value is an error
+    BuiltinName string              // "", "*", or a default-layer name
+    Omit        []string            // only with "*": layer minus these names
+    Tool        coretools.Tool      // host tool implementing the tool interface
+    Category    tools.Category      // required with Tool; ignored otherwise
 }
 
-// BuiltinSelection helpers:
-func BuiltinAll() *BuiltinSelection
-func BuiltinNone() *BuiltinSelection
-func BuiltinOnly(names ...string) *BuiltinSelection
+// UseBuiltin returns the whole default layer as one list entry, minus the
+// named exceptions — the Omit knob (the agentbuild-appended Task-family
+// and goal/cron tools are addressable here too).
+func UseBuiltin(except ...string) ToolDecl
 
-// PermissionSpec is the mode plus per-tool grants.
+// Use expands builtin names into list entries.
+func Use(names ...string) []ToolDecl
+
+// HostTool wraps a host tool with its permission category.
+func HostTool(t coretools.Tool, cat tools.Category) ToolDecl
+
+var ErrInvalidToolDecl = errors.New("engine: invalid tool declaration")
+
+// BuiltinNames lists the default layer's tool names (discovery for Use /
+// UseBuiltin exclusions — no host needs to guess).
+// In package tools: func BuiltinNames() []string
+
+// Tools is the flat composition: nil (field omitted) keeps the CLI
+// posture (the whole default layer + the integration layer); a non-nil
+// empty list assembles an agent with no tools; otherwise exactly the
+// listed entries, in order.
+Tools []ToolDecl
+
+// ToolRegistry, when set, is the assembled registry verbatim — full host
+// ownership, Tools is ignored, and the ENGINE owns Close (documented
+// lifecycle transfer). (Corpit's escape hatch.)
+ToolRegistry *tools.Registry
+
+// SystemPrompt supplies the system prompt for each turn. This is the
+// prompt interface hosts implement; the engine ships implementations:
+// DefaultPrompt (the harness build, ws+model-cached), StaticPrompt (fixed
+// text), AppendTo (combinator). Host implementations are called once per
+// turn and are never cached.
+type SystemPrompt interface {
+    ForTurn(ctx context.Context, req PromptRequest) string
+}
+
+// PromptRequest carries what the prompt may branch on.
+type PromptRequest struct {
+    Workdir string
+    Model   string
+    Turn    int // ordinal of the turn within the session, 1-based
+}
+
+type DefaultPrompt struct{}                   // engine build (sysFor), cached per ws+model
+func StaticPrompt(text string) SystemPrompt    // verbatim, no harness banner
+func AppendTo(base SystemPrompt, extra string) SystemPrompt // base + "\n\n" + extra
+
+// PermissionSpec is the mode, host rules, and the command policy —
+// exactly the three knobs the permission chain consumes (§1.4). Mode is
+// config.Mode* re-exported (ModeDefault, ModeAcceptEdits, …) — no new
+// mode vocabulary.
 type PermissionSpec struct {
-    Mode        string   // default | acceptEdits | bypassPermissions | readOnly | plan
-    Preapproved []string // §1.4
+    Mode          config.PermissionMode
+    Rules         permissions.Rules // host allow/deny/ask rules, ahead of settings rules
     AllowCommands []string
     DenyCommands  []string
 }
 
-// BudgetSpec governs a turn in flight (§6.1).
-type BudgetSpec struct {
-    MaxCostUSD  float64       // 0 = uncapped
-    WallClock   time.Duration // 0 = uncapped
-    IdleTimeout time.Duration // 0 = uncapped
-    GracePeriod time.Duration // wind-down after a limit fires
+// LimitsSpec is the run-limit family the engine already knows — turn
+// count, recursion, and the output-token budget (runner.TokenBudget)
+// — plus the time-based controls (§6.1). These are run limits and
+// abnormal-run disposal, NOT a budget: there is deliberately no cost
+// cap (see Non-goals).
+type LimitsSpec struct {
+    MaxTurns          int           // 0 = the engine's default cap (today's MaxTurns zero value)
+    MaxToolRounds     int           // model-call rounds (§6.4); 0 = uncapped
+    OutputTokenBudget int           // runner.TokenBudget, now exposed; 0 = uncapped. NOT Options.MaxTokens (per-call limit)
+    WallClock         time.Duration // hard age of one turn; 0 = uncapped
+    IdleTimeout       time.Duration // quiet-time cutoff (no delta/tool/message); 0 = uncapped
+    GracePeriod       time.Duration // wind-down for in-flight tools after a limit fires or CancelTurn; 0 = immediate cancel (today's behavior)
+}
+
+// InterruptHandler answers one pause, with the turn's ctx (cancellation
+// observable). The same named type is used at the assembly level and per
+// turn — one contract (http.HandlerFunc precedent). Existing
+// Options.OnInterrupt migrates to it.
+type InterruptHandler func(ctx context.Context, i Interrupt) (any, error)
+
+// InterruptSpec selects the pause posture. Exactly one of Handler /
+// Deferred is set (validated): Handler resolves synchronously; Deferred
+// parks the turn and waits for Session.Resume (§5.3) — the host
+// implements nothing.
+type InterruptSpec struct {
+    Handler  InterruptHandler
+    Deferred bool
+}
+
+// MemorySpec: nil Engine = the embedded in-memory default; Disabled
+// replaces WithoutMemory.
+type MemorySpec struct {
+    Engine   memory.Engine
+    Disabled bool
+}
+
+// StorageSpec: nil Saver = the in-process MemorySaver (today's default).
+type StorageSpec struct {
+    Saver lgcheckpoint.Saver
+}
+
+// LogSpec mirrors today's Options.LogOutput/LogLevel.
+type LogSpec struct {
+    Output io.Writer // nil = silent
+    Level  string    // "" = "error"
 }
 
 type AgentSpec struct {
     Name       string        // labels telemetry, approval cards, logs
     Model      ModelSpec
-    Prompt     PromptSpec
-    Tools      ToolSpec
+    Prompt     SystemPrompt  // nil = DefaultPrompt (CLI posture)
+    Tools      []ToolDecl    // nil = UseBuiltin (CLI posture); see above
+    ToolRegistry *tools.Registry // optional full ownership; Tools ignored
     Permission PermissionSpec
-    Budget     BudgetSpec
+    Limits     LimitsSpec
     Workdir    string
     Sandbox    string
     MCPServers []MCPServerSpec // §6.2
-    Memory     MemorySpec      // none | engine (default)
-    Storage    StorageSpec     // checkpoint saver; default in-process
+    Memory     MemorySpec
+    Storage    StorageSpec
     Interrupts InterruptSpec   // handler | deferred (§5.3)
     Logging    LogSpec
 }
 ```
 
-Entry points (old ones unchanged):
+No new constructors. Spec users call the existing entries with the
+one-way bridge:
 
 ```go
-func NewEngine(ctx context.Context, spec AgentSpec) (*Engine, error)
-func StartSession(ctx context.Context, spec AgentSpec) (*Session, error) // one-conversation sugar, owns the engine
+e, err := engine.New(ctx, spec.Compile()...)
+s, err := engine.NewSession(ctx, spec.Compile()...)
 ```
 
 `AgentSpec.Compile() []Option` is exported so hosts can mix: a spec plus
-spot options. `Options` grows the same fields (§1.3, §3, §6); the
-functional layer never diverges from the spec layer.
+spot options. To keep the two vocabularies from drifting, `Options` does
+NOT re-declare these fields — it embeds the grouped structs verbatim
+(`Model ModelSpec; Permission PermissionSpec; Limits LimitsSpec; Memory
+MemorySpec; Storage StorageSpec; Logging LogSpec; Interrupts
+InterruptSpec`), and the With* constructors set fields on those. One
+definition, two syntaxes (see Compatibility).
 
 ### 3. Prompt plane
 
-`agentbuild`'s `sysFor` gains one precedence chain:
+The prompt is an interface instance, not a strategy enum. The agent's
+system prompt resolves per turn through `SystemPrompt.ForTurn` (§2):
 
-```
-PromptSpec.Builder   (per session/turn, uncached)
-  > PromptSpec.Override (static replacement, uncached)
-    > engine default (sysFor as today, ws+model cache)
-+ PromptSpec.Extra appended last (today's WithSystemPrompt semantics)
-```
+- `DefaultPrompt` (nil, the zero value): today's build — `sysFor(ws,
+  model)` with its ws+model cache, harness banner, skill preamble. CLI
+  posture unchanged.
+- `StaticPrompt(text)`: verbatim — no harness banner, no skill preamble,
+  no style wrapper, no cache. Corpit's per-agent full prompt.
+- `AppendTo(base, extra)`: combinator preserving today's
+  `WithSystemPrompt` semantics (default build + appended text) for hosts
+  that want the harness prompt plus a preamble.
+- Host implementations: called once per turn with the real run ctx, never
+  cached (kbcli's per-request evidence prompts — the ctx carries whatever
+  the host put there for the turn; per-user/per-locale branching reads it
+  from the instance's own state, Sentia's `agentSystemPrompt(u)` shape).
 
-- Override/Builder outputs are used verbatim — no harness banner, no skill
-  preamble injection, no style wrapper. The host owns the whole prompt.
-- Builder receives `(ctx, ws)` and is called once per turn; results are not
-  cached (kbcli's per-request evidence prompts).
-- `WithSystemPromptOverride(string)` and `WithSystemPromptBuilder(fn)` are
-  the option sugar.
-- Contract guard: when Override/Builder is active, the agent must NOT call
-  `SetSystemPrompt`-style mid-run mutations; the engine enforces
-  (builder wins on every turn, making mid-run mutation moot).
+Contract guards:
+
+- Only `DefaultPrompt` is cached; every other implementation is invoked
+  per turn. Documented on the interface.
+- When a non-default prompt is set, `SetSystemPrompt`-style mid-run
+  mutation is inert (`ForTurn` is consulted every turn regardless).
+- Per-turn prompt inputs (kbcli's run-scoped basis) travel on the turn's
+  ctx — the same ctx `ForTurn` receives; no new prompt-specific plumbing.
+
+Option sugar: `WithSystemPromptFrom(p SystemPrompt)`; `WithSystemPrompt(string)`
+keeps its current meaning (compiles to `AppendTo(DefaultPrompt{}, s)`) —
+the two names are deliberately distinct because their semantics differ
+(interface override vs append).
 
 ### 4. Event plane
 
@@ -318,7 +439,7 @@ invocation order (caller goroutine — ordered by construction).
 ```go
 type Delta struct {
     Text      string `json:"text"`
-    BlockType string `json:"block_type"` // "text" | "thinking" | "tool_call"
+    BlockType BlockType `json:"block_type"` // BlockText | BlockThinking | BlockToolCall (typed constants)
     RunID     string `json:"run_id"`     // model-call ordinal within the turn
 }
 
@@ -329,7 +450,7 @@ type Event struct {
     Delta   *Delta
     Tool    *ToolEvent   // §4.3
     Custom  *CustomEvent // §4.4
-    InterruptInfo *Interrupt // EventInterrupt payload
+    Interrupt *Interrupt // EventInterrupt payload (deferred-mode pause view)
 }
 ```
 
@@ -359,7 +480,7 @@ type ToolEvent struct {
     Denied bool           `json:"denied,omitempty"`   // end: refused by permission gate
     Err    string         `json:"error,omitempty"`    // end: tool error text
     Result string         `json:"result,omitempty"`   // end: result summary (truncated)
-    Ms     int64          `json:"duration_ms"`        // end
+    DurationMS int64       `json:"duration_ms"`        // end (matches Span.DurationMS)
 }
 ```
 
@@ -368,11 +489,10 @@ sites the CLI's TUI feeds from. `tool_end.denied` covers permission
 refusals (kbcli's citation ledger) and `Err` covers tool failures. Ordered
 with the stream, caller goroutine.
 
-Go-callback twin (Corpit), same emission site:
-
-```go
-WithPostToolObserver(func(ctx context.Context, name string, args map[string]any, res *ToolEvent))
-```
+No Go-callback twin: hosts that need tool landing in Go implement
+`EventPlugin` (tool results are message events; §6.5) or `ToolGuard`
+(when a decision is also needed) — the existing capability channels, per
+this spec's own rule that behavior callbacks join the plugin pattern.
 
 #### 4.4 Custom channel and event sink
 
@@ -385,18 +505,29 @@ func WithEventSink(ctx context.Context, sink EventSink) context.Context
 func EventSinkFrom(ctx context.Context) EventSink
 
 type EventSink interface {
-    Emit(eventType string, data any) // marshals to CustomEvent; no-op when absent
+    // Emit marshals data into a CustomEvent on the turn's stream.
+    // Errors are sentinels: ErrNoEventSink (no sink in ctx — callers
+    // typically ignore this one), ErrReservedEventType. (IMPLEMENTED
+    // without the ctx param — the ctx is how the sink is obtained;
+    // carrying it again is dead weight.)
+    Emit(typ string, data any) error
 }
 
 type CustomEvent struct {
     Type string          `json:"type"` // host-chosen, non-reserved
     Data json.RawMessage `json:"data"`
 }
+
+var ErrNoEventSink = errors.New("engine: no event sink in context")
+var ErrReservedEventType = errors.New("engine: reserved event type")
 ```
 
 Reserved types (the `EventType` constants) are rejected at `Emit`. The
 engine injects the turn-scoped sink into the tool-invocation context;
-`pluginrt`-style plumbing is unnecessary for hosts.
+`pluginrt`-style plumbing is unnecessary for hosts. Direction note: the
+sink is a ctx service the ENGINE provides and hosts CONSUME from inside
+their tools (same pattern as `runexec.RunExecutorFrom`) — nothing for
+the host to implement.
 
 ### 5. Session plane
 
@@ -405,15 +536,16 @@ engine injects the turn-scoped sink into the tool-invocation context;
 ```go
 func (s *Session) Ask(ctx context.Context, prompt string, opts ...TurnOption) (<-chan Event, error)
 
-func WithTurnInterruptHandler(f func(ctx context.Context, i Interrupt) (any, error)) TurnOption
+func WithTurnInterruptHandler(h InterruptHandler) TurnOption // the named type (§2), ctx-bearing
 func WithTurnRetryObserver(f func(ctx context.Context, attempt int, err error)) TurnOption
-func WithTurnPromptBasis(...) TurnOption // reserved for kbcli run-scoped prompt inputs
 ```
 
 Variadic keeps the existing two-arg calls source-compatible. Turn options
-override assembly-time settings for exactly one turn. `Interrupt` gains a
-`Context context.Context` field? No — the ctx arrives as the handler's
-first argument (the turn's run ctx), keeping the struct a pure value.
+override assembly-time settings for exactly one turn. `Interrupt` stays a
+pure value — the ctx arrives as the handler's first argument (the turn's
+run ctx). kbcli's run-scoped prompt inputs need no turn option: they ride
+the turn ctx into `SystemPrompt.ForTurn`, or `RunWithMessages` supplies
+the whole message slice (§5.4).
 
 #### 5.2 CancelTurn and thread identity
 
@@ -425,14 +557,15 @@ func (s *Session) Transcript() []Message
 
 `CancelTurn` flushes a best-effort `EventResult` (subtype `cancelled`,
 today's cancellation path) and leaves the session open for the next `Ask`.
+`ID` connects the two identity planes explicitly: the session pins its
+runner's thread ID (`runner.WithThreadID`) to its own ID at creation, so
+checkpoint state and rehydration (§5.3) key on one stable identity.
 
 #### 5.3 Deferred interrupts (cross-restart confirmation)
 
 ```go
-type InterruptSpec struct {
-    Handler func(Interrupt) (any, error) // synchronous (today's only mode)
-    Deferred bool                          // pause and wait for Resume
-}
+// InterruptSpec lives in §2 (Handler InterruptHandler | Deferred bool,
+// validated mutually exclusive — one named contract at both levels).
 
 func WithDeferredInterrupts() Option
 
@@ -456,7 +589,11 @@ session whose deferred pause answers itself after restart. Sentia's
 ```go
 func WithTranscript(msgs []Message) Option // seed history (kbcli/Corpit import)
 func WithStatelessTurns() Option           // each turn sees only its own prompt; s.history never accumulates
-func RunWithMessages(ctx context.Context, msgs []messages.Message, opts ...Option) (*Session, error)
+func RunWithMessages(ctx context.Context, msgs []InputMessage, opts ...Option) (*Session, error)
+
+// InputMessage re-exports the core message type (types.go alias policy —
+// every signature type reachable through this package).
+type InputMessage = messages.Message
 ```
 
 - `RunWithMessages` is the kbcli form: host supplies the complete message
@@ -472,30 +609,43 @@ func RunWithMessages(ctx context.Context, msgs []messages.Message, opts ...Optio
 
 ### 6. Governance
 
-#### 6.1 Budget and timeouts (BudgetSpec, §2)
+#### 6.1 Run limits and abnormal-run disposal (LimitsSpec, §2)
 
-Enforced in the runner loop, checked per model call and per tool event:
+One family, matching what the engine already enforces: `MaxTurns` and the
+recursion limit exist today; `runner.TokenBudget` (runner.go:50) exists
+but is not exposed. The additions:
 
-- `MaxCostUSD`: cumulative cost estimate (existing `cost.Estimate`) over
-  the turn; exceeding aborts with `EventResult{Subtype: "budget_exceeded",
-  IsError: true}`. `runner.TokenBudget` (runner.go:50) is exposed as the
-  output-token facet of the same check.
-- `WallClock`: turn deadline from first model call.
-- `IdleTimeout`: reset on every event (delta, tool event, message); fires
-  when the run goes quiet.
-- `GracePeriod`: after any limit fires, in-flight tool invocations get the
-  grace window to complete before hard cancel (matches Sentia's execgov
-  semantics); the result event reports partial transcript state.
+- `OutputTokens`: exposes `runner.TokenBudget` verbatim — the turn's
+  cumulative output-token cap, checked after each model call by the
+  existing budget tracker.
+- `WallClock`: a deadline on the whole turn, started at the first model
+  call, enforced by a watchdog in the runner loop (checked between graph
+  supersteps — no goroutine surgery).
+- `IdleTimeout`: a quiet-time cutoff reset by every streamed item (delta,
+  tool start/end, message); fires when the run produces nothing for the
+  window. This is the runaway/hung-run detector, not a resource budget.
+- `GracePeriod`: RULED during implementation (2026-12-10): NO separate
+  field ships — the executor layer already runs grace-then-escalate on
+  cancellation (SIGTERM, KillGrace=2s, then SIGKILL; platform/executor),
+  which IS the wind-down window for in-flight tools under CancelTurn and
+  limit firings. A second, overlapping knob would promise control it does
+  not have over that pipeline.
 
-Option sugar: `WithMaxCostUSD`, `WithWallClockTimeout`, `WithIdleTimeout`,
-`WithGracePeriod`.
+Every limit firing produces `EventResult{Subtype: "<limit>_exceeded"
+("wallclock_exceeded", "idle_timeout", "token_budget_exceeded", …),
+IsError: true}` with the partial transcript already streamed — the host
+always has what was produced before the disposal.
+
+Option sugar: `WithMaxTurns` (exists), `WithMaxToolRounds`,
+`WithOutputTokenBudget`, `WithWallClockTimeout`, `WithIdleTimeout`,
+`WithCancelGrace`.
 
 #### 6.2 Structured MCP specs
 
 ```go
 type MCPServerSpec struct {
     Name      string
-    Transport string            // "stdio" | "sse" | "http"
+    Transport MCPTransport      // MCPStdio | MCPSSe | MCPHTTP (typed constants)
     Command   string            // stdio
     Args      []string          // stdio
     Env       map[string]string // stdio
@@ -526,27 +676,61 @@ CLI passes neither (home root, imports on).
 #### 6.4 Rounds, retries, middleware
 
 - `WithMaxToolRounds(n)`: model-call rounds (kbcli's `MaxIterations`);
-  compiled to the recursion limit with the calibrated supersteps-per-round
-  factor; `GraphRecursionError` maps to `Result.Subtype =
-  "max_rounds_reached"` (non-error? — see Open questions).
+  compiled to the recursion limit as `n * SuperstepsPerRound` where
+  `SuperstepsPerRound` is an exported, documented constant (default 4,
+  the graph's model→tools→hooks superstep pattern — no hidden factor);
+  `GraphRecursionError` maps to `Result.Subtype = "max_rounds_reached"`
+  with `IsError: true` (RULED 2026-12-09: a rounds cap is an error
+  result — today's `GraphRecursionError` posture; kbcli's `LimitReached`
+  branches on the subtype, not on IsError).
 - `Result.Retryable bool` + wire field: set when the failure was a stream
   infrastructure error (kbcli's RetryStream fallback gate).
-- Tool-call dedup: verify the graph's tool node already dedups repeated
-  identical calls within one round; if not, ship
-  `WithToolCallMiddleware(func(next ToolCallFunc) ToolCallFunc)` as the
-  generic seam (kbcli's `dedupeToolCallsMiddleware` equivalent). Only
-  shipped if verification finds the gap.
+- Tool-call dedup: RULED 2026-12-09 (survey of Claude Code, Codex
+  (codex-rs turn loop), LangGraph ToolNode, OpenCode): NO mainstream
+  harness dedupes identical intra-message calls — every call executes
+  (Codex even runs duplicate IDs in parallel, native-v2 test; LangGraph
+  rejects duplicate tool_call_ids at the API boundary, issue #4397;
+  Claude Code has no built-in detection — open issues #59318/#35166 ask
+  for it; the official levers are hooks + maxTurns). woca's tools node
+  likewise executes every call. The kbcli need is already expressible on
+  the existing face: a `ToolGuard` that denies duplicate calls with
+  `ToolFeedback` satisfies the protocol (every tool_call_id still gets a
+  result) — dedup-by-deny, no new middleware seam. NO
+  `WithToolCallMiddleware` ships.
 
-#### 6.5 Go-level harness callbacks (Corpit)
+#### 6.5 Go-level harness callbacks (Corpit) — as plugin capabilities
+
+The plugin plane already discovers capabilities by interface
+(`toolGuardsOf` / `modelHooksOf` / `modelWrappersOf`, engine/plugin.go):
+one `WithPlugins` entry, capabilities opted in by implementation. The Go
+callbacks join that pattern instead of sprouting per-callback options:
 
 ```go
-func WithStopValidator(f func(ctx context.Context) string) Option    // "" = pass; else block reason (Stop-gate)
-func WithCompactContext(f func(ctx context.Context) string) Option   // injected at PreCompact
+// StopGate is a Go twin of the Stop hook: ValidateStop returns "" to let
+// the run end, or a block reason fed back to the model for one more
+// round (Corpit's ValidateTaskArtifacts).
+type StopGate interface {
+    Plugin
+    ValidateStop(ctx context.Context) string
+}
+
+// CompactInjector injects context at compaction time (Corpit's
+// WorkspaceConstraintText re-injection at PreCompact).
+type CompactInjector interface {
+    Plugin
+    CompactContext(ctx context.Context) string
+}
 ```
 
-These are the Go twins of hook commands, run in-process at the same
-emission points `hooks.Runner` uses; both compose with (run after)
-configured shell hooks.
+What Corpit asked for that needs NO new surface:
+
+- `ObserveToolLanding` (PostToolUse audit) → `EventPlugin.Observe` with
+  `RunEventMessage` (tool results are message events), or a `ToolGuard`'s
+  post leg when a decision is also needed.
+- `SetRetryCallback` → a `ModelWrapper` or `ModelHook` (call-level
+  capability, already the documented home for retries).
+- Tool start/end events (§4.3) flow to `EventPlugin`s too, so one plugin
+  serves both the stream and the audit lane.
 
 #### 6.6 One-shot completion
 
@@ -560,25 +744,56 @@ checkpointing. kbcli's condense/translate/rerank lane.
 
 ### 7. Compatibility
 
-- Zero-value `Options` and every existing public symbol keep their
-  behavior; all new fields have zero = today's semantics.
+- Zero-value `Options` keeps today's semantics; every grouped struct's
+  zero value means "CLI posture" (nil Prompt, nil Tools, nil Rules, zero
+  Limits).
+- **Deliberate breaks (v0.2, pre-1.0, the three known hosts migrate with
+  this spec):**
+  - `WithTools` changes from `(...coretools.Tool)` (append-after-builtins)
+    to `(...ToolDecl)` (the whole assembled list); bare tools migrate to
+    `HostTool(t, cat)`.
+  - `Options.ExtraTools` is REMOVED — one tool slot (`Tools`), plus the
+    `ToolRegistry` escape hatch.
+  - `Options` embeds the grouped structs: `PermissionMode`,
+    `AllowCommands`/`DenyCommands`, `MaxTurns`, `OnInterrupt`,
+    `DisableMemory`/`MemoryEngine`, `CheckpointSaver`, `LogOutput`/
+    `LogLevel` fold into `Permission`, `Limits`, `Interrupts`, `Memory`,
+    `Storage`, `Logging` (old setters keep working as sugar; the raw
+    fields move).
 - `CategoryOf` package function stays; permission call sites migrate
   internally (no public break).
 - Wire: the existing three event lines are byte-compatible; new event
   types are additive. Hosts parsing strictly (eval harness) ignore
   unknown types already.
 - CLI/serve/bridge binaries compile and behave identically; the
-  `NewRegistry*` family keeps current signatures.
+  `NewRegistry*` family keeps current signatures. No new constructors —
+  spec users go through `New`/`NewSession` with `spec.Compile()` (the
+  draft's `NewEngine`/`StartSession` are dropped).
+- Pre-existing doc bug fixed in passing: event.go's package comment says
+  "Package sdk" — corrected to engine.
 
 ## Testing
 
-- Registry: `NewEmptyRegistry` (no builtins), `NewRegistryWithTools`
-  (subset + unknown-name error), `RegisterCategorized` +
-  `Registry.CategoryOf` precedence chain, `Unregister`.
-- Permission matrix: category × mode × preapproved (including plan-mode
-  precedence and readOnly + preapproved write).
-- Prompt: override/builder/extra precedence; cache bypass under builder;
-  host prompt contains no harness banner when overridden.
+- Registry: `NewEmptyRegistry` (no builtins), `NewRegistryWithBuiltins`
+  (subset; unknown-name error lists `BuiltinNames()`), `RegisterCategorized`
+  + `Registry.CategoryOf` precedence chain, `Unregister`.
+- Tool composition: `UseBuiltin()` = whole layer; `UseBuiltin("Bash")`
+  subtracts; `Use(names...)` = exactly those; `HostTool` requires a
+  category; `ErrInvalidToolDecl` on empty/XOR violations; nil vs empty
+  `Tools` (CLI posture vs no tools).
+- `InterruptSpec` validation: Handler XOR Deferred; `InterruptHandler`
+  observes cancellation (ctx done mid-pause) at both levels.
+- Permission matrix: category × mode × host rules (declared `CatRead`
+  host tool passes default and readOnly; `Allow("host_tool")` rule passes
+  without prompt; host deny rule wins over settings allow; plan override
+  unchanged).
+- Prompt: `DefaultPrompt` keeps the cached harness build;
+  `StaticPrompt` output carries no harness banner; host `SystemPrompt`
+  implementations called once per turn, uncached; `WithSystemPrompt`
+  compiles to `AppendTo(DefaultPrompt{}, s)`.
+- Tools: flat-list composition — `UseBuiltin` assembles the default
+  layer; explicit names assemble exactly those (unknown name errors);
+  host `ToolDecl` carries its category; nil Tools = `UseBuiltin`.
 - Events: tap wrapper forwards deltas in order; assistant event follows
   its deltas; RunID bracketing; `WireJSON` shapes for all new types;
   reserved-type rejection in `EventSink`.
@@ -588,8 +803,9 @@ checkpointing. kbcli's condense/translate/rerank lane.
   `WithStatelessTurns` (two asks, second sees only its prompt);
   `RunWithMessages` (host system message honored, engine insertion
   skipped).
-- Budget: cost/wall/idle each firing mid-run with grace-period partial
-  result; `budget_exceeded` subtype.
+- Limits: wall/idle/token-budget each firing mid-run with grace-period
+  partial result; `<limit>_exceeded` subtypes; grace window lets an
+  in-flight tool finish before the hard cancel.
 - MCP spec: stdio/sse/http branches; string form equivalence.
 - Config root: path derivation table test (no `os.UserHomeDir` under a
   set root); `WithoutHostImports` skips imports (assert no `claudeenv`
@@ -607,19 +823,46 @@ checkpointing. kbcli's condense/translate/rerank lane.
    wrapper lands.
 4. Session plane (§5) — Ask options, CancelTurn, transcript/stateless,
    then deferred interrupts.
-5. Governance (§6) — budget, MCP specs, config root, callbacks, Complete.
+5. Governance (§6) — limits, MCP specs, config root, plugin callbacks,
+   Complete.
 
 ## Open questions
 
-1. `max_rounds_reached`: error result (today's `GraphRecursionError`
-   posture → kbcli's `LimitReached` treats it as a distinct outcome, not a
-   failure) — proposed: non-error result subtype with partial transcript;
-   confirm.
-2. Dedup verification outcome (§6.4) decides whether the middleware seam
-   ships in batch 5 or drops.
-3. Delta tap vs fork stream mode: route A assumed; if thinking-block
-   deltas prove lossy through the wrapper chain, route B (fork messages
-   stream mode) is a separate spec against the fork repo.
+1. RESOLVED 2026-12-09 (maintainer ruling): `max_rounds_reached` IS an
+   error result — `IsError: true` with the subtype carried for hosts that
+   branch on it (kbcli keys `LimitReached` off the subtype string).
+2. RESOLVED 2026-12-09 (survey): no middleware seam — mainstream harnesses
+   execute every call; dedup-by-deny via ToolGuard covers kbcli (§6.4).
+3. VERIFIED 2026-12-09 (fork v0.16.0 read; corrected against the Python
+   baseline c4c42b99f6 — fork issue ProjAnvil/langchain-golang#2) —
+   split verdict:
+   - Anthropic path ✅: `partners/anthropic/stream.go` forwards
+     `thinking_delta` per-chunk as `EventContentBlockDelta` with a
+     `messages.NonStandardContentBlock{Type: "reasoning-delta"}` — the
+     wrapper tap sees incremental reasoning as it streams. Route A works
+     today for Anthropic-protocol providers.
+   - Generic OpenAI chat-completions path: reasoning fields are dropped
+     BY DESIGN — Python `ChatOpenAI` does the same (base.py:7-11 points
+     DeepSeek/OpenRouter/vLLM at provider-specific packages). NOT a bug;
+     do not add preservation there (invented behavior). Hosts wanting
+     reasoning over the CC protocol must use the provider-specific path.
+   - openaicompat/deepseek path ❌→fix in flight: the real gap
+     (self-documented at providers.go:88-90). Fix mirrors ChatDeepSeek
+     semantics (langchain_deepseek/chat_models.py:435-487):
+     `additional_kwargs["reasoning_content"]` per-delta on stream chunks
+     (`+=` merge aggregates the final text), non-stream on the message,
+     OpenRouter `reasoning` spelling fallback at BOTH parse and
+     conversion layers. Filed as fork issue #2. NOT reasoning-delta
+     blocks or thinking blocks — those are langchain_anthropic semantics
+     and must not be transplanted onto CC.
+   - ModelHook buffering ✅: the node-level buffering sits ABOVE the
+     model; a wrapper around the ChatModel observes the raw event stream
+     before any hook merges it. No blocker.
+   - ENGINE CONSEQUENCE (batch 3b): the delta tap consumes BOTH shapes
+     and maps them to one event vocabulary — anthropic
+     `reasoning-delta` blocks and CC per-delta
+     `additional_kwargs["reasoning_content"]` both emit
+     `EventReasoningDelta`.
 4. `WithTranscript` seeding + checkpointer interaction: seeded history
    lives only in the session slice until the first turn checkpoints —
    acceptable, or persist the seed on open? Proposed: persist on open when

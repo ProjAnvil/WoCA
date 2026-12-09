@@ -127,7 +127,7 @@ func TestRunnerMultiInterruptCardsAndMapResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	var handled [][]agent.PauseCard
-	r := New(a, func(cards []agent.PauseCard) (any, error) {
+	r := New(a, func(_ context.Context, cards []agent.PauseCard) (any, error) {
 		handled = append(handled, cards)
 		if len(cards) != 2 {
 			t.Fatalf("handler received %d cards, want 2 (the pause's full interrupt list)", len(cards))
@@ -225,7 +225,7 @@ func TestRunnerGoalMultiInterruptCardsAndWrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var handled [][]agent.PauseCard
-	r := New(a, func(cards []agent.PauseCard) (any, error) {
+	r := New(a, func(_ context.Context, cards []agent.PauseCard) (any, error) {
 		handled = append(handled, cards)
 		if len(cards) != 2 {
 			t.Fatalf("handler received %d cards, want 2 (the unwrapped goal aggregate)", len(cards))

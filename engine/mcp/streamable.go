@@ -24,6 +24,9 @@ type httpTransport struct {
 	endpoint string
 	// token, when set, supplies a Bearer token for every request (MCP OAuth).
 	token func() string
+	// headers, when set, are applied to every request (structured MCP
+	// specs; the token's Authorization wins on collision).
+	headers map[string]string
 
 	// sessionMu guards session, which is updated concurrently by roundTrip.
 	sessionMu sync.Mutex
@@ -42,6 +45,18 @@ func newHTTPTransport(endpoint string) *httpTransport {
 	}
 }
 
+// NewStreamableHTTPAuthHeaders is NewStreamableHTTPAuth with static
+// request headers (structured MCP specs).
+func NewStreamableHTTPAuthHeaders(name, endpoint string, token func() string, headers map[string]string) *Client {
+	t := newHTTPTransport(endpoint)
+	if t == nil {
+		return nil
+	}
+	t.token = token
+	t.headers = headers
+	return newClient(name, t)
+}
+
 // NewStreamableHTTPAuth builds an MCP client whose HTTP requests carry a
 // Bearer token from the supplier (MCP OAuth; empty tokens are skipped).
 func NewStreamableHTTPAuth(name, endpoint string, token func() string) *Client {
@@ -53,8 +68,12 @@ func NewStreamableHTTPAuth(name, endpoint string, token func() string) *Client {
 	return newClient(name, t)
 }
 
-// applyAuth sets the Authorization header when a token supplier is wired.
+// applyAuth sets the Authorization header when a token supplier is wired
+// (after any static headers, so the token wins on collision).
 func (t *httpTransport) applyAuth(req *http.Request) {
+	for k, v := range t.headers {
+		req.Header.Set(k, v)
+	}
 	if t.token == nil {
 		return
 	}

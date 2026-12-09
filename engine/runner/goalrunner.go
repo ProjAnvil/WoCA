@@ -90,7 +90,7 @@ func (r *Runner) RunGoal(ctx context.Context, history []messages.Message) (final
 				return nil, fmt.Errorf("runner: goal paused with no interrupt handler")
 			}
 			cards := agent.PauseCards(paused)
-			answer, err := r.handle(cards)
+			answer, err := r.handle(ctx, cards)
 			if err != nil {
 				return nil, err
 			}

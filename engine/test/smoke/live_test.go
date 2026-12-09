@@ -37,6 +37,7 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
 	"github.com/projanvil/woca/engine"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 type liveConfig struct {
@@ -289,7 +290,7 @@ func TestLiveHostToolInjection(t *testing.T) {
 		engine.WithWorkdir(t.TempDir()),
 		engine.WithPermissionMode("bypassPermissions"),
 		engine.WithMaxTurns(8),
-		engine.WithTools(hostTool),
+		engine.WithTools(engine.HostTool(hostTool, tools.CatRead)),
 	}
 	if cfg.model != "" {
 		opts = append(opts, engine.WithModel(cfg.model))

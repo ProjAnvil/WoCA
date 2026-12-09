@@ -891,7 +891,7 @@ func (m *Model) echoCardDecision(value, answer any) {
 // interruptHandler surfaces run pauses to the UI and blocks the run until
 // the user answers; the runner then resumes via StreamResume.
 func interruptHandler(ch chan<- tea.Msg) runner.InterruptHandler {
-	return func(cards []agent.PauseCard) (any, error) {
+	return func(_ context.Context, cards []agent.PauseCard) (any, error) {
 		if len(cards) == 0 {
 			return nil, fmt.Errorf("tui: pause carries no cards")
 		}

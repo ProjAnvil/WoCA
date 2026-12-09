@@ -22,10 +22,35 @@ import (
 type EventType string
 
 const (
-	EventAssistant EventType = "assistant" // model message (text and/or tool calls)
-	EventUser      EventType = "user"      // tool result message
-	EventResult    EventType = "result"    // terminal envelope, always the last event (best-effort under cancellation: delivered whenever the events buffer has capacity)
+	EventAssistant EventType = "assistant"  // model message (text and/or tool calls)
+	EventUser      EventType = "user"       // tool result message
+	EventResult    EventType = "result"     // terminal envelope, always the last event (best-effort under cancellation: delivered whenever the events buffer has capacity)
+	EventToolStart EventType = "tool_start" // tool invocation dispatched (Args set)
+	EventToolEnd   EventType = "tool_end"   // tool finished (DurationMS) or was refused (Denied)
+	EventCustom    EventType = "custom"     // host-emitted event (Custom set; see EventSink)
+	EventInterrupt EventType = "interrupt"  // deferred-mode pause view (Interrupt set); the stream stays open until Resume
+
+	EventModelDelta     EventType = "model_delta"     // streamed text increment (Delta set; WithStreamDeltas)
+	EventReasoningDelta EventType = "reasoning_delta" // streamed thinking increment (Delta set; WithStreamDeltas)
 )
+
+// ToolEvent is the tool lifecycle observation (alias of the agent
+// plane's type — one definition, both surfaces).
+type ToolEvent = agent.ToolEvent
+
+// ContentBlock is the public structured-content view of one assistant
+// message block (text, thinking, or a tool call).
+type ContentBlock struct {
+	Type string `json:"type"` // "text" | "thinking" | "tool_use"
+	Text string `json:"text,omitempty"`
+}
+
+// CustomEvent is a host-chosen event pushed onto the stream from inside
+// a host tool (EventSinkFrom(ctx).Emit).
+type CustomEvent struct {
+	Type string          `json:"type"` // host-chosen, non-reserved
+	Data json.RawMessage `json:"data"`
+}
 
 // ToolCall is one model-requested tool invocation.
 type ToolCall struct {
@@ -36,10 +61,11 @@ type ToolCall struct {
 
 // Message is an assistant or tool-result transcript message.
 type Message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	Role          string         `json:"role"`
+	Content       string         `json:"content,omitempty"`
+	ToolCallID    string         `json:"tool_call_id,omitempty"`
+	ToolCalls     []ToolCall     `json:"tool_calls,omitempty"`
+	ContentBlocks []ContentBlock `json:"content_blocks,omitempty"`
 }
 
 // Usage mirrors agent.UsageTotals (token accounting for the whole run).
@@ -63,11 +89,17 @@ type Result struct {
 	ErrorText string   `json:"error,omitempty"`
 }
 
-// Event is one streamed item: exactly one of Message / Result is set.
+// Event is one streamed item: exactly one of the payload fields is set,
+// selected by Type (Message/Result for the transcript lane, Tool for the
+// tool lifecycle lane, Custom for the host lane).
 type Event struct {
-	Type    EventType
-	Message *Message
-	Result  *Result
+	Type      EventType
+	Message   *Message
+	Result    *Result
+	Tool      *ToolEvent
+	Custom    *CustomEvent
+	Interrupt *Interrupt // EventInterrupt only
+	Delta     *Delta     // EventModelDelta / EventReasoningDelta only
 }
 
 // messageFrom converts an internal transcript message to the public shape.
@@ -83,6 +115,28 @@ func messageFrom(m messages.Message) *Message {
 	msg := &Message{Role: role, Content: m.Content, ToolCallID: m.ToolCallID}
 	for _, tc := range m.ToolCalls {
 		msg.ToolCalls = append(msg.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Name, Args: tc.Args})
+	}
+	// Stream-aggregated messages may carry one block PER DELTA (plus
+	// signature-carrier blocks with empty text): merge consecutive
+	// same-type blocks into their whole-block view.
+	for _, b := range m.ContentBlocks {
+		var typ, text string
+		switch blk := b.(type) {
+		case messages.TextBlock:
+			typ, text = "text", blk.Text
+		case messages.ReasoningBlock:
+			typ, text = "thinking", blk.Reasoning
+		default:
+			continue
+		}
+		if text == "" {
+			continue
+		}
+		if n := len(msg.ContentBlocks); n > 0 && msg.ContentBlocks[n-1].Type == typ {
+			msg.ContentBlocks[n-1].Text += text
+			continue
+		}
+		msg.ContentBlocks = append(msg.ContentBlocks, ContentBlock{Type: typ, Text: text})
 	}
 	return msg
 }
@@ -139,6 +193,48 @@ func (e Event) WireJSON() ([]byte, error) {
 			return nil, err
 		}
 		wire["message"] = json.RawMessage(data)
+	}
+	if t := e.Tool; t != nil {
+		data, err := json.Marshal(t)
+		if err != nil {
+			return nil, err
+		}
+		wire["tool"] = json.RawMessage(data)
+	}
+	if c := e.Custom; c != nil {
+		data, err := json.Marshal(c)
+		if err != nil {
+			return nil, err
+		}
+		wire["custom"] = json.RawMessage(data)
+	}
+	if i := e.Interrupt; i != nil {
+		data, err := json.Marshal(i)
+		if err != nil {
+			return nil, err
+		}
+		wire["interrupt"] = json.RawMessage(data)
+	}
+	if d := e.Delta; d != nil {
+		data, err := json.Marshal(d)
+		if err != nil {
+			return nil, err
+		}
+		wire["delta"] = json.RawMessage(data)
+	}
+	if i := e.Interrupt; i != nil {
+		data, err := json.Marshal(i)
+		if err != nil {
+			return nil, err
+		}
+		wire["interrupt"] = json.RawMessage(data)
+	}
+	if d := e.Delta; d != nil {
+		data, err := json.Marshal(d)
+		if err != nil {
+			return nil, err
+		}
+		wire["delta"] = json.RawMessage(data)
 	}
 	if r := e.Result; r != nil {
 		wire["subtype"] = r.Subtype

@@ -593,6 +593,25 @@ func (a *Agent) childForNode(node string) *Agent {
 	return a.childReg().lookup(node)
 }
 
+// categoryOf is the registry-aware category lookup: declared categories
+// (tools.Registry.RegisterCategorized) win over the static name table, so
+// host tools enter the mode arms with their declared class instead of the
+// unknown-name fail-closed CatShell. Falls back to the package functions
+// when no registry is wired (tests, bare assemblies).
+func (a *Agent) categoryOf(name string) tools.Category {
+	if a.registry != nil {
+		return a.registry.CategoryOf(name)
+	}
+	return tools.CategoryOf(name)
+}
+
+func (a *Agent) isReadOnly(name string, args map[string]any) bool {
+	if a.registry != nil {
+		return a.registry.IsReadOnly(name, args)
+	}
+	return tools.IsReadOnly(name, args)
+}
+
 // evalPermission is the pure permission evaluation shared by the hooks node
 // and the legacy checkPermission seam: explicit rules (deny/allow/ask), then
 // session grants (never while plan is enforced), then the mode arms with the
@@ -611,8 +630,8 @@ func (a *Agent) evalPermission(ctx context.Context, call messages.ToolCall) (all
 		}
 	}
 	p := a.policyFor(ctx)
-	readOnly := tools.IsReadOnly(call.Name, call.Args)
-	cat := tools.CategoryOf(call.Name)
+	readOnly := a.isReadOnly(call.Name, call.Args)
+	cat := a.categoryOf(call.Name)
 	mode := p.Mode
 	if p.Plan {
 		// Plan mode is enforced structurally, whatever the base mode (the

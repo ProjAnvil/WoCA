@@ -1029,7 +1029,7 @@ func interruptHandler(stdin *bufio.Reader, interactive bool, stderr io.Writer) r
 			return nil, fmt.Errorf("unknown interrupt value %T", card.Value)
 		}
 	}
-	return func(cards []agent.PauseCard) (any, error) {
+	return func(_ context.Context, cards []agent.PauseCard) (any, error) {
 		if len(cards) == 1 {
 			return answerCard(cards[0], "")
 		}

@@ -12,6 +12,7 @@
 package agentbuild
 
 import (
+	"context"
 	"os"
 	"strconv"
 	"time"
@@ -24,8 +25,10 @@ import (
 
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/permissions"
 	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // Options carries the agent configuration shared by every frontend. The
@@ -89,6 +92,46 @@ type Options struct {
 	// and plugin tools (the same slot agent.Config.ExtraTools fills). The
 	// servefront form passes the durable scheduled-task tool here.
 	ExtraTools []coretools.Tool
+	// ToolPlan, when set, overrides the default toolset assembly (spec
+	// 2026-12-09 §1): the registry's builtin selection, host tools with
+	// declared permission categories, and post-assembly exclusions. Nil is
+	// the CLI posture (full default layer, no host entries).
+	ToolPlan *ToolPlan
+	// ToolRegistry, when set, is the registry verbatim — full host
+	// ownership; ToolPlan and the default construction are skipped and
+	// Close transfers to the built agent.
+	ToolRegistry *tools.Registry
+	// Rules, when non-empty, is the host's permission rule set merged
+	// AHEAD of the settings-loaded rules (host entries win first-match in
+	// a list; the global deny > ask > allow precedence is unchanged).
+	Rules permissions.Rules
+	// PromptOverride, when set, replaces the harness's system-prompt build
+	// entirely (the engine's host SystemPrompt seam): the agent calls it
+	// per run with the run ctx, workspace, and model — verbatim, uncached,
+	// no harness banner, no skill manifest. ExtraSystemPrompt is ignored
+	// while set. Nil keeps the sysFor build (cached per ws+model).
+	PromptOverride func(ctx context.Context, workDir, model string) string
+	// MaxToolRounds caps the model-call rounds per turn (kbcli's
+	// MaxIterations semantics). Compiled into the graph recursion limit as
+	// rounds * SuperstepsPerRound; 0 keeps the default limit.
+	MaxToolRounds int
+	// ConfigRoot re-roots every host-level path (settings, skills,
+	// agents, managed layer, mcp.json, hooks, plugins) under the given
+	// directory instead of the OS home — the server-embedder isolation
+	// posture (spec §6.3). The claudeenv host imports are off under it.
+	ConfigRoot string
+	// NoHostImports drops the host-level layers entirely (only
+	// workdir-scoped layers remain) and skips the claudeenv import
+	// pipeline — the bare-embedder posture.
+	NoHostImports bool
+	// StopGates/CompactInjectors are the Go harness gates (spec §6.5),
+	// passed through to the agent.
+	StopGates        []agent.StopGateFunc
+	CompactInjectors []agent.CompactInjectFunc
+	// MCPServerSpecs is the structured MCP server list (transport,
+	// command/args/env, url/headers) connected alongside the MCPServers
+	// strings — the superset (spec 2026-12-09 §6.2).
+	MCPServerSpecs []MCPServerSpec
 	// ChatModel, when set, is used as the agent's model verbatim instead of
 	// building one from the resolved provider config (the fallback model and
 	// the max-tokens escalator still build from cfg — they need their own
@@ -112,6 +155,12 @@ type MemoryInput struct {
 	Secrets   settings.Source
 	Workdir   string
 }
+
+// SuperstepsPerRound is the documented conversion factor from model-call
+// rounds to graph supersteps (the model→tools→hooks pattern): a
+// MaxToolRounds of n compiles to a recursion limit of n * SuperstepsPerRound.
+// Exported so hosts can reason about the cap — no hidden factor.
+const SuperstepsPerRound = 4
 
 // NewOptions returns the default posture of the composition root — the one
 // RegisterFlags binds the command line to. Entry points that build Options

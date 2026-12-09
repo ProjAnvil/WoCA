@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -238,13 +239,13 @@ func TestInterruptHandler(t *testing.T) {
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
 
 	// Permission, non-interactive: denied.
-	v, err := nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive permission = %v %v", v, err)
 	}
 
 	// AskUser, non-interactive: empty answers.
-	ans, err := nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
+	ans, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,24 +254,24 @@ func TestInterruptHandler(t *testing.T) {
 	}
 
 	// Plan approval, non-interactive: denied.
-	v, err = nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "do it"}}})
+	v, err = nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "do it"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive plan = %v %v", v, err)
 	}
 
 	// Unknown interrupt type.
-	if _, err := nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: 42}}); err == nil {
+	if _, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: 42}}); err == nil {
 		t.Fatal("unknown interrupt should error")
 	}
 
 	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
-	v, err = interactive([]agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
 	if err != nil || v != "y" {
 		t.Fatalf("interactive permission = %v %v", v, err)
 	}
 
 	interactive = interruptHandler(bufio.NewReader(strings.NewReader("a\nb\n")), true, &stderr)
-	ans, err = interactive([]agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
+	ans, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +281,7 @@ func TestInterruptHandler(t *testing.T) {
 	}
 
 	interactive = interruptHandler(bufio.NewReader(strings.NewReader("")), true, &stderr)
-	v, err = interactive([]agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "the plan"}}})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "the plan"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("interactive plan EOF = %v %v", v, err)
 	}
@@ -299,7 +300,7 @@ func TestInterruptHandlerApprovalEnvelope(t *testing.T) {
 
 	// Non-interactive: every permission/plan ask denied, ask_user empty.
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
-	v, err := nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: envelope}})
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: envelope}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestInterruptHandlerApprovalEnvelope(t *testing.T) {
 
 	// Interactive: y for the Bash, n for the plan, free text for the ask.
 	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\nn\npick-one\n")), true, &stderr)
-	v, err = interactive([]agent.PauseCard{{NS: "ns-a", Value: envelope}})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: envelope}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,14 +348,14 @@ func TestInterruptHandlerSubagent(t *testing.T) {
 	// Non-interactive: denied, same posture as a plain permission.
 	var stderr bytes.Buffer
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
-	v, err := nonInteractive([]agent.PauseCard{{NS: "ns-a", Value: sub}})
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: sub}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive subagent = %v %v", v, err)
 	}
 
 	// Interactive: "y" approves; the prompt names the subagent.
 	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
-	v, err = interactive([]agent.PauseCard{{NS: "ns-a", Value: sub}})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: sub}})
 	if err != nil || v != "y" {
 		t.Fatalf("interactive subagent = %v %v", v, err)
 	}
@@ -520,7 +521,7 @@ func TestInterruptHandlerAskUserShortInput(t *testing.T) {
 	// Two questions but input for only one: the second read errors and the
 	// answer is appended empty.
 	h := interruptHandler(bufio.NewReader(strings.NewReader("one\n")), true, &stderr)
-	ans, err := h([]agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "a"}, {Question: "b"}}}}})
+	ans, err := h(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "a"}, {Question: "b"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +599,7 @@ func TestInterruptHandlerMultiCard(t *testing.T) {
 
 	// Interactive: y for the first card, n for the second.
 	h := interruptHandler(bufio.NewReader(strings.NewReader("y\nn\n")), true, &stderr)
-	v, err := h(cards)
+	v, err := h(context.Background(), cards)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +619,7 @@ func TestInterruptHandlerMultiCard(t *testing.T) {
 	// Non-interactive: every card fails closed.
 	var stderr2 bytes.Buffer
 	h = interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr2)
-	v, err = h(cards)
+	v, err = h(context.Background(), cards)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,7 +641,7 @@ func TestInterruptHandlerMultiCard(t *testing.T) {
 
 	// Single card: the plain scalar answer.
 	h = interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
-	v, err = h(cards[:1])
+	v, err = h(context.Background(), cards[:1])
 	if err != nil {
 		t.Fatal(err)
 	}

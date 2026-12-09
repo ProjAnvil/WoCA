@@ -134,31 +134,40 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// the directory they operate in, and swapping the model refreshes the
 	// name in the prompt. Live settings are re-read per build so cache
 	// invalidation (style change) picks them up.
+	// Host posture (spec 2026-12-09 §6.3): config-root isolation or the
+	// import-free embedding — resolved once, threaded through every
+	// host-level layer below.
+	env := resolveHostEnv(&opts)
 	sysFor := func(ws, model string) string {
 		sys := prompt.BuildWithStyle(ws, cfg.ExtraSystemPrompt, model, st.Load().OutputStyle)
 		if c := contextx.Collect(ws); c != "" {
 			sys += "\n\n" + c
 		}
-		if list := LoadSkills(ws, st.Load().BuiltinSkills, pluginList, log); len(list) > 0 {
+		if list := LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log); len(list) > 0 {
 			sys += "\n\n# Available skills\n\nInvoke with the Skill tool; the list is scoped to this workspace.\n" + SkillManifest(list)
 		}
 		return sys
 	}
 	sysPrompt := sysFor(cfg.WorkDir, cfg.Model)
 
-	hookRunner := hooks.NewRunner(LoadHooksConfig(workdir, pluginList), workdir, "woca",
+	hookRunner := hooks.NewRunner(loadHooksConfigFrom(env.home, workdir, pluginList), workdir, "woca",
 		hooks.WithLogger(log), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
 	// Claude environment import (settings claude-skills / claude-mcp):
 	// selected ~/.claude skills are symlinked into ~/.woca/skills (loadSkills
 	// picks them up from there) and the selected global MCP servers are
 	// materialized as ~/.woca/mcp.json specs connected below.
-	if linked, err := claudeenv.SyncSkills(WocaRoot(), dbSettings.ClaudeSkills); err != nil {
-		log.Warn().Err(err).Msg("claude skill import failed")
-	} else if len(linked) > 0 {
-		log.Info().Strs("skills", linked).Msg("imported claude skills via ~/.woca/skills")
+	// The host import pipeline (claude skills/mcp sync) is a CLI-posture
+	// feature: config-rooted and import-free embeddings skip it (spec
+	// 2026-12-09 §6.3).
+	if env.imports {
+		if linked, err := claudeenv.SyncSkills(env.wocaRoot(), dbSettings.ClaudeSkills); err != nil {
+			log.Warn().Err(err).Msg("claude skill import failed")
+		} else if len(linked) > 0 {
+			log.Info().Strs("skills", linked).Msg("imported claude skills via ~/.woca/skills")
+		}
 	}
-	skillList := LoadSkills(workdir, st.Load().BuiltinSkills, pluginList, log)
-	agentDefs := LoadAgents(workdir, log)
+	skillList := LoadSkillsFrom(env.home, workdir, st.Load().BuiltinSkills, pluginList, log)
+	agentDefs := LoadAgentsFrom(env.home, workdir, log)
 	// Plugin agents keep append semantics (no layered merge); Source is
 	// tagged for the /agents display.
 	var pluginAgents []agents.Definition
@@ -175,11 +184,13 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// then the plugins' servers. Same-name servers connect once, from the
 	// winning layer.
 	var userSpecs []string
-	if specs, err := ClaudeMCPStartupSpecs(WocaRoot(), dbSettings.ClaudeMCP); err != nil {
-		log.Warn().Err(err).Msg("claude mcp import failed")
-	} else if len(specs) > 0 {
-		log.Info().Strs("servers", specs).Msg("imported claude mcp servers via ~/.woca/mcp.json")
-		userSpecs = specs
+	if env.imports {
+		if specs, err := ClaudeMCPStartupSpecs(env.wocaRoot(), dbSettings.ClaudeMCP); err != nil {
+			log.Warn().Err(err).Msg("claude mcp import failed")
+		} else if len(specs) > 0 {
+			log.Info().Strs("servers", specs).Msg("imported claude mcp servers via ~/.woca/mcp.json")
+			userSpecs = specs
+		}
 	}
 	wsSpecs, err := claudeenv.LoadMCPConfig(filepath.Join(workdir, ".woca"))
 	if err != nil {
@@ -190,7 +201,15 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	for _, pl := range pluginList {
 		pluginSpecs = append(pluginSpecs, pl.MCPSpecs...)
 	}
-	extraTools, mcpClients := ConnectMCP(ctx, log, MergeMCPSpecs(opts.MCPServers, wsSpecs, userSpecs, pluginSpecs, log), st, x)
+	extraTools, mcpClients := ConnectMCP(ctx, log, MergeMCPSpecsFrom(env.home, opts.MCPServers, wsSpecs, userSpecs, pluginSpecs, log), st, x)
+	if len(opts.MCPServerSpecs) > 0 {
+		specTools, specClients, err := ConnectMCPStructured(ctx, log, opts.MCPServerSpecs, st, x)
+		if err != nil {
+			return nil, err
+		}
+		extraTools = append(extraTools, specTools...)
+		mcpClients = append(mcpClients, specClients...)
+	}
 
 	// Built-in capability plugins (browser via pinchtab, python/pdf via uv):
 	// tools register when enabled in settings; runtimes install on demand
@@ -198,13 +217,16 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// with marketplace skills/agents plugins: shared runtimes live under
 	// runtimes/, per-plugin python envs under <name>/ (WOCA_PLUGIN_ROOT
 	// overrides for testing).
-	pluginHome := plugins.DefaultRoot()
-	if env := os.Getenv("WOCA_PLUGIN_ROOT"); env != "" {
-		pluginHome = env
+	pluginHome := plugins.RootUnder(env.home)
+	if e := os.Getenv("WOCA_PLUGIN_ROOT"); e != "" {
+		pluginHome = e
 	}
 	pluginMgr := pluginrt.NewManagerWithExecutor(pluginHome, cfg.WorkDir, log, x)
 	extraTools = append(extraTools, pluginMgr.Tools(dbSettings.BuiltinPlugins)...)
 	extraTools = append(extraTools, opts.ExtraTools...)
+	// The plan's exclusions apply to the integration layer too (spec §1.1:
+	// Omit subtracts from the final assembled set).
+	extraTools = omitExtra(extraTools, opts.ToolPlan)
 
 	// Search telemetry. Backends fail in ways that are invisible without a
 	// record — an anti-bot page looks like an empty result, and a provider stuck
@@ -251,7 +273,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	}
 	applySearch()
 
-	reg := tools.NewRegistryWithExecutor(cfg.WorkDir, x)
+	// Tool assembly (spec 2026-12-09 §1): the host's verbatim registry, the
+	// compiled ToolPlan's selection, or the CLI posture's full default
+	// layer. Exclusions then subtract from the assembled registry.
+	reg, err := buildRegistry(cfg.WorkDir, x, opts.ToolPlan, opts.ToolRegistry)
+	if err != nil {
+		return nil, fmt.Errorf("agentbuild: tool plan: %w", err)
+	}
+	applyOmitToRegistry(reg, opts.ToolPlan)
 
 	// Storage backends arrive injected (the sqlite/postgres constructors
 	// live in the assembly layer). The checkpointer defaults to the
@@ -302,8 +331,8 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// persisted debug-log setting decides. The store itself gates writes, so
 	// it can be toggled live from the web settings UI or /debug-log.
 	obsRoot := ""
-	if home, err := os.UserHomeDir(); err == nil {
-		obsRoot = filepath.Join(home, ".woca", "logs")
+	if root := env.wocaRoot(); root != "" {
+		obsRoot = filepath.Join(root, "logs")
 	}
 	obs := obslog.New(obsRoot, opts.DebugLog || dbSettings.DebugLog)
 	if opts.DebugLog {
@@ -312,40 +341,52 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		obs.LockOpen()
 	}
 
+	// The host prompt seam wins over the sysFor build when wired; the
+	// rounds cap compiles to supersteps (documented factor).
+	sysPromptForCtx := opts.PromptOverride
+	recursion := cfg.RecursionLimit
+	if opts.MaxToolRounds > 0 {
+		recursion = opts.MaxToolRounds * SuperstepsPerRound
+	}
+
 	a, err := agent.New(agent.Config{
-		Model:           model,
-		FallbackModel:   fallbackModel,
-		ModelMaxRetries: 2,
-		Registry:        reg,
-		Exec:            x,
-		SystemPrompt:    sysPrompt,
-		SystemPromptFor: sysFor,
-		PermissionMode:  cfg.PermissionMode,
+		Model:              model,
+		FallbackModel:      fallbackModel,
+		ModelMaxRetries:    2,
+		Registry:           reg,
+		Exec:               x,
+		SystemPrompt:       sysPrompt,
+		SystemPromptFor:    sysFor,
+		SystemPromptForCtx: sysPromptForCtx,
+		PermissionMode:     cfg.PermissionMode,
 		// Per-session permission policy (design §3.3): serve-mode sessions
 		// run concurrently over this one agent, so mode/plan state lives in
 		// a per-session store the runs address through their ctx; the server
 		// reads it back via Agent.PolicySource (see newRunContext and
 		// handleSetPermissionMode). Sessions without explicit state inherit
 		// the startup mode recorded here.
-		PolicySource:   agent.NewPerSessionPolicySource(cfg.PermissionMode),
-		RecursionLimit: cfg.RecursionLimit,
-		WorkDir:        cfg.WorkDir,
-		Hooks:          hookRunner,
-		ToolGuards:     opts.ToolGuards,
-		ModelHooks:     opts.ModelHooks,
-		ModelWrappers:  opts.ModelWrappers,
+		PolicySource:     agent.NewPerSessionPolicySource(cfg.PermissionMode),
+		RecursionLimit:   recursion,
+		WorkDir:          cfg.WorkDir,
+		Hooks:            hookRunner,
+		ToolGuards:       opts.ToolGuards,
+		StopGates:        opts.StopGates,
+		CompactInjectors: opts.CompactInjectors,
+		ModelHooks:       opts.ModelHooks,
+		ModelWrappers:    opts.ModelWrappers,
 		HooksFor: func(ws string) *hooks.Runner {
 			return hooks.NewRunner(LoadHooksConfig(ws, pluginList), ws, "woca",
 				hooks.WithLogger(log), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
 		},
 		Skills: skillList,
 		SkillsFor: func(ws string) []skills.Skill {
-			return LoadSkills(ws, st.Load().BuiltinSkills, pluginList, log)
+			return LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log)
 		},
 		ExtraTools:             extraTools,
+		ToolFilter:             toolFilterFor(opts.ToolRegistry, opts.ToolPlan, extraTools),
 		CompactThreshold:       opts.CompactLimit,
 		SummarizerFollowsModel: true,
-		Permissions:            LoadPermissions(workdir),
+		Permissions:            mergeRules(opts.Rules, loadPermissionsFrom(env.home, workdir)),
 		Agents:                 agentDefs,
 		// The per-workspace loader must surface the PLUGIN agents too:
 		// serve-mode sessions resolve their def set through AgentsFor, so
@@ -356,7 +397,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		// own same-name definition shadows the plugin's (the workspace is
 		// the higher layer everywhere else).
 		AgentsFor: func(ws string) []agents.Definition {
-			defs := LoadAgents(ws, log)
+			defs := LoadAgentsFrom(env.home, ws, log)
 			if len(pluginAgents) == 0 {
 				return defs
 			}

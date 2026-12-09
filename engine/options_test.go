@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -11,15 +12,20 @@ import (
 
 func TestBuildOptionsTranslatesFields(t *testing.T) {
 	o := Options{
-		Model: "claude-sonnet-4-5", Provider: "anthropic", APIKey: "k",
-		BaseURL: "https://x", Workdir: "/tmp/w", ExtraPrompt: "be brief",
-		PermissionMode: "bypassPermissions", MaxTurns: 3, MaxTokens: 4096,
-		ThinkingBudget: 1024, Temperature: 0.5,
-		MCPServers: []string{"s=cmd"}, AllowCommands: []string{"git"},
-		DenyCommands:  []string{"rm -rf"},
-		FallbackModel: "gpt-4o", CheckpointDir: "/tmp/cp",
+		Model: ModelSpec{Name: "claude-sonnet-4-5", Provider: "anthropic", APIKey: "k",
+			BaseURL: "https://x", FallbackModel: "gpt-4o"},
+		Workdir: "/tmp/w", MaxTokens: 4096, ThinkingBudget: 1024, Temperature: 0.5,
+		Permission: PermissionSpec{Mode: "bypassPermissions", AllowCommands: []string{"git"},
+			DenyCommands: []string{"rm -rf"}},
+		Limits:        LimitsSpec{MaxTurns: 3},
+		MCPServers:    []string{"s=cmd"},
+		CheckpointDir: "/tmp/cp",
 	}
-	bo := o.buildOptions("do it")
+	o.Prompt = AppendTo(DefaultPrompt{}, "be brief")
+	bo, err := o.buildOptions("do it")
+	if err != nil {
+		t.Fatalf("buildOptions: %v", err)
+	}
 	want := agentbuild.Options{
 		Prompt: "do it", Model: "claude-sonnet-4-5", Provider: "anthropic",
 		APIKey: "k", BaseURL: "https://x", MaxTokens: 4096, ThinkingBudget: 1024,
@@ -44,6 +50,18 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 	}
 }
 
+// MaxToolRounds compiles to supersteps through the exported factor.
+func TestMaxToolRoundsCompiles(t *testing.T) {
+	o := Options{Limits: LimitsSpec{MaxToolRounds: 6}}
+	bo, err := o.buildOptions("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bo.MaxToolRounds != 6 {
+		t.Fatalf("MaxToolRounds = %d", bo.MaxToolRounds)
+	}
+}
+
 // The zero value is the CLI's default posture: auto-compaction derives its
 // threshold from the model's context window. It can be pinned or turned off.
 func TestAutoCompactOptions(t *testing.T) {
@@ -63,7 +81,11 @@ func TestAutoCompactOptions(t *testing.T) {
 			for _, opt := range tc.opts {
 				opt(&o)
 			}
-			if got := o.buildOptions("hi").CompactLimit; got != tc.want {
+			bo, err := o.buildOptions("hi")
+			if err != nil {
+				t.Fatalf("buildOptions: %v", err)
+			}
+			if got := bo.CompactLimit; got != tc.want {
 				t.Fatalf("CompactLimit = %d, want %d", got, tc.want)
 			}
 		})
@@ -72,12 +94,13 @@ func TestAutoCompactOptions(t *testing.T) {
 
 func TestDefaultInterruptHandlerAutoDenies(t *testing.T) {
 	h := (Options{}).interruptHandler()
+	ctx := context.Background()
 
-	v, err := h([]agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "r"}}})
+	v, err := h(ctx, []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "r"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("permission: got %v, %v", v, err)
 	}
-	v, err = h([]agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
+	v, err = h(ctx, []agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +108,30 @@ func TestDefaultInterruptHandlerAutoDenies(t *testing.T) {
 	if !ok || len(ans.Answers) != 0 {
 		t.Fatalf("ask-user: got %#v", v)
 	}
-	v, err = h([]agent.PauseCard{{NS: "ns-t", Value: agent.PlanApprovalRequest{Plan: "p"}}})
+	v, err = h(ctx, []agent.PauseCard{{NS: "ns-t", Value: agent.PlanApprovalRequest{Plan: "p"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("plan: got %v, %v", v, err)
 	}
-	_, err = h([]agent.PauseCard{{NS: "ns-t", Value: struct{}{}}})
+	_, err = h(ctx, []agent.PauseCard{{NS: "ns-t", Value: struct{}{}}})
 	if err == nil {
 		t.Fatal("unknown interrupt type must error")
+	}
+}
+
+// The named InterruptHandler contract carries the run ctx verbatim.
+func TestInterruptHandlerReceivesCtx(t *testing.T) {
+	var gotCtx context.Context
+	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
+		gotCtx = ctx
+		return "y", nil
+	}}}
+	sentinel := context.WithValue(context.Background(), struct{}{}, "run")
+	_, err := o.interruptHandler()(sentinel, []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotCtx != sentinel {
+		t.Fatal("handler did not receive the run ctx verbatim")
 	}
 }
 
@@ -124,8 +164,10 @@ func TestInterruptFromApprovalEnvelope(t *testing.T) {
 		t.Fatalf("plan ask = %+v", asks[2])
 	}
 
+	ctx := context.Background()
+
 	// Headless default: deny every ask.
-	v, err := (Options{}).interruptHandler()([]agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
+	v, err := (Options{}).interruptHandler()(ctx, []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,13 +182,13 @@ func TestInterruptFromApprovalEnvelope(t *testing.T) {
 	}
 
 	// Custom handler answers translate per-ask decisions back.
-	o := Options{OnInterrupt: func(i Interrupt) (any, error) {
+	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		return ApprovalAnswer{Decisions: map[string]AskDecisionView{
 			"b1": {Outcome: agent.OutcomeAllow, Grant: agent.GrantSession},
 			"e1": {Outcome: agent.OutcomeDeny},
 		}}, nil
-	}}
-	v, err = o.interruptHandler()([]agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
+	}}}
+	v, err = o.interruptHandler()(ctx, []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,26 +206,26 @@ func TestInterruptFromApprovalEnvelope(t *testing.T) {
 
 func TestCustomInterruptHandlerWins(t *testing.T) {
 	sentinel := errors.New("denied by user code")
-	o := Options{OnInterrupt: func(i Interrupt) (any, error) {
+	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		if i.Kind != "permission" || i.Permission.ToolName != "Bash" {
 			t.Fatalf("unexpected interrupt: %+v", i)
 		}
 		return nil, sentinel
-	}}
-	_, err := o.interruptHandler()([]agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
+	}}}
+	_, err := o.interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestCustomInterruptHandlerTranslatesAskUserAnswer(t *testing.T) {
-	o := Options{OnInterrupt: func(i Interrupt) (any, error) {
+	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		if i.Kind != "ask_user" {
 			t.Fatalf("unexpected interrupt: %+v", i)
 		}
 		return AskUserAnswer{Answers: []string{"a", "b"}}, nil
-	}}
-	v, err := o.interruptHandler()([]agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
+	}}}
+	v, err := o.interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,13 +260,13 @@ func TestInterruptFromSubagentPermission(t *testing.T) {
 	}
 
 	// The default headless handler auto-denies subagent permission pauses.
-	v, err := (Options{}).interruptHandler()([]agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
+	v, err := (Options{}).interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
 	if err != nil || v != "n" {
 		t.Fatalf("default handler = %v, %v", v, err)
 	}
 }
 
-// TestInterruptMultiCardAggregate: a several-card pause reaches OnInterrupt
+// TestInterruptMultiCardAggregate: a several-card pause reaches the handler
 // as ONE "multi" Interrupt carrying every card with its NS key; a ListAnswer
 // translates into the NS-keyed map resume, and the headless default denies
 // every ask of every card.
@@ -237,10 +279,11 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 			{CallID: "w1", ToolName: "Write", Origin: "researcher"},
 		}}},
 	}
+	ctx := context.Background()
 
 	// The aggregate view.
 	var seen Interrupt
-	o := Options{OnInterrupt: func(i Interrupt) (any, error) {
+	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		seen = i
 		return ListAnswer{
 			{Key: "approval:se1", Value: ApprovalAnswer{Decisions: map[string]AskDecisionView{
@@ -250,8 +293,8 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 				"w1": {Outcome: agent.OutcomeDeny},
 			}}},
 		}, nil
-	}}
-	v, err := o.interruptHandler()(cards)
+	}}}
+	v, err := o.interruptHandler()(ctx, cards)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,14 +322,14 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 	}
 
 	// A single card keeps the plain single-kind view, now with its NS.
-	v, err = o.interruptHandler()(cards[:1])
+	v, err = o.interruptHandler()(ctx, cards[:1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = v
 
 	// Headless default: deny every ask of every card.
-	v, err = (Options{}).interruptHandler()(cards)
+	v, err = (Options{}).interruptHandler()(ctx, cards)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -94,7 +94,7 @@ func TestQueryWithTools(t *testing.T) {
 		WithBaseURL(srv.URL),
 		WithWorkdir(t.TempDir()),
 		WithPermissionMode("bypassPermissions"),
-		WithTools(hostTool),
+		WithTools(HostTool(hostTool, tools.CatRead)),
 	)
 	if err != nil {
 		t.Fatal(err)

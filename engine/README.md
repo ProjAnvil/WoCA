@@ -65,7 +65,7 @@ or omits them and runs the none posture:
 ```go
 eng, err := engine.New(ctx,
 	engine.WithChatModel(m),            // a language.ChatModel verbatim
-	engine.WithTools(myTools...),       // host tools join the toolset
+	engine.WithTools(hostTools...),     // ToolDecls: HostTool(t, tools.CatRead) each
 	engine.WithSettingsStore(mySource), // implements settings.Source
 	engine.WithMemoryEngine(myMemory),  // implements memory.Engine
 	engine.WithCheckpointSaver(saver),  // an lgcheckpoint.Saver
@@ -128,39 +128,95 @@ Assembly options map to the equivalent `woca` CLI flags (same semantics as
 
 | Option | Options field | CLI flag |
 |---|---|---|
-| `WithModel(string)` | `Model` | `--model` |
-| `WithProvider(string)` | `Provider` (anthropic \| openai \| glm \| deepseek) | `--provider` |
-| `WithAPIKey(string)` | `APIKey` | `--api-key` |
-| `WithBaseURL(string)` | `BaseURL` | `--base-url` |
-| `WithChatModel(language.ChatModel)` | `ChatModel` (used verbatim; provider strings then only label prompts and build the fallback) | — |
+| `WithModel(string)` | `Model.Name` | `--model` |
+| `WithProvider(string)` | `Model.Provider` (anthropic \| openai \| glm \| deepseek) | `--provider` |
+| `WithAPIKey(string)` | `Model.APIKey` | `--api-key` |
+| `WithBaseURL(string)` | `Model.BaseURL` | `--base-url` |
+| `WithChatModel(language.ChatModel)` | `Model.Model` (used verbatim; provider strings then only label prompts and build the fallback) | — |
 | `WithWorkdir(string)` | `Workdir` | `--workdir` |
-| `WithSystemPrompt(string)` | `ExtraPrompt` (appended to the system prompt) | `--system-prompt` |
-| `WithPermissionMode(string)` | `PermissionMode` (default \| acceptEdits \| bypassPermissions \| readOnly \| plan) | `--permission-mode` |
-| `WithMaxTurns(int)` | `MaxTurns` | `--max-turns` |
+| `WithSystemPrompt(string)` | appends to the harness prompt (`AppendTo(DefaultPrompt{}, s)`) | `--system-prompt` |
+| `WithSystemPromptFrom(SystemPrompt)` | `Prompt` — the interface seam: `StaticPrompt(text)` replaces the prompt verbatim (no harness banner, no cache); host implementations run per turn | — |
+| `WithPermissionMode(string)` | `Permission.Mode` (default \| acceptEdits \| bypassPermissions \| readOnly \| plan) | `--permission-mode` |
+| `WithPermissionRules(permissions.Rules)` | `Permission.Rules` — host allow/deny/ask rules ahead of the settings rules | — |
+| `WithMaxTurns(int)` | `Limits.MaxTurns` | `--max-turns` |
+| `WithMaxToolRounds(int)` | `Limits.MaxToolRounds` (rounds × `SuperstepsPerRound` = recursion limit; exceeding = error result subtype `max_rounds_reached`) | — |
+| `WithOutputTokenBudget(int)` | `Limits.OutputTokenBudget` (the turn's cumulative output cap) | — |
+| `WithWallClockTimeout(time.Duration)` | `Limits.WallClock` (subtype `wallclock_exceeded`) | — |
+| `WithIdleTimeout(time.Duration)` | `Limits.IdleTimeout` (subtype `idle_timeout`) | — |
 | `WithMaxTokens(int)` | `MaxTokens` | `--max-tokens` |
 | `WithThinkingBudget(int)` | `ThinkingBudget` | `--thinking-budget` |
 | `WithTemperature(float64)` | `Temperature` | `--temperature` |
 | `WithMCPServers(...string)` | `MCPServers` (name=command or name=http(s)://endpoint) | `--mcp` |
-| `WithAllowCommands(...string)` | `AllowCommands` | `--allow-command` |
-| `WithDenyCommands(...string)` | `DenyCommands` | `--deny-command` |
-| `WithFallbackModel(string)` | `FallbackModel` | `--fallback-model` |
+| `WithMCPServerSpecs(...agentbuild.MCPServerSpec)` | `MCPServerSpecs` — structured: transport (stdio\|http), command/args/env or url/headers | — |
+| `WithAllowCommands(...string)` | `Permission.AllowCommands` | `--allow-command` |
+| `WithDenyCommands(...string)` | `Permission.DenyCommands` | `--deny-command` |
+| `WithFallbackModel(string)` | `Model.FallbackModel` | `--fallback-model` |
 | `WithCheckpointDir(string)` | `CheckpointDir` | `--checkpoint-dir` |
-| `WithTools(...coretools.Tool)` | `ExtraTools` | — (host tools) |
+| `WithTools(...ToolDecl)` | `Tools` — the flat composition: builtin refs (`Use("Read")`), the whole layer (`UseBuiltin("Bash")` subtracts), host tools (`HostTool(t, cat)` with a declared permission category) | — |
+| `WithToolRegistry(*tools.Registry)` | `ToolRegistry` — the registry verbatim, full host ownership | — |
+| `WithConfigRoot(dir)` | `ConfigRoot` — every host-level path derives from dir (OS home untouched; claudeenv imports off) | — |
+| `WithoutHostImports()` | `NoHostImports` — no host-level layers at all, workdir-scoped only | — |
+| `WithInterruptHandler(InterruptHandler)` | `Interrupts.Handler` (ctx-bearing) | — |
+| `WithDeferredInterrupts()` | `Interrupts.Deferred` — pauses park for `PendingInterrupts()`/`Session.Resume` | — |
+| `WithStatelessTurns()` | `Stateless` — each turn sees only its own prompt | — |
+| `WithTranscript([]Message)` | seeds history from a prior `Session.Transcript()` export | — |
+| `WithThreadID(string)` | `ThreadID` — rekey onto a prior session identity | — |
 | `WithSettingsStore(settings.Source)` | `Settings` | — (see Host-supplied parts) |
-| `WithMemoryEngine(memory.Engine)` | `MemoryEngine` | — (see Host-supplied parts) |
-| `WithoutMemory()` | `DisableMemory` (turn the memory subsystem off — no in-memory default either) | — |
+| `WithMemoryEngine(memory.Engine)` | `Memory.Engine` | — (see Host-supplied parts) |
+| `WithoutMemory()` | `Memory.Disabled` (turn the memory subsystem off — no in-memory default either) | — |
 | `WithCheckpointSaver(lgcheckpoint.Saver)` | `CheckpointSaver` | — (see Host-supplied parts) |
 | `WithAutoCompact(int)` | `AutoCompactThreshold` (pins the context-compaction threshold) | `--auto-compact <tokens>` |
 | `WithoutAutoCompact()` | `AutoCompactDisabled` | `--auto-compact 0` |
 | `WithInterruptHandler(func)` | `OnInterrupt` | — (no CLI equivalent) |
 | `WithPlugins(...Plugin)` | `Plugins` | — (see Plugins below) |
 | `WithTelemetry(...TelemetrySink)` | `Telemetry` | — (see Telemetry below) |
-| `WithLogOutput(io.Writer)` / `WithLogLevel(string)` | `LogOutput` / `LogLevel` | — (silent by default) |
+| `WithLogOutput(io.Writer)` / `WithLogLevel(string)` | `Logging.Output` / `Logging.Level` | — (silent by default) |
 | `WithSandbox(endpoint, key)` | `Sandbox` / `SandboxAPIKey` | routes every process side effect through the remote sandbox executor |
 
 The zero value is the CLI's default posture for auto-compaction too: the
 threshold derives from the model's context window (80%), and a prompt-too-long
 rejection still triggers reactive compaction when it is turned off.
+
+## Host plane (v0.2)
+
+The spec-batched surfaces (`docs/superpowers/specs/2026-12-09-engine-host-plane-design.md`):
+
+- **Tool composition** — the flat `[]ToolDecl` list (see `WithTools` above);
+  the assembled surface is exactly the list. `tools.BuiltinNames()` lists the
+  default layer; `tools.NewRegistryWithBuiltins`/`NewEmptyRegistry` build
+  subsets; `RegisterCategorized` declares a host tool's permission category
+  (the mode arms honor it instead of the fail-closed CatShell default).
+- **System prompt** — the `SystemPrompt` interface (`ForTurn(ctx,
+  PromptRequest{Workdir, Model, Turn}) string`); `DefaultPrompt` (harness
+  build, cached), `StaticPrompt` (verbatim), `AppendTo` (combinator). Host
+  implementations run per turn, uncached.
+- **Event lanes** — `tool_start`/`tool_end` lifecycle events (with `denied`
+  and duration), `custom` events from host tools via
+  `EventSinkFrom(ctx).Emit(...)`, `interrupt` views for the deferred
+  posture, and — with `WithStreamDeltas()` — token-level
+  `model_delta`/`reasoning_delta` events (a ModelWrapper tap at the
+  ChatModel boundary, RunID per model call; the full assistant message
+  still follows, with its thinking/text `content_blocks`); all on the
+  same stream, all in `WireJSON`.
+- **Session plane** — `Ask(ctx, prompt, ...TurnOption)`, `CancelTurn()`
+  (subtype `cancelled`, session stays usable), `ID()` (stable thread
+  identity), `Transcript()`/`WithTranscript` round-trip,
+  `WithStatelessTurns`, `RunWithMessages` (the host's complete message
+  slice), and the deferred interrupt cycle
+  (`WithDeferredInterrupts` → `EventInterrupt` → `PendingInterrupts()` →
+  `Resume(ctx, answers...)`).
+- **Governance** — run limits (`WallClock`, `IdleTimeout`,
+  `OutputTokenBudget`, `MaxToolRounds`; every firing is an error result with
+  its subtype), structured `MCPServerSpec`s, config-root isolation, the Go
+  gates (`StopGate`, `CompactInjector` plugin capabilities), and
+  `Complete(ctx, system, user)` — one bare model invocation.
+- **AgentSpec** — the declarative form of every option above:
+  `engine.New(ctx, spec.Compile()...)`.
+
+Not yet: cross-restart deferred-interrupt rehydration (the checkpoint
+seam). (Delta streaming landed with fork v0.16.1 — issue #2's reasoning
+surfacing — and the openai-provider branch opts into it for
+deepseek/OpenRouter-class gateways.)
 
 ## Live smoke tests
 

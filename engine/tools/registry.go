@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
@@ -37,6 +38,7 @@ func (c Category) Safe() bool { return c == CatRead || c == CatWeb || c == CatMe
 var categoryByName = map[string]Category{
 	"Bash":            CatShell,
 	"BashOutput":      CatRead,
+	"BashInput":       CatMeta, // writes to a background shell's stdin (harness state, KillShell class)
 	"KillShell":       CatMeta,
 	"Read":            CatRead,
 	"Write":           CatWrite,
@@ -114,14 +116,15 @@ func IsReadOnly(name string, args map[string]any) bool {
 
 // Registry is an ordered, name-indexed collection of tools.
 type Registry struct {
-	byName  map[string]coretools.Tool
-	order   []string
-	todos   *TodoStore
-	dir     *Dir
-	bg      *BackgroundShells
-	history *FileHistory
-	lspPool *lspPool
-	exec    executor.Executor
+	byName     map[string]coretools.Tool
+	order      []string
+	categories map[string]Category // declared category overrides (RegisterCategorized)
+	todos      *TodoStore
+	dir        *Dir
+	bg         *BackgroundShells
+	history    *FileHistory
+	lspPool    *lspPool
+	exec       executor.Executor
 }
 
 // NewRegistry builds a registry populated with the default tool set, bound to
@@ -145,6 +148,46 @@ func NewRegistryWithExecutor(workdir string, x executor.Executor) *Registry {
 // carries its initiator (see WithShellOwner). A nil bg keeps a private
 // manager, exactly like NewRegistryWithExecutor.
 func NewRegistryWithBackground(workdir string, x executor.Executor, bg *BackgroundShells) *Registry {
+	r := newBareRegistry(workdir, x, bg)
+	for _, t := range defaultTools(r.dir, r.todos, r.bg, r.history, r.lspPool, r.ExecForFn()) {
+		r.Register(t)
+	}
+	return r
+}
+
+// NewEmptyRegistry builds a registry with NO builtin tools — only the shared
+// plumbing (todo store, dir, file history, LSP pool, executor, background
+// shells). Hosts that own their entire tool surface start here and Register
+// (or RegisterCategorized) their own tools.
+func NewEmptyRegistry(workdir string, x executor.Executor) *Registry {
+	return newBareRegistry(workdir, x, nil)
+}
+
+// NewRegistryWithBuiltins builds a registry whose builtin layer is exactly
+// the named builtins, in the default layer's registration order (the given
+// order is ignored; the default order is the stable contract). Unknown
+// names are an error listing the valid names (BuiltinNames).
+func NewRegistryWithBuiltins(workdir string, x executor.Executor, names ...string) (*Registry, error) {
+	valid := builtinNames()
+	for _, n := range names {
+		if !slices.Contains(valid, n) {
+			return nil, fmt.Errorf("tools: unknown builtin %q (valid: %s)", n, strings.Join(valid, ", "))
+		}
+	}
+	r := newBareRegistry(workdir, x, nil)
+	factories := builtinFactories(r.dir, r.todos, r.bg, r.history, r.lspPool, r.ExecForFn())
+	for _, f := range factories {
+		if slices.Contains(names, f.name) {
+			r.Register(f.make())
+		}
+	}
+	return r, nil
+}
+
+// newBareRegistry builds the plumbing with no tools registered: the shared
+// constructor behind NewRegistryWithBackground, NewEmptyRegistry, and
+// NewRegistryWithBuiltins.
+func newBareRegistry(workdir string, x executor.Executor, bg *BackgroundShells) *Registry {
 	if workdir == "" {
 		workdir = "."
 	}
@@ -166,9 +209,6 @@ func NewRegistryWithBackground(workdir string, x executor.Executor, bg *Backgrou
 		bg = NewBackgroundShellsWithExecFor(r.ExecForFn())
 	}
 	r.bg = bg
-	for _, t := range defaultTools(r.dir, r.todos, r.bg, r.history, r.lspPool, r.ExecForFn()) {
-		r.Register(t)
-	}
 	return r
 }
 
@@ -227,6 +267,54 @@ func (r *Registry) Register(t coretools.Tool) {
 	r.byName[t.Name()] = t
 }
 
+// RegisterCategorized adds (or replaces) a tool with a DECLARED permission
+// category. Declared categories take precedence over the static name table
+// (see CategoryOf) — this is how host tools escape the unknown-name
+// fail-closed default and enter the mode arms with their real class.
+func (r *Registry) RegisterCategorized(t coretools.Tool, cat Category) {
+	r.Register(t)
+	if r.categories == nil {
+		r.categories = map[string]Category{}
+	}
+	r.categories[t.Name()] = cat
+}
+
+// Unregister removes a tool (and any declared category for it).
+func (r *Registry) Unregister(name string) {
+	delete(r.byName, name)
+	r.order = slices.DeleteFunc(r.order, func(n string) bool { return n == name })
+	delete(r.categories, name)
+}
+
+// CategoryOf returns the effective permission category of a tool in this
+// registry: a declared category (RegisterCategorized) first, then the
+// static name table (package CategoryOf), then CatShell (fail-closed,
+// unchanged).
+func (r *Registry) CategoryOf(name string) Category {
+	if c, ok := r.categories[name]; ok {
+		return c
+	}
+	return CategoryOf(name)
+}
+
+// IsReadOnly is the registry-aware IsReadOnly: input-sensitive read-only
+// detection with declared categories honored.
+func (r *Registry) IsReadOnly(name string, args map[string]any) bool {
+	switch r.CategoryOf(name) {
+	case CatRead, CatWeb, CatMeta:
+		return true
+	case CatWrite:
+		return false
+	default: // CatShell
+		if name == "Bash" {
+			if command, ok := args["command"].(string); ok {
+				return IsReadOnlyCommand(command)
+			}
+		}
+		return false
+	}
+}
+
 // Get returns a tool by name.
 func (r *Registry) Get(name string) (coretools.Tool, bool) {
 	t, ok := r.byName[name]
@@ -241,6 +329,9 @@ func (r *Registry) All() []coretools.Tool {
 	}
 	return out
 }
+
+// Count reports the number of registered tools.
+func (r *Registry) Count() int { return len(r.order) }
 
 // TodoStore returns the todo store used by this registry's TodoWrite. Lists
 // are keyed by the invoking run's session id ("" for TUI/REPL/CLI callers

@@ -157,6 +157,11 @@ type SubagentInterrupt struct {
 type Config struct {
 	Model    language.ChatModel
 	Registry *tools.Registry
+	// ToolFilter, when set, drops root-agent tools whose names it rejects
+	// — the host-plane composition seam (spec 2026-12-09 §1). It applies to
+	// the whole assembled surface (registry base + agent-built families +
+	// extras); nil keeps everything. Subagents are never filtered.
+	ToolFilter func(name string) bool
 	// Exec is the execution backend subagents build their tool registries
 	// on, so spawned subagents inherit the parent's executor (local or
 	// sandboxed). Nil falls back to the local machine.
@@ -172,6 +177,11 @@ type Config struct {
 	// prompt and must track SetModel). Results are cached per
 	// workspace+model. Nil keeps SystemPrompt for every run.
 	SystemPromptFor func(workDir, model string) string
+	// SystemPromptForCtx, when set, WINS over SystemPromptFor and carries
+	// the run's context plus the turn ordinal (WithPromptTurn) — the host
+	// prompt seam (engine's SystemPrompt.ForTurn). Results are NOT cached:
+	// the host owns prompt mutability. Nil keeps the SystemPromptFor path.
+	SystemPromptForCtx func(ctx context.Context, workDir, model string) string
 	// SkillsFor, when set, resolves the skill set for a run's workspace
 	// (project-level .woca/skills and .claude/skills must follow the session
 	// workspace). Nil keeps Skills.
@@ -191,6 +201,13 @@ type Config struct {
 	SubagentModel language.ChatModel
 	// Hooks optionally runs PreToolUse/PostToolUse/Stop hooks around tool calls.
 	Hooks *hooks.Runner
+	// StopGates are Go stop validators (spec 2026-12-09 §6.5): "" lets the
+	// run end, a reason blocks and feeds back. Run after the shell Stop
+	// hooks.
+	StopGates []StopGateFunc
+	// CompactInjectors inject context at compaction time (the PreCompact
+	// Go twin).
+	CompactInjectors []CompactInjectFunc
 	// ToolGuards are in-process tool gates (the embedding host's plugin
 	// surface). They run after the permission gate, before execution; deny
 	// skips the call, ask escalates to the permission prompt. Installing
@@ -360,12 +377,18 @@ type Agent struct {
 	// grants holds the agent-global session grants when no per-session store
 	// was injected (the default adapter's single-session surface; see
 	// sessionpolicy.go). Guarded by mu; mutated copy-on-write only.
-	grants map[string]bool
+	grants           map[string]bool
+	stopGates        []StopGateFunc
+	compactInjectors []CompactInjectFunc
 	// promptFor rebuilds the system prompt per run workspace and model
 	// (nil = SystemPrompt for every run); wsPrompts caches the results keyed
 	// by workspace+model (bounded LRU) and is invalidated by SetSystemPrompt.
 	promptFor func(workDir, model string) string
-	wsPrompts *wsCache[string]
+	// promptForCtx, when set, wins over promptFor: the host prompt seam
+	// (engine SystemPrompt.ForTurn) — carries the run ctx and turn ordinal,
+	// and its results are never cached (the host owns mutability).
+	promptForCtx func(ctx context.Context, workDir, model string) string
+	wsPrompts    *wsCache[string]
 	// skillsForFn/agentsForFn/hooksForFn resolve the per-workspace skill
 	// set, subagent definitions and hook runner (nil = the startup values);
 	// the ws* caches bound their per-workspace results (LRU).
@@ -511,41 +534,44 @@ func New(cfg Config) (*Agent, error) {
 	}
 
 	a := &Agent{
-		model:          cfg.Model,
-		registry:       cfg.Registry,
-		exec:           cfg.Exec,
-		systemPrompt:   cfg.SystemPrompt,
-		mode:           cfg.PermissionMode,
-		workdir:        cfg.WorkDir,
-		recursionLimit: cfg.RecursionLimit,
-		subagentModel:  cfg.SubagentModel,
-		tasks:          newTaskManager(),
-		taskList:       newTaskList(),
-		hooks:          cfg.Hooks,
-		toolGuards:     cfg.ToolGuards,
-		modelHooks:     cfg.ModelHooks,
-		modelWrappers:  cfg.ModelWrappers,
-		skills:         cfg.Skills,
-		compactLimit:   cfg.CompactThreshold,
-		summarizerExp:  !cfg.SummarizerFollowsModel,
-		bus:            cfg.Bus,
-		agentName:      LeadName,
-		perms:          cfg.Permissions,
-		agentDefs:      cfg.Agents,
-		bashPolicy:     cfg.BashPolicy,
-		mcpAuth:        cfg.McpAuth,
-		escalate:       cfg.MaxTokensEscalator,
-		emitSummaries:  cfg.EmitToolUseSummaries,
-		subagent:       cfg.Subagent,
-		refreshTools:   cfg.RefreshTools,
-		maxTurns:       cfg.MaxTurns,
-		obs:            cfg.Obs,
-		loadSettings:   cfg.LoadSettings,
-		promptFor:      cfg.SystemPromptFor,
-		skillsForFn:    cfg.SkillsFor,
-		agentsForFn:    cfg.AgentsFor,
-		hooksForFn:     cfg.HooksFor,
-		policy:         cfg.PolicySource,
+		model:            cfg.Model,
+		registry:         cfg.Registry,
+		exec:             cfg.Exec,
+		systemPrompt:     cfg.SystemPrompt,
+		mode:             cfg.PermissionMode,
+		workdir:          cfg.WorkDir,
+		recursionLimit:   cfg.RecursionLimit,
+		subagentModel:    cfg.SubagentModel,
+		tasks:            newTaskManager(),
+		taskList:         newTaskList(),
+		hooks:            cfg.Hooks,
+		toolGuards:       cfg.ToolGuards,
+		modelHooks:       cfg.ModelHooks,
+		modelWrappers:    cfg.ModelWrappers,
+		skills:           cfg.Skills,
+		compactLimit:     cfg.CompactThreshold,
+		summarizerExp:    !cfg.SummarizerFollowsModel,
+		bus:              cfg.Bus,
+		agentName:        LeadName,
+		perms:            cfg.Permissions,
+		agentDefs:        cfg.Agents,
+		bashPolicy:       cfg.BashPolicy,
+		mcpAuth:          cfg.McpAuth,
+		escalate:         cfg.MaxTokensEscalator,
+		emitSummaries:    cfg.EmitToolUseSummaries,
+		subagent:         cfg.Subagent,
+		refreshTools:     cfg.RefreshTools,
+		maxTurns:         cfg.MaxTurns,
+		obs:              cfg.Obs,
+		loadSettings:     cfg.LoadSettings,
+		promptFor:        cfg.SystemPromptFor,
+		promptForCtx:     cfg.SystemPromptForCtx,
+		stopGates:        cfg.StopGates,
+		compactInjectors: cfg.CompactInjectors,
+		skillsForFn:      cfg.SkillsFor,
+		agentsForFn:      cfg.AgentsFor,
+		hooksForFn:       cfg.HooksFor,
+		policy:           cfg.PolicySource,
 	}
 	// The four per-workspace caches are bounded LRU (wsCacheCapacity) — the
 	// sync.Map versions grew without bound across distinct workspaces.
@@ -639,6 +665,16 @@ func New(cfg Config) (*Agent, error) {
 		a.toolList = append(a.toolList, a.goalTools()...)
 		a.toolList = append(a.toolList, a.memoryTools()...)
 		a.toolList = append(a.toolList, cfg.ExtraTools...)
+		// Host-plane tool composition (spec 2026-12-09 §1): when the host
+		// selected an explicit tool list, the agent-built families above
+		// are unselected default-layer members and drop off; a whole-layer
+		// reference filters only its exclusions. Nil keeps everything (the
+		// CLI posture). Subagents are harness-internal and never filtered.
+		if cfg.ToolFilter != nil {
+			a.toolList = slices.DeleteFunc(a.toolList, func(t coretools.Tool) bool {
+				return !cfg.ToolFilter(t.Name())
+			})
+		}
 	}
 	// Split base/extra so between-turn refreshes only rebuild the extra
 	// (e.g. MCP) part of the tool set.
@@ -1026,6 +1062,14 @@ func (a *Agent) InvalidateWorkspacePrompts() {
 // model (SetModel) therefore refreshes the model name without any explicit
 // invalidation. Without a builder the startup prompt applies as-is.
 func (a *Agent) systemPromptFor(ctx context.Context) string {
+	if a.promptForCtx != nil {
+		// The host seam: verbatim, uncached — the host owns the prompt.
+		ws := a.workdir
+		if v, ok := runws.From(ctx); ok && v != "" {
+			ws = v
+		}
+		return a.promptForCtx(ctx, ws, a.CurrentModelName())
+	}
 	if a.promptFor == nil {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -1519,6 +1563,12 @@ func (a *Agent) autoCompact(ctx context.Context, history []messages.Message) ([]
 	a.compactMu.Lock()
 	a.compactFails = 0
 	a.compactMu.Unlock()
+	// Go compact injectors (spec 2026-12-09 §6.5): re-establish
+	// constraints the summary would otherwise drop, appended to the
+	// compacted history's system side.
+	if inj := a.compactInjection(ctx); inj != "" && len(out) > 0 && out[0].Role == messages.RoleSystem {
+		out[0].Content += "\n\n" + strings.TrimRight(inj, "\n")
+	}
 	if h := a.hooksFor(ctx); h != nil {
 		_, _ = h.PostCompact(ctx)
 	}
@@ -1546,9 +1596,17 @@ func SummarizeWithModel(m language.ChatModel) compact.SummaryWriter {
 func (a *Agent) RunStopHooks(ctx context.Context, reason string) (string, bool, error) {
 	h := a.hooksFor(ctx)
 	if h == nil {
-		return "", false, nil
+		return a.runStopGates(ctx), a.runStopGates(ctx) != "", nil
 	}
-	return h.Stop(ctx, reason)
+	feedback, blocked, err := h.Stop(ctx, reason)
+	if err != nil || blocked {
+		return feedback, blocked, err
+	}
+	// Go gates run after the shell hooks; the first reason wins.
+	if reason := a.runStopGates(ctx); reason != "" {
+		return reason, true, nil
+	}
+	return feedback, blocked, err
 }
 
 // RunUserPromptSubmit runs UserPromptSubmit hooks, returning injected context.
@@ -1912,9 +1970,12 @@ func (a *Agent) toolsNode() lggraph.NodeFunc {
 					out[i] = messages.Tool(call.ID, fmt.Sprintf("Error: tool %q panicked: %v\n%s", call.Name, rec, stack))
 				}
 			}()
+			observeTool(ctx, ToolEvent{Phase: ToolPhaseStart, CallID: call.ID, Name: call.Name, Args: call.Args})
+			started := time.Now()
 			tctx := withToolCallID(ctx, call.ID)
 			res := a.execute(tctx, call.Name, call.Args)
 			content := res.Content
+			observeTool(ctx, toolEndEvent(call, content, time.Since(started)))
 			if d.PreFeedback != "" {
 				content = d.PreFeedback + "\n" + content
 			}
@@ -1953,6 +2014,10 @@ func (a *Agent) toolsNode() lggraph.NodeFunc {
 			d := ds.PerCall[call.ID]
 			if d.Override != nil {
 				out[i] = messages.Tool(call.ID, d.Override.Content)
+				// The permission layer refused (or pre-answered) the call:
+				// it never starts — one end-denied event carries the refusal.
+				observeTool(ctx, ToolEvent{Phase: ToolPhaseEnd, CallID: call.ID, Name: call.Name,
+					Denied: true, Result: TruncateToolContent(d.Override.Content, 200)})
 				continue
 			}
 			if !d.Run {
@@ -2129,7 +2194,7 @@ func (a *Agent) askPermission(ctx context.Context, call messages.ToolCall) (bool
 		ToolName:   call.Name,
 		ToolArgs:   call.Args,
 		Reason:     toolReason(call),
-		IsReadOnly: tools.IsReadOnly(call.Name, call.Args),
+		IsReadOnly: a.isReadOnly(call.Name, call.Args),
 	}
 	// Notification hooks fire immediately before the permission interrupt
 	// (desktop notifiers and the like); their output is not injected.

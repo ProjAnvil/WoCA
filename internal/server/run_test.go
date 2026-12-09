@@ -164,7 +164,7 @@ func TestBufferedAnswerAppliesToNextPark(t *testing.T) {
 	// answering the new pause.
 	done := make(chan any, 1)
 	go func() {
-		ans, err := r.handleInterrupt([]agent.PauseCard{{
+		ans, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{
 			NS:    ns,
 			Value: agent.ApprovalRequest{Asks: []agent.Ask{ask}},
 		}})
@@ -197,7 +197,7 @@ func TestBufferedAnswerForVanishedCardIsDropped(t *testing.T) {
 	done := make(chan struct{})
 	r.onPark = func() { close(done) }
 	go func() {
-		_, _ = r.handleInterrupt([]agent.PauseCard{{
+		_, _ = r.handleInterrupt(context.Background(), []agent.PauseCard{{
 			NS:    "other/ns",
 			Value: agent.PermissionRequest{ToolName: "Bash"},
 		}})

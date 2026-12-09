@@ -207,7 +207,7 @@ func TestHandleInterruptParksEachKind(t *testing.T) {
 	// Unknown interrupt values are rejected outright.
 	r0, cancel0 := mkRun()
 	defer cancel0()
-	if _, err := r0.handleInterrupt([]agent.PauseCard{{ID: "i0", Value: 42}}); err == nil {
+	if _, err := r0.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "i0", Value: 42}}); err == nil {
 		t.Fatal("unknown interrupt value should error")
 	}
 
@@ -225,7 +225,7 @@ func TestHandleInterruptParksEachKind(t *testing.T) {
 		r, cancel := mkRun()
 		got := make(chan any, 1)
 		go func() {
-			v, err := r.handleInterrupt([]agent.PauseCard{{ID: "i1", Value: c.value}})
+			v, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "i1", Value: c.value}})
 			if err != nil {
 				got <- err
 			} else {
@@ -268,7 +268,7 @@ func TestHandleInterruptSubagentFlatPayload(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = r.handleInterrupt([]agent.PauseCard{{ID: "i2", Value: agent.SubagentInterrupt{
+		_, _ = r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "i2", Value: agent.SubagentInterrupt{
 			Subagent: "reviewer",
 			Inner:    agent.PermissionRequest{ToolName: "Write", Reason: "edit", IsReadOnly: true},
 		}}})
@@ -326,7 +326,7 @@ func TestHandleInterruptApprovalEnvelope(t *testing.T) {
 		defer cancel()
 		got := make(chan any, 1)
 		go func() {
-			v, err := r.handleInterrupt([]agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk}}}})
+			v, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk}}}})
 			got <- any(err)
 			_ = v
 		}()
@@ -369,7 +369,7 @@ func TestHandleInterruptApprovalEnvelope(t *testing.T) {
 			r, cancel := mkRun()
 			got := make(chan any, 1)
 			go func() {
-				v, err := r.handleInterrupt([]agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{tc.ask}}}})
+				v, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{tc.ask}}}})
 				got <- any(err)
 				_ = v
 			}()
@@ -404,7 +404,7 @@ func TestHandleInterruptApprovalEnvelope(t *testing.T) {
 		defer cancel()
 		got := make(chan any, 1)
 		go func() {
-			v, err := r.handleInterrupt([]agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk, planAsk}}}})
+			v, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk, planAsk}}}})
 			if err != nil {
 				got <- err
 			} else {
@@ -443,7 +443,7 @@ func TestHandleInterruptApprovalEnvelope(t *testing.T) {
 		defer cancel()
 		got := make(chan any, 1)
 		go func() {
-			v, err := r.handleInterrupt([]agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk, planAsk}}}})
+			v, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{ID: "c1", Value: agent.ApprovalRequest{Asks: []agent.Ask{bashAsk, planAsk}}}})
 			if err != nil {
 				got <- err
 			} else {

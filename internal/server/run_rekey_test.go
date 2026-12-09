@@ -11,6 +11,7 @@ package server
 // its approval is gone.
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestBufferedAnswerReKeysOntoReParkedCard(t *testing.T) {
 	done := make(chan any, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		ans, err := r.handleInterrupt([]agent.PauseCard{{
+		ans, err := r.handleInterrupt(context.Background(), []agent.PauseCard{{
 			NS:    "child-b:t2/approval:s3",
 			Value: agent.ApprovalRequest{Asks: rekeyAsks("cb1")},
 		}})
@@ -99,7 +100,7 @@ func TestBufferedAnswerForGoneApprovalIsDropped(t *testing.T) {
 	parked := make(chan struct{})
 	r.onPark = func() { close(parked) }
 	go func() {
-		_, _ = r.handleInterrupt([]agent.PauseCard{{
+		_, _ = r.handleInterrupt(context.Background(), []agent.PauseCard{{
 			NS:    "child-c:t3/approval:s9",
 			Value: agent.ApprovalRequest{Asks: rekeyAsks("cc9")},
 		}})
@@ -162,7 +163,7 @@ func TestBufferedIdentityStampedEntryForGoneApprovalIsDropped(t *testing.T) {
 	// must DIE here — an identity miss terminates it, exactly like a key
 	// miss — instead of riding the buffer to a later park.
 	go func() {
-		_, _ = r.handleInterrupt([]agent.PauseCard{{
+		_, _ = r.handleInterrupt(context.Background(), []agent.PauseCard{{
 			NS:    "child-c:t3/approval:s9",
 			Value: agent.ApprovalRequest{Asks: rekeyAsks("cc9")},
 		}})

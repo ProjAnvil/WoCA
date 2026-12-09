@@ -31,19 +31,21 @@ const (
 	RunEventStart   RunEventKind = "run_start" // before the session hooks run; Prompt is set
 	RunEventMessage RunEventKind = "message"   // one transcript message: assistant text/tool calls, or a tool result
 	RunEventEnd     RunEventKind = "run_end"   // terminal envelope; Result is set
+	RunEventTool    RunEventKind = "tool"      // tool lifecycle (start/end/denied); Tool is set
 )
 
 // RunEvent is one run-lifecycle observation delivered to EventPlugins.
-// Exactly one of Prompt / Message / Result is set per Kind; Message and
-// Result are the same types the Events channel streams, so one parser
-// serves both surfaces.
+// Exactly one of Prompt / Message / Result / Tool is set per Kind;
+// Message, Result, and Tool are the same types the Events channel
+// streams, so one parser serves both surfaces.
 type RunEvent struct {
 	Kind      RunEventKind
 	SessionID string
 	RunID     string
-	Prompt    string   // RunEventStart only: the prompt as the host passed it
-	Message   *Message // RunEventMessage only
-	Result    *Result  // RunEventEnd only
+	Prompt    string     // RunEventStart only: the prompt as the host passed it
+	Message   *Message   // RunEventMessage only
+	Result    *Result    // RunEventEnd only
+	Tool      *ToolEvent // RunEventTool only
 	At        time.Time
 }
 
@@ -155,6 +157,52 @@ func modelWrappersOf(ps []Plugin) []agent.ModelWrapper {
 	for _, p := range ps {
 		if w, ok := p.(agent.ModelWrapper); ok {
 			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Go-level harness gates (spec 2026-12-09 §6.5): plugin capabilities
+// discovered by interface, the toolGuardsOf pattern. One WithPlugins
+// entry, capabilities opted in by implementation.
+
+// StopGate is a Go stop validator: ValidateStop returns "" to let the
+// run end, or a block reason fed back to the model for one more round
+// (Corpit's ValidateTaskArtifacts shape). Runs after the shell Stop
+// hooks.
+type StopGate interface {
+	Plugin
+	ValidateStop(ctx context.Context) string
+}
+
+// CompactInjector injects context at compaction time — re-established
+// constraints the summary would otherwise drop (Corpit's
+// WorkspaceConstraintText shape).
+type CompactInjector interface {
+	Plugin
+	CompactContext(ctx context.Context) string
+}
+
+// stopGatesOf extracts the StopGate views of the configured plugins.
+func stopGatesOf(ps []Plugin) []agent.StopGateFunc {
+	var out []agent.StopGateFunc
+	for _, p := range ps {
+		if g, ok := p.(StopGate); ok {
+			gate := g
+			out = append(out, gate.ValidateStop)
+		}
+	}
+	return out
+}
+
+// compactInjectorsOf extracts the CompactInjector views of the configured
+// plugins.
+func compactInjectorsOf(ps []Plugin) []agent.CompactInjectFunc {
+	var out []agent.CompactInjectFunc
+	for _, p := range ps {
+		if ci, ok := p.(CompactInjector); ok {
+			inj := ci
+			out = append(out, inj.CompactContext)
 		}
 	}
 	return out

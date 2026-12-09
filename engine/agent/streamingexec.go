@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/projanvil/langchain-golang/core/messages"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
@@ -385,13 +386,13 @@ func (a *Agent) speculativeAllowed(ctx context.Context, call messages.ToolCall) 
 	// tools node exactly like a call under an explicit allow rule, because a
 	// speculated call whose stream is restarted would have executed twice.
 	if key := GrantKey(call); key != "" && a.policyFor(ctx).Grants[key] {
-		return tools.IsReadOnly(call.Name, call.Args) || tools.CategoryOf(call.Name) == tools.CatMeta
+		return a.isReadOnly(call.Name, call.Args) || a.categoryOf(call.Name) == tools.CatMeta
 	}
 	// Speculative dispatch only runs read-only (or meta) tools. Writes wait
 	// for the real toolsNode regardless of permission mode — a speculated
 	// write whose stream is later restarted would have executed twice.
-	readOnly := tools.IsReadOnly(call.Name, call.Args)
-	cat := tools.CategoryOf(call.Name)
+	readOnly := a.isReadOnly(call.Name, call.Args)
+	cat := a.categoryOf(call.Name)
 	return readOnly || cat == tools.CatMeta
 }
 
@@ -439,12 +440,22 @@ func (a *Agent) dispatchSpeculative(ctx context.Context, call messages.ToolCall)
 }
 
 // runToolCall executes one already-permitted call with its Pre/Post tool-use
-// hooks — the shared body of the tools node's execution loop and the
-// speculative path. Hook denials become error results; a hook that itself
-// fails to execute does not abort the turn here (unlike the tools node,
-// which cannot be reproduced from a background goroutine), so execution
-// proceeds without the hook's decision.
+// hooks — the speculative path's execution body (the tools node has its
+// own loop in agent.go). The lifecycle events follow ACTUAL execution:
+// a speculated call that runs and is later discarded still emitted its
+// start/end — it really executed. Hook denials become error results; a
+// hook that itself fails to execute does not abort the turn here (unlike
+// the tools node, which cannot be reproduced from a background
+// goroutine), so execution continues with the hook's feedback omitted.
 func (a *Agent) runToolCall(ctx context.Context, call messages.ToolCall) messages.Message {
+	observeTool(ctx, ToolEvent{Phase: ToolPhaseStart, CallID: call.ID, Name: call.Name, Args: call.Args})
+	started := time.Now()
+	msg := a.runToolCallInner(ctx, call)
+	observeTool(ctx, toolEndEvent(call, msg.Content, time.Since(started)))
+	return msg
+}
+
+func (a *Agent) runToolCallInner(ctx context.Context, call messages.ToolCall) messages.Message {
 	preFeedback := ""
 	if h := a.hooksFor(ctx); h != nil {
 		if d, err := h.PreToolUse(ctx, call.Name, call.Args); err == nil {

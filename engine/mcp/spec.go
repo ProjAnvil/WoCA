@@ -106,3 +106,15 @@ func shellWord(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// CommandWithEnv renders a stdio server's sh -c line: sorted env
+// assignments followed by the command and args, quoting shell-special
+// words. The structured-spec path (spec 2026-12-09 §6.2).
+func CommandWithEnv(env map[string]string, command string, args []string) string {
+	parts := make([]string, 0, len(env)+1)
+	for _, k := range sortedKeys(env) {
+		parts = append(parts, k+"="+shellWord(env[k]))
+	}
+	parts = append(parts, shellQuote(command, args))
+	return strings.Join(parts, " ")
+}

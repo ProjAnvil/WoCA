@@ -45,7 +45,7 @@ func TestRunnerInterruptAndRender(t *testing.T) {
 
 	handled := 0
 	var rendered strings.Builder
-	r := New(a, func(cards []agent.PauseCard) (any, error) {
+	r := New(a, func(_ context.Context, cards []agent.PauseCard) (any, error) {
 		if len(cards) != 1 {
 			t.Fatalf("pause carried %d cards, want 1", len(cards))
 		}
