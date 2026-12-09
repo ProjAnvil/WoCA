@@ -1,14 +1,9 @@
 package engine
 
 import (
-	"encoding/json"
-	"errors"
-	"strings"
 	"testing"
 
 	"github.com/projanvil/langchain-golang/core/messages"
-
-	"github.com/projanvil/woca/engine/agent"
 )
 
 func TestMessageFromAssistantWithToolCalls(t *testing.T) {

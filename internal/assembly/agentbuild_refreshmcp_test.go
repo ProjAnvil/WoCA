@@ -1,4 +1,4 @@
-package agentbuild
+package assembly
 
 import (
 	"testing"
