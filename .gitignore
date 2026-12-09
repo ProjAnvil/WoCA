@@ -63,5 +63,5 @@ deploy/terraform/aws/.tfkeys/
 deploy/terraform/aws/terraform.tfvars
 
 # live smoke credentials — never commit real keys
-engine/livetest/.env
+engine/test/smoke/.env
 .env

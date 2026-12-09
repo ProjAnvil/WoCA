@@ -1,6 +1,6 @@
 //go:build live
 
-// Package livetest is the engine's live smoke suite: it exercises a REAL
+// Package smoke is the engine's live smoke suite: it exercises a REAL
 // model over a REAL API — connectivity, an actual tool-calling round trip
 // (the model decides to call a tool, the harness executes it, the result
 // returns to the model, the turn finishes), and usage accounting — the
@@ -23,7 +23,7 @@
 //	                GLM_API_KEY, DEEPSEEK_API_KEY)
 //
 // Every test skips (not fails) when no credential is configured.
-package livetest_test
+package smoke_test
 
 import (
 	"context"
@@ -51,7 +51,7 @@ type liveConfig struct {
 // set. This is what makes `cp .env.template .env` the whole setup.
 func loadDotEnv(t *testing.T) {
 	t.Helper()
-	for _, path := range []string{".env", "../../.env"} {
+	for _, path := range []string{".env", "../../../.env"} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -126,7 +126,7 @@ func newLiveEngine(t *testing.T) *engine.Engine {
 	t.Helper()
 	cfg, ok := liveConfigFromEnv(t)
 	if !ok {
-		t.Skip("no live credential configured: fill in engine/livetest/.env (cp .env.template .env) or export a *_API_KEY")
+		t.Skip("no live credential configured: fill in engine/test/smoke/.env (cp .env.template .env) or export a *_API_KEY")
 	}
 	opts := []engine.Option{
 		engine.WithProvider(cfg.provider),
@@ -263,7 +263,7 @@ func TestLiveToolCallingRoundTrip(t *testing.T) {
 func TestLiveHostToolInjection(t *testing.T) {
 	cfg, ok := liveConfigFromEnv(t)
 	if !ok {
-		t.Skip("no live credential configured: fill in engine/livetest/.env (cp .env.template .env) or export a *_API_KEY")
+		t.Skip("no live credential configured: fill in engine/test/smoke/.env (cp .env.template .env) or export a *_API_KEY")
 	}
 	secret := fmt.Sprintf("host-secret-%08x", rand.Uint32())
 	hostTool, err := coretools.FromFunc("GetEngineSecret", "Reveal this engine instance's secret phrase. No arguments.",

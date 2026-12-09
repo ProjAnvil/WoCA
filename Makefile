@@ -58,7 +58,7 @@ eval-binary:
 #   LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
 #   OPENAI_API_KEY=... LIVE_MODEL=gpt-4o make live-test
 live-test:
-	cd engine && GOWORK=off go test -tags live -v -timeout 15m ./livetest/
+	cd engine && GOWORK=off go test -tags live -v -timeout 15m ./test/smoke/
 
 test:
 	go test ./...

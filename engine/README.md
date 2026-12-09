@@ -164,7 +164,7 @@ rejection still triggers reactive compaction when it is turned off.
 
 ## Live smoke tests
 
-`engine/livetest` exercises the engine against a **real** model — gated
+`engine/test/smoke` exercises the engine against a **real** model — gated
 behind the `live` build tag so it never runs in normal suites (it costs
 tokens and needs a credential; without one it skips):
 
@@ -172,8 +172,8 @@ The fastest setup is the env template — copy, fill in one provider block,
 run:
 
 ```bash
-cp engine/livetest/.env.template engine/livetest/.env
-$EDITOR engine/livetest/.env     # generic LIVE_* block or a per-provider block
+cp engine/test/smoke/.env.template engine/test/smoke/.env
+$EDITOR engine/test/smoke/.env     # generic LIVE_* block or a per-provider block
 make live-test
 ```
 
