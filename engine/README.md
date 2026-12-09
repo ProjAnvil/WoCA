@@ -186,12 +186,24 @@ LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
 OPENAI_API_KEY=... LIVE_MODEL=gpt-4o LIVE_BASE_URL=https://gw.example.com make live-test
 ```
 
-Three proofs per run: a plain question returns with non-zero token usage
-(the API really answered); an instructed `echo <marker>` forces a full
-tool-calling round trip — the model decides to call Bash, the harness
-executes it, the marker flows back through the tool result into the final
-reply; and a host-injected tool (`WithTools`) hands the model a secret it
-can only learn by calling the injected function. `LIVE_MODEL`,
+Nine proofs per run, each pinning a different engine surface:
+
+- **Chat & usage** — a plain question returns with non-zero token usage.
+- **Tool-calling round trip** — an instructed `echo <marker>`: the model
+  decides to call Bash, the harness executes it, the marker flows back
+  through the tool result into the final reply.
+- **Host tool injection** (`WithTools`) — the model can only learn the
+  secret by calling the injected function.
+- **Multi-turn memory** — facts from turn one answer turn two on the same
+  Session.
+- **File plane** — Write then Read inside the workdir, content intact.
+- **Parallel tool calls** — two independent echoes, both markers arrive.
+- **Read-only permission gate** — a forced Write is denied by the gate,
+  never by the model's goodwill; the file stays absent.
+- **Event observer** (`WithPlugins`) — run_start / messages / run_end in
+  order with consistent session and run identity.
+- **MCP client** — a local stdio MCP server (testdata/mcpserver)
+  contributes mcp_echo; the real model discovers and calls it. `LIVE_MODEL`,
 `LIVE_BASE_URL`, `LIVE_PROVIDER`, and `LIVE_API_KEY` are the generic
 block; the per-provider `<PROVIDER>_API_KEY` / `<PROVIDER>_BASE_URL` /
 `<PROVIDER>_MODEL` variables follow the langchain-golang convention (the

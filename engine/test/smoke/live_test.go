@@ -131,7 +131,6 @@ func newLiveEngine(t *testing.T) *engine.Engine {
 	opts := []engine.Option{
 		engine.WithProvider(cfg.provider),
 		engine.WithAPIKey(cfg.apiKey),
-		engine.WithWorkdir(t.TempDir()),
 		engine.WithPermissionMode("bypassPermissions"),
 		engine.WithMaxTurns(8),
 	}
@@ -141,6 +140,8 @@ func newLiveEngine(t *testing.T) *engine.Engine {
 	if cfg.baseURL != "" {
 		opts = append(opts, engine.WithBaseURL(cfg.baseURL))
 	}
+	dir := t.TempDir()
+	opts = append(opts, engine.WithWorkdir(dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
 	eng, err := engine.New(ctx, opts...)
@@ -148,8 +149,17 @@ func newLiveEngine(t *testing.T) *engine.Engine {
 		t.Fatalf("engine.New: %v", err)
 	}
 	t.Cleanup(func() { _ = eng.Close() })
+	engWorkdirDir = dir
 	return eng
 }
+
+// engWorkdirDir records the live engine's workdir (tests run serially per
+// package); engWorkdir hands it to file-plane assertions.
+var engWorkdirDir string
+
+func engWorkdir() string { return engWorkdirDir }
+
+func randUint32() uint32 { return rand.Uint32() }
 
 // drain consumes one turn's stream, recording tool-call rounds and the
 // terminal result.
