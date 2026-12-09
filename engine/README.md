@@ -77,6 +77,33 @@ secrets, no persisted settings (the woca binaries link their default
 assembly — wocadb settings, the LadyM memory engine, sqlite/postgres
 checkpoint savers — hosts never do unless they want to).
 
+### Partners: official batteries
+
+The official adaptations of third-party technologies ship as sibling
+packages — import the ones you want, pay only those dependencies (the
+engine core never imports them):
+
+```go
+import (
+	"github.com/projanvil/woca/partners/sqlite"   // +5.9 MB
+	"github.com/projanvil/woca/partners/postgres" // +~4 MB
+	"github.com/projanvil/woca/partners/ladym"    // +23.8 MB
+)
+
+saver, _ := sqlite.Saver("/var/lib/myapp/checkpoints")
+mem, _ := ladym.Engine(ladym.EngineConfig{DBPath: "/var/lib/myapp/mem.db", DefaultWorkspace: "/"})
+
+eng, _ := engine.New(ctx,
+	engine.WithCheckpointSaver(saver),
+	engine.WithMemoryEngine(mem),
+)
+```
+
+`postgres.Saver(ctx, dsn)` applies the saver's migrations and keeps its
+tables in the dedicated lgcp schema; `ladym.Remote(ladym.RemoteConfig{...})`
+builds the LadyM service client instead of the embedded engine. The woca
+binaries themselves run on these same packages (one implementation).
+
 ### Built-in defaults
 
 Every part that can be has a process-internal, zero-dependency default —

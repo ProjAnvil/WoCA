@@ -6,15 +6,14 @@ import (
 	"strings"
 
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
-	lgcppostgres "github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres"
-	lgcpsqlite "github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite"
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/cpserde"
 	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
+	partnerPostgres "github.com/projanvil/woca/partners/postgres"
+	partnerSqlite "github.com/projanvil/woca/partners/sqlite"
 )
 
 // openStorageBackends is BuildAgent's storage phase: checkpoint
@@ -26,13 +25,12 @@ import (
 // degrades to a warning (and a nil backend) — the harness always starts.
 func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSettings settings.Settings, st *settingsstore.Store, log zerolog.Logger) lgcheckpoint.Saver {
 
-	// Checkpoint persistence uses the upstream langgraph/checkpoint
-	// savers (sqlite/postgres companion modules) with woca's typed serde
-	// (internal/cpserde). The legacy in-repo lgcp savers are gone; the
+	// Checkpoint persistence: the partners' savers (the same packages a
+	// host imports — one implementation, binaries and embedders on the
+	// same code). The legacy in-repo lgcp savers are gone; the
 	// "file" backend semantics became "a sqlite database inside the
 	// directory" (one checkpoints.db instead of per-thread JSON files).
 	var checkpointer lgcheckpoint.Saver
-	serializer := cpserde.NewSerializer()
 	dir := opts.CheckpointDir
 	if dir == "" {
 		dir = dbSettings.CheckpointDir
@@ -43,17 +41,17 @@ func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSetting
 	}
 	switch {
 	case dir != "":
-		if s, err := lgcpsqlite.New(filepath.Join(dir, "checkpoints.db"), serializer); err == nil {
+		if s, err := partnerSqlite.Saver(dir); err == nil {
 			checkpointer = s
 		} else {
 			log.Warn().Err(err).Msg("checkpoint dir backend unavailable")
 		}
 	case backend == settings.CheckpointFile:
 		log.Warn().Msg("checkpoint backend 'file' requires checkpoint-dir; falling back to sqlite")
-		if s, err := lgcpsqlite.New(CheckpointsDefaultPath(), serializer); err == nil {
-			checkpointer = s
-		} else {
+		if s, err := partnerSqlite.Saver(filepath.Dir(CheckpointsDefaultPath())); err != nil {
 			log.Warn().Err(err).Msg("checkpoint sqlite backend unavailable")
+		} else {
+			checkpointer = s
 		}
 	case backend == settings.CheckpointPostgres:
 		if st != nil {
@@ -62,26 +60,22 @@ func openStorageBackends(ctx context.Context, opts agentbuild.Options, dbSetting
 				// name "checkpoints" collides with woca's own KV table in
 				// public; wocadb pre-creates the schema and its RLS
 				// ownership policies).
-				if s, err := lgcppostgres.NewFromConnString(ctx, dsnWithLgcpSchema(dsn), serializer); err == nil {
-					// Setup applies the saver's migration chain — wocadb's
-					// pre-created tables only carry the base schema, so
-					// without this every upstream schema revision (e.g. the
-					// v9 task_path column) would crash at first write.
-					if err := s.Setup(ctx); err != nil {
-						log.Warn().Err(err).Msg("checkpoint postgres migrations failed")
-					} else {
-						checkpointer = s
-					}
-				} else {
+				// Setup applies the saver's migration chain — wocadb's
+				// pre-created tables only carry the base schema, so without
+				// this every upstream schema revision would crash at first
+				// write.
+				if s, err := partnerPostgres.Saver(ctx, dsn); err != nil {
 					log.Warn().Err(err).Msg("checkpoint postgres backend unavailable")
+				} else {
+					checkpointer = s
 				}
 			}
 		}
 	case backend == settings.CheckpointSQLite:
-		if s, err := lgcpsqlite.New(CheckpointsDefaultPath(), serializer); err == nil {
-			checkpointer = s
-		} else {
+		if s, err := partnerSqlite.Saver(filepath.Dir(CheckpointsDefaultPath())); err != nil {
 			log.Warn().Err(err).Msg("checkpoint sqlite backend unavailable")
+		} else {
+			checkpointer = s
 		}
 	}
 

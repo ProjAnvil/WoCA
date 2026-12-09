@@ -131,6 +131,29 @@ the in-memory memoryStore — the engine proper.
 - sdk_test fakes rely on the none posture already; the WithDB("none") calls
   become plain absence of a store.
 
+## Partners: the official battery packs (2026-12-09)
+
+The engine core stays interface-only; the official adaptations of third-party
+technologies ship as sibling packages under `woca/partners/` — the
+langchain-golang `partners/` convention (also OTel's sdk/etcd's contrib
+problem, answered the LangChain way). A partner package is public, depends on
+its technology, and is never imported by `engine` — hosts import the ones they
+want and pay only those dependencies:
+
+- `partners/sqlite` — `Saver(dir)` builds the durable sqlite checkpointer
+  (one checkpoints.db inside dir, woca's typed serde). +5.9 MB binary.
+- `partners/postgres` — `Saver(ctx, dsn)` builds the postgres checkpointer
+  (its tables in the dedicated lgcp schema; Setup migrations applied).
+- `partners/ladym` — `Engine(cfg)` and `Remote(cfg)` build the LadyM memory
+  engines behind `engine.MemoryEngine`. +23.8 MB binary.
+
+The woca binaries keep their behavior: the assembly layer now calls the
+partners (one implementation, CLI and hosts on the same code). Acceptance:
+`go list -deps ./engine` still excludes LadyM/sqlite/pgx/prometheus;
+`go list -deps ./partners/sqlite` includes modernc.org/sqlite and nothing
+LadyM; a host importing engine+partners/sqlite runs a real turn with a
+durable checkpoint written.
+
 ## Implementation notes (2026-12-08)
 
 - `internal/cronexpr` was carved out of `internal/scheduled` (the parser the

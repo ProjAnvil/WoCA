@@ -14,6 +14,7 @@ import (
 	"github.com/projanvil/woca/internal/memory/ladym"
 	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
+	partnerLadyM "github.com/projanvil/woca/partners/ladym"
 )
 
 // Options carries the woca binaries' agent configuration: the composition
@@ -157,7 +158,7 @@ func ladyMBuilder(opts Options, log zerolog.Logger) func(agentbuild.MemoryInput)
 			if v := os.Getenv("WOCA_LADYM_API_PASSWORD"); v != "" {
 				rcfg.Password = v
 			}
-			return ladym.BuildRemote(rcfg)
+			return partnerLadyM.Remote(partnerLadyM.RemoteConfig{Endpoint: rcfg.Endpoint, Username: rcfg.Username, Password: rcfg.Password})
 		}
 		if opts.EnterpriseMemory {
 			// The embedded engine keeps its database inside this process; a
@@ -176,8 +177,7 @@ func ladyMBuilder(opts Options, log zerolog.Logger) func(agentbuild.MemoryInput)
 			}
 			return in.Secrets.GetSecret(name)
 		}
-		return ladym.Build(ladym.BuildInput{
-			EngineEnabled:    true,
+		return partnerLadyM.Engine(partnerLadyM.EngineConfig{
 			DBPath:           dbPath,
 			DefaultWorkspace: in.Workdir,
 			Embedding:        in.Settings.LadyMEmbedding,
