@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/projanvil/woca/internal/claudeenv"
+	"github.com/projanvil/woca/engine/claudeenv"
 )
 
 // claudeEnvState is the GET /api/claude-env payload.

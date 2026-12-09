@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // Host-implementable surface, re-exported as type aliases: the definitions

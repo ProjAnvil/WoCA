@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/projanvil/woca/internal/memory"
+	"github.com/projanvil/woca/engine/memory"
 )
 
 // memoryListResponse is the GET /api/memory payload. Engine is "none" when

@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 func TestWebSearchRoundTrip(t *testing.T) {

@@ -14,8 +14,8 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/cost"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/cost"
 )
 
 // Formats.

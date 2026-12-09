@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 type captureSink struct {

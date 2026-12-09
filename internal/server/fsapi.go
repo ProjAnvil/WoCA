@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // registerFS mounts the folder-browser routes; called only when Config.FS

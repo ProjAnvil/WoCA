@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/server"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )

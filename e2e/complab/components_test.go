@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 // TestToolRegistryExposesCoreTools checks the tool set the agent gets is whole.

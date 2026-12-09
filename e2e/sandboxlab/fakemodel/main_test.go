@@ -16,7 +16,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/modelconfig"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // startFake mounts the scripted handler on a throwaway listener.

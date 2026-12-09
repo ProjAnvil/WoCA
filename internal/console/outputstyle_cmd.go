@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/projanvil/woca/internal/prompt"
+	"github.com/projanvil/woca/engine/prompt"
 )
 
 // outputStyleCmd implements /output-style: with no args it lists the styles

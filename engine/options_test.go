@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 func TestBuildOptionsTranslatesFields(t *testing.T) {

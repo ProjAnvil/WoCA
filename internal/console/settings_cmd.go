@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 

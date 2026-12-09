@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 

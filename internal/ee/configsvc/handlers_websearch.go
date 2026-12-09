@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/websearch"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/websearch"
 )
 
 // defaultTestQuery is used when the operator does not supply one.

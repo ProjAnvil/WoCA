@@ -45,11 +45,11 @@ import (
 	"testing"
 
 	"github.com/projanvil/langchain-golang/core/language"
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // agentImportPath is the package every guarded agent binding must point at.
-const agentImportPath = "github.com/projanvil/woca/internal/agent"
+const agentImportPath = "github.com/projanvil/woca/engine/agent"
 
 // languageImportPath is the package the guarded non-agent binding(s) point
 // at (the model abstraction the plugin surface hands to wrappers).

@@ -1,7 +1,7 @@
 package scheduled
 
 import (
-	"github.com/projanvil/woca/internal/cronexpr"
+	"github.com/projanvil/woca/engine/cronexpr"
 
 	"context"
 	"fmt"
@@ -11,8 +11,8 @@ import (
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/internal/agent/queue"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent/queue"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // Slot is the late-bound service holder the agent tool closes over. The

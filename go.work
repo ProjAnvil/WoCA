@@ -1,0 +1,7 @@
+go 1.26.4
+
+use .
+
+replace github.com/projanvil/woca/engine => ./engine
+
+replace github.com/projanvil/woca/partners => ./partners

@@ -12,7 +12,7 @@ import (
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // toolCallAnthropic answers the first /v1/messages call with one tool_use

@@ -15,11 +15,11 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/skills"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/skills"
-	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
 )
 

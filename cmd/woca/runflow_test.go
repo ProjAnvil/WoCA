@@ -18,13 +18,13 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/runner"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/assembly"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/runner"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 func TestRunOneShotSuccess(t *testing.T) {

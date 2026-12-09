@@ -16,6 +16,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/bridge"
@@ -24,7 +25,6 @@ import (
 	"github.com/projanvil/woca/internal/ee/nativeauth"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"

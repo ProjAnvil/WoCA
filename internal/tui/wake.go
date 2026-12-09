@@ -3,7 +3,7 @@ package tui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // Wake driver (background loop closure): a notification queued while the

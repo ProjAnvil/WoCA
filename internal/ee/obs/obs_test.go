@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 func TestWrapServesHealthzAndMetrics(t *testing.T) {

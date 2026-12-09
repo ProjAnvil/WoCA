@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/projanvil/woca/internal/skills"
+	"github.com/projanvil/woca/engine/skills"
 )
 
 // ManagedSkill is one operator-delivered skill.

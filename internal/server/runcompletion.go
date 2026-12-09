@@ -5,7 +5,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/compact"
+	"github.com/projanvil/woca/engine/compact"
 )
 
 // runCompletion captures everything a run's completion path persists with.

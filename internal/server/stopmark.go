@@ -12,7 +12,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/machinetag"
+	"github.com/projanvil/woca/engine/machinetag"
 )
 
 // Reasons a run stopped — a closed, wire-stable cause set (the strings

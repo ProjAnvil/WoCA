@@ -8,8 +8,8 @@ import (
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	partnerPostgres "github.com/projanvil/woca/partners/postgres"

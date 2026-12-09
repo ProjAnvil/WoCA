@@ -32,12 +32,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/opsconsole"
 	"github.com/projanvil/woca/internal/ee/opsui"
 	"github.com/projanvil/woca/internal/ee/skillsvcui"
-	"github.com/projanvil/woca/internal/logging"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/rs/zerolog"

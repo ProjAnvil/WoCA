@@ -15,10 +15,13 @@
 package ladym
 
 import (
+	"context"
+	"io"
+
 	"github.com/projanvil/langchain-golang/core/language"
 
-	"github.com/projanvil/woca/internal/memory"
-	intladym "github.com/projanvil/woca/internal/memory/ladym"
+	"github.com/projanvil/woca/engine/memory"
+	intladym "github.com/projanvil/woca/partners/internal/ladym"
 )
 
 // EngineConfig carries everything the embedded LadyM engine needs. Zero
@@ -85,4 +88,22 @@ func Remote(cfg RemoteConfig) (memory.Engine, error) {
 		Username: cfg.Username,
 		Password: cfg.Password,
 	})
+}
+
+// ExpandHome expands a leading "~" in a database path.
+func ExpandHome(p string) string { return intladym.ExpandHome(p) }
+
+// DefaultDBPath is the embedded engine's default database (~/.woca/ladym.db).
+func DefaultDBPath() string { return intladym.DefaultDBPath() }
+
+// Export writes a JSON export of the given workspaces' memories from eng
+// (used by the woca-tenant migrate command).
+func Export(ctx context.Context, eng memory.Engine, workspaces []string, w io.Writer) (int, error) {
+	return intladym.ExportEngine(ctx, eng, workspaces, w)
+}
+
+// Import reads a JSON export into eng's target workspace, returning the
+// imported and dropped counts.
+func Import(ctx context.Context, eng memory.Engine, r io.Reader, targetWorkspace string) (imported, dropped int, err error) {
+	return intladym.ImportInto(ctx, eng, r, targetWorkspace)
 }

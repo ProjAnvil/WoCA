@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 func TestEmitAssignsMonotonicSeq(t *testing.T) {

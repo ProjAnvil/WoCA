@@ -16,8 +16,8 @@ package bridge
 import (
 	"context"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // ActorAssertion is one validated caller identity stated by the edge.

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 // newPgShapedDB opens a sqlite database driven as the postgres dialect.

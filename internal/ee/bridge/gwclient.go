@@ -28,9 +28,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/machineid"
-	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 

@@ -13,12 +13,12 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/servefront"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 // newDeps builds RunLoopDeps over an isolated settings database: the ledger

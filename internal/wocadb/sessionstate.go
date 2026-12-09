@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 // ph returns the i-th (0-based) SQL argument placeholder for the dialect.

@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 func TestLadyMDefaults(t *testing.T) {

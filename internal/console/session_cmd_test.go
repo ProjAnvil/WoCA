@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/projanvil/langchain-golang/core/messages"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 func TestSessionExportAndRename(t *testing.T) {

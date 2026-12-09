@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/pluginrt"
+	"github.com/projanvil/woca/engine/pluginrt"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 

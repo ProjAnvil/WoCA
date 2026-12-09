@@ -14,7 +14,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 // ErrForbidden is returned when the authenticated identity lacks the

@@ -3,9 +3,9 @@ package server
 import (
 	"context"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/platform/tenancy"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/platform/tenancy"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // Idle wake driver (background loop closure, design §5.2): a notification

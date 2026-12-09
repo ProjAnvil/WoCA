@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/projanvil/woca/engine/platform/executor"
+	"github.com/projanvil/woca/engine/platform/executor/providers"
+	"github.com/projanvil/woca/engine/runexec"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
-	"github.com/projanvil/woca/internal/platform/executor"
-	"github.com/projanvil/woca/internal/platform/executor/providers"
-	"github.com/projanvil/woca/internal/runexec"
 	"github.com/projanvil/woca/internal/runstate"
 )
 

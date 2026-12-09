@@ -31,8 +31,8 @@ import (
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/websearch"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/websearch"
 )
 
 // offlineEnv lets `make complab-offline` turn the networked components off

@@ -6,8 +6,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/websearch"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/websearch"
 )
 
 // searchQuery is common enough that an empty result set is unlikely.

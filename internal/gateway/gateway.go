@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // healthPath is exempt from authentication: it is an infrastructure liveness

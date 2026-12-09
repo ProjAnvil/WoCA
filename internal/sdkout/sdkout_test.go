@@ -11,9 +11,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // runFakeAgent drives an agent whose model issues one tool call then answers.

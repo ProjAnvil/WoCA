@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 func TestLocal(t *testing.T) {

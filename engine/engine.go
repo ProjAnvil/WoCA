@@ -11,11 +11,11 @@ import (
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/runner"
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/logging"
+	"github.com/projanvil/woca/engine/runner"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 // Sentinel errors returned by Ask.
@@ -328,7 +328,7 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// session-end hook runs — matching the CLI ordering (cmd/woca/main.go
 	// run, the opts.Prompt branch), where sdkout.Final sees the run error and
 	// RunSessionEnd only affects the process exit code afterwards.
-	final := resultEvent(result, delta, s.ap.Cfg.Model, turns, runErr)
+	final := ResultEvent(result, delta, s.ap.Cfg.Model, turns, runErr)
 	sendFinal(events, final)
 	dispatchRunEvent(context.WithoutCancel(ctx), s.observers, RunEvent{
 		Kind: RunEventEnd, SessionID: s.sessionID, RunID: runID, Result: final.Result, At: time.Now(),

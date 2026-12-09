@@ -9,7 +9,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // Plugin is the root interface for woca processing plugins. Plugins are

@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/config"
 )
 
 func resetUITest(t *testing.T) {

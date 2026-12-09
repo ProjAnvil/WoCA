@@ -11,9 +11,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/websearch"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/websearch"
 )
 
 // newWebSearchServer builds a Server with a temp settings DB. WOCA_HOME is

@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"github.com/projanvil/langchain-golang/core/messages"
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/platform/tenancy"
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/runstate"
-	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 

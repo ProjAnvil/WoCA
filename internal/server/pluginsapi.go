@@ -12,8 +12,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/projanvil/woca/internal/pluginrt"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/pluginrt"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // pluginsResponse is the GET /api/plugins payload.

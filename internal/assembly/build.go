@@ -9,10 +9,9 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/spf13/pflag"
 
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/memory/ladym"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	partnerLadyM "github.com/projanvil/woca/partners/ladym"
 )
@@ -95,7 +94,7 @@ func openSettings(ctx context.Context, opts Options, log zerolog.Logger) *settin
 		st = nil
 	}
 	// Enterprise managed settings: override and lock (highest precedence).
-	if managed := managedSettingsPath(opts.ManagedSettings); managed != "" {
+	if managed := ManagedSettingsPath(opts.ManagedSettings); managed != "" {
 		if m, err := settings.LoadManaged(managed); err != nil {
 			log.Warn().Err(err).Msg("managed settings file unreadable; ignoring")
 		} else {
@@ -113,7 +112,7 @@ func openSettings(ctx context.Context, opts Options, log zerolog.Logger) *settin
 
 // managedSettingsPath resolves the enterprise managed-settings file: flag →
 // env → /etc/woca/managed-settings.json when present.
-func managedSettingsPath(flagValue string) string {
+func ManagedSettingsPath(flagValue string) string {
 	if flagValue != "" {
 		return flagValue
 	}
@@ -144,7 +143,7 @@ func ladyMBuilder(opts Options, log zerolog.Logger) func(agentbuild.MemoryInput)
 			if in.Secrets != nil {
 				pass = in.Secrets.GetSecret(settings.SecretLadyMAPIPassword)
 			}
-			rcfg := ladym.RemoteConfig{
+			rcfg := partnerLadyM.RemoteConfig{
 				Endpoint: in.Settings.LadyMEndpoint,
 				Username: in.Settings.LadyMAPIUsername,
 				Password: pass,
@@ -158,7 +157,7 @@ func ladyMBuilder(opts Options, log zerolog.Logger) func(agentbuild.MemoryInput)
 			if v := os.Getenv("WOCA_LADYM_API_PASSWORD"); v != "" {
 				rcfg.Password = v
 			}
-			return partnerLadyM.Remote(partnerLadyM.RemoteConfig{Endpoint: rcfg.Endpoint, Username: rcfg.Username, Password: rcfg.Password})
+			return partnerLadyM.Remote(rcfg)
 		}
 		if opts.EnterpriseMemory {
 			// The embedded engine keeps its database inside this process; a
@@ -167,9 +166,9 @@ func ladyMBuilder(opts Options, log zerolog.Logger) func(agentbuild.MemoryInput)
 			// is allowed.
 			return nil, fmt.Errorf("enterprise deployments require memory-engine remote (with ladym-endpoint) or none; the embedded ladyM engine is not available")
 		}
-		dbPath := ladym.ExpandHome(in.Settings.LadyMDBPath)
+		dbPath := partnerLadyM.ExpandHome(in.Settings.LadyMDBPath)
 		if dbPath == "" {
-			dbPath = ladym.DefaultDBPath()
+			dbPath = partnerLadyM.DefaultDBPath()
 		}
 		secret := func(name string) string {
 			if in.Secrets == nil {

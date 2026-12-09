@@ -17,7 +17,7 @@ import (
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 	lgcpsqlite "github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite"
 
-	"github.com/projanvil/woca/internal/cpserde"
+	"github.com/projanvil/woca/engine/cpserde"
 )
 
 // Saver builds the sqlite checkpointer with one checkpoints database inside

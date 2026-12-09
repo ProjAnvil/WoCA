@@ -154,6 +154,33 @@ partners (one implementation, CLI and hosts on the same code). Acceptance:
 LadyM; a host importing engine+partners/sqlite runs a real turn with a
 durable checkpoint written.
 
+## Module reversal (2026-12-09, second revision)
+
+The single-module decision is reversed: the harness becomes an upstream
+consumer of the engine, and the engine ships as its own Go module so a
+host's `go get` never downloads the CLI/serve/web/deploy tree (the 13 MB
+module zip, ~half of it files a host never touches) — the shape the
+langchain-golang fork itself uses (core module + submodule version lines).
+
+Layout:
+
+- `engine/` is the root of module `github.com/projanvil/woca/engine`
+  (tags `engine/vX.Y.Z`). The engine API stays the root package; the 40
+  core packages of its import closure move from `internal/*` to public
+  paths under the module (`engine/agent`, `engine/runner`,
+  `engine/settings`, …, plus `engine/platform/executor|tenancy`) — the
+  CLI needs them too, and public core packages are the langchain
+  convention. Boundary fact: the moving set is closed (no reverse
+  imports into the staying set).
+- `partners/` is module `github.com/projanvil/woca/partners` (tags
+  `partners/vX.Y.Z`), requiring engine — LadyM/sqlite/pgx stay out of
+  engine by construction.
+- The root module keeps the harness: cmd/*, assembly, server, consoles,
+  web, deploy, ee — it requires `woca/engine` like any other host.
+- A committed `go.work` covers the three modules for local development.
+- Version pins: `engine/v0.1.0` and `partners/v0.1.0` tag the same commit
+  as the root module's next release, which requires both at v0.1.0.
+
 ## Implementation notes (2026-12-08)
 
 - `internal/cronexpr` was carved out of `internal/scheduled` (the parser the

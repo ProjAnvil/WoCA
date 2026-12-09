@@ -1,7 +1,7 @@
 package assembly
 
 import (
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agentbuild"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"net/http"
 	"reflect"

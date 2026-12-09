@@ -7,7 +7,7 @@
 package scheduled
 
 import (
-	"github.com/projanvil/woca/internal/cronexpr"
+	"github.com/projanvil/woca/engine/cronexpr"
 
 	"context"
 	"crypto/rand"

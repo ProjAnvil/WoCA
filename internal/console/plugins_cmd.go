@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/projanvil/woca/internal/hooks"
-	"github.com/projanvil/woca/internal/plugins"
+	"github.com/projanvil/woca/engine/hooks"
+	"github.com/projanvil/woca/engine/plugins"
 )
 
 // pluginsCmd implements /plugins: list installed plugins with their

@@ -12,7 +12,7 @@ package server
 import (
 	"testing"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 // TestWakeRunWithoutDerivableTenantKeepsDefault: on a sqlite ledger (no

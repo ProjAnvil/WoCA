@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/memory"
+	"github.com/projanvil/woca/engine/memory"
 )
 
 type fakeMemEngine struct {

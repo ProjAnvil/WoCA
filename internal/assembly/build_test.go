@@ -1,15 +1,15 @@
 package assembly
 
 import (
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agentbuild"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/rs/zerolog"
 )

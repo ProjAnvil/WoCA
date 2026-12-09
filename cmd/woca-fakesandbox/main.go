@@ -19,7 +19,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/projanvil/woca/internal/platform/executor/fakesandbox"
+	"github.com/projanvil/woca/engine/platform/executor/fakesandbox"
 )
 
 func main() {

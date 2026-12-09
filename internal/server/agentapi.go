@@ -14,9 +14,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/cost"
-	"github.com/projanvil/woca/internal/quota"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/cost"
+	"github.com/projanvil/woca/engine/quota"
 )
 
 // quotaTimeout bounds the upstream monitor request.

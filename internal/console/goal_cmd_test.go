@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 func TestGoalCommandLifecycle(t *testing.T) {

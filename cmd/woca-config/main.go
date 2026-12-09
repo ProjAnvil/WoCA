@@ -17,14 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/ee/configsvc"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/tenant"
-	"github.com/projanvil/woca/internal/logging"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/spf13/cobra"
 )

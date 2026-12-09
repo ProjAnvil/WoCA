@@ -14,11 +14,11 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/runner"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/eventbus"
-	"github.com/projanvil/woca/internal/runner"
-	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/tracing"
 )
 
 // Event is one SSE frame. Seq is a per-run monotonic sequence (from 1)

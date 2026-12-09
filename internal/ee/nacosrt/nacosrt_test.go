@@ -12,7 +12,7 @@ import (
 
 	"path/filepath"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/rs/zerolog"

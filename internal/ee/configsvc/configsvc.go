@@ -27,12 +27,12 @@ import (
 
 	"github.com/projanvil/woca/internal/platform/httpx"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/consoleauth"
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"

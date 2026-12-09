@@ -41,8 +41,8 @@ import (
 
 	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
 
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/ee/discovery"
-	"github.com/projanvil/woca/internal/tracing"
 )
 
 // Environment contract (design §12.2: infrastructure config rides env /

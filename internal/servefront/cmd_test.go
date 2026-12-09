@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agentbuild"
 	"github.com/projanvil/woca/internal/assembly"
 	"github.com/spf13/cobra"
 )

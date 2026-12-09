@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/quota"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/quota"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 func TestDoctorAndAgentctl(t *testing.T) {

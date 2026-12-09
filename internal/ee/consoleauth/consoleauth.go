@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // Session cookie and cadence.

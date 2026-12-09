@@ -7,11 +7,11 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/platform/executor"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/platform/executor"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // Options configures one headless run. The zero value is the CLI's default

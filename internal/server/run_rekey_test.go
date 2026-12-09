@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // rekeyAsks builds one permission ask.

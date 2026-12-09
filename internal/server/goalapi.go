@@ -9,7 +9,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/wocadb"
 )

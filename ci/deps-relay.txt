@@ -4,11 +4,11 @@ github.com/mattn/go-colorable
 github.com/mattn/go-isatty
 github.com/ncruces/go-strftime
 github.com/projanvil/woca/cmd/woca-relay
-github.com/projanvil/woca/internal/logging
+github.com/projanvil/woca/engine/logging
+github.com/projanvil/woca/engine/platform/tenancy
+github.com/projanvil/woca/engine/tracing
 github.com/projanvil/woca/internal/platform/httpx
-github.com/projanvil/woca/internal/platform/tenancy
 github.com/projanvil/woca/internal/relay
-github.com/projanvil/woca/internal/tracing
 github.com/projanvil/woca/internal/webfx
 github.com/projanvil/woca/web
 github.com/remyoudompheng/bigfft

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/projanvil/woca/internal/memory/ladym"
+	partnerLadyM "github.com/projanvil/woca/partners/ladym"
 	"github.com/spf13/cobra"
 )
 
@@ -29,8 +29,7 @@ func New() *cobra.Command {
 			if len(workspaces) == 0 {
 				return fmt.Errorf("export requires at least one --workspace")
 			}
-			eng, err := ladym.Build(ladym.BuildInput{
-				EngineEnabled:    true,
+			eng, err := partnerLadyM.Engine(partnerLadyM.EngineConfig{
 				DBPath:           dbPath,
 				DefaultWorkspace: workspaces[0],
 				Embedding:        "hashing",
@@ -50,7 +49,7 @@ func New() *cobra.Command {
 				defer func() { _ = f.Close() }()
 				w = f
 			}
-			n, err := ladym.ExportEngine(cmd.Context(), eng, workspaces, w)
+			n, err := partnerLadyM.Export(cmd.Context(), eng, workspaces, w)
 			if err != nil {
 				return err
 			}
@@ -71,7 +70,7 @@ func New() *cobra.Command {
 			username, _ := cmd.Flags().GetString("username")
 			password, _ := cmd.Flags().GetString("password")
 			target, _ := cmd.Flags().GetString("workspace")
-			eng, err := ladym.BuildRemote(ladym.RemoteConfig{
+			eng, err := partnerLadyM.Remote(partnerLadyM.RemoteConfig{
 				Endpoint: endpoint, Username: username, Password: password,
 			})
 			if err != nil {
@@ -84,7 +83,7 @@ func New() *cobra.Command {
 				return err
 			}
 			defer func() { _ = f.Close() }()
-			imported, dropped, err := ladym.ImportInto(cmd.Context(), eng, f, target)
+			imported, dropped, err := partnerLadyM.Import(cmd.Context(), eng, f, target)
 			if err != nil {
 				return err
 			}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/compact"
+	"github.com/projanvil/woca/engine/compact"
 	"github.com/projanvil/woca/internal/session"
 )
 

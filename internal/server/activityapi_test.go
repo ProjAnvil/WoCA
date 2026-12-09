@@ -28,13 +28,13 @@ import (
 	"github.com/projanvil/langchain-golang/core/schema"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/platform/tenancy"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
-	"github.com/projanvil/woca/internal/tracing"
 )
 
 // activityEnv bundles one activity-test server with its agent and tool

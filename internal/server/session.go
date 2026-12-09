@@ -16,11 +16,11 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/compact"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/compact"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/platform/blobstore"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 // sessionStore persists agent transcripts to JSONL files (one per session),

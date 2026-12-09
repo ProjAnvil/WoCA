@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/pluginrt"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/pluginrt"
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/settings/store"

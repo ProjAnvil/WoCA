@@ -25,7 +25,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"

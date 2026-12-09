@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/proxy"
-	"github.com/projanvil/woca/internal/logging"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/spf13/cobra"
 )

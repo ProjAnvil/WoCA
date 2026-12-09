@@ -3,8 +3,8 @@ package engine
 import (
 	"fmt"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/runner"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/runner"
 )
 
 // Interrupt is the public view of a graph pause: Kind selects the payload.

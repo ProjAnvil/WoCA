@@ -9,8 +9,8 @@ package server
 import (
 	"net/http"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
 )
 
 func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {

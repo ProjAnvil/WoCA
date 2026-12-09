@@ -19,7 +19,7 @@ import (
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 	lgcppostgres "github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres"
 
-	"github.com/projanvil/woca/internal/cpserde"
+	"github.com/projanvil/woca/engine/cpserde"
 )
 
 // Saver connects to the checkpoint database at dsn (postgres:// URL or

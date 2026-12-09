@@ -19,7 +19,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/projanvil/woca/internal/platform/executor/fakesandbox"
+	"github.com/projanvil/woca/engine/platform/executor/fakesandbox"
 	"github.com/projanvil/woca/internal/platform/httpx"
 )
 

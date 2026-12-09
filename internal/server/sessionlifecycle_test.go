@@ -19,7 +19,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // steerCall scripts one AI turn with a single FOREGROUND Bash tool call —

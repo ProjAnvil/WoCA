@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 
 	"path/filepath"
 	"testing"

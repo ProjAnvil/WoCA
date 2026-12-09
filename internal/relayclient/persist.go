@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 

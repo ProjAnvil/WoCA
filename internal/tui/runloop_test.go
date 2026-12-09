@@ -13,12 +13,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/obslog"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 func TestInitStartsSpinner(t *testing.T) {

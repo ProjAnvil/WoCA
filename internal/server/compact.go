@@ -13,8 +13,8 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/tokens"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/tokens"
 )
 
 // compactSession summarizes the session history and returns the history to

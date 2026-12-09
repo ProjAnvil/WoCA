@@ -4,7 +4,7 @@ package assembly
 // contributions, invalid MCP layer files, and helper branches.
 
 import (
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agentbuild"
 	"os"
 	"path/filepath"
 	"testing"

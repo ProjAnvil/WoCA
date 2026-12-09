@@ -3,8 +3,8 @@ package assembly
 import (
 	"testing"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
 )
 
 func TestSandboxFromEnv(t *testing.T) {

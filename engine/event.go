@@ -14,8 +14,8 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/cost"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/cost"
 )
 
 // EventType classifies a streamed event.
@@ -89,7 +89,10 @@ func messageFrom(m messages.Message) *Message {
 
 // resultEvent builds the terminal event from a finished run, mirroring
 // sdkout.Writer.Final (usage, cost estimate, last AI text, error marking).
-func resultEvent(transcript []messages.Message, u agent.UsageTotals, model string, numTurns int, runErr error) Event {
+// ResultEvent assembles the terminal result envelope for a finished turn —
+// the same construction Ask's streams end with. Exported for hosts that
+// build custom output pipelines and want the identical wire shape.
+func ResultEvent(transcript []messages.Message, u agent.UsageTotals, model string, numTurns int, runErr error) Event {
 	r := &Result{Usage: Usage{
 		Requests:         u.Requests,
 		InputTokens:      u.InputTokens,

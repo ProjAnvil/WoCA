@@ -3,7 +3,7 @@ package assembly
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agentbuild"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 

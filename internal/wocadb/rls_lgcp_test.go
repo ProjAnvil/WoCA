@@ -11,7 +11,7 @@ import (
 
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 	lgcppostgres "github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres"
-	"github.com/projanvil/woca/internal/cpserde"
+	"github.com/projanvil/woca/engine/cpserde"
 )
 
 // TestLgcpOwnershipPoliciesOnPostgres verifies the checkpoint tenant

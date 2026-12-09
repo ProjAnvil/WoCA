@@ -5,9 +5,9 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // APIKeyProvider is an authn.Provider backed by the tenant store's api_keys

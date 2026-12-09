@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // parkCardsForTest parks the given cards on a fresh run and returns the run,

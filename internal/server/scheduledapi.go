@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/projanvil/woca/internal/cronexpr"
+	"github.com/projanvil/woca/engine/cronexpr"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/scheduled"
 )

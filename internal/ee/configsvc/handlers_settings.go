@@ -21,9 +21,9 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/gateway"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/projanvil/woca/internal/agents"
+	"github.com/projanvil/woca/engine/agents"
 	"github.com/projanvil/woca/internal/session"
 )
 

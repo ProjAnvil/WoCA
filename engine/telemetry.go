@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 // Span is one recorded operation, the public mirror of the harness span.

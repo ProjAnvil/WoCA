@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/quota"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/quota"
 )
 
 func TestThinkingCommand(t *testing.T) {

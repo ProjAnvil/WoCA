@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
 )
 
 // doctorCmd implements /doctor, the self-check command: it probes the pieces
