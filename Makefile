@@ -51,6 +51,15 @@ build-personal: web build build-relay
 eval-binary:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/woca-linux-amd64 ./cmd/woca
 
+# Live smoke: the engine against a REAL model — connectivity, an actual
+# tool-calling round trip, usage accounting. Costs tokens; runs only with
+# the live tag and a credential in the environment (skips without one):
+#   ANTHROPIC_API_KEY=sk-... make live-test
+#   LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
+#   OPENAI_API_KEY=... LIVE_MODEL=gpt-4o make live-test
+live-test:
+	cd engine && GOWORK=off go test -tags live -v -timeout 15m ./livetest/
+
 test:
 	go test ./...
 

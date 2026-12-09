@@ -162,6 +162,27 @@ The zero value is the CLI's default posture for auto-compaction too: the
 threshold derives from the model's context window (80%), and a prompt-too-long
 rejection still triggers reactive compaction when it is turned off.
 
+## Live smoke tests
+
+`engine/livetest` exercises the engine against a **real** model — gated
+behind the `live` build tag so it never runs in normal suites (it costs
+tokens and needs a credential; without one it skips):
+
+```bash
+ANTHROPIC_API_KEY=sk-... make live-test          # from the repo root
+LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
+OPENAI_API_KEY=... LIVE_MODEL=gpt-4o LIVE_BASE_URL=https://gw.example.com make live-test
+```
+
+Three proofs per run: a plain question returns with non-zero token usage
+(the API really answered); an instructed `echo <marker>` forces a full
+tool-calling round trip — the model decides to call Bash, the harness
+executes it, the marker flows back through the tool result into the final
+reply; and a host-injected tool (`WithTools`) hands the model a secret it
+can only learn by calling the injected function. `LIVE_MODEL`,
+`LIVE_BASE_URL`, and `LIVE_PROVIDER` override the defaults (otherwise the
+provider is inferred from whichever `*_API_KEY` is set).
+
 ## Interrupts
 
 Without an interrupt handler the engine matches the CLI's non-interactive
