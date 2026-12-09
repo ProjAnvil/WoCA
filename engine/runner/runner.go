@@ -126,6 +126,20 @@ func updateMessages(payload any) []messages.Message {
 // resumes from its checkpoint thread after each answer. On natural completion,
 // Stop hooks run and may inject feedback to continue the turn.
 func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []messages.Message, err error) {
+	return r.run(ctx, history, nil)
+}
+
+// RunResumed continues the checkpoint thread's paused run with resumeValue
+// (the cross-restart entry: a fresh process with the same durable saver and
+// thread id picks the pause up). The loop, handler resolution, and stop-hook
+// treatment are Run's; only the entry stream differs (ResumeStream instead
+// of a fresh turn — the invoke-shaped resume re-raises the pause once on a
+// cold instance, the stream path binds first try).
+func (r *Runner) RunResumed(ctx context.Context, resumeValue any) (final []messages.Message, err error) {
+	return r.run(ctx, nil, &resumeValue)
+}
+
+func (r *Runner) run(ctx context.Context, history []messages.Message, resumeValue *any) (final []messages.Message, err error) {
 	// One run = one memory-prefetch scope: concurrent runs on the shared
 	// agent each get their own slot (see agent.WithMemoryScope).
 	ctx = agent.WithMemoryScope(ctx)
@@ -150,7 +164,12 @@ func (r *Runner) Run(ctx context.Context, history []messages.Message) (final []m
 	if thread == "" {
 		thread = agent.NewThreadID()
 	}
-	stream := r.agent.Stream(ctx, hist, thread)
+	var stream iter.Seq2[lggraph.StreamChunk, error]
+	if resumeValue != nil {
+		stream = r.agent.ResumeStream(ctx, thread, *resumeValue)
+	} else {
+		stream = r.agent.Stream(ctx, hist, thread)
+	}
 	stopContinuations := 0
 	outputRecoveries := 0
 	ptlAttempted := false

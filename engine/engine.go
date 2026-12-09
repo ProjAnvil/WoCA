@@ -264,6 +264,7 @@ type TurnOption func(*turnConfig)
 
 type turnConfig struct {
 	interruptHandler InterruptHandler // overrides Options.Interrupts for this turn
+	resumeValue      *any             // set by ResumeFromCheckpoint: continue the thread's paused run instead of a fresh turn
 }
 
 // WithTurnInterruptHandler overrides the pause handler for exactly one
@@ -414,13 +415,17 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	r.WallClock = s.opts.Limits.WallClock
 	r.IdleTimeout = s.opts.Limits.IdleTimeout
 
-	if fb, err := a.RunUserPromptSubmit(ctx, prompt); err == nil && fb != "" {
-		prompt = fb + "\n" + prompt
+	if tc.resumeValue == nil {
+		if fb, err := a.RunUserPromptSubmit(ctx, prompt); err == nil && fb != "" {
+			prompt = fb + "\n" + prompt
+		}
 	}
 
 	s.mu.Lock()
 	var hist []messages.Message
-	if s.stateless {
+	if tc.resumeValue != nil {
+		hist = nil // the paused run carries its own input in the checkpoint
+	} else if s.stateless {
 		// Stateless turns (Corpit's shape): every turn runs on its own
 		// prompt alone — the session accumulates nothing.
 		hist = []messages.Message{messages.Human(prompt)}
@@ -432,7 +437,13 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	s.mu.Unlock()
 
 	before := a.Usage()
-	result, runErr := r.Run(ctx, hist)
+	var result []messages.Message
+	var runErr error
+	if tc.resumeValue != nil {
+		result, runErr = r.RunResumed(ctx, *tc.resumeValue)
+	} else {
+		result, runErr = r.Run(ctx, hist)
+	}
 	delta := usageDelta(before, a.Usage())
 
 	// The next turn's input history is this transcript minus the leading
@@ -610,20 +621,6 @@ func (s *Session) deferredHandler() runner.InterruptHandler {
 			return nil, ctx.Err()
 		}
 	}
-}
-
-// PendingInterrupts returns the currently parked pause's view (empty
-// when no turn is parked).
-func (s *Session) PendingInterrupts() []Interrupt {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.park == nil {
-		return nil
-	}
-	if len(s.park.cards) == 1 {
-		return []Interrupt{s.park.view}
-	}
-	return s.park.view.Interrupts
 }
 
 // Resume answers the parked pause. The answers' keys must address the

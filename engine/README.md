@@ -213,10 +213,13 @@ The spec-batched surfaces (`docs/superpowers/specs/2026-12-09-engine-host-plane-
 - **AgentSpec** — the declarative form of every option above:
   `engine.New(ctx, spec.Compile()...)`.
 
-Not yet: cross-restart deferred-interrupt rehydration (the checkpoint
-seam). (Delta streaming landed with fork v0.16.1 — issue #2's reasoning
-surfacing — and the openai-provider branch opts into it for
-deepseek/OpenRouter-class gateways.)
+Cross-restart rehydration is in: `PendingInterrupts()` falls back to the
+thread's paused checkpoint (a fresh session with `WithThreadID` + the
+shared durable saver sees the prior process's pause), and
+`ResumeFromCheckpoint(ctx, answers...)` drives the continuation through
+the full turn machinery. (Delta streaming landed with fork v0.16.1 —
+issue #2's reasoning surfacing — and the openai-provider branch opts into
+it for deepseek/OpenRouter-class gateways.)
 
 ## Live smoke tests
 

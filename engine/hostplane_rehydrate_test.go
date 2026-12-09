@@ -1,0 +1,162 @@
+// Cross-restart rehydration tests (spec §5.3): a fresh session pinned
+// onto the paused thread (WithThreadID + the shared saver) reconstructs
+// the pending cards from the checkpoint and ResumeFromCheckpoint
+// continues the run. The two sessions model a process restart — the
+// second knows only the thread id and the saver.
+package engine
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/projanvil/langchain-golang/core/language"
+	"github.com/projanvil/langchain-golang/core/messages"
+	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
+)
+
+func writeCallModel() language.ChatModel {
+	return language.NewFakeChatModel(
+		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
+		language.WithResponses(
+			messages.Message{Role: messages.RoleAI, Content: "Writing.", ToolCalls: []messages.ToolCall{
+				{ID: "c1", Name: "Write", Args: map[string]any{"file_path": "x.txt", "content": "hi"}},
+			}},
+			messages.AI("written after the restart approval"),
+		))
+}
+
+// RED-GREEN TARGET: the pause survives the session (process); the
+// rehydrated session lists the card and ResumeFromCheckpoint drives the
+// continuation to a successful terminal result.
+func TestRehydrateResumeFromCheckpoint(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	saver := &lgcheckpoint.MemorySaver{}
+
+	// The "first process": parks at the Write approval and dies unresumed.
+	first, err := NewSession(ctx,
+		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithCheckpointSaver(saver), WithDeferredInterrupts(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	threadID := first.ID()
+	evs, err := first.Ask(ctx, "write the file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parkedAt bool
+	for ev := range evs {
+		if ev.Type == EventInterrupt {
+			parkedAt = true
+			// The parked stream stays open by design: model the process
+			// death by cancelling the turn, then drain the remainder.
+			first.CancelTurn()
+		}
+	}
+	if !parkedAt {
+		t.Fatal("first session never parked")
+	}
+	first.Close() // the process dies with the pause unresolved
+
+	// The "restarted process": a fresh session pinned onto the thread.
+	second, err := NewSession(ctx,
+		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithCheckpointSaver(saver), WithDeferredInterrupts(),
+		WithThreadID(threadID),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+
+	cards := second.PendingInterrupts()
+	if len(cards) == 0 {
+		t.Fatal("rehydrated session sees no pending interrupt from the checkpoint")
+	}
+	if cards[0].Kind == "" || cards[0].NS == "" {
+		t.Fatalf("rehydrated card view incomplete: %+v", cards[0])
+	}
+
+	revs, err := second.ResumeFromCheckpoint(ctx, CardAnswer{Key: cards[0].NS, Value: "y"})
+	if err != nil {
+		t.Fatalf("ResumeFromCheckpoint: %v", err)
+	}
+	var res *Result
+	for ev := range revs {
+		switch ev.Type {
+		case EventResult:
+			res = ev.Result
+		case EventAssistant:
+			if ev.Message != nil && !strings.Contains(ev.Message.Content, "written after the restart approval") {
+				// the continuation's final message
+			}
+		}
+	}
+	if res == nil || res.IsError {
+		t.Fatalf("continuation did not complete: %+v", res)
+	}
+	if !strings.Contains(res.Text, "written after the restart approval") {
+		t.Fatalf("terminal result lost the continuation reply: %q", res.Text)
+	}
+}
+
+// The negative paths: no paused checkpoint, wrong answer key, and the
+// live park belongs to Resume.
+func TestRehydrateNegativePaths(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	saver := &lgcheckpoint.MemorySaver{}
+
+	plain, err := NewSession(ctx,
+		WithChatModel(echoModel("ok")), WithWorkdir(t.TempDir()),
+		WithCheckpointSaver(saver),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	if cards := plain.PendingInterrupts(); len(cards) != 0 {
+		t.Fatalf("no pause exists, got %+v", cards)
+	}
+	if _, err := plain.ResumeFromCheckpoint(ctx); err == nil {
+		t.Fatal("ResumeFromCheckpoint without a pause must error")
+	}
+
+	parked, err := NewSession(ctx,
+		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithCheckpointSaver(saver), WithDeferredInterrupts(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parked.Close()
+	evs, _ := parked.Ask(ctx, "write")
+	parkedSeen := false
+	for ev := range evs {
+		if ev.Type == EventInterrupt {
+			parkedSeen = true
+			// A parked turn owns the thread: the in-flight guard refuses a
+			// concurrent checkpoint resume (the live pause belongs to
+			// Resume).
+			if _, err := parked.ResumeFromCheckpoint(ctx); err == nil || !strings.Contains(err.Error(), "in progress") {
+				t.Fatalf("parked turn must refuse ResumeFromCheckpoint, got %v", err)
+			}
+			if err := parked.Resume(ctx, CardAnswer{Key: "bogus", Value: "y"}); err == nil {
+				t.Fatal("wrong answer key must error")
+			}
+			parked.CancelTurn()
+		}
+	}
+	if !parkedSeen {
+		t.Fatal("setup: session never parked")
+	}
+}

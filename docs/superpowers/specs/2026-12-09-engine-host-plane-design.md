@@ -1,9 +1,8 @@
 # Engine Host Plane: Tool Layers, Agent Specs, and the Embedded API v0.2
 
 Date: 2026-12-09
-Status: implemented (all batches including 3b delta streaming, on fork
-  v0.16.1; cross-restart deferred-interrupt rehydration remains a
-  follow-up on the checkpoint seam)
+Status: implemented (all batches including 3b delta streaming and the
+  cross-restart deferred-interrupt rehydration, on fork v0.16.1)
 
 ## Problem
 
@@ -578,10 +577,22 @@ calling a handler. The event stream carries `EventInterrupt` with the full
 card view (already serializable — `Interrupt` is a value type with an NS
 key), then stays open. `Resume` validates the answers against pending NS
 keys, translates them (existing `translateAnswer` path), and continues the
-run. Restart recovery: `PendingInterrupts()` state is reconstructable from
-the checkpoint (pause cards are already checkpointed by the graph-native
-HITL design); `WithThreadID(id)` + `WithTranscript(msgs)` rehydrate a
-session whose deferred pause answers itself after restart. Sentia's
+run.
+
+Restart recovery (IMPLEMENTED 2026-12-10, the checkpoint seam):
+`PendingInterrupts()` falls back to the thread's latest paused checkpoint
+(`Agent.Graph().GetState` → `StateSnapshot.Interrupts` → `PauseCards`) when
+no live turn is parked — a fresh session pinned onto the thread
+(`WithThreadID` + the shared durable saver) sees the pause the prior
+process left behind. `ResumeFromCheckpoint(ctx, answers...)` then drives
+the continuation through the full turn machinery (runner `RunResumed`:
+Run's loop with `ResumeStream` as the entry — every event lane is the Ask
+stream's; under the deferred posture a re-pause parks again). One fork
+quirk is papered over in `resumeTurn`: the FIRST resume against a pause
+checkpointed by another graph instance re-raises the pause once (the
+interrupt site's resume queue is empty on a cold instance; the re-executed
+node stops AT the pause point, so the warm-up attempt has no side
+effects) — tracked as fork issue ProjAnvil/langchain-golang#3 with the repro evidence. Sentia's
 `confirmation_request` card is `EventInterrupt` on the wire.
 
 #### 5.4 History ownership
