@@ -111,6 +111,30 @@ func MergeStreamChunks(full *messages.Message, chunk messages.Message) {
 	if chunk.ResponseMetadata != nil {
 		full.ResponseMetadata = chunk.ResponseMetadata
 	}
+	mergeReasoningKwargs(full, &chunk)
+}
+
+// mergeReasoningKwargs concatenates the streamed reasoning delta slices
+// (Chat Completions gateways carry them in additional_kwargs —
+// "reasoning_content" deepseek-style, "reasoning" OpenRouter-style) into
+// the full message's kwargs, mirroring the stream-end aggregate. Without
+// this, replaying a reasoning model's tool round loses the thinking the
+// endpoint requires back.
+func mergeReasoningKwargs(full, chunk *messages.Message) {
+	if len(chunk.AdditionalKwargs) == 0 {
+		return
+	}
+	for _, key := range []string{"reasoning_content", "reasoning"} {
+		delta, ok := chunk.AdditionalKwargs[key].(string)
+		if !ok || delta == "" {
+			continue
+		}
+		if full.AdditionalKwargs == nil {
+			full.AdditionalKwargs = map[string]any{}
+		}
+		prev, _ := full.AdditionalKwargs[key].(string)
+		full.AdditionalKwargs[key] = prev + delta
+	}
 }
 
 // FinishToolCallMerge strips the accumulating ToolCallChunkBlock fragments

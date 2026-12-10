@@ -12,6 +12,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/modelconfig"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 	"github.com/projanvil/langchain-golang/partners/openai"
+	"github.com/projanvil/langchain-golang/partners/openaicompat"
 )
 
 // Provider identifies a model provider backend.
@@ -42,7 +43,7 @@ func ProviderDefaultBaseURL(p Provider) string {
 	case ProviderGLM:
 		return "https://open.bigmodel.cn/api/anthropic"
 	case ProviderDeepSeek:
-		return "https://api.deepseek.com/anthropic"
+		return "https://api.deepseek.com/v1"
 	default:
 		return ""
 	}
@@ -413,13 +414,29 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 		}
 		return withName(am, cfg.Model), nil
 	case ProviderDeepSeek:
-		// DeepSeek's Anthropic-compatible endpoint accepts the thinking
-		// switch but ignores budget_tokens, so only the type is sent.
-		am := anthropic.NewChatModel(opts...)
-		if cfg.ThinkingBudget > 0 {
-			am = am.WithThinking(map[string]any{"type": "enabled"})
+		// The fork's openaicompat registry owns the deepseek shape: the
+		// Chat Completions base URL, the env wiring, and the
+		// reasoning_content surfacing (langchain_deepseek parity). woca
+		// injects only the host's explicit credentials over the
+		// descriptor's defaults — no hand-rolled provider logic here.
+		// Thinking rides the server default (the v4 generation reasons
+		// out of the box; there is no CC thinking knob to send).
+		dp, ok := openaicompat.LookupProvider("deepseek")
+		if !ok {
+			return nil, fmt.Errorf("config: openaicompat deepseek descriptor missing")
 		}
-		return withName(am, cfg.Model), nil
+		base := cfg.BaseURL
+		if base == "" {
+			base = dp.DefaultBaseURL
+		}
+		compatOpts := append([]modelconfig.Option{
+			modelconfig.WithModel(cfg.Model),
+			modelconfig.WithBaseURL(base),
+		}, opts...)
+		dm := openai.NewChatModel(compatOpts...).
+			WithChatCompletions().
+			WithReasoningContentKwargs() // the descriptor's surfaceReasoning; unexported, mirrored here
+		return withName(dm, cfg.Model), nil
 	case ProviderOpenAI:
 		// The OpenAI partner defaults to the Responses API, whose input
 		// schema (function_call_output items) is not understood by the

@@ -14,7 +14,7 @@ func TestProvidersAndDefaults(t *testing.T) {
 		model string
 	}{
 		{ProviderGLM, "https://open.bigmodel.cn/api/anthropic", "glm-4.6"},
-		{ProviderDeepSeek, "https://api.deepseek.com/anthropic", "deepseek-chat"},
+		{ProviderDeepSeek, "https://api.deepseek.com/v1", "deepseek-chat"},
 		{ProviderOpenAI, "", "gpt-4o"},
 		{ProviderAnthropic, "", "claude-sonnet-4-5"},
 	} {

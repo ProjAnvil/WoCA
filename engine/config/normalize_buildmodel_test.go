@@ -70,17 +70,23 @@ func TestBuildModelTemperatureOption(t *testing.T) {
 	}
 }
 
-func TestBuildModelDeepSeekThinkingSwitchAndClamp(t *testing.T) {
-	// DeepSeek: the budget is not sent, only the enabled switch.
+func TestBuildModelDeepSeekChatCompletionsShape(t *testing.T) {
+	// DeepSeek rides the fork's openaicompat registry: the Chat
+	// Completions base URL and the reasoning_content surfacing come from
+	// the descriptor; no thinking knob is sent (the v4 generation reasons
+	// by the server default).
 	bodies := invokeOnce(t, Config{Provider: ProviderDeepSeek, Model: "deepseek-chat", ThinkingBudget: 2048, MaxTokens: 8192})
-	thinking, _ := (*bodies)[0]["thinking"].(map[string]any)
-	if thinking == nil || thinking["type"] != "enabled" || len(thinking) != 1 {
-		t.Fatalf("deepseek thinking = %v, want {type: enabled} only", thinking)
+	if _, has := (*bodies)[0]["thinking"]; has {
+		t.Fatalf("deepseek CC request must not carry a thinking field: %v", (*bodies)[0]["thinking"])
+	}
+	// The CC body addresses the Chat Completions API.
+	if _, has := (*bodies)[0]["messages"]; !has {
+		t.Fatalf("deepseek request is not Chat Completions shaped: %v", (*bodies)[0])
 	}
 
 	// A sub-minimum budget is clamped before it reaches the wire.
 	bodies = invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", ThinkingBudget: 10, MaxTokens: 9000})
-	thinking, _ = (*bodies)[0]["thinking"].(map[string]any)
+	thinking, _ := (*bodies)[0]["thinking"].(map[string]any)
 	if thinking == nil || int(thinking["budget_tokens"].(float64)) != MinThinkingBudget {
 		t.Fatalf("clamped thinking = %v, want budget %d", thinking, MinThinkingBudget)
 	}
