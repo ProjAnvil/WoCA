@@ -321,11 +321,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	}
 
 	// Max-output-tokens escalation for the recovery path (an 8k→64k retry):
-	// wire the escalator only when the user did not set an explicit cap, i.e.
-	// only under the default-cap condition. BuildModel keeps the thinking
+	// wire the escalator only when the user did not set an explicit cap AND
+	// the model is provider-built — a host-owned ChatModel instance cannot
+	// be rebuilt from provider strings, and silently swapping it for the
+	// DefaultAnthropic posture on truncation would be wrong in every
+	// dimension (different vendor, no key). BuildModel keeps the thinking
 	// budget enabled and the cap above it when linked.
 	var escalator func() (language.ChatModel, error)
-	if opts.MaxTokens == 0 && dbSettings.MaxTokens == 0 {
+	if opts.ChatModel == nil && opts.MaxTokens == 0 && dbSettings.MaxTokens == 0 {
 		escCfg := cfg
 		escCfg.MaxTokens = agent.EscalatedMaxTokens
 		escalator = func() (language.ChatModel, error) {

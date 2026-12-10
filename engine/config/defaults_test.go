@@ -53,3 +53,14 @@ func TestNormalizeDefaultsModelPerProvider(t *testing.T) {
 		t.Fatalf("openai default model = %s", got.Model)
 	}
 }
+
+// Unknown providers fail FAST at construction with a clear error — never
+// a silent route through the wrong partner (the Corpit v0.2.4 review's
+// ollama/gemini concern: the semantics it asked to pin).
+func TestBuildModelUnknownProviderErrors(t *testing.T) {
+	for _, p := range []string{"ollama", "gemini", "groq", "bedrock"} {
+		if _, err := BuildModel(Config{Provider: Provider(p), Model: "m"}); err == nil {
+			t.Errorf("provider %q: want a construction error", p)
+		}
+	}
+}
