@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/projanvil/woca/engine"
 )
@@ -135,4 +136,20 @@ func ExampleQuery() {
 			fmt.Println("done:", ev.Result.Subtype)
 		}
 	}
+}
+
+// The built-in presets: fill the key, everything else defaults — and the
+// zero Options already mean DefaultAnthropic.
+func ExampleNewSession_defaultPresets() {
+	ctx := context.Background()
+	// anthropic + the default claude + the SDK base URL:
+	_, _ = engine.NewSession(ctx,
+		engine.WithModelSpec(engine.DefaultAnthropic),
+		engine.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")))
+	// Equivalent, relying on the zero value:
+	_, _ = engine.NewSession(ctx, engine.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")))
+	// A bare model name infers its provider (gpt-* means openai):
+	_, _ = engine.NewSession(ctx,
+		engine.WithModel("gpt-5"),
+		engine.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
 }

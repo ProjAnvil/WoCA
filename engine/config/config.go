@@ -10,6 +10,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/modelconfig"
+	"github.com/projanvil/langchain-golang/langchain/chatmodels"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 	"github.com/projanvil/langchain-golang/partners/openai"
 )
@@ -146,7 +147,22 @@ func Default() Config {
 func (c Config) Normalize() (Config, error) {
 	out := c
 	if out.Provider == "" {
-		out.Provider = ProviderAnthropic
+		// A bare model name still picks its provider (the fork's
+		// inference): WithModel("gpt-5") means openai without saying so.
+		// Inferences we do not wire (gemini, bedrock, ...) fall back to
+		// the anthropic default rather than routing a foreign protocol
+		// through the wrong partner.
+		if out.Model != "" {
+			switch chatmodels.InferModelProvider(out.Model) {
+			case "openai":
+				out.Provider = ProviderOpenAI
+			case "anthropic":
+				out.Provider = ProviderAnthropic
+			}
+		}
+		if out.Provider == "" {
+			out.Provider = ProviderAnthropic
+		}
 	}
 	if out.Model == "" {
 		out.Model = ProviderDefaultModel(out.Provider)
@@ -154,9 +170,8 @@ func (c Config) Normalize() (Config, error) {
 	if out.PermissionMode == "" {
 		out.PermissionMode = ModeDefault
 	}
-	if out.RecursionLimit <= 0 {
-		out.RecursionLimit = 100
-	}
+	// No recursion pre-fill: agent.New owns the default (and the
+	// MaxTurns-derived floor); pinning a number here would shadow it.
 	if out.MaxTokens <= 0 {
 		out.MaxTokens = 8192
 	}

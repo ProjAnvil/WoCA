@@ -386,3 +386,28 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 	}
 	return opts, nil
 }
+
+// DefaultAnthropic and DefaultOpenAI are the built-in model presets: the
+// harness's standard provider and its current default model, the official
+// SDK base URL (empty = the partner's own default), and no key. A host
+// fills in APIKey and is done:
+//
+//	engine.NewSession(ctx, engine.WithModelSpec(engine.DefaultAnthropic),
+//		engine.WithAPIKey(k))
+//
+// The zero Options go further — NewSession(ctx, engine.WithAPIKey(k)) is
+// exactly DefaultAnthropic (Normalize defaults provider and model).
+var (
+	DefaultAnthropic = ModelSpec{
+		Provider: "anthropic",
+		Name:     config.ProviderDefaultModel("anthropic"),
+	}
+	DefaultOpenAI = ModelSpec{
+		Provider: "openai",
+		Name:     config.ProviderDefaultModel("openai"),
+	}
+)
+
+// WithModelSpec installs a whole preset (DefaultAnthropic, DefaultOpenAI,
+// or a host's own provider × model × base-url × key combination).
+func WithModelSpec(m ModelSpec) Option { return func(o *Options) { o.Model = m } }
