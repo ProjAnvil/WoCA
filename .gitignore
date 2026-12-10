@@ -49,8 +49,12 @@ native-client/native-client
 deploy/selfhosted/.env
 coverage/
 
-# evaluation run outputs (reproducible; keep the repo clean)
+# eval/swebench artifacts (instance metadata dumps, runs, venvs)
+.cache/
+.venv/
 logs/
+gold.*.json
+# evaluation run outputs (reproducible; keep the repo clean)
 eval/results/
 e2e/.runtime/regression/
 
@@ -65,3 +69,4 @@ deploy/terraform/aws/terraform.tfvars
 # live smoke credentials — never commit real keys
 engine/test/smoke/.env
 .env
+>>>>>>> main

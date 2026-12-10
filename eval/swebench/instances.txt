@@ -1,0 +1,15 @@
+# SWE-bench Verified pinned smoke set (10 instances).
+#
+# Selection rule (2026-10-20, from the princeton-nlp/SWE-bench_Verified
+# dataset snapshot): stratified across repos, at most 2 per repo, 8 distinct
+# repos in total. Pinned on purpose: runs are comparable across time.
+astropy__astropy-13033
+django__django-14122
+django__django-16877
+matplotlib__matplotlib-23412
+mwaskom__seaborn-3069
+pydata__xarray-4687
+pylint-dev__pylint-7080
+pytest-dev__pytest-7324
+sympy__sympy-13974
+sympy__sympy-19954

@@ -1,4 +1,4 @@
-.PHONY: all build build-relay e2e-relay build-personal test race web-test ee-web-test test-ui vet fmt run clean lint check check-sse tui serve web ee-web install deps-baseline check-deps native-test native-build native-dev ent-up ent-down ent-ps ent-logs eval-binary
+.PHONY: all build build-relay e2e-relay build-personal test race web-test ee-web-test test-ui vet fmt run clean lint check check-sse tui serve web ee-web install deps-baseline check-deps native-test native-build native-dev ent-up ent-down ent-ps ent-logs eval-binary eval-swebench-test
 
 # Default: build the web frontend, then the binary (frontend is embedded).
 all: web build
@@ -50,6 +50,19 @@ build-personal: web build build-relay
 # (modernc sqlite), so no cross toolchain is needed.
 eval-binary:
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/woca-linux-amd64 ./cmd/woca
+
+# Offline unit tests for eval/swebench (unittest, zero third-party deps).
+eval-swebench-test:
+	python3 -m unittest discover -s eval -t . -p "test_*.py"
+
+# Live SWE-bench run, driven by eval/swebench/.env (cp .env.template .env,
+# fill ONE provider block; the environment always wins over the file).
+# Builds the static binary when missing, then generate + official grade.
+eval-swebench-live: build/woca-linux-amd64
+	uv run --project eval/swebench python -m eval.swebench.runner live --binary build/woca-linux-amd64
+
+build/woca-linux-amd64:
+	$(MAKE) eval-binary
 
 # Live smoke: the engine against a REAL model — connectivity, an actual
 # tool-calling round trip, usage accounting. Costs tokens; runs only with
