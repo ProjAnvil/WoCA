@@ -627,8 +627,153 @@ def main(argv: list[str] | None = None) -> int:
     )
     grade.set_defaults(func=cmd_grade)
 
+    live = sub.add_parser(
+        "live",
+        help="one-shot trigger driven by eval/swebench/.env: generate + grade",
+    )
+    live.add_argument("--binary", default="build/woca-linux-amd64")
+    live.add_argument("--label", default="woca")
+    live.set_defaults(func=cmd_live)
+
     args = parser.parse_args(argv)
     return args.func(args)
+
+
+
+
+# ---------------------------------------------------------------------------
+# live: the .env-driven one-shot trigger (generate + grade)
+# ---------------------------------------------------------------------------
+
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+
+_EVAL_ENV_KEYS = (
+    "WOCA_EVAL_PROVIDER",
+    "WOCA_EVAL_MODEL",
+    "WOCA_EVAL_BASE_URL",
+    "WOCA_EVAL_API_KEY_ENV",
+    "WOCA_EVAL_MAX_TURNS",
+    "WOCA_EVAL_TIMEOUT",
+    "WOCA_EVAL_INSTANCE_IDS",
+    "WOCA_EVAL_MAX_WORKERS",
+    "WOCA_EVAL_RUN_ID",
+)
+
+
+def load_env_file(path: Path = ENV_FILE) -> dict[str, str]:
+    """Load KEY=VALUE lines from the trigger file into os.environ.
+
+    Real environment variables always win (the engine smoke suite's dotenv
+    convention): a key already present in the environment is never
+    overridden, so an exported credential bypasses the file. Returns the
+    keys that were applied.
+    """
+    if not path.is_file():
+        return {}
+    applied: dict[str, str] = {}
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):]
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key or " " in key:
+            continue
+        value = value.strip().strip('"').strip("'")
+        if key not in os.environ:
+            os.environ[key] = value
+            applied[key] = value
+    return applied
+
+
+def _report_summary(run_id: str) -> str | None:
+    """One-line resolved/total from the official harness's report files."""
+    resolved = total = 0
+    for report in sorted(Path("logs/run_evaluation", run_id).glob("*/report.json")):
+        for per_instance in json.load(open(report)).values():
+            total += 1
+            resolved += 1 if per_instance.get("resolved") else 0
+    if total == 0:
+        return None
+    return f"{resolved} resolved / {total} total"
+
+
+def cmd_live(args: argparse.Namespace) -> int:
+    if not ENV_FILE.is_file():
+        print(
+            f"ERROR: {ENV_FILE} not found.\n"
+            "Trigger a live run by copying the template and filling ONE provider block:\n"
+            "  cp eval/swebench/.env.template eval/swebench/.env\n"
+            "Then re-run 'live' (or make eval-swebench-live).",
+            file=sys.stderr,
+        )
+        return 2
+    applied = load_env_file()
+    provider = os.environ.get("WOCA_EVAL_PROVIDER", "").strip()
+    model = os.environ.get("WOCA_EVAL_MODEL", "").strip()
+    if not provider or not model:
+        print(
+            "ERROR: WOCA_EVAL_PROVIDER and WOCA_EVAL_MODEL must be set "
+            "(in eval/swebench/.env or the environment).",
+            file=sys.stderr,
+        )
+        return 2
+    key_env = os.environ.get("WOCA_EVAL_API_KEY_ENV", "").strip() or _KEY_ENV.get(provider, "")
+    if key_env and not os.environ.get(key_env):
+        print(
+            f"ERROR: {key_env} is not set — fill the {provider} block in "
+            "eval/swebench/.env (or export it; the environment wins over the file).",
+            file=sys.stderr,
+        )
+        return 2
+    if applied:
+        shown = ", ".join(sorted(applied))
+        print(f"loaded {ENV_FILE.name}: {shown} (environment wins over the file)")
+
+    run_id = os.environ.get("WOCA_EVAL_RUN_ID", "").strip() or time.strftime("live-%Y%m%d-%H%M")
+    instance_ids = os.environ.get("WOCA_EVAL_INSTANCE_IDS", "").split() or None
+    gen_ns = argparse.Namespace(
+        run_id=run_id,
+        instances=str(DEFAULT_INSTANCES_FILE),
+        data=DEFAULT_DATA_DIR,
+        binary=args.binary,
+        provider=provider,
+        model=model,
+        base_url=(os.environ.get("WOCA_EVAL_BASE_URL", "").strip() or None),
+        api_key_env=(os.environ.get("WOCA_EVAL_API_KEY_ENV", "").strip() or None),
+        allow_no_key=False,
+        label=args.label,
+        max_turns=int(os.environ.get("WOCA_EVAL_MAX_TURNS", "50")),
+        timeout=int(os.environ.get("WOCA_EVAL_TIMEOUT", "1800")),
+        platform=None,
+        network="",
+    )
+    if instance_ids:
+        print(
+            "ERROR: WOCA_EVAL_INSTANCE_IDS subsets are not wired into live — "
+            "use 'generate --run-id ... --instances <file>' for subsets.",
+            file=sys.stderr,
+        )
+        return 2
+    print(f"live run {run_id}: provider={provider} model={model} binary={args.binary}")
+    if cmd_generate(gen_ns) != 0:
+        return 1
+    grade_ns = argparse.Namespace(
+        run_id=run_id,
+        instances=str(DEFAULT_INSTANCES_FILE),
+        data=DEFAULT_DATA_DIR,
+        max_workers=int(os.environ.get("WOCA_EVAL_MAX_WORKERS", "4")),
+        gold=False,
+        skip_pull=True,  # generate just warmed every image it used
+        platform=None,
+    )
+    if cmd_grade(grade_ns) != 0:
+        return 1
+    summary = _report_summary(run_id)
+    print(f"\nlive run {run_id}: {summary or 'no report parsed (see logs/run_evaluation/)'}")
+    return 0
 
 
 if __name__ == "__main__":

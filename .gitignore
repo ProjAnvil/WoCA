@@ -52,6 +52,8 @@ coverage/
 # eval/swebench artifacts (instance metadata dumps, runs, venvs)
 .cache/
 .venv/
+logs/
+gold.*.json
 # evaluation run outputs (reproducible; keep the repo clean)
 eval/results/
 e2e/.runtime/regression/

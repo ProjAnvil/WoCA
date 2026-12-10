@@ -1,6 +1,10 @@
 import shlex
+import os
+import tempfile
 import unittest
+from pathlib import Path
 
+from eval.swebench import runner
 from eval.swebench.runner import (
     build_agent_script,
     build_diff_command,
@@ -163,3 +167,40 @@ class TestBuildGradeCommand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoadEnvFileTest(unittest.TestCase):
+    """The .env trigger loader: dotenv never overrides the real env."""
+
+    def _write(self, path, body):
+        path.write_text(body, encoding="utf-8")
+
+    def test_missing_file_is_noop(self):
+        self.assertEqual(runner.load_env_file(Path("/nonexistent/.env")), {})
+
+    def test_applies_unset_keys_and_skips_comments(self):
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / ".env"
+            self._write(f, "# comment\n\nPROBE_A=1\nexport PROBE_B='2'\nBAD LINE\nPROBE_C=\"3\"\n")
+            applied = runner.load_env_file(f)
+        self.assertEqual(applied, {"PROBE_A": "1", "PROBE_B": "2", "PROBE_C": "3"})
+
+    def test_environment_wins_over_file(self):
+        os.environ["PROVE_REAL"] = "real"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                f = Path(td) / ".env"
+                self._write(f, "PROVE_REAL=file\nPROVE_NEW=file\n")
+                applied = runner.load_env_file(f)
+            self.assertNotIn("PROVE_REAL", applied)
+            self.assertEqual(os.environ["PROVE_REAL"], "real")
+            self.assertEqual(applied, {"PROVE_NEW": "file"})
+        finally:
+            del os.environ["PROVE_REAL"]
+            os.environ.pop("PROVE_NEW", None)
+
+    def test_live_without_env_file_instructs(self):
+        rc = runner.main(["live"])
+        self.assertEqual(rc, 2)
+
+

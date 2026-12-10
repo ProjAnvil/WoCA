@@ -31,6 +31,25 @@ every machine gets identical versions.
 **Update path**: edit `pyproject.toml`, run `uv sync`, commit the refreshed
 `uv.lock`. That is the whole workflow — no pip, no manual venv.
 
+## Live trigger (the agent-driven workflow)
+
+The whole run is driven by one file — copy the template, fill ONE
+provider block, and everything else (binary build, generate, official
+grade, result summary) is one command:
+
+```bash
+cp eval/swebench/.env.template eval/swebench/.env   # fill a provider block
+make eval-swebench-live
+```
+
+`runner live` loads the file (real environment variables always win over
+it — the engine smoke suite's dotenv convention), stamps a
+`live-YYYYMMDD-HHMM` run id, generates patches, grades through the
+official harness, and prints the resolved/total summary. Without the file
+it refuses with the copy-and-fill instruction. `WOCA_EVAL_*` knobs
+(base-url, max-turns, timeout, workers, run id) are documented in the
+template.
+
 ## Run
 
 All commands run from the repo root. `uv run --project eval/swebench`

@@ -55,6 +55,15 @@ eval-binary:
 eval-swebench-test:
 	python3 -m unittest discover -s eval -t . -p "test_*.py"
 
+# Live SWE-bench run, driven by eval/swebench/.env (cp .env.template .env,
+# fill ONE provider block; the environment always wins over the file).
+# Builds the static binary when missing, then generate + official grade.
+eval-swebench-live: build/woca-linux-amd64
+	uv run --project eval/swebench python -m eval.swebench.runner live --binary build/woca-linux-amd64
+
+build/woca-linux-amd64:
+	$(MAKE) eval-binary
+
 # Live smoke: the engine against a REAL model — connectivity, an actual
 # tool-calling round trip, usage accounting. Costs tokens; runs only with
 # the live tag and a credential in the environment (skips without one):
