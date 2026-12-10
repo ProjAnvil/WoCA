@@ -47,6 +47,11 @@ type Options struct {
 	// assembly.
 	Tools        []ToolDecl
 	ToolRegistry *tools.Registry
+	// NoBuiltinTools drops the builtin layer: a nil or empty Tools list
+	// compiles to the empty host-only registry instead of the CLI posture
+	// (WithoutBuiltinTools — the explicit opt-out for hosts whose dynamic
+	// tool list must never silently restore the builtins).
+	NoBuiltinTools bool
 
 	// MCPServers lists MCP servers as name=command or name=http(s)://endpoint.
 	MCPServers []string
@@ -257,6 +262,13 @@ func WithSandbox(endpoint, apiKey string) Option {
 // meaning (bare coretools.Tool after the builtins) — bare tools migrate
 // to HostTool(t, cat).
 func WithTools(ts ...ToolDecl) Option { return func(o *Options) { o.Tools = ts } }
+
+// WithoutBuiltinTools drops the builtin layer: the registry carries only
+// host tools (the integration layer — MCP, plugins — stays governed by its
+// own options). The explicit opt-out kills the nil-vs-empty ambiguity of
+// WithTools: an empty dynamic list stays empty instead of restoring the
+// CLI builtin set (issue #1 item 1).
+func WithoutBuiltinTools() Option { return func(o *Options) { o.NoBuiltinTools = true } }
 func WithToolRegistry(reg *tools.Registry) Option {
 	return func(o *Options) { o.ToolRegistry = reg }
 }
@@ -345,7 +357,7 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 		// Innermost: closest to the provider, after any host wrappers.
 		opts.ModelWrappers = append(opts.ModelWrappers, deltaTapWrapper{})
 	}
-	plan, err := toolPlanFor(o.Tools)
+	plan, err := toolPlanFor(o.NoBuiltinTools, o.Tools)
 	if err != nil {
 		return opts, err
 	}

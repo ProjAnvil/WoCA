@@ -8,6 +8,8 @@ package agentbuild
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/projanvil/woca/engine/plugins"
 )
 
 // hostEnv is the resolved home posture every host-level layer derives
@@ -44,6 +46,12 @@ func (e hostEnv) wocaRoot() string {
 		return ""
 	}
 	return filepath.Join(e.home, ".woca")
+}
+
+// pluginsRoot returns the marketplace-plugin root under env's home (""
+// without one — the import-free embedding loads no plugins at all).
+func (e hostEnv) pluginsRoot() string {
+	return plugins.RootUnder(e.home)
 }
 
 // userSettingsPath returns the user settings.json path ("" without a

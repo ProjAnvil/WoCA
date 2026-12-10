@@ -148,17 +148,14 @@ func Default() Config {
 	}
 }
 
-// Normalize fills in zero-value fields with defaults and validates the
-// configuration.
+// Normalize fills in zero-value fields with defaults. Provider validation
+// is NOT here: with a host-injected ChatModel the provider string is
+// informational only (issue #1 item 7), so the whitelist lives at the point
+// of consumption — BuildModel rejects providers it cannot build.
 func (c Config) Normalize() (Config, error) {
 	out := c
 	if out.Provider == "" {
 		out.Provider = ProviderAnthropic
-	}
-	switch out.Provider {
-	case ProviderAnthropic, ProviderOpenAI, ProviderGLM, ProviderDeepSeek:
-	default:
-		return out, fmt.Errorf("config: unknown provider %q", out.Provider)
 	}
 	if out.Model == "" {
 		out.Model = ProviderDefaultModel(out.Provider)

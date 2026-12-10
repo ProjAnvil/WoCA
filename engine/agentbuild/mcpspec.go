@@ -37,6 +37,12 @@ type MCPServerSpec struct {
 	Env       map[string]string // stdio
 	URL       string            // http
 	Headers   map[string]string // http
+	// Optional marks the server skippable: a connect/initialize/listTools
+	// failure logs a warning and drops that one server instead of failing
+	// the build — a broken dependency must not block agent boot (issue #1
+	// item 5). Validate errors stay hard failures either way: a malformed
+	// spec is a config bug, not a flaky dependency.
+	Optional bool
 }
 
 // Validate checks the spec's shape ahead of any connection attempt.
@@ -64,7 +70,8 @@ func (s MCPServerSpec) Validate() error {
 // ConnectMCPStructured connects the structured specs — the same
 // initialize/list/as-tools flow ConnectMCP runs, with the structured
 // fields honored (args split, env via the sh -c prefix, headers on every
-// request).
+// request). A spec marked Optional that fails to connect is skipped with
+// a warning (the remaining servers stay); every other failure aborts.
 func ConnectMCPStructured(ctx context.Context, log zerolog.Logger, specs []MCPServerSpec, st settings.Source, x executor.Executor) ([]coretools.Tool, []*mcp.Client, error) {
 	var out []coretools.Tool
 	var clients []*mcp.Client
@@ -72,34 +79,52 @@ func ConnectMCPStructured(ctx context.Context, log zerolog.Logger, specs []MCPSe
 		if err := spec.Validate(); err != nil {
 			return nil, nil, err
 		}
-		var client *mcp.Client
-		if spec.Transport == MCPHTTP {
-			var token func() string
-			if st != nil {
-				secret := mcp.McpTokenSecretPrefix + spec.Name + "_token"
-				if st.HasSecret(secret) {
-					token = func() string { return st.GetSecret(secret) }
-				}
-			}
-			client = mcp.NewStreamableHTTPAuthHeaders(spec.Name, spec.URL, token, spec.Headers)
-		} else {
-			client = mcp.NewStdioWithExecutor(x, spec.Name, "sh", "-c", mcp.CommandWithEnv(spec.Env, spec.Command, spec.Args))
-		}
-		if client == nil {
-			return nil, nil, fmt.Errorf("mcp spec %s: failed to start", spec.Name)
-		}
-		if err := client.Initialize(ctx); err != nil {
-			return nil, nil, fmt.Errorf("mcp spec %s: initialize: %w", spec.Name, err)
-		}
-		list, err := client.ListTools(ctx)
+		tools, client, err := connectMCPSpec(ctx, spec, st, x)
 		if err != nil {
-			return nil, nil, fmt.Errorf("mcp spec %s: tools/list: %w", spec.Name, err)
+			if spec.Optional {
+				log.Warn().Err(err).Str("name", spec.Name).Msg("optional MCP server skipped")
+				if client != nil {
+					_ = client.Close()
+				}
+				continue
+			}
+			return nil, nil, err
 		}
 		clients = append(clients, client)
-		out = append(out, client.AsTools(spec.Name, list)...)
-		out = append(out, client.AsResourceTools(spec.Name)...)
-		out = append(out, client.AsPromptTools(spec.Name)...)
-		log.Info().Str("name", spec.Name).Str("transport", string(spec.Transport)).Int("tools", len(list)).Msg("connected MCP server (structured)")
+		out = append(out, tools...)
+		log.Info().Str("name", spec.Name).Str("transport", string(spec.Transport)).Int("tools", len(tools)).Msg("connected MCP server (structured)")
 	}
 	return out, clients, nil
+}
+
+// connectMCPSpec connects one spec to its client and tool surface; a
+// non-nil client alongside an error is the caller's to close (the
+// initialize succeeded and only the later exchange failed).
+func connectMCPSpec(ctx context.Context, spec MCPServerSpec, st settings.Source, x executor.Executor) ([]coretools.Tool, *mcp.Client, error) {
+	var client *mcp.Client
+	if spec.Transport == MCPHTTP {
+		var token func() string
+		if st != nil {
+			secret := mcp.McpTokenSecretPrefix + spec.Name + "_token"
+			if st.HasSecret(secret) {
+				token = func() string { return st.GetSecret(secret) }
+			}
+		}
+		client = mcp.NewStreamableHTTPAuthHeaders(spec.Name, spec.URL, token, spec.Headers)
+	} else {
+		client = mcp.NewStdioWithExecutor(x, spec.Name, "sh", "-c", mcp.CommandWithEnv(spec.Env, spec.Command, spec.Args))
+	}
+	if client == nil {
+		return nil, nil, fmt.Errorf("mcp spec %s: failed to start", spec.Name)
+	}
+	if err := client.Initialize(ctx); err != nil {
+		return nil, client, fmt.Errorf("mcp spec %s: initialize: %w", spec.Name, err)
+	}
+	list, err := client.ListTools(ctx)
+	if err != nil {
+		return nil, client, fmt.Errorf("mcp spec %s: tools/list: %w", spec.Name, err)
+	}
+	tools := append(client.AsTools(spec.Name, list), client.AsResourceTools(spec.Name)...)
+	tools = append(tools, client.AsPromptTools(spec.Name)...)
+	return tools, client, nil
 }

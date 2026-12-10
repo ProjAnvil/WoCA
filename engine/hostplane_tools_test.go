@@ -25,6 +25,21 @@ func mustHostTool(t *testing.T, name string) coretools.Tool {
 		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil }))
 }
 
+// RED-GREEN TARGET (issue #1 item 1): WithoutBuiltinTools compiles a nil
+// or empty Tools list to the EMPTY registry — the CLI builtin set (Bash
+// et al.) never leaks back in through the nil-vs-empty slice footgun, and
+// host tools remain the whole surface.
+func TestWithoutBuiltinToolsEmptySurface(t *testing.T) {
+	if names := agentToolNames(t, WithoutBuiltinTools()); len(names) != 0 {
+		t.Fatalf("tool surface = %v, want none", names)
+	}
+	names := agentToolNames(t, WithoutBuiltinTools(),
+		WithTools(HostTool(mustHostTool(t, "corpit_probe"), tools.CatRead)))
+	if len(names) != 1 || names[0] != "corpit_probe" {
+		t.Fatalf("tool surface = %v, want the host tool alone", names)
+	}
+}
+
 // agentToolNames assembles an engine with the given options and reports
 // the assembled agent's tool surface.
 func agentToolNames(t *testing.T, opts ...Option) []string {

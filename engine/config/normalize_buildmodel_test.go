@@ -7,8 +7,14 @@ import (
 )
 
 func TestNormalizeUnknownProvider(t *testing.T) {
-	if _, err := (Config{Provider: Provider("weird")}).Normalize(); err == nil {
-		t.Fatal("Normalize accepted an unknown provider")
+	// Normalize passes unknown providers through (a host-injected ChatModel
+	// makes the string informational); BuildModel, the consumer, rejects.
+	n, err := (Config{Provider: Provider("weird"), Model: "m"}).Normalize()
+	if err != nil {
+		t.Fatalf("Normalize rejected an unknown provider: %v", err)
+	}
+	if n.Provider != Provider("weird") || n.Model != "m" {
+		t.Fatalf("provider/model not preserved: %+v", n)
 	}
 	if _, err := BuildModel(Config{Provider: Provider("weird")}); err == nil {
 		t.Fatal("BuildModel accepted an unknown provider")

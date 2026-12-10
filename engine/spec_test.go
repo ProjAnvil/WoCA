@@ -19,14 +19,30 @@ func TestToolPlanFor(t *testing.T) {
 	host := HostTool(probeTool("kb_search"), tools.CatRead)
 
 	t.Run("nil list is the CLI posture", func(t *testing.T) {
-		plan, err := toolPlanFor(nil)
+		plan, err := toolPlanFor(false, nil)
 		if plan != nil || err != nil {
 			t.Fatalf("nil Tools must compile to a nil plan, got %v, %v", plan, err)
 		}
 	})
 
+	t.Run("NoBuiltinTools forces the empty selection", func(t *testing.T) {
+		plan, err := toolPlanFor(true, nil)
+		if err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+		if plan == nil || plan.All || len(plan.RegistryNames) != 0 || len(plan.HostTools) != 0 {
+			t.Fatalf("NoBuiltinTools + nil list must compile to the empty plan: %+v", plan)
+		}
+	})
+
+	t.Run("NoBuiltinTools rejects the layer reference", func(t *testing.T) {
+		if _, err := toolPlanFor(true, []ToolDecl{UseBuiltin()}); !errors.Is(err, ErrInvalidToolDecl) {
+			t.Fatalf("UseBuiltin under NoBuiltinTools = %v, want ErrInvalidToolDecl", err)
+		}
+	})
+
 	t.Run("select plus host", func(t *testing.T) {
-		plan, err := toolPlanFor(append(Use("Read", "Glob"), host))
+		plan, err := toolPlanFor(false, append(Use("Read", "Glob"), host))
 		if err != nil {
 			t.Fatalf("compile: %v", err)
 		}
@@ -42,7 +58,7 @@ func TestToolPlanFor(t *testing.T) {
 	})
 
 	t.Run("whole layer minus exceptions", func(t *testing.T) {
-		plan, err := toolPlanFor([]ToolDecl{UseBuiltin("Bash", "WebFetch"), host})
+		plan, err := toolPlanFor(false, []ToolDecl{UseBuiltin("Bash", "WebFetch"), host})
 		if err != nil {
 			t.Fatalf("compile: %v", err)
 		}
@@ -52,7 +68,7 @@ func TestToolPlanFor(t *testing.T) {
 	})
 
 	t.Run("empty non-nil list is the host-only registry", func(t *testing.T) {
-		plan, err := toolPlanFor([]ToolDecl{})
+		plan, err := toolPlanFor(false, []ToolDecl{})
 		if err != nil {
 			t.Fatalf("compile: %v", err)
 		}
@@ -74,7 +90,7 @@ func TestToolPlanFor(t *testing.T) {
 			{"empty decl", []ToolDecl{{}}},
 		}
 		for _, tc := range cases {
-			if _, err := toolPlanFor(tc.decl); !errors.Is(err, ErrInvalidToolDecl) {
+			if _, err := toolPlanFor(false, tc.decl); !errors.Is(err, ErrInvalidToolDecl) {
 				t.Errorf("%s: want ErrInvalidToolDecl, got %v", tc.name, err)
 			}
 		}

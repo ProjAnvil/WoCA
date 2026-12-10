@@ -147,12 +147,13 @@ Assembly options map to the equivalent `woca` CLI flags (same semantics as
 | `WithThinkingBudget(int)` | `ThinkingBudget` | `--thinking-budget` |
 | `WithTemperature(float64)` | `Temperature` | `--temperature` |
 | `WithMCPServers(...string)` | `MCPServers` (name=command or name=http(s)://endpoint) | `--mcp` |
-| `WithMCPServerSpecs(...agentbuild.MCPServerSpec)` | `MCPServerSpecs` — structured: transport (stdio\|http), command/args/env or url/headers | — |
+| `WithMCPServerSpecs(...agentbuild.MCPServerSpec)` | `MCPServerSpecs` — structured: transport (stdio\|http), command/args/env or url/headers, `Optional` (a failed connect is skipped with a warning instead of failing the build) | — |
 | `WithAllowCommands(...string)` | `Permission.AllowCommands` | `--allow-command` |
 | `WithDenyCommands(...string)` | `Permission.DenyCommands` | `--deny-command` |
 | `WithFallbackModel(string)` | `Model.FallbackModel` | `--fallback-model` |
 | `WithCheckpointDir(string)` | `CheckpointDir` | `--checkpoint-dir` |
 | `WithTools(...ToolDecl)` | `Tools` — the flat composition: builtin refs (`Use("Read")`), the whole layer (`UseBuiltin("Bash")` subtracts), host tools (`HostTool(t, cat)` with a declared permission category) | — |
+| `WithoutBuiltinTools()` | `NoBuiltinTools` — a nil or empty `Tools` list compiles to the empty host-only registry instead of the CLI posture (the explicit opt-out for dynamic host tool lists) | — |
 | `WithToolRegistry(*tools.Registry)` | `ToolRegistry` — the registry verbatim, full host ownership | — |
 | `WithConfigRoot(dir)` | `ConfigRoot` — every host-level path derives from dir (OS home untouched; claudeenv imports off) | — |
 | `WithoutHostImports()` | `NoHostImports` — no host-level layers at all, workdir-scoped only | — |

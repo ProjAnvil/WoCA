@@ -117,14 +117,24 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		log.Info().Str("endpoint", opts.Sandbox.Endpoint).Msg("process side effects routed to the sandbox executor")
 	}
 
-	// Plugins (marketplace-level units under ~/.woca/plugins) contribute
-	// skills, subagent definitions, hooks and MCP servers; the
-	// disabled-plugins setting skips whole plugins (they contribute
-	// nothing and report no errors). A broken plugin is skipped with its
-	// error surfaced.
-	pluginList, _, pluginErrs := plugins.LoadWithSkipped(plugins.DefaultRoot(), st.Load().DisabledPlugins)
-	for _, perr := range pluginErrs {
-		log.Warn().Err(perr).Msg("plugin skipped")
+	// Host posture (spec 2026-12-09 §6.3): config-root isolation or the
+	// import-free embedding — resolved once, threaded through every
+	// host-level layer below (plugins included).
+	env := resolveHostEnv(&opts)
+
+	// Plugins (marketplace-level units under the host posture's plugin
+	// root: ~/.woca/plugins in the CLI posture, <config-root>/.woca/plugins
+	// under a ConfigRoot, none at all import-free) contribute skills,
+	// subagent definitions, hooks and MCP servers; the disabled-plugins
+	// setting skips whole plugins (they contribute nothing and report no
+	// errors). A broken plugin is skipped with its error surfaced.
+	var pluginList []plugins.Plugin
+	if pluginRoot := env.pluginsRoot(); pluginRoot != "" {
+		list, _, pluginErrs := plugins.LoadWithSkipped(pluginRoot, st.Load().DisabledPlugins)
+		pluginList = list
+		for _, perr := range pluginErrs {
+			log.Warn().Err(perr).Msg("plugin skipped")
+		}
 	}
 
 	// Assemble the system prompt with collected context. The same builder
@@ -134,10 +144,6 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// the directory they operate in, and swapping the model refreshes the
 	// name in the prompt. Live settings are re-read per build so cache
 	// invalidation (style change) picks them up.
-	// Host posture (spec 2026-12-09 §6.3): config-root isolation or the
-	// import-free embedding — resolved once, threaded through every
-	// host-level layer below.
-	env := resolveHostEnv(&opts)
 	sysFor := func(ws, model string) string {
 		sys := prompt.BuildWithStyle(ws, cfg.ExtraSystemPrompt, model, st.Load().OutputStyle)
 		if c := contextx.Collect(ws); c != "" {
@@ -688,21 +694,28 @@ func (ap *App) ApplyClaudeEnv(skills, mcp []string) error {
 	}
 	// Live skill reload: loadSkills folds the plugin layer in (plugin
 	// skills merge at their level, commands append).
-	list := LoadSkills(ap.Workdir, ap.Settings.Load().BuiltinSkills, PluginListOrEmpty(ap.Settings), ap.Log)
+	list := LoadSkills(ap.Workdir, ap.Settings.Load().BuiltinSkills, PluginListOrEmpty(ap.Opts, ap.Settings), ap.Log)
 	ap.Agent.SetSkills(list)
 	return nil
 }
 
-// pluginListOrEmpty loads the enabled marketplace plugins (the
+// PluginListOrEmpty loads the enabled marketplace plugins (the
 // disabled-plugins setting skips whole plugins), swallowing errors: a
 // broken plugin tree must not break a live skill reload. BuildAgent
-// surfaces load errors via plugins.LoadWithSkipped directly.
-func PluginListOrEmpty(st settings.Source) []plugins.Plugin {
+// surfaces load errors via plugins.LoadWithSkipped directly. The root
+// follows the build's host posture (opts): the OS home in the CLI
+// posture, the config root under WithConfigRoot, and none at all under
+// WithoutHostImports.
+func PluginListOrEmpty(opts Options, st settings.Source) []plugins.Plugin {
+	root := resolveHostEnv(&opts).pluginsRoot()
+	if root == "" {
+		return nil
+	}
 	var disabled []string
 	if st != nil {
 		disabled = st.Load().DisabledPlugins
 	}
-	list, _, _ := plugins.LoadWithSkipped(plugins.DefaultRoot(), disabled)
+	list, _, _ := plugins.LoadWithSkipped(root, disabled)
 	return list
 }
 

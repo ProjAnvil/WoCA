@@ -47,3 +47,50 @@ func TestQueryWithChatModel(t *testing.T) {
 		t.Fatalf("result text = %q, want the host model's reply", res.Text)
 	}
 }
+
+// TestWithChatModelAcceptsUnknownProvider pins issue #1 item 7: a
+// host-injected ChatModel makes the provider string informational (prompt
+// labels, the fallback build), so an unknown provider passes validation —
+// BuildModel, the only consumer of the string on the engine-build path,
+// keeps rejecting it.
+func TestWithChatModelAcceptsUnknownProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	fake := language.NewFakeChatModel(language.WithResponses(messages.AI("from the host model")))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	s, err := engine.Query(ctx, "say hi",
+		engine.WithWorkdir(t.TempDir()),
+		engine.WithProvider("ollama"),
+		engine.WithModel("llama3.1"),
+		engine.WithChatModel(fake),
+	)
+	if err != nil {
+		t.Fatalf("WithChatModel must bypass the provider whitelist: %v", err)
+	}
+	defer s.Close()
+
+	res := collectResult(t, s)
+	if res.IsError {
+		t.Fatalf("run errored: %s", res.ErrorText)
+	}
+	if res.Text != "from the host model" {
+		t.Fatalf("result text = %q, want the host model's reply", res.Text)
+	}
+}
+
+func collectResult(t *testing.T, s *engine.Session) *engine.Result {
+	t.Helper()
+	var res *engine.Result
+	for ev := range s.Events() {
+		if ev.Type == engine.EventResult {
+			res = ev.Result
+		}
+	}
+	if res == nil {
+		t.Fatal("no result event")
+	}
+	return res
+}

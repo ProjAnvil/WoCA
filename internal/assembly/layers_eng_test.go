@@ -441,7 +441,7 @@ func TestLoadAgents(t *testing.T) {
 
 func TestPluginListOrEmpty(t *testing.T) {
 	home := isolateEnv(t)
-	if got := agentbuild.PluginListOrEmpty(nil); len(got) != 0 {
+	if got := agentbuild.PluginListOrEmpty(agentbuild.Options{}, nil); len(got) != 0 {
 		t.Fatalf("empty root = %+v", got)
 	}
 	// A default root that is a regular file makes the load fail; the list
@@ -454,8 +454,30 @@ func TestPluginListOrEmpty(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := agentbuild.PluginListOrEmpty(nil); len(got) != 0 {
+	if got := agentbuild.PluginListOrEmpty(agentbuild.Options{}, nil); len(got) != 0 {
 		t.Fatalf("broken root = %+v", got)
+	}
+}
+
+// The import-free posture loads no marketplace plugins at all, whatever
+// sits in the OS home's plugin root.
+func TestPluginListOrEmptyNoHostImports(t *testing.T) {
+	home := isolateEnv(t)
+	plug := filepath.Join(home, ".woca", "plugins", "markerplug", "skills", "s")
+	if err := os.MkdirAll(plug, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plug, "..", "..", "plugin.json"), []byte(`{"name":"markerplug"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plug, "SKILL.md"), []byte("---\nname: s\ndescription: d\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentbuild.PluginListOrEmpty(agentbuild.Options{}, nil); len(got) != 1 {
+		t.Fatalf("CLI posture = %+v, want the planted plugin", got)
+	}
+	if got := agentbuild.PluginListOrEmpty(agentbuild.Options{NoHostImports: true}, nil); len(got) != 0 {
+		t.Fatalf("import-free posture loaded OS-home plugins: %+v", got)
 	}
 }
 

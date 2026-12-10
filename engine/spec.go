@@ -75,12 +75,15 @@ func HostTool(t coretools.Tool, cat tools.Category) ToolDecl {
 var ErrInvalidToolDecl = errors.New("engine: invalid tool declaration")
 
 // toolPlanFor compiles the Tools list into the agentbuild ToolPlan. A nil
-// list is the CLI posture (nil plan). Validation: one whole-layer
-// reference at most, named builtins checked against the registry's
-// default layer, host tools only via HostTool (the host marker carries
-// the declared category — hand-written Tool+Category pairs are rejected).
-func toolPlanFor(decls []ToolDecl) (*agentbuild.ToolPlan, error) {
-	if decls == nil {
+// list without NoBuiltinTools is the CLI posture (nil plan); NoBuiltinTools
+// forces a non-nil plan so a nil or empty list stays the empty host-only
+// registry instead of restoring the builtin set. Validation: one
+// whole-layer reference at most (none at all under NoBuiltinTools), named
+// builtins checked against the registry's default layer, host tools only
+// via HostTool (the host marker carries the declared category —
+// hand-written Tool+Category pairs are rejected).
+func toolPlanFor(noBuiltin bool, decls []ToolDecl) (*agentbuild.ToolPlan, error) {
+	if decls == nil && !noBuiltin {
 		return nil, nil
 	}
 	plan := &agentbuild.ToolPlan{}
@@ -89,6 +92,9 @@ func toolPlanFor(decls []ToolDecl) (*agentbuild.ToolPlan, error) {
 		case d.BuiltinName == builtinAll:
 			if !d.layer {
 				return nil, fmt.Errorf("%w: whole-layer reference only via UseBuiltin", ErrInvalidToolDecl)
+			}
+			if noBuiltin {
+				return nil, fmt.Errorf("%w: NoBuiltinTools excludes the builtin layer (UseBuiltin)", ErrInvalidToolDecl)
 			}
 			if plan.All || len(plan.RegistryNames) > 0 {
 				return nil, fmt.Errorf("%w: at most one builtin-layer reference per list", ErrInvalidToolDecl)
@@ -127,6 +133,9 @@ type AgentSpec struct {
 
 	Tools        []ToolDecl      // nil = UseBuiltin (CLI posture)
 	ToolRegistry *tools.Registry // full ownership; Tools ignored
+	// NoBuiltinTools forces the empty host-only registry when Tools is
+	// nil or empty (WithoutBuiltinTools).
+	NoBuiltinTools bool
 
 	Permission PermissionSpec
 	Limits     LimitsSpec
@@ -160,6 +169,7 @@ func (s AgentSpec) Compile() []Option {
 		func(o *Options) { o.Model = s.Model },
 		func(o *Options) { o.Prompt = s.Prompt },
 		func(o *Options) { o.Tools = s.Tools },
+		func(o *Options) { o.NoBuiltinTools = s.NoBuiltinTools },
 		func(o *Options) { o.ToolRegistry = s.ToolRegistry },
 		func(o *Options) { o.Permission = s.Permission },
 		func(o *Options) { o.Limits = s.Limits },
