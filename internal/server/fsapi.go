@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // registerFS mounts the folder-browser routes; called only when Config.FS
@@ -24,6 +24,15 @@ func (s *Server) registerFS(mux *http.ServeMux) {
 	s.route(mux, "GET /api/filesystem/validate", authz.ScopeWorkspaceRead, s.handleFSValidate)
 	s.route(mux, "POST /api/filesystem/mkdir", authz.ScopeWorkspaceWrite, s.handleFSMkdir)
 	s.route(mux, "GET /api/filesystem/watch", authz.ScopeWorkspaceRead, s.handleFSWatch)
+}
+
+// volumeFS builds the folder-browser service for the EE sandbox plane
+// (Config.WorkspaceRoot set): browsing is jailed to the executor volume
+// with os.OpenRoot containment — a remote tenant must never reach host
+// paths through /api/filesystem/*. Called from New, replacing any
+// configured service; the personal edition (empty root) keeps its own.
+func volumeFS(root string) *fsb.Service {
+	return fsb.New([]string{root}, false)
 }
 
 // auditEvent forwards a workspace event to the audit seam with the

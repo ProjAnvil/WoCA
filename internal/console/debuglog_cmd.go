@@ -3,7 +3,7 @@ package console
 import (
 	"fmt"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // debugLogCmd implements /debug-log: toggles the harness observability log

@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ ...api }))
 
 import { useSessionStore } from './sessions'
+import i18n from '../i18n'
 import type { ChatItem } from '../types'
 
 function storeWithRun() {
@@ -129,6 +130,29 @@ describe('cancel', () => {
     expect(store.activeStatus).toBe('error')
     expect(store.activeError).toContain('still live')
   })
+
+  it('marks the stopped run with a notice after a confirmed cancel', async () => {
+    const store = storeWithRun()
+    api.cancelRun.mockResolvedValueOnce(undefined)
+    store.cancel()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.activeStatus).toBe('done')
+    expect(lastItem(store)).toMatchObject({
+      kind: 'notice',
+      content: i18n.global.t('chat.generationStopped'),
+    })
+  })
+
+  it('stamps no stop marker when the run already finished (click race)', async () => {
+    const store = storeWithRun()
+    store.status = { s1: 'done' }
+    api.cancelRun.mockResolvedValueOnce(undefined)
+    store.cancel()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.activeItems.filter((i) => i.kind === 'notice')).toHaveLength(0)
+  })
 })
 
 describe('answerInterrupt', () => {
@@ -182,7 +206,9 @@ describe('tryAgentCommand', () => {
     api.createRun.mockResolvedValue({ run_id: 'run-x', state: 'running', queue_position: 0 })
     api.setPermissionMode.mockResolvedValueOnce({ ok: true, mode: 'plan' })
     await store.send('/permissions plan')
-    expect(api.setPermissionMode).toHaveBeenCalledWith('plan')
+    // The API seam gained an optional session scope (Task 11); the command
+    // path passes none.
+    expect(api.setPermissionMode).toHaveBeenCalledWith('plan', undefined)
     const bubble = lastItem(store) as { kind: string; content: string }
     expect(bubble.kind).toBe('assistant')
     // Mode label echoes through the localized command answer bubble.
@@ -255,5 +281,26 @@ describe('sendGoalCommand', () => {
     await store.sendGoalCommand('set x')
     expect(store.activeStatus).toBe('error')
     expect(store.activeError).toContain('bad goal')
+  })
+})
+
+// R1: the live optimistic push applies the same notification-tag rule as
+// messagesToItems (the reload authority) so both paths render identically.
+describe('send: harness notification tags', () => {
+  it('routes tag-prefixed prompts to a notice item, never a user bubble', async () => {
+    const store = storeWithRun()
+    store.status = { s1: 'idle' }
+    const tagged = '<background-task-completed>\ntask t1 finished\n</background-task-completed>'
+    await store.send(tagged)
+    expect(userItems(store)).toHaveLength(0)
+    expect(lastItem(store)).toMatchObject({ kind: 'notice', content: tagged })
+  })
+
+  it('keeps plain typed text a fresh user bubble', async () => {
+    const store = storeWithRun()
+    store.status = { s1: 'idle' }
+    await store.send('hello there')
+    expect(userItems(store)).toHaveLength(1)
+    expect(userItems(store)[0]).toMatchObject({ content: 'hello there', fresh: true })
   })
 })

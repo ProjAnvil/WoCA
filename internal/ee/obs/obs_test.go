@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 func TestWrapServesHealthzAndMetrics(t *testing.T) {
@@ -126,11 +126,11 @@ func TestFromEnvDefaults(t *testing.T) {
 		t.Error("service name should fall back to the binary name")
 	}
 
-	t.Setenv(envServiceName, "woca-server-1")
+	t.Setenv(envServiceName, "woca-scheduler-1")
 	t.Setenv(envOTLPEndpoint, "http://collector:4318")
 	t.Setenv(envOTLPInsecure, "false")
 	cfg = FromEnv()
-	if cfg.ServiceName != "woca-server-1" || cfg.OTLPEndpoint != "http://collector:4318" || cfg.OTLPInsecure {
+	if cfg.ServiceName != "woca-scheduler-1" || cfg.OTLPEndpoint != "http://collector:4318" || cfg.OTLPInsecure {
 		t.Errorf("FromEnv = %+v", cfg)
 	}
 }
@@ -218,4 +218,28 @@ func TestSinkNilTracer(t *testing.T) {
 		t.Errorf("Sink() on zero Obs = %v, want nil", s)
 	}
 	var _ trace.Tracer // package used by the Obs struct
+}
+
+// TestDefaultAddr (arch-cleanup F7): every role binary resolves its probe
+// listener default through this one helper — override wins, else the role's
+// port slot, and "off" passes through for the caller to disable the listener.
+func TestDefaultAddr(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		port int
+		want string
+	}{
+		{"default port when env unset", "", 9094, ":9094"},
+		{"override wins", "127.0.0.1:9100", 9094, "127.0.0.1:9100"},
+		{"off passes through", "off", 9092, "off"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("WOCA_OBS_ADDR", c.env)
+			if got := DefaultAddr(c.port); got != c.want {
+				t.Fatalf("DefaultAddr(%d) with env %q = %q, want %q", c.port, c.env, got, c.want)
+			}
+		})
+	}
 }

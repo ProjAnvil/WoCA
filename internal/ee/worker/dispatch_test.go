@@ -5,6 +5,7 @@ package worker
 // track the run's lifetime from claim to finish.
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -12,11 +13,11 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/platform/eventbus"
 	"github.com/projanvil/woca/internal/runstate"
-	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/wocadb"
 
 	"github.com/projanvil/langchain-golang/core/language"
@@ -40,10 +41,30 @@ type memStates struct {
 	clears []string
 }
 
-func (m *memStates) MarkRunning(sessionID, runID string) { m.marks = append(m.marks, runID) }
-func (m *memStates) Clear(sessionID, runID string)       { m.clears = append(m.clears, runID) }
+func (m *memStates) MarkRunning(_ context.Context, sessionID, runID string) {
+	m.marks = append(m.marks, runID)
+}
+func (m *memStates) Clear(_ context.Context, sessionID, runID string) {
+	m.clears = append(m.clears, runID)
+}
 
 func newDispatchFixture(t *testing.T, sessions *memSessions, states *memStates) (*Worker, *runstate.Ledger) {
+	t.Helper()
+	a, err := agent.New(agent.Config{
+		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("dispatch reply"))),
+		Registry:       tools.NewRegistry(t.TempDir()),
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newDispatchFixtureWithAgent(t, sessions, states, a)
+}
+
+// newDispatchFixtureWithAgent is newDispatchFixture around a caller-built
+// agent.
+func newDispatchFixtureWithAgent(t *testing.T, sessions *memSessions, states *memStates, a *agent.Agent) (*Worker, *runstate.Ledger) {
 	t.Helper()
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "w.db"))
 	if err != nil {
@@ -51,15 +72,6 @@ func newDispatchFixture(t *testing.T, sessions *memSessions, states *memStates) 
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	ledger, err := runstate.New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := agent.New(agent.Config{
-		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("dispatch reply"))),
-		Registry:       tools.NewRegistry(t.TempDir()),
-		SystemPrompt:   "test",
-		PermissionMode: config.ModeBypass,
-	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/projanvil/woca/internal/quota"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
+	"github.com/projanvil/woca/engine/quota"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 func TestDoctorAndAgentctl(t *testing.T) {
@@ -40,7 +39,7 @@ func TestDoctorAndAgentctl(t *testing.T) {
 		return quota.Info{Available: true, Type: quota.TypeBalance, Balance: "CNY 1.00"}, nil
 	}
 	res, err = c3.Execute(ctx, "quota", nil, s)
-	if err != nil || !strings.Contains(res.Output, "账户余额") {
+	if err != nil || !strings.Contains(res.Output, "Account balance") {
 		t.Fatalf("quota = %q %v", res.Output, err)
 	}
 	// Without a closure: unavailable message, no crash.
@@ -94,7 +93,6 @@ func TestDoctorFullWiring(t *testing.T) {
 	ctx := t.Context()
 
 	c, _ := newFullConsole(t)
-	c.deps.Memory = store.NewMemory()
 	// Credentials via the settings store.
 	if err := c.deps.Settings.SetSecret(settings.SecretOpenAIAPIKey, "sk-doc"); err != nil {
 		t.Fatal(err)
@@ -103,7 +101,7 @@ func TestDoctorFullWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"API key in settings db", "session storage", "memory store", "hooks", "permissions"} {
+	for _, want := range []string{"API key in settings db", "session storage", "hooks", "permissions"} {
 		if !strings.Contains(res.Output, want) {
 			t.Errorf("doctor missing %q:\n%s", want, res.Output)
 		}

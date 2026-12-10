@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 

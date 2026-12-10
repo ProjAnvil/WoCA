@@ -12,14 +12,15 @@ import (
 
 	"path/filepath"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/rs/zerolog"
 )
 
-func openTestStore(t *testing.T) *settings.Store {
+func openTestStore(t *testing.T) *settingsstore.Store {
 	t.Helper()
-	st, err := settings.Open("sqlite:" + filepath.Join(t.TempDir(), "nacosrt.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "nacosrt.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

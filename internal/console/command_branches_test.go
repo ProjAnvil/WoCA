@@ -15,27 +15,27 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agents"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/hooks"
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/obslog"
-	"github.com/projanvil/woca/internal/plugins"
-	"github.com/projanvil/woca/internal/quota"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agents"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/hooks"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/plugins"
+	"github.com/projanvil/woca/engine/quota"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webgui"
 )
 
 // newGapConsole builds a console over a settings store the test controls,
 // with optional rebuild hooks, so persistence and rebuild failures can be
 // injected.
-func newGapConsole(t *testing.T, mutate func(*Deps)) (*Console, *settings.Store) {
+func newGapConsole(t *testing.T, mutate func(*Deps)) (*Console, *settingsstore.Store) {
 	t.Helper()
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,16 +132,10 @@ func (e *emptyRecallEngine) Recall(ctx context.Context, q, ws string, k int) ([]
 func TestMemoryCommandBranches(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("kv fallback without engine or agent", func(t *testing.T) {
-		c := New(Deps{Memory: store.NewMemory()})
-		if _, err := c.Execute(ctx, "memory", []string{"put", "ns", "k", "v"}, &Session{}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Execute(ctx, "memory", []string{"kv"}, &Session{}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Execute(ctx, "memory", []string{"kv", "list", "ns"}, &Session{}); err != nil {
-			t.Fatal(err)
+	t.Run("disabled without engine or agent", func(t *testing.T) {
+		c := New(Deps{})
+		if _, err := c.Execute(ctx, "memory", []string{"list"}, &Session{}); err == nil || !strings.Contains(err.Error(), "memory is disabled") {
+			t.Fatalf("err = %v, want the disabled error", err)
 		}
 	})
 
@@ -295,6 +289,9 @@ func TestExportAndBranchFailures(t *testing.T) {
 	})
 
 	t.Run("branch name fallback and save failure", func(t *testing.T) {
+		// The default sessions dir is <HOME>/.woca/sessions: keep it out of
+		// the developer's real one.
+		t.Setenv("HOME", t.TempDir())
 		c, _ := newAgentConsole(t, nil)
 		s := &Session{History: hist}
 		c.deps.SessionDir = "" // default sessions dir under HOME
@@ -436,7 +433,7 @@ func TestDebugLogRootlessAndPersistFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+		st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 		if err != nil {
 			t.Fatal(err)
 		}

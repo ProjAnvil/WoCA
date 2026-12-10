@@ -21,6 +21,12 @@ process.env.WOCA_E2E_EDGE ??= base(PORTS.edge);
 process.env.WOCA_E2E_STATIC ??= base(PORTS.static);
 process.env.WOCA_E2E_RELAY ??= base(PORTS.relay);
 
+// Evidence mode (WOCA_E2E_EVIDENCE=1 — the regression runner's stage 02
+// turns it on): every test keeps its screenshot, video and trace, so a
+// green run is something to open afterwards, not a line in a log. The
+// default stays lean: a trace only when a test needs its retry.
+const evidence = process.env.WOCA_E2E_EVIDENCE === '1';
+
 export default defineConfig({
   testDir: './tests',
   timeout: 60_000,
@@ -31,7 +37,9 @@ export default defineConfig({
   workers: 4,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    trace: 'on-first-retry',
+    trace: evidence ? 'on' : 'on-first-retry',
+    screenshot: evidence ? 'on' : 'off',
+    video: evidence ? 'on' : 'off',
     locale: 'zh-CN',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,

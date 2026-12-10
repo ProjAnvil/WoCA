@@ -15,11 +15,19 @@ export default {
     dark: '深色',
     language: '语言',
     langAuto: '跟随系统',
+    langZh: '简体中文',
   },
   store: {
     saved: '已保存',
     savedRestart: '已保存；存储后端变更需重启 woca 生效',
     savedApplyError: '已保存，但模型切换失败：{error}',
+  },
+  section: {
+    save: '保存本区设置',
+    unsaved: '有未保存修改',
+    appliedInstantly: '即时生效',
+    secretsHintKey: 'API Key 保存在服务端数据库，密钥加密存储',
+    secretsHintDSN: 'Postgres DSN 保存在服务端数据库，密钥加密存储',
   },
   title: '设置',
   nav: {
@@ -28,6 +36,7 @@ export default {
     provider: '模型服务商',
     claudeenv: '技能与 MCP',
     plugins: '插件',
+    websearch: '网络搜索',
     storage: '存储',
     msgplane: '消息面',
     memory: '记忆',
@@ -43,8 +52,6 @@ export default {
 
   },
   footer: {
-    hint: '设置保存在服务端数据库，密钥加密存储',
-    restart: '部分改动需重启 woca 后生效',
     save: '保存',
   },
   shared: {
@@ -287,4 +294,36 @@ cloud: {
   tunnelServing: '服务中（已处理 {n} 个请求）',
   tunnelOff: '未开启',
 },
+  websearch: {
+    title: '网络搜索',
+    intro:
+      '选择 WebSearch 可以使用的后端及其顺序。前一个被拦截或限流时，woca 会自动换下一个。',
+    backends: '后端',
+    backendsHint: '拖动调整故障转移顺序，按从上到下的顺序依次尝试。',
+    needsEndpoint: '需要填端点',
+    endpoints: '端点',
+    searxngEndpoint: 'SearXNG 实例地址',
+    searxngPlaceholder: 'https://searx.internal.example.com',
+    searxngHint:
+      'DuckDuckGo 按 IP 信誉拦截，很多企业网和数据中心会直接失败。自建 SearXNG 是这种情况下的可靠选择。',
+    customEndpoint: '自定义 JSON 搜索接口',
+    customKey: 'Bearer key（可选）',
+    customKeyStored: '已保存密钥 — 留空表示不修改',
+    customKeyEmpty: '未保存密钥',
+    domains: '域名过滤',
+    allowedDomains: '只允许这些域名',
+    deniedDomains: '丢弃这些域名',
+    domainsHint: '逗号分隔。留空表示不过滤；丢弃列表优先于允许列表。',
+    test: '验证',
+    testPlaceholder: '测试关键词（可选）',
+    testAction: '跑一次测试搜索',
+    testing: '搜索中…',
+    saving: '保存中…',
+    testOk: '{provider} 返回了 {results} 条结果，耗时 {ms} 毫秒',
+    testFailed: '测试搜索失败。',
+    testFailedHint:
+      '如果所有后端都报限流，这张网络大概率被 DuckDuckGo 拦截了 — 启用 SearXNG 或 Tavily 再试。',
+    saved: '已保存 — 下一轮对话开始使用新的搜索链路。',
+  },
+
 }

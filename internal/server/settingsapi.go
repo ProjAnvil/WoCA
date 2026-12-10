@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 func orDefaultStr(v, def string) string {
@@ -148,7 +148,6 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		GLMAPIKeySet:       st.HasSecret(settings.SecretGLMAPIKey),
 		DeepSeekAPIKeySet:  st.HasSecret(settings.SecretDeepSeekAPIKey),
 		CheckpointBackend:  cfg.CheckpointBackend,
-		MemoryBackend:      cfg.MemoryBackend,
 		CheckpointDir:      cfg.CheckpointDir,
 		PostgresURLSet:     st.HasSecret(settings.SecretPostgresURL),
 		Database:           st.Path(),
@@ -252,7 +251,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		strPatch(settings.KeyDeepSeekBaseURL, req.DeepSeekBaseURL, effModel),
 		// Storage backends only take effect after a restart.
 		strPatch(settings.KeyCheckpoint, req.CheckpointBackend, effRestart),
-		strPatch(settings.KeyMemory, req.MemoryBackend, effRestart),
 		strPatch(settings.KeyCheckpointDir, req.CheckpointDir, effRestart),
 		// Memory-engine keys participate in engine construction: they
 		// trigger a live rebuild (no restart required).

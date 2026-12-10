@@ -1,0 +1,227 @@
+// Host-plane tool composition against the real assembly (spec
+// 2026-12-09 §1): a non-nil Tools list shapes the agent's ACTUAL tool
+// surface — not just the registry's. White-box: it reads the assembled
+// agent's ToolNames through the engine's app.
+package engine
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/projanvil/langchain-golang/core/language"
+	"github.com/projanvil/langchain-golang/core/messages"
+	coretools "github.com/projanvil/langchain-golang/core/tools"
+
+	"github.com/projanvil/woca/engine/permissions"
+	"github.com/projanvil/woca/engine/tools"
+)
+
+// mustHostTool builds a host tool for the surface tests.
+func mustHostTool(t *testing.T, name string) coretools.Tool {
+	t.Helper()
+	return tools.MustTool(coretools.FromFunc(name, "test host tool",
+		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil }))
+}
+
+// agentToolNames assembles an engine with the given options and reports
+// the assembled agent's tool surface.
+func agentToolNames(t *testing.T, opts ...Option) []string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	e, err := New(ctx, opts...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	return e.ap.Agent.ToolNames()
+}
+
+// RED TARGET: an explicit selection (Use + HostTool) must be the ENTIRE
+// builtin+host surface. The agent-built families (Task, Skill, TodoList,
+// SendMessage, goal, cron, worktree, memory) are part of the default
+// layer — under an explicit list they are not selected, so they must not
+// appear.
+func TestExplicitSelectionIsTheWholeSurface(t *testing.T) {
+	names := agentToolNames(t,
+		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+		WithWorkdir(t.TempDir()),
+		WithTools(append(Use("Read", "Glob"), HostTool(mustHostTool(t, "kb_search"), tools.CatRead))...),
+	)
+	want := []string{"Read", "Glob", "kb_search"}
+	if len(names) != len(want) {
+		t.Fatalf("explicit selection leaked tools: got %d names (%v), want exactly %v",
+			len(names), names, want)
+	}
+	for _, w := range want {
+		if !slices.Contains(names, w) {
+			t.Errorf("selected tool %q missing from the surface: %v", w, names)
+		}
+	}
+	for _, leaked := range []string{"Task", "Skill", "TaskCreate", "SendMessage", "ScheduleCron", "GetGoal", "EnterWorktree", "recall_memory", "TodoWrite", "Bash"} {
+		if slices.Contains(names, leaked) {
+			t.Errorf("unselected default-layer tool %q leaked into the surface", leaked)
+		}
+	}
+}
+
+// RED TARGET: UseBuiltin(except...) subtracts from the whole default
+// layer — including the agent-built families the registry does not own
+// (Task family, goal/cron), which the spec explicitly promises.
+func TestUseBuiltinOmitReachesAgentBuiltFamilies(t *testing.T) {
+	names := agentToolNames(t,
+		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+		WithWorkdir(t.TempDir()),
+		WithTools(UseBuiltin("Bash", "Task", "ScheduleCron")),
+	)
+	for _, gone := range []string{"Bash", "Task", "ScheduleCron"} {
+		if slices.Contains(names, gone) {
+			t.Errorf("omitted tool %q still on the surface", gone)
+		}
+	}
+	for _, kept := range []string{"Read", "Grep", "TodoWrite", "GetGoal"} {
+		if !slices.Contains(names, kept) {
+			t.Errorf("default-layer tool %q must survive the omission", kept)
+		}
+	}
+}
+
+// Boundary: nil Tools keeps the CLI posture — the full default layer
+// including the agent-built families.
+func TestNilToolsKeepsCLIPosture(t *testing.T) {
+	names := agentToolNames(t,
+		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+		WithWorkdir(t.TempDir()),
+	)
+	for _, want := range []string{"Read", "Bash", "Task", "TodoWrite", "GetGoal"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("CLI posture lost %q", want)
+		}
+	}
+}
+
+// countingTool is a host tool that counts invocations — the execute/not
+// executed assertion for the permission paths.
+func countingTool(name string, cat tools.Category, calls *int) ToolDecl {
+	return HostTool(tools.MustTool(coretools.FromFunc(name, "counting host tool",
+		func(ctx context.Context, args map[string]any) (any, error) {
+			*calls++
+			return "host-tool-ok", nil
+		})), cat)
+}
+
+func runOneTurn(t *testing.T, opts ...Option) []Event {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	s, err := NewSession(ctx, opts...)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer s.Close()
+	evs, err := s.Ask(ctx, "use the tool")
+	if err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	var out []Event
+	for ev := range evs {
+		out = append(out, ev)
+	}
+	return out
+}
+
+func toolCallResponse(tool string) language.ChatModel {
+	return language.NewFakeChatModel(
+		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
+		language.WithResponses(
+			messages.Message{Role: messages.RoleAI, Content: "Searching.", ToolCalls: []messages.ToolCall{
+				{ID: "call-1", Name: tool, Args: map[string]any{"q": "woca"}},
+			}},
+			messages.AI("done after the tool"),
+		))
+}
+
+// kbcli's scenario: a declared CatRead host tool runs WITHOUT a prompt
+// under the headless default — the category is the whole mechanism.
+func TestHostToolCatReadExecutesHeadless(t *testing.T) {
+	var calls int
+	evs := runOneTurn(t,
+		WithChatModel(toolCallResponse("kb_search")),
+		WithWorkdir(t.TempDir()),
+		WithTools(countingTool("kb_search", tools.CatRead, &calls)),
+	)
+	if calls != 1 {
+		t.Fatalf("host tool invoked %d times, want exactly 1", calls)
+	}
+	var res *Result
+	for _, ev := range evs {
+		if ev.Type == EventResult {
+			res = ev.Result
+		}
+	}
+	if res == nil || res.IsError {
+		t.Fatalf("turn must succeed, got %+v", res)
+	}
+}
+
+// The fail-closed boundary: a declared CatWrite host tool with no rule
+// and no interrupt handler is DENIED headless — the invocation never
+// reaches the tool.
+func TestHostToolCatWriteDeniedHeadless(t *testing.T) {
+	var calls int
+	evs := runOneTurn(t,
+		WithChatModel(toolCallResponse("fs_put")),
+		WithWorkdir(t.TempDir()),
+		WithTools(countingTool("fs_put", tools.CatWrite, &calls)),
+	)
+	if calls != 0 {
+		t.Fatalf("denied tool must not execute, got %d calls", calls)
+	}
+	if len(evs) == 0 || evs[len(evs)-1].Type != EventResult {
+		t.Fatal("turn must still emit a terminal result event")
+	}
+}
+
+// Sentia's scenario: the host's allow rule answers the prompt for its
+// own write tool — resolved without any handler, still executed.
+func TestHostRuleAllowsOwnWriteTool(t *testing.T) {
+	var calls int
+	evs := runOneTurn(t,
+		WithChatModel(toolCallResponse("corpit_put")),
+		WithWorkdir(t.TempDir()),
+		WithTools(countingTool("corpit_put", tools.CatWrite, &calls)),
+		WithPermissionRules(permissions.Rules{Allow: []string{"corpit_put"}}),
+	)
+	if calls != 1 {
+		t.Fatalf("host-ruled tool invoked %d times, want exactly 1", calls)
+	}
+	if last := evs[len(evs)-1]; last.Type != EventResult || last.Result.IsError {
+		t.Fatalf("turn must succeed, got %+v", last.Result)
+	}
+}
+
+// Corpit's isolation scenario: the host's verbatim registry is used as-is
+// — the engine adds no builtins to it.
+func TestToolRegistryVerbatimIsTheWholeSurface(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	mine := tools.NewEmptyRegistry(t.TempDir(), nil)
+	mine.RegisterCategorized(tools.MustTool(coretools.FromFunc("corpit_only", "the one tool",
+		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil })), tools.CatRead)
+
+	names := agentToolNames(t,
+		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+		WithWorkdir(t.TempDir()),
+		WithToolRegistry(mine),
+	)
+	if len(names) != 1 || names[0] != "corpit_only" {
+		t.Fatalf("verbatim registry must be the whole surface, got %v", names)
+	}
+}

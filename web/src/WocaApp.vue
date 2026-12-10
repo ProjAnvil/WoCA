@@ -7,7 +7,9 @@ import WorkspaceSplitHandle from './components/WorkspaceSplitHandle.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import GoalPanel from './components/GoalPanel.vue'
 import MemoryPanel from './components/MemoryPanel.vue'
+import ScheduledPanel from './components/ScheduledPanel.vue'
 import InterruptModal from './components/InterruptModal.vue'
+import HitlStack from './components/hitl/HitlStack.vue'
 import LoginGate from './components/LoginGate.vue'
 import ToastStack from './components/ToastStack.vue'
 import WConfirmDialog from './components/ui/WConfirmDialog.vue'
@@ -20,7 +22,9 @@ import { useSettingsStore } from './stores/settings'
 import { useServerSettingsStore } from './stores/serverSettings'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSessionStore } from './stores/sessions'
+import { useUiStore } from './stores/ui'
 import { useMemoryStore } from './stores/memory'
+import { useScheduledStore } from './stores/scheduled'
 import { useCompletionsStore } from './stores/completions'
 
 // Initializing the settings store applies the persisted/system theme.
@@ -28,7 +32,9 @@ const settings = useSettingsStore()
 const serverSettings = useServerSettingsStore()
 const workspace = useWorkspaceStore()
 const sessions = useSessionStore()
+const ui = useUiStore()
 const memory = useMemoryStore()
+const scheduled = useScheduledStore()
 const completions = useCompletionsStore()
 const auth = useAuthStore()
 const palette = usePaletteStore()
@@ -39,7 +45,10 @@ const commands = useAppCommands()
 // ⌘K toggles the palette (the everything-else fallback), ⌘J toggles the
 // workspace panel. Double-Esc (<300ms) interrupts the active run — but Esc
 // inside the composer belongs to autocomplete close, and while the palette
-// is open it belongs to the palette, so both contexts are excluded.
+// is open it belongs to the palette, so both contexts are excluded. The
+// ≤640px sidebar drawer also owns Esc while open (its handler in
+// Sidebar.vue closes it); skipping here keeps a quick double-press from
+// closing the drawer AND cancelling a live run in one gesture.
 let lastEsc = 0
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -56,6 +65,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
   }
   if (e.key === 'Escape' && !e.isComposing) {
     if (palette.open) return
+    if (ui.sidebarOpen) return
     if (document.activeElement instanceof HTMLTextAreaElement) return
     const now = Date.now()
     if (now - lastEsc < 300 && ['running', 'awaiting', 'queued'].includes(sessions.activeStatus)) {
@@ -132,6 +142,13 @@ watch(
     <Transition name="panel-pop">
       <MemoryPanel v-if="memory.panelOpen" />
     </Transition>
+    <Transition name="panel-pop">
+      <ScheduledPanel v-if="scheduled.panelOpen" />
+    </Transition>
+    <!-- Approval surfaces: the multi-card stack for pauses HitlStack owns
+         (multi-card / approvals / NS-keyed cards), the legacy InterruptModal
+         for old-style single-card pauses. -->
+    <HitlStack />
     <InterruptModal v-if="sessions.activeInterrupt" />
     <Transition name="gate-dissolve">
       <LoginGate v-if="auth.gateOpen" :revoked="auth.gateCode === 'revoked'" @authenticated="auth.onAuthenticated" />

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -203,8 +204,7 @@ func TestClientRoundTrip(t *testing.T) {
 		fmt.Fprintf(w, `{"path":%q}`, r.URL.Path)
 	})
 	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: handler, Workers: 1}, testLogger())
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go c.Run(ctx)
 
 	relay.offer(pollPayload{
@@ -234,12 +234,36 @@ func TestClientRoundTrip(t *testing.T) {
 }
 
 func TestClientTerminalOnRevoked(t *testing.T) {
-	relay := newFakeRelay(t)
-	relay.setPollCode(http.StatusGone)
-	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 2}, testLogger())
+	var received, attempts atomic.Int64
+	secondStarted := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	secondFinished := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(releaseSecond) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch received.Add(1) {
+		case 1:
+			select {
+			case <-secondStarted:
+			case <-t.Context().Done():
+				return
+			}
+		case 2:
+			close(secondStarted)
+			<-releaseSecond
+			close(secondFinished)
+		}
+		w.WriteHeader(http.StatusGone)
+		_, _ = io.WriteString(w, `{"code":"revoked"}`)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(unblock)
+	c := New(Config{URL: srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 2}, testLogger())
+	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		GetConn: func(string) { attempts.Add(1) },
+	})
 	done := make(chan struct{})
 	go func() {
-		c.Run(context.Background())
+		c.Run(ctx)
 		close(done)
 	}()
 	select {
@@ -251,10 +275,18 @@ func TestClientTerminalOnRevoked(t *testing.T) {
 	if !st.Revoked || st.LastError != "key revoked" {
 		t.Fatalf("status: %+v (the status page reads 'key revoked')", st)
 	}
-	// Terminal means terminal: no more polls, ever (design §6.5).
-	polls := relay.polls.Load()
-	time.Sleep(200 * time.Millisecond)
-	if relay.polls.Load() != polls {
+	// An in-flight server handler can finish after cancellation. Observe
+	// client request attempts instead of delayed server-side bookkeeping.
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("poll attempts = %d, want the two initial workers only", got)
+	}
+	unblock()
+	select {
+	case <-secondFinished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("in-flight server request did not finish")
+	}
+	if attempts.Load() != 2 {
 		t.Fatal("terminal state kept polling")
 	}
 }
@@ -289,8 +321,7 @@ func TestClientReconnectsWithNewGeneration(t *testing.T) {
 	// on hc.Do errors; this test therefore uses the hijack-close mode.
 	relay.setHijackClose(true)
 	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 1}, testLogger())
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go c.Run(ctx)
 	first := c.generation()
 	waitFor(t, "generation rotation", func() bool { return c.generation() != first })
@@ -310,8 +341,7 @@ func TestClient5xxKeepsGeneration(t *testing.T) {
 	// with the bridge's own live generation for up to 45s).
 	relay.setPollCode(http.StatusInternalServerError)
 	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 1}, testLogger())
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go c.Run(ctx)
 	first := c.generation()
 	waitFor(t, "retry polls", func() bool { return relay.polls.Load() >= 2 })
@@ -326,8 +356,7 @@ func TestClient5xxKeepsGeneration(t *testing.T) {
 func TestClient204KeepsPolling(t *testing.T) {
 	relay := newFakeRelay(t) // default: 204
 	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 1}, testLogger())
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go c.Run(ctx)
 	waitFor(t, "repeat polls", func() bool { return relay.polls.Load() >= 3 })
 	if st := c.Status(); !st.Connected || st.Revoked {
@@ -336,7 +365,7 @@ func TestClient204KeepsPolling(t *testing.T) {
 }
 
 func TestBackoffBounds(t *testing.T) {
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		if d := backoff(0); d < 800*time.Millisecond || d > 1200*time.Millisecond {
 			t.Fatalf("attempt 0: %v outside ±20%% of 1s", d)
 		}

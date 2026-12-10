@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Brain, Bug, Check, ChevronDown, Copy, Target, Wrench } from 'lucide-vue-next'
+import { Bell, Brain, Bug, Check, ChevronDown, Copy, Loader2, Target, X } from 'lucide-vue-next'
 import type { ChatItem } from '../types'
 import { renderMarkdown, markdownToPlain } from '../lib/markdown'
 import { decorateCodeBlocks, highlightCodeBlocks } from '../lib/codeBlocks'
+import {
+  compactSummaryBody,
+  COMPACT_SUMMARY_MARKER,
+  isCompactedNotice,
+  isRunStoppedNotice,
+  parseCompacted,
+  parseRunStopped,
+  stopNoticeKey,
+} from '../lib/transcript'
+import { fmtTokens } from '../lib/format'
 import { useSmoothStream } from '../composables/useSmoothStream'
 import { useSessionStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
@@ -122,6 +132,43 @@ watch(goalNoteStreaming, (live) => {
   if (!live) goalNoteOpen.value = false
 })
 
+const noticeContent = computed(() => {
+  const it = props.item
+  return it.kind === 'notice' ? it.content : ''
+})
+// A compaction reads under its own title. Two carriers share it: the live
+// notice the run stream reports (a machine tag; the card renders the
+// localized copy) and the persisted summary (the System message
+// messagesToItems maps to a notice; the summary body is its text).
+const compactedLive = computed(() => isCompactedNotice(noticeContent.value))
+const compactNotice = computed(() => noticeContent.value.startsWith(COMPACT_SUMMARY_MARKER))
+const noticeTitle = computed(() =>
+  compactNotice.value || compactedLive.value ? t('chat.compactNotice') : t('chat.notice'),
+)
+// Persisted stop tags (<run-stopped …/>) route to localized copy instead of
+// the raw machine tag, keyed by the typed stop cause: an approval-wait
+// timeout (parked_ttl) reads as a timeout, a lifecycle abort (server_stop)
+// and a lost run lease (lease_lost) as their own copies, and anything else —
+// malformed or unknown reason included — as a plain stop (stopNoticeKey, the
+// same routing the live done event's notice uses). Every other notice keeps
+// rendering its raw content.
+const noticeBody = computed(() => {
+  const content = noticeContent.value
+  if (compactNotice.value) {
+    return compactSummaryBody(content)
+  }
+  if (compactedLive.value) {
+    const { before, after } = parseCompacted(content)
+    return t('chat.compactedLive', { before: fmtTokens(before), after: fmtTokens(after) })
+  }
+  if (isRunStoppedNotice(content)) {
+    return t(stopNoticeKey(parseRunStopped(content).reason))
+  }
+  return content
+})
+// Notices are static (harness-injected, never streamed): start collapsed.
+const noticeOpen = ref(false)
+
 const toolName = computed(() => {
   const it = props.item
   return it.kind === 'tool_call' ? it.name : ''
@@ -139,6 +186,15 @@ const toolHasResult = computed(() => {
 const toolResultContent = computed(() => {
   const it = props.item
   return it.kind === 'tool_call' ? (it.result ?? '') : it.kind === 'tool_result' ? it.content : ''
+})
+// Tool failures surface as result strings with a leading "Error:" (the
+// executor's convention, e.g. registry.go "Error: %v"). The collapsed header
+// encodes the tri-state with shape + fill, never color alone: spinner while
+// running, filled check on success, outlined X on failure. Leading
+// whitespace must not defeat the test (results can arrive indented).
+const toolFailed = computed(() => {
+  const it = props.item
+  return it.kind === 'tool_call' && it.result !== undefined && /^error:/i.test(String(it.result).trimStart())
 })
 
 // Tool input and output both start collapsed (autoCollapseTools); toggle to
@@ -311,6 +367,16 @@ function copyDebugInfo() {
     <span v-if="goalNoteStreaming" class="cursor reasoning-cursor"></span>
   </WCollapseCard>
 
+  <!-- harness notification (background completion / scheduled task / queued
+       input / persisted run stop / compaction): compact dim system notice —
+       collapsed monospace card, no avatar, never a user bubble -->
+  <WCollapseCard class="stream-card" v-else-if="item.kind === 'notice'" :title="noticeTitle" :open="noticeOpen" @update:open="noticeOpen = $event">
+    <template #icon><Bell :size="13" /></template>
+    <template v-if="noticeOpen">
+      <pre class="tool-output">{{ noticeBody }}</pre>
+    </template>
+  </WCollapseCard>
+
   <!-- tool call: input and output share one card (result merges in when it
        arrives; a still-running call shows a live hint instead of the output) -->
   <WCollapseCard class="stream-card"     v-else-if="item.kind === 'tool_call'"
@@ -320,7 +386,19 @@ function copyDebugInfo() {
     :open="!collapsed"
     @update:open="collapsed = !$event"
   >
-    <template #icon><Wrench :size="13" /></template>
+    <template #icon>
+      <Loader2 v-if="!toolHasResult" :size="13" class="spin tool-status tool-status-running" />
+      <!-- Collapsed terminal state must reach screen readers too (the running
+           card has meta text; the icons alone were aria-hidden). -->
+      <Check
+        v-else-if="!toolFailed"
+        :size="13"
+        class="tool-status tool-status-ok"
+        role="img"
+        :aria-label="t('chat.toolStatusOk')"
+      />
+      <X v-else :size="13" class="tool-status tool-status-err" role="img" :aria-label="t('chat.toolStatusErr')" />
+    </template>
     <template v-if="!collapsed">
       <div class="tool-section-label">{{ t('chat.input') }}</div>
       <pre class="tool-args tool-io">{{ toolArgs }}</pre>

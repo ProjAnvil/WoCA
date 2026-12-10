@@ -7,7 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // rebuildCounter records RebuildMemory/RebuildModel invocations; memErr makes
@@ -43,7 +44,7 @@ func (r *rebuildCounter) counts() (memory, model int) {
 // rebuild hooks stubbed by rc.
 func newSettingsConsole(t *testing.T, memErr error) (*Console, *rebuildCounter) {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,10 +130,10 @@ func TestClampRunes(t *testing.T) {
 	if got := clampRunes(strings.Repeat("a", 100), 80); got != strings.Repeat("a", 80)+"…" {
 		t.Fatalf("ascii = %q", got)
 	}
-	// Multi-byte runes: 100 CJK chars (300 bytes) cut at 80 bytes backs off
+	// Multi-byte runes: 100 three-byte runes (300 bytes) cut at 80 bytes backs off
 	// to the rune boundary at byte 78 (26 runes), none split.
-	long := strings.Repeat("记", 100)
-	if got, want := clampRunes(long, 80), strings.Repeat("记", 26)+"…"; got != want {
+	long := strings.Repeat("あ", 100)
+	if got, want := clampRunes(long, 80), strings.Repeat("あ", 26)+"…"; got != want {
 		t.Fatalf("cjk = %q, want %q", got, want)
 	}
 }
@@ -213,7 +214,7 @@ func TestSettingsSetRebuildMessages(t *testing.T) {
 		t.Fatalf("max-tokens = %+v %v", res, err)
 	}
 	// Backend keys report the restart requirement.
-	for _, key := range []string{"checkpoint", "memory", "checkpoint-dir"} {
+	for _, key := range []string{"checkpoint", "checkpoint-dir"} {
 		res, err = c.Execute(ctx, "settings", []string{"set", key, "sqlite"}, s)
 		if err != nil || !strings.Contains(res.Output, "restart woca") {
 			t.Fatalf("%s = %+v %v", key, res, err)

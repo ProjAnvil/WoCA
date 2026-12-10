@@ -22,9 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/tenant"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -32,7 +33,7 @@ import (
 type fixture struct {
 	svc     *Service
 	srv     *httptest.Server
-	st      *settings.Store
+	st      *settingsstore.Store
 	db      *wocadb.DB
 	tenants *tenant.Store
 }
@@ -45,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "cfg.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "cfg.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,18 +338,10 @@ func TestPerSubsystemPostgresRoundTrip(t *testing.T) {
 		out.CheckpointPort != "5433" || out.CheckpointUser != "cku" || !out.CheckpointPWSet {
 		t.Fatalf("checkpoint block = %+v", out)
 	}
-	// port/db fall back to defaults when not sent
-	if out.MemoryBackend != "postgres" || out.MemoryHost != "mm-pg" ||
-		out.MemoryDB != "mmdb" || out.MemoryPort != "5432" || !out.MemoryPWSet {
-		t.Fatalf("memory block = %+v", out)
-	}
 	// the assembled DSN the backend builds (credentials URL-escaped)
 	cfg := f.st.Load()
 	if dsn := settings.CheckpointPostgresDSN(cfg, f.st.GetSecret(settings.SecretCheckpointPGPassword)); dsn != "postgres://cku:ckpw@ck-pg:5433/woca?sslmode=disable" {
 		t.Fatalf("assembled checkpoint DSN = %q", dsn)
-	}
-	if dsn := settings.PostgresDSN("mm-pg", "", "mmdb", "", f.st.GetSecret(settings.SecretMemoryPGPassword)); dsn != "postgres://:mmpw@mm-pg:5432/mmdb?sslmode=disable" {
-		t.Fatalf("assembled memory DSN = %q", dsn)
 	}
 }
 
@@ -432,14 +425,14 @@ func (f *fixture) doRawCookie(method, path, cookie string) *http.Response {
 // non-postgres-grade persistence for checkpoint and memory.
 func TestPostgresOnlyBackends(t *testing.T) {
 	f := newFixture(t)
-	for _, key := range []string{"checkpoint_backend", "memory_backend"} {
+	for _, key := range []string{"checkpoint_backend"} {
 		resp := f.do("PUT", "/api/settings", "", map[string]any{key: "sqlite"})
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("%s=sqlite = %d want 400", key, resp.StatusCode)
 		}
 	}
-	resp := f.do("PUT", "/api/settings", "", map[string]any{"checkpoint_backend": "postgres", "memory_backend": "postgres"})
+	resp := f.do("PUT", "/api/settings", "", map[string]any{"checkpoint_backend": "postgres"})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("postgres backends = %d want 200", resp.StatusCode)
@@ -595,7 +588,6 @@ func TestStorageMemoryRidePackage(t *testing.T) {
 	payload, _ := fetchPayload(t, f.svc)
 	for _, k := range []string{
 		"checkpoint-pg-host", "checkpoint-pg-user", "checkpoint-pg-password",
-		"memory-pg-host", "memory-pg-password",
 		"ladym-endpoint", "ladym-api-username", "ladym-api-password",
 		"builtin-plugins",
 	} {
@@ -608,6 +600,56 @@ func TestStorageMemoryRidePackage(t *testing.T) {
 	}
 	if payload["builtin-plugins"] != `["browser"]` {
 		t.Fatalf("plugin set = %q", payload["builtin-plugins"])
+	}
+}
+
+// TestSubagentsMaxConcurrentConsoleAndPackage: the subagent concurrency cap
+// (graph-native HITL D12) is console-editable and rides the bridge config
+// package — a PUT persists it, GET reports it, and bridgeConfig delivers it
+// under the settings key spelling. UNTOUCHED, the key does NOT ride (the
+// house escape hatch: an absent pack key leaves the bridge's own users in
+// control; agent assembly defaults an unset cap to 8).
+func TestSubagentsMaxConcurrentConsoleAndPackage(t *testing.T) {
+	f := newFixture(t)
+
+	// Default package: untouched — the key is absent.
+	payload, _ := fetchPayload(t, f.svc)
+	if _, rides := payload["subagents.max-concurrent"]; rides {
+		t.Fatalf("default package carries the cap %q; want absent (escape hatch)", payload["subagents.max-concurrent"])
+	}
+
+	// Console edit path: PUT persists, GET reports, the package carries it.
+	resp := f.do("PUT", "/api/settings", "", map[string]any{"subagents_max_concurrent": 5})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put = %d want 200", resp.StatusCode)
+	}
+	if got := f.st.Load().SubagentsMaxConcurrent; got != 5 {
+		t.Fatalf("store cap = %d, want 5", got)
+	}
+	get := f.do("GET", "/api/settings", "", nil)
+	defer get.Body.Close()
+	var out struct {
+		SubagentsMaxConcurrent int `json:"subagents_max_concurrent"`
+	}
+	if err := json.NewDecoder(get.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.SubagentsMaxConcurrent != 5 {
+		t.Fatalf("GET cap = %d, want 5", out.SubagentsMaxConcurrent)
+	}
+	payload, _ = fetchPayload(t, f.svc)
+	if payload["subagents.max-concurrent"] != "5" {
+		t.Fatalf("package cap = %q, want 5", payload["subagents.max-concurrent"])
+	}
+
+	// Out-of-range values are rejected by settings.Apply at the console too.
+	for _, bad := range []int{0, -1, 65} {
+		resp := f.do("PUT", "/api/settings", "", map[string]any{"subagents_max_concurrent": bad})
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("put %d = %d want 400", bad, resp.StatusCode)
+		}
 	}
 }
 

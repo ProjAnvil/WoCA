@@ -18,13 +18,14 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/entrygw"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
 // newGWPair spins an entry gateway plus a settings store for the client.
-func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.Store, string, *settings.Store, string) {
+func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.Store, string, *settingsstore.Store, string) {
 	t.Helper()
 	gwdb, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gw.db"))
 	if err != nil {
@@ -45,7 +46,7 @@ func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.St
 	t.Cleanup(ts.Close)
 
 	home := t.TempDir()
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,27 +112,22 @@ func TestGatewayClientEnrollPullApply(t *testing.T) {
 // nowhere to connect.
 func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	store, url, st, home := newGWPair(t, "gen-1", map[string]string{
-		"checkpoint-backend":     "postgres",
-		"memory-backend":         "postgres",
-		"memory-engine":          "remote",
-		"checkpoint-pg-host":     "pg.corp.example",
-		"checkpoint-pg-port":     "5432",
-		"checkpoint-pg-db":       "woca_checkpoints",
-		"checkpoint-pg-user":     "woca",
-		"checkpoint-pg-password": "cp-secret",
-		"memory-pg-host":         "pg.corp.example",
-		"memory-pg-port":         "5433",
-		"memory-pg-db":           "woca_memory",
-		"memory-pg-user":         "woca",
-		"memory-pg-password":     "mem-secret",
-		"ladym-endpoint":         "https://ladym.corp.example",
-		"ladym-api-username":     "bridge",
-		"ladym-api-password":     "lm-secret",
-		"builtin-plugins":        `["browser","pdf"]`,
-		"langfuse-enabled":       "true",
-		"langfuse-base-url":      "https://lf.corp.example",
-		"langfuse-public-key":    "pk-lf",
-		"langfuse-secret-key":    "lf-secret",
+		"checkpoint-backend":       "postgres",
+		"memory-engine":            "remote",
+		"checkpoint-pg-host":       "pg.corp.example",
+		"checkpoint-pg-port":       "5432",
+		"checkpoint-pg-db":         "woca_checkpoints",
+		"checkpoint-pg-user":       "woca",
+		"checkpoint-pg-password":   "cp-secret",
+		"ladym-endpoint":           "https://ladym.corp.example",
+		"ladym-api-username":       "bridge",
+		"ladym-api-password":       "lm-secret",
+		"builtin-plugins":          `["browser","pdf"]`,
+		"subagents.max-concurrent": "4",
+		"langfuse-enabled":         "true",
+		"langfuse-base-url":        "https://lf.corp.example",
+		"langfuse-public-key":      "pk-lf",
+		"langfuse-secret-key":      "lf-secret",
 	})
 	enroll, err := store.IssueEnrollment(t.Context(), entrygw.EnrollmentTTL)
 	if err != nil {
@@ -156,21 +152,20 @@ func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	if got.CheckpointPGHost != "pg.corp.example" || got.CheckpointPGDB != "woca_checkpoints" {
 		t.Fatalf("checkpoint pg overlay = %+v", got)
 	}
-	if got.MemoryPGHost != "pg.corp.example" || got.MemoryPGPort != "5433" {
-		t.Fatalf("memory pg overlay = %+v", got)
-	}
 	if got.LadyMEndpoint != "https://ladym.corp.example" || got.LadyMAPIUsername != "bridge" {
 		t.Fatalf("ladym overlay = %+v", got)
 	}
 	if len(got.BuiltinPlugins) != 2 || got.BuiltinPlugins[0] != "browser" {
 		t.Fatalf("builtin plugins overlay = %v", got.BuiltinPlugins)
 	}
+	if got.SubagentsMaxConcurrent != 4 {
+		t.Fatalf("subagents cap overlay = %d, want 4", got.SubagentsMaxConcurrent)
+	}
 	if !got.LangfuseEnabled || got.LangfuseBaseURL != "https://lf.corp.example" || got.LangfusePublicKey != "pk-lf" {
 		t.Fatalf("langfuse overlay = %+v", got)
 	}
 	for secret, want := range map[string]string{
 		settings.SecretCheckpointPGPassword: "cp-secret",
-		settings.SecretMemoryPGPassword:     "mem-secret",
 		settings.SecretLadyMAPIPassword:     "lm-secret",
 		settings.SecretLangfuseSecretKey:    "lf-secret",
 	} {
@@ -183,7 +178,7 @@ func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	// secrets row changed between pulls.
 	if fields := st.ManagedFields(); !slices.Contains(fields, "checkpoint-pg-host") ||
 		!slices.Contains(fields, "ladym-endpoint") || !slices.Contains(fields, "builtin-plugins") ||
-		!slices.Contains(fields, "langfuse-enabled") {
+		!slices.Contains(fields, "langfuse-enabled") || !slices.Contains(fields, "subagents.max-concurrent") {
 		t.Fatalf("managed fields = %v", fields)
 	}
 	gen := st.Generation()
@@ -236,7 +231,7 @@ func TestGatewayClientStaleKeepsCache(t *testing.T) {
 }
 
 // TestGatewayClientInsecureSelfSigned: with the development toggle the
-// channel enrolls against a self-signed HTTPS gateway (联调 posture);
+// channel enrolls against a self-signed HTTPS gateway (integration posture);
 // without it the same handshake fails.
 func TestGatewayClientInsecureSelfSigned(t *testing.T) {
 	gwdb, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gw.db"))
@@ -273,7 +268,7 @@ func TestGatewayClientInsecureSelfSigned(t *testing.T) {
 		t.Fatal("self-signed gateway accepted with verification on")
 	}
 
-	// 联调 posture: a fresh token and the insecure toggle enroll fine.
+	// Integration posture: a fresh token and the insecure toggle enroll fine.
 	enroll2, err := store.IssueEnrollment(t.Context(), entrygw.EnrollmentTTL)
 	if err != nil {
 		t.Fatal(err)

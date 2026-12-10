@@ -1,6 +1,6 @@
 output "nlb_dns" {
-  value       = aws_lb.dmz.dns_name
-  description = "The public entry (business :80, skills :9082, discovery :9083, config console :9086, Langfuse UI :3000)."
+  value       = var.enable_full ? aws_lb.dmz[0].dns_name : ""
+  description = "The public entry (business :80, skills :9082, discovery :9083, config console :9086, Langfuse UI :3000). Empty when enable_full is off."
 }
 
 output "node_ips" {

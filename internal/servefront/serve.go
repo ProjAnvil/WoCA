@@ -1,7 +1,7 @@
 // Package servefront implements the server-role frontends — the embedded
 // web UI server (serve) and the background web-GUI daemon (web) — on top of
 // the shared agentbuild composition root. Future server entries
-// (woca-server, woca-gateway) import this package instead of the terminal
+// (woca-scheduler, woca-gateway) import this package instead of the terminal
 // frontends, which stay in the personal cmd/woca entry.
 package servefront
 
@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -22,18 +23,19 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/logging"
+	"github.com/projanvil/woca/engine/tracing"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/fsb"
-	"github.com/projanvil/woca/internal/logging"
 	"github.com/projanvil/woca/internal/platform/authn"
-	"github.com/projanvil/woca/internal/pluginrt"
 	"github.com/projanvil/woca/internal/runstate"
+	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
-	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/webd"
 	"github.com/projanvil/woca/internal/webgui"
 	"github.com/projanvil/woca/internal/wocadb"
@@ -62,7 +64,7 @@ type Observability interface {
 }
 
 // Edition bundles the enterprise subsystems a server-role entry point
-// (woca-server) attaches to the shared serve path. Every field is
+// (woca-scheduler) attaches to the shared serve path. Every field is
 // optional; the personal edition (cmd/woca) runs with the zero Edition and
 // each nil keeps the corresponding personal-edition posture. The
 // enterprise implementations live under internal/ee — this package (and
@@ -75,11 +77,11 @@ type Edition struct {
 	// Authn builds the API-key authn provider plus the native-client
 	// credential surface over the settings store (the multi-tenant
 	// posture). Required for --auth apikey; nil makes that mode an error.
-	Authn func(st *settings.Store) (authn.Provider, server.NativeAuth, error)
+	Authn func(st *settingsstore.Store) (authn.Provider, server.NativeAuth, error)
 	// Plane builds the run-dispatch message plane reading its config live
 	// from the settings store, including the config-plane wake channel.
 	// Nil keeps pure-PG dispatch (poll-only, no NATS overlay).
-	Plane func(st *settings.Store, log zerolog.Logger) server.MsgPlane
+	Plane func(st *settingsstore.Store, log zerolog.Logger) server.MsgPlane
 	// FS overrides the workspace folder-browser service (product design
 	// §4.1). Nil wires the default: roots from WOCA_FS_ROOTS (home when
 	// unset), permissive — whole-filesystem browsing — only on loopback
@@ -98,14 +100,14 @@ type Edition struct {
 	// assembled — in every auth posture (local included), so edition
 	// subsystems that are not auth-dependent (the bridge's cloud-access
 	// channel) exist even on loopback-trust bridges. Nil ignores it.
-	OnSettings func(st *settings.Store)
+	OnSettings func(st *settingsstore.Store)
 	// PreBuildConfig runs inside the agent build, after the settings store
 	// opens but before any setting is read or any build-time connection
 	// opens — the bridge installs its managed overlay here with one
 	// blocking initial config pull, so config-delivered storage/memory
 	// coordinates are effective when the backends build. The hook's own
 	// failures are logged, never fatal. Nil does nothing.
-	PreBuildConfig func(ctx context.Context, st *settings.Store, log zerolog.Logger)
+	PreBuildConfig func(ctx context.Context, st *settingsstore.Store, log zerolog.Logger)
 	// ObservabilityConsoleManaged marks editions whose observability
 	// configuration is owned by the enterprise console even when their
 	// auth posture is local-trust (the bridge: its users are enterprise
@@ -122,7 +124,7 @@ type Edition struct {
 
 	// Static is the frontend filesystem the entry point injects: the
 	// personal edition and the bridge embed web/dist; headless API roles
-	// (woca-server) pass nil and serve a pageless API. This package never
+	// (woca-scheduler) pass nil and serve a pageless API. This package never
 	// imports the embedded frontend — the form split happens at assembly.
 	Static fs.FS
 
@@ -144,7 +146,14 @@ type Edition struct {
 	// obs instance is handed over so extra listeners mount the same
 	// healthz/metrics plane and the HTTP span middleware — one observability
 	// identity per process instead of per-listener ad-hoc setups.
-	Start func(ctx context.Context, obs Observability, st *settings.Store, log zerolog.Logger)
+	Start func(ctx context.Context, obs Observability, st *settingsstore.Store, log zerolog.Logger)
+	// RunLoop starts the edition's embedded run-execution loop (the
+	// scheduler role: this process also claims dispatched runs off the
+	// shared queue). It runs in its own goroutine until the serve context
+	// ends, after the registry posture settled at startup's tail. Nil keeps
+	// the personal posture — runs execute in-process, nothing claims the
+	// queue.
+	RunLoop func(ctx context.Context, deps RunLoopDeps)
 	// Audit receives sensitive-operation events (run creation, workspace
 	// writes) with the acting identity — the bridge wires it to its local
 	// audit trail (product design R5). Nil skips auditing.
@@ -166,6 +175,23 @@ type Edition struct {
 	// decides.
 	SandboxEnabled func() bool
 
+	// SandboxEndpoint returns the enabled sandbox backend's endpoint live
+	// ("" = none; server.Config.SandboxEndpoint). The enterprise entry
+	// closes over the materialized sandbox_backends table — this package
+	// stays enterprise-free, the field is a pure func() string signature.
+	// When the off-host posture is active, session creation calls the
+	// backend's executor proxy to allocate-or-bind sandbox workspace
+	// identities and dispatched runs carry them in runs.workspace_id. Nil
+	// keeps the personal posture: sessions never bind.
+	SandboxEndpoint func() string
+
+	// WorkspaceRoot is the executor volume root (EE sandbox plane;
+	// server.Config.WorkspaceRoot): when set, the workspace file surfaces
+	// resolve session → workspace id → <root>/<id> and never serve paths
+	// outside the volume, and the folder browser jails to it. Empty keeps
+	// the personal posture unchanged.
+	WorkspaceRoot string
+
 	// obs carries the built Observability from the cobra RunE into
 	// ServeWithEdition (unexported; callers pass only the factories).
 	obs Observability
@@ -177,7 +203,7 @@ type Edition struct {
 // package stays enterprise-free like the Observability seam).
 type NacosAssembly struct {
 	Server    string // nacos base URL, e.g. http://nacos:8848
-	Service   string // nacos service name, e.g. woca-server
+	Service   string // nacos service name, e.g. woca-scheduler
 	Advertise string // optional host:port override (default: the serve addr)
 	// Build constructs the runtime over the wiring the serve path
 	// completes (settings store, ack identity, rebuild hooks). Required.
@@ -186,7 +212,7 @@ type NacosAssembly struct {
 
 // NacosWiring is the serve path's half of the assembly.
 type NacosWiring struct {
-	St        *settings.Store
+	St        *settingsstore.Store
 	DB        *wocadb.DB
 	Identity  settingswatch.Identity
 	OnChange  func()
@@ -201,11 +227,33 @@ type NacosRuntime interface {
 	Loop(ctx context.Context)
 }
 
+// RunLoopDeps is what the serve path hands an edition's embedded run loop
+// (Edition.RunLoop): the built agent, the settings store and the run ledger
+// the loop claims from, the dispatch message plane (nil keeps the poll-only
+// cadence), the shared session directory, the observability assembly and
+// the logger. The loop implementation lives under internal/ee (the
+// scheduler's embedded worker loop); this package stays enterprise-free —
+// it only carries the pieces every posture agrees on.
+type RunLoopDeps struct {
+	Agent      *agent.Agent
+	Settings   *settingsstore.Store
+	Ledger     *runstate.Ledger
+	Plane      server.MsgPlane
+	SessionDir string
+	Obs        Observability
+	Log        zerolog.Logger
+	// NacosGeneration, when set, reports the registry runtime's last
+	// applied config generation — the loop's capability heartbeat carries
+	// it so the config plane sees this scheduler live at its current pack.
+	// Nil (no registry posture) keeps the heartbeat's generation empty.
+	NacosGeneration func() string
+}
+
 // NewServeCmdWithEdition builds the serve command with an enterprise
 // edition assembly attached (see Edition). The entry point states its
 // form explicitly — Static carries the frontend for UI roles (personal
 // woca, bridge), nil keeps a pageless API for headless roles.
-func NewServeCmdWithEdition(opts *agentbuild.Options, ed Edition) *cobra.Command {
+func NewServeCmdWithEdition(opts *assembly.Options, ed Edition) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the embedded web UI server (frontend + SSE API)",
@@ -313,16 +361,107 @@ func NewWebCmd() *cobra.Command {
 	return cmd
 }
 
+// serveSessionDir resolves the serve form's session persistence directory:
+// WOCA_SESSION_DIR first (shared-session deployments — queue dispatch with
+// workers persisting transcripts — point every role at one volume), then the
+// personal default (<session.DefaultDir>/sessions, same as the shared base).
+func serveSessionDir() string {
+	if d := os.Getenv("WOCA_SESSION_DIR"); d != "" {
+		return d
+	}
+	if d := session.DefaultDir(); d != "" {
+		return filepath.Join(d, "sessions")
+	}
+	return ""
+}
+
+// serveForm carries the serve deployment form's specifics: everything about
+// server.Config that is NOT shared with the TUI /web base
+// (agentbuild.App.BaseServerConfig). ServeWithEdition fills it from its
+// flags, environment, edition, and the services it assembles.
+type serveForm struct {
+	ed            Edition
+	authProv      authn.Provider
+	native        server.NativeAuth
+	runLedger     *runstate.Ledger
+	dispatchQueue bool
+	runsOffHost   bool
+	plane         server.MsgPlane
+	fsSvc         *fsb.Service
+	sessionDir    string
+	grafanaURL    string
+	// sandboxFlagged mirrors opts.Sandbox != nil: the personal posture keeps
+	// the process-level sandbox flag (WOCA_SANDBOX_ENDPOINT) as the sandbox
+	// signal.
+	sandboxFlagged bool
+	// scheduled is the durable scheduled-task service (nil when the form has
+	// no settings database). Built by ServeWithEdition once the settings are
+	// open, after the agent build consumed the tool slot.
+	scheduled *scheduled.Service
+}
+
+// serveConfig layers the serve form's specifics over the shared base config
+// (arch-cleanup 2026-11-08 F2). The personal non-dispatch form (no auth
+// plane, no dispatch) leaves every shared base field exactly as
+// BaseServerConfig set it — the consistency test pins that equivalence.
+func serveConfig(ap *agentbuild.App, st *settingsstore.Store, f serveForm) server.Config {
+	cfg := assembly.BaseServerConfig(ap, st)
+	cfg.Scheduled = f.scheduled
+	cfg.Auth = f.authProv
+	// A non-local auth plane (serve --auth apikey, the bridge edition)
+	// owns the deployment: observability plugins are console-managed
+	// there, and serve-side user writes are rejected.
+	cfg.ObservabilityConsoleManaged = f.authProv != nil
+	cfg.ModelCatalog = f.ed.ModelCatalog
+	cfg.ResolveModel = f.ed.ResolveModel
+	cfg.AnonymousAPIPaths = f.ed.AnonymousAPIPaths
+	cfg.HostGateExemptPrefixes = f.ed.HostGateExemptPrefixes
+	cfg.StreamReauth = f.ed.StreamReauth
+	cfg.NativeAuth = f.native
+	cfg.RunLedger = f.runLedger
+	cfg.DispatchToQueue = f.dispatchQueue
+	// Session activity surface (PM §4.8): the personal posture serves it
+	// from this process's agent; a dispatching form runs its sessions on
+	// workers, so the local agent sees no session activity and the API
+	// answers 501 instead of an empty panel. The enterprise edition
+	// keeps this off until its routed activity design lands.
+	cfg.ActivityAPI = !f.dispatchQueue
+	cfg.RunsOffHost = f.runsOffHost
+	cfg.SandboxEnabled = func() bool {
+		// Enterprise injection wins; the personal posture keeps the
+		// process-level sandbox flag (WOCA_SANDBOX_ENDPOINT) as the
+		// sandbox signal.
+		if f.ed.SandboxEnabled != nil {
+			return f.ed.SandboxEnabled()
+		}
+		return f.sandboxFlagged
+	}
+	cfg.SandboxEndpoint = f.ed.SandboxEndpoint
+	cfg.WorkspaceRoot = f.ed.WorkspaceRoot
+	cfg.MsgPlane = f.plane
+	cfg.Static = f.ed.Static
+	cfg.SessionDir = f.sessionDir
+	cfg.GrafanaURL = f.grafanaURL
+	cfg.FS = f.fsSvc
+	cfg.Audit = f.ed.Audit
+	cfg.Extras = func(mux *http.ServeMux) {
+		if f.ed.Routes != nil {
+			f.ed.Routes(mux, f.authProv)
+		}
+	}
+	return cfg
+}
+
 // Serve runs the embedded web UI server (personal-edition posture: local
 // telemetry only).
-func Serve(ctx context.Context, opts agentbuild.Options, addr string, noBrowser bool, authMode string) error {
+func Serve(ctx context.Context, opts assembly.Options, addr string, noBrowser bool, authMode string) error {
 	return ServeWithEdition(ctx, opts, addr, noBrowser, authMode, Edition{})
 }
 
 // ServeWithEdition runs the embedded web UI server with an enterprise
 // edition assembly attached (observability, API-key auth, message plane);
 // the zero Edition keeps the personal-edition posture.
-func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string, noBrowser bool, authMode string, ed Edition) error {
+func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, noBrowser bool, authMode string, ed Edition) error {
 	// An unset log level disables zerolog entirely (logging.ParseLevel maps
 	// "" to Disabled) — a server role running silent hides its watcher and
 	// message-plane lifelines from operators. Default server roles to info.
@@ -357,7 +496,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 			return fmt.Errorf("unknown --auth mode %q (want local or apikey)", authMode)
 		}
 		if ed.Authn == nil {
-			return fmt.Errorf("apikey auth requires an enterprise server binary (woca-server); the personal edition trusts the local machine")
+			return fmt.Errorf("apikey auth requires an enterprise server binary (woca-scheduler); the personal edition trusts the local machine")
 		}
 	}
 
@@ -389,41 +528,45 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	opts.Sandbox = agentbuild.SandboxFromEnv()
 	if ed.PreBuildConfig != nil {
 		hook := ed.PreBuildConfig
-		opts.OnSettingsReady = func(ctx context.Context, st *settings.Store) error {
+		opts.OnSettingsReady = func(ctx context.Context, st *settingsstore.Store) error {
 			hook(ctx, st, log)
 			return nil
 		}
 	}
-	ap, err := agentbuild.BuildAgent(ctx, opts, log)
+	// Durable scheduled tasks: the tool joins the agent toolset through a
+	// late-bound slot (the service needs the settings database the same
+	// build opens); the service itself is constructed right after, once the
+	// settings are available.
+	scheduledSlot := &scheduled.Slot{}
+	opts.ExtraTools = append(opts.ExtraTools, scheduled.TaskTools(scheduledSlot)...)
+	ap, st, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		_ = hs.Close()
 		return err
 	}
+	var scheduledSvc *scheduled.Service
+	if st != nil && st.DB() != nil {
+		scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st.DB()), scheduled.OwnerID(), nil)
+		scheduledSlot.Store(scheduledSvc)
+	}
 	defer ap.PluginMgr.Close()
 	defer ap.Agent.Close()
 	defer func() {
-		for i := len(ap.Teardown) - 1; i >= 0; i-- {
-			ap.Teardown[i]()
+		for _, v := range slices.Backward(ap.Teardown) {
+			v()
 		}
 	}()
 
 	var native server.NativeAuth
 	if authMode != "" && authMode != "local" {
-		authProv, native, err = ed.Authn(ap.Settings)
+		authProv, native, err = ed.Authn(st)
 		if err != nil {
 			_ = hs.Close()
 			return err
 		}
 	}
 
-	sessionDir := ""
-	if d := os.Getenv("WOCA_SESSION_DIR"); d != "" {
-		// Shared-session deployments (queue dispatch with workers persisting
-		// transcripts) point every role at one volume.
-		sessionDir = d
-	} else if d := session.DefaultDir(); d != "" {
-		sessionDir = filepath.Join(d, "sessions")
-	}
+	sessionDir := serveSessionDir()
 	// Message plane (design §5.4): the enterprise edition injects the
 	// plane through Edition.Plane — its resolver reads the settings store
 	// live, so console edits (mode / NATS URL / subject) apply to the very
@@ -431,15 +574,15 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	// on top of the always-on PG queue. Personal deployments keep the
 	// poll-only PG queue.
 	var plane server.MsgPlane
-	if ed.Plane != nil && ap.Settings != nil {
-		plane = ed.Plane(ap.Settings, log)
+	if ed.Plane != nil && st != nil {
+		plane = ed.Plane(st, log)
 		defer plane.Close()
 	}
 	if ed.OnSettings != nil {
-		ed.OnSettings(ap.Settings)
+		ed.OnSettings(st)
 	}
 	var runLedger *runstate.Ledger
-	if st := ap.Settings.DB(); st != nil {
+	if st := st.DB(); st != nil {
 		runLedger, err = runstate.New(st)
 		if err != nil {
 			_ = hs.Close()
@@ -450,67 +593,20 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	if fsSvc == nil {
 		fsSvc = defaultFS(addr)
 	}
-	srv := server.New(server.Config{
-		Auth: authProv,
-		// A non-local auth plane (serve --auth apikey, the bridge edition)
-		// owns the deployment: observability plugins are console-managed
-		// there, and serve-side user writes are rejected.
-		ObservabilityConsoleManaged: authProv != nil,
-		ModelCatalog:                ed.ModelCatalog,
-		ResolveModel:                ed.ResolveModel,
-		AnonymousAPIPaths:           ed.AnonymousAPIPaths,
-		HostGateExemptPrefixes:      ed.HostGateExemptPrefixes,
-		StreamReauth:                ed.StreamReauth,
-		NativeAuth:                  native,
-		RunLedger:                   runLedger,
-		DispatchToQueue:             dispatchQueue,
-		RunsOffHost:                 runsOffHost,
-		SandboxEnabled: func() bool {
-			// Enterprise injection wins; the personal posture keeps the
-			// process-level sandbox flag (WOCA_SANDBOX_ENDPOINT) as the
-			// sandbox signal.
-			if ed.SandboxEnabled != nil {
-				return ed.SandboxEnabled()
-			}
-			return opts.Sandbox != nil
-		},
-		MsgPlane:                    plane,
-		Agent:                       ap.Agent,
-		Static:                      ed.Static,
-		Logger:                      log,
-		SessionDir:                  sessionDir,
-		WorkDir:                     ap.Cfg.WorkDir,
-		GrafanaURL:                  os.Getenv("WOCA_GRAFANA_URL"),
-		Settings:                    ap.Settings,
-		Memory:                      ap.Memory,
-		MemoryEngine:                ap.MemEngine,
-		RebuildMemory: func() error {
-			return ap.RebuildMemory()
-		},
-		RebuildModel: func() error {
-			return ap.RebuildModel()
-		},
-		FS:    fsSvc,
-		Audit: ed.Audit,
-		Extras: func(mux *http.ServeMux) {
-			if ed.Routes != nil {
-				ed.Routes(mux, authProv)
-			}
-		},
-		CfgLive:           func() config.Config { return ap.CurrentCfg() },
-		SetThinkingBudget: ap.SetThinkingBudget,
-		Quota:             ap.FetchQuota,
-		ApplyClaudeEnv:    ap.ApplyClaudeEnv,
-		Plugins: func(enabled []string) []pluginrt.Status {
-			return ap.PluginMgr.Statuses(enabled)
-		},
-		InstallPlugin: func(ctx context.Context, name string, reinstall bool) error {
-			if reinstall {
-				return ap.PluginMgr.Reinstall(ctx, name)
-			}
-			return ap.PluginMgr.Install(ctx, name)
-		},
-	})
+	srv := server.New(serveConfig(ap, st, serveForm{
+		ed:             ed,
+		authProv:       authProv,
+		native:         native,
+		runLedger:      runLedger,
+		dispatchQueue:  dispatchQueue,
+		runsOffHost:    runsOffHost,
+		plane:          plane,
+		fsSvc:          fsSvc,
+		sessionDir:     sessionDir,
+		grafanaURL:     os.Getenv("WOCA_GRAFANA_URL"),
+		sandboxFlagged: opts.Sandbox != nil,
+		scheduled:      scheduledSvc,
+	}))
 	real := http.Handler(srv.Handler())
 	// HTTP span plane (obs): one telemetry span per request, attributed to
 	// the service's registry identity — the counterpart of the chat/tool
@@ -540,7 +636,7 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 	defer stop()
 
 	if ed.Start != nil {
-		go ed.Start(ctx, obs, ap.Settings, log)
+		go ed.Start(ctx, obs, st, log)
 	}
 
 	// Config-plane watcher (design §16.3/§16.7): the config service owns
@@ -581,6 +677,12 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 			ap.Agent.Obs().SetEnabled(ap.Settings.Load().DebugLog)
 		}
 	}
+	// The registry runtime's generation (optional surface, the same
+	// optional-interface pattern as the HTTP middleware seam above): the
+	// embedded run loop's heartbeat carries it so the config plane sees
+	// this scheduler at its current pack. Only the registry posture has
+	// one.
+	var nacosGen func() string
 	if ed.Nacos != nil {
 		// Full-stack posture: register with nacos (fail-closed — no
 		// registry, no process) and take configuration from the
@@ -590,8 +692,8 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 			advertise = addr
 		}
 		rt, err := ed.Nacos.Build(*ed.Nacos, NacosWiring{
-			St:        ap.Settings,
-			DB:        ap.Settings.DB(),
+			St:        st,
+			DB:        st.DB(),
 			Identity:  settingswatch.Identity{ServiceID: "srv-" + shortHost(), Role: "server", Addr: advertise},
 			OnChange:  rebuild,
 			Advertise: advertise,
@@ -602,11 +704,27 @@ func ServeWithEdition(ctx context.Context, opts agentbuild.Options, addr string,
 		if err := rt.Start(ctx); err != nil {
 			return err
 		}
+		if lg, ok := rt.(interface{ LastGeneration() string }); ok {
+			nacosGen = lg.LastGeneration
+		}
 		go rt.Loop(ctx)
 	} else {
-		go settingswatch.Watch(ctx, ap.Settings, ap.Settings.DB(), settingswatch.Identity{
+		go settingswatch.Watch(ctx, st, st.DB(), settingswatch.Identity{
 			ServiceID: "srv-" + shortHost(), Role: "server",
 		}, log, cfgWake, rebuild)
+	}
+
+	// Embedded run loop seam (Edition.RunLoop): the edition's loop starts
+	// here in its own goroutine, at startup's tail — after the registry
+	// posture settled (the generation binding above is direct, and the
+	// loop never starts on the fail-closed registry error path). Nil
+	// keeps the personal posture: nothing claims the run queue here.
+	if ed.RunLoop != nil {
+		go ed.RunLoop(ctx, RunLoopDeps{
+			Agent: ap.Agent, Settings: st, Ledger: runLedger,
+			Plane: plane, SessionDir: sessionDir, Obs: obs, Log: log,
+			NacosGeneration: nacosGen,
+		})
 	}
 
 	return srv.ServeStarted(ctx, hs, serveErr)

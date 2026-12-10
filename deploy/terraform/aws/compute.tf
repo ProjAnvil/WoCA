@@ -4,7 +4,7 @@
 #
 #   compose service      networks                     → node   ENIs
 #   gateway              edge, ladym-data, mgmt       → dmz    dmz, infra, mgmt
-#   woca-server/worker   edge, pg, mq, ladym, mgmt    → app    app, data, infra
+#   woca-scheduler/worker   edge, pg, mq, ladym, mgmt    → app    app, data, infra
 #         (the compose mgmt leg exists only for nacos; with nacos in
 #          infra it folds into the infra leg — 5 legs → 3)
 #   woca-tenant          edge, pg, mq                 → app    (covered by app legs)
@@ -57,9 +57,15 @@ locals {
   legs         = merge(local.base_legs, { for n in local.app_nodes : n => local.app_legs })
 }
 
+locals {
+  # The leg matrix gated on the enable_full profile: an empty map removes
+  # every ENI and (through leg_attachments below) every reference to them.
+  gated_legs = var.enable_full ? local.legs : {}
+}
+
 # Extra ENIs (device_index 1..n): one per non-primary leg.
 resource "aws_network_interface" "leg" {
-  for_each = { for pair in flatten([for node, zs in local.legs : [for z in slice(zs, 1, length(zs)) : "${node}:${z}"]]) : pair => pair }
+  for_each = { for pair in flatten([for node, zs in local.gated_legs : [for z in slice(zs, 1, length(zs)) : "${node}:${z}"]]) : pair => pair }
 
   subnet_id       = local.zone_refs[split(":", each.value)[1]].subnet
   security_groups = [local.zone_refs[split(":", each.value)[1]].sg]
@@ -73,7 +79,7 @@ locals {
   # instance → map device_index → {interface_id, network_ip, device_index}
   # (primary ENIs are inline on the instance; extras come from the map.)
   leg_attachments = {
-    for node, zs in local.legs : node => {
+    for node, zs in local.gated_legs : node => {
       for i, z in slice(zs, 1, length(zs)) :
       tostring(i + 1) => { id = aws_network_interface.leg["${node}:${z}"].id }
     }
@@ -90,11 +96,11 @@ locals {
 }
 
 resource "aws_instance" "node" {
-  for_each = toset(local.active_nodes)
+  for_each = toset(var.enable_full ? local.active_nodes : [])
 
   ami           = local.ami
   instance_type = var.instance_type
-  key_name      = var.key_name
+  key_name      = local.effective_key_name
 
   # Primary interface: the node's home zone, fixed IP.
   network_interface {
@@ -138,7 +144,7 @@ resource "aws_network_interface" "primary" {
 # Data-plane volumes: PG data (data + infra nodes — ladym-pg lives on
 # infra) and the session transcripts (app nodes). Encrypted gp3.
 resource "aws_ebs_volume" "data" {
-  for_each = toset(["data", "infra"])
+  for_each = toset(var.enable_full ? ["data", "infra"] : [])
 
   availability_zone = var.availability_zone
   size              = var.data_volume_gb
@@ -148,7 +154,7 @@ resource "aws_ebs_volume" "data" {
 }
 
 resource "aws_volume_attachment" "data" {
-  for_each = toset(["data", "infra"])
+  for_each = toset(var.enable_full ? ["data", "infra"] : [])
 
   device_name = "/dev/sdf"
   volume_id   = aws_ebs_volume.data[each.value].id
@@ -156,7 +162,7 @@ resource "aws_volume_attachment" "data" {
 }
 
 resource "aws_ebs_volume" "sessions" {
-  for_each = toset(local.app_nodes)
+  for_each = toset(var.enable_full ? local.app_nodes : [])
 
   availability_zone = var.availability_zone
   size              = var.data_volume_gb
@@ -166,7 +172,7 @@ resource "aws_ebs_volume" "sessions" {
 }
 
 resource "aws_volume_attachment" "sessions" {
-  for_each = toset(local.app_nodes)
+  for_each = toset(var.enable_full ? local.app_nodes : [])
 
   device_name = "/dev/sdf"
   volume_id   = aws_ebs_volume.sessions[each.key].id

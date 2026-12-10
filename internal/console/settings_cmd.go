@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // settingsCmd implements /settings: no args shows the persisted settings
@@ -57,7 +57,7 @@ func (c *Console) settingsCmd(args []string) (Result, error) {
 
 // settingsSet applies one update, immediately rebuilding the chat model when
 // provider credentials changed so the next turn uses them.
-func (c *Console) settingsSet(st *settings.Store, key, value string) (Result, error) {
+func (c *Console) settingsSet(st *settingsstore.Store, key, value string) (Result, error) {
 	if name, ok := settings.SecretFor(key); ok {
 		if err := st.SetSecret(name, value); err != nil {
 			return Result{}, err
@@ -89,7 +89,7 @@ func (c *Console) settingsSet(st *settings.Store, key, value string) (Result, er
 			return Result{Output: fmt.Sprintf("%s saved; model rebuild failed: %v\n", key, err)}, nil
 		}
 		return Result{Output: fmt.Sprintf("%s saved; takes effect immediately\n", key)}, nil
-	case settings.KeyCheckpoint, settings.KeyMemory, settings.KeyCheckpointDir, settings.KeyPostgresURL:
+	case settings.KeyCheckpoint, settings.KeyCheckpointDir, settings.KeyPostgresURL:
 		return Result{Output: fmt.Sprintf("%s saved; restart woca to apply the new backend\n", key)}, nil
 	case settings.KeyMemoryEngine, settings.KeyLadyMDBPath, settings.KeyLadyMEmbedding,
 		settings.KeyLadyMEmbeddingModel, settings.KeyLadyMEmbeddingBaseURL,
@@ -131,27 +131,19 @@ func (c *Console) applyMemoryChange(key string) error {
 //	/memory forget <id>           delete one memory
 //	/memory consolidate           run one System 2 cycle now
 //	/memory index [path] [--force] index source into memory
-//	/memory kv list|get|put|del … legacy KV memoryStore
 func (c *Console) memoryCmd(ctx context.Context, args []string) (Result, error) {
 	// Resolve the engine live: the agent's pointer tracks rebuilds and
 	// enable/disable triggered by /settings set memory-engine …, while
 	// deps.MemoryEngine is the construction-time snapshot (used when no
-	// agent is wired, e.g. tests). Both nil → legacy KV fallback.
+	// agent is wired, e.g. tests).
 	eng := c.deps.MemoryEngine
 	if c.deps.Agent != nil {
 		eng = c.deps.Agent.MemoryEngine()
 	}
-	if eng != nil {
-		return c.memoryEngineCmd(ctx, eng, args)
-	}
-	m := c.deps.Memory
-	if m == nil {
+	if eng == nil {
 		return Result{}, fmt.Errorf("memory is disabled (/settings set memory-engine ladym)")
 	}
-	if len(args) > 0 && args[0] == "kv" {
-		args = args[1:]
-	}
-	return c.memoryKVCmd(ctx, m, args)
+	return c.memoryEngineCmd(ctx, eng, args)
 }
 
 // memoryEngineCmd implements /memory over the factual-memory engine.
@@ -254,70 +246,8 @@ func (c *Console) memoryEngineCmd(ctx context.Context, eng memory.Engine, args [
 			return Result{}, err
 		}
 		return Result{Output: report + "\n"}, nil
-	case "kv":
-		if c.deps.Memory == nil {
-			return Result{}, fmt.Errorf("memoryStore is disabled (/settings set memory sqlite|memory|postgres and restart)")
-		}
-		return c.memoryKVCmd(ctx, c.deps.Memory, args[1:])
 	default:
-		return Result{}, fmt.Errorf("unknown /memory subcommand %q (use list/recall/remember/stats/forget/consolidate/index/kv)", args[0])
-	}
-}
-
-// memoryKVCmd implements the legacy KV memoryStore surface (/memory kv …).
-func (c *Console) memoryKVCmd(ctx context.Context, m *store.Store, args []string) (Result, error) {
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	switch args[0] {
-	case "list":
-		ns := ""
-		if len(args) > 1 {
-			ns = args[1]
-		}
-		entries, err := m.List(ctx, ns, "")
-		if err != nil {
-			return Result{}, err
-		}
-		if len(entries) == 0 {
-			return Result{Output: fmt.Sprintf("memoryStore (%s) is empty\n", m.Backend())}, nil
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "memoryStore backend=%s path=%s\n", m.Backend(), m.Path())
-		for _, e := range entries {
-			fmt.Fprintf(&b, "  %s/%s = %s\n", e.Namespace, e.Key, clampRunes(string(e.Value), 80))
-		}
-		return Result{Output: b.String()}, nil
-	case "get":
-		if len(args) != 3 {
-			return Result{}, fmt.Errorf("usage: /memory get <namespace> <key>")
-		}
-		val, ok, err := m.Get(ctx, args[1], args[2])
-		if err != nil {
-			return Result{}, err
-		}
-		if !ok {
-			return Result{Output: "not found\n"}, nil
-		}
-		return Result{Output: string(val) + "\n"}, nil
-	case "put":
-		if len(args) < 4 {
-			return Result{}, fmt.Errorf("usage: /memory put <namespace> <key> <value>")
-		}
-		if err := m.Put(ctx, args[1], args[2], strings.Join(args[3:], " ")); err != nil {
-			return Result{}, err
-		}
-		return Result{Output: "stored\n"}, nil
-	case "del", "delete", "rm":
-		if len(args) != 3 {
-			return Result{}, fmt.Errorf("usage: /memory del <namespace> <key>")
-		}
-		if err := m.Delete(ctx, args[1], args[2]); err != nil {
-			return Result{}, err
-		}
-		return Result{Output: "deleted\n"}, nil
-	default:
-		return Result{}, fmt.Errorf("unknown /memory subcommand %q (use list/get/put/del)", args[0])
+		return Result{}, fmt.Errorf("unknown /memory subcommand %q (use list/recall/remember/stats/forget/consolidate/index)", args[0])
 	}
 }
 

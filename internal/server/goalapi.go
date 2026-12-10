@@ -9,7 +9,8 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -78,8 +79,14 @@ func (s *Server) handleGoalCommand(w http.ResponseWriter, r *http.Request) {
 		g := s.agent.Goal()
 		output = fmt.Sprintf("goal set (max %d cycles · %s tokens): %s\nthe loop starts now — completion claims are verified by an independent evaluator.",
 			g.MaxCycles, agent.FormatGoalTokens(g.MaxTokens), g.Objective)
-		run, err := s.startGoalRun(id, req.Workspace)
+		run, err := s.startGoalRun(r.Context(), id, req.Workspace)
 		if err != nil {
+			// The goal start queues on the session admission gate like any
+			// run: its queue-full refusal is the coded 409, not a 500.
+			if err == errQueueFull {
+				httpx.WriteCodedMsg(w, http.StatusConflict, httpx.SegBusiness, httpx.CodeQueueFull, errQueueFull.Error())
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -122,7 +129,7 @@ func (s *Server) handleGoalCommand(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 			}
-			run, err := s.startGoalRun(id, req.Workspace)
+			run, err := s.startGoalRun(r.Context(), id, req.Workspace)
 			if err != nil {
 				output = "goal resumed but the loop could not start: " + err.Error()
 				break
@@ -167,7 +174,7 @@ func (s *Server) handleGoalCommand(w http.ResponseWriter, r *http.Request) {
 // agent-level goal claim below stays as defense in depth). Goal-state
 // changes stream into the run as "goal" events; the final transcript (all
 // cycle messages) persists back to the session on completion.
-func (s *Server) startGoalRun(sessionID, workspace string) (*Run, error) {
+func (s *Server) startGoalRun(origin context.Context, sessionID, workspace string) (*Run, error) {
 	a := s.agent
 	if g := a.Goal(); g == nil || g.Status != agent.GoalActive {
 		return nil, fmt.Errorf("server: goal is not active")
@@ -179,9 +186,11 @@ func (s *Server) startGoalRun(sessionID, workspace string) (*Run, error) {
 		workspace = s.workdir
 	}
 	id := newRunID()
-	// Same run-scoped memory workspace as startRun: the ctx value feeds
-	// RetainGoal (WithoutCancel preserves it) and the goal graph's prefetch.
-	ctx, cancel := context.WithCancel(agent.WithRunWorkspace(context.Background(), workspace))
+	// Same run-scoped memory workspace and run/session identity as startRun
+	// (newRunContext): the ctx values feed RetainGoal (WithoutCancel
+	// preserves them) and the goal graph's prefetch, and tools/spans inside
+	// the loop correlate to the goal's session (N2).
+	ctx, cancel := s.newRunContext(origin, id, sessionID, workspace)
 	run := newRun(id, a, ctx, cancel)
 	s.registerRun(id, run)
 
@@ -200,9 +209,9 @@ func (s *Server) startGoalRun(sessionID, workspace string) (*Run, error) {
 	// success, error and cancellation alike — an error-exiting goal run must
 	// not leave its subscriber (and this Run closure) on the agent forever.
 	// The same hook clears the session run-state row (compare-and-clear).
-	run.onFinish = func() { unsub(); s.clearSessionState(sessionID, id) }
-	run.onPark = func() { s.markSessionState(sessionID, wocadb.SessionAwaiting, id) }
-	run.onResume = func() { s.markSessionState(sessionID, wocadb.SessionRunning, id) }
+	run.onFinish = func() { unsub(); s.clearSessionState(context.WithoutCancel(run.ctx), sessionID, id) }
+	run.onPark = func() { s.markSessionState(context.WithoutCancel(run.ctx), sessionID, wocadb.SessionAwaiting, id) }
+	run.onResume = func() { s.markSessionState(context.WithoutCancel(run.ctx), sessionID, wocadb.SessionRunning, id) }
 
 	w, pos, ok := s.admission.enter(sessionID, func(p int) {
 		run.emit(Event{Type: EventQueuePosition, Data: map[string]any{"position": p}})
@@ -215,28 +224,57 @@ func (s *Server) startGoalRun(sessionID, workspace string) (*Run, error) {
 		run.emit(Event{Type: EventRunQueued, Data: map[string]any{"position": pos}})
 	}
 	go func() {
-		if w != nil && !s.admission.wait(run.ctx, sessionID, w) {
-			// Cancelled while queued (cancelRun cancelled run.ctx) or shutdown.
-			run.finish(EventDone, map[string]any{"cancelled": true})
-			return
+		if w != nil {
+			if promoted, abortCause := s.admission.wait(run.ctx, sessionID, w); !promoted {
+				// Cancelled while queued (cancelRun cancelled run.ctx — a
+				// user stop) or aborted by server shutdown (admission stop).
+				// cancelRun is the single write point for the cause; the
+				// done payload carries the stamped cause.
+				run.cancelRun(abortCause)
+				run.finish(EventDone, map[string]any{"cancelled": true, "reason": run.stopCause()})
+				// The queued cancel never reaches the onDone below (the
+				// goal loop never started), and its derived history (the
+				// session history plus the stop notice alone — goal rounds
+				// carry no human turn) is DEFERRED like the main-run twin:
+				// saving now would be clobbered by the in-flight holder's
+				// full-overwrite completion save. The finalizer joins the
+				// holder's save→release window instead; the run never held
+				// the gate, so completeRun must not release it.
+				s.enqueueCancelFinalizer(sessionID, func() {
+					s.completeRun(runCompletion{
+						run: run, sid: sessionID, workspace: workspace,
+						human: nil, heldGate: false,
+					})
+				})
+				return
+			}
 		}
 		run.emit(Event{Type: EventRunStarted, Data: map[string]any{}})
-		s.markSessionState(sessionID, wocadb.SessionRunning, id)
+		s.markSessionState(run.ctx, sessionID, wocadb.SessionRunning, id)
 		history := s.sessions.load(run.ctx, sessionID)
+		// Todo sidecar restore, same as startRunWith (B9, PM §4.5): the
+		// goal loop's TodoWrite merges against the restored list.
+		s.restoreTodos(sessionID)
 		run.startGoal(history, func(final []messages.Message) {
+			// Single completion point (see completeRun): persist the clean
+			// transcript or the derived cancelled history — goal rounds carry
+			// no human turn, so the derivation is the session history plus
+			// the partial transcript plus the stop notice — then release the
+			// gate.
 			if final != nil {
-				// Completion persistence must survive run cancellation:
-				// keep the ctx values, drop the cancellation.
-				_ = s.sessions.save(context.WithoutCancel(run.ctx), sessionID, stripSystem(final), workspace)
 				if g := a.Goal(); g != nil {
 					s.log.Info().Str("run", id).Str("session", sessionID).
 						Str("status", string(g.Status)).Msg("goal run ended")
 				}
-				s.logObsRunEnd(sessionID, id, workspace, final)
 			}
-			// Correctness core: the session gate is released only after
-			// onDone (including persistence) returns.
-			s.admission.release(sessionID)
+			var partial []messages.Message
+			if final == nil {
+				partial = run.partialTranscript()
+			}
+			s.completeRun(runCompletion{
+				run: run, sid: sessionID, workspace: workspace,
+				human: nil, base: history, final: final, partial: partial, heldGate: true,
+			})
 		})
 	}()
 	return run, nil

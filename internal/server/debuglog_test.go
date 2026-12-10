@@ -13,11 +13,11 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/obslog"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 func newObsTestServer(t *testing.T) (*agent.Agent, *obslog.Store, *httptest.Server, string) {
@@ -35,7 +35,7 @@ func newObsTestServer(t *testing.T) (*agent.Agent, *obslog.Store, *httptest.Serv
 		t.Fatal(err)
 	}
 	dbPath := t.TempDir() + "/s.db"
-	st, err := settings.Open(dbPath)
+	st, err := settingsstore.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestDebugLogDynamicReloadPerRun(t *testing.T) {
 
 	// An out-of-band write the way another process would flip the setting:
 	// a second settings handle on the same database file.
-	st2, err := settings.Open(dbPath)
+	st2, err := settingsstore.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

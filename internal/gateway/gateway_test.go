@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // okHandler records that the request reached the handler and carries a
@@ -292,7 +292,7 @@ func TestCoreStaysVocabularyFree(t *testing.T) {
 	}
 	banned := []string{
 		"/api/auth/login", // bridge login (declared by cmd/woca-bridge)
-		"/api/native",     // native-client surface (cmd/woca-server)
+		"/api/native",     // native-client surface (cmd/woca-scheduler)
 		"woca_session",    // bridge session cookie (ee/bridge owns it)
 		"activatePath",    // removed constant names
 		"loginPath",

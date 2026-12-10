@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/internal/relayclient"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // captureStdout redirects os.Stdout (printRelayStatus uses fmt.Printf
@@ -46,7 +46,7 @@ func isolateRelayEnv(t *testing.T) string {
 // relayConfig resolves the persisted relay configuration of the isolated DB.
 func relayConfig(t *testing.T) (url, key string) {
 	t.Helper()
-	st, err := settings.Open(os.Getenv("WOCA_DB"))
+	st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestRelayStatusFallback(t *testing.T) {
 
 	t.Run("configured persisted fallback", func(t *testing.T) {
 		isolateRelayEnv(t)
-		st, err := settings.Open(os.Getenv("WOCA_DB"))
+		st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +227,7 @@ func TestRelayStatusFallback(t *testing.T) {
 func TestRelayDisconnect(t *testing.T) {
 	t.Run("clears config and stops live tunnel", func(t *testing.T) {
 		isolateRelayEnv(t)
-		st, err := settings.Open(os.Getenv("WOCA_DB"))
+		st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +263,7 @@ func TestRelayDisconnect(t *testing.T) {
 
 	t.Run("serve down still clears", func(t *testing.T) {
 		isolateRelayEnv(t)
-		st, err := settings.Open(os.Getenv("WOCA_DB"))
+		st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 		if err != nil {
 			t.Fatal(err)
 		}

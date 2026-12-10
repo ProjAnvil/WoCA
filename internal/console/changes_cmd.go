@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/internal/diffutil"
 )
 

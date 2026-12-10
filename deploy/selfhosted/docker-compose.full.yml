@@ -8,7 +8,7 @@
 # entry is the gateway.
 #
 #   dmz  172.28.30.0/24   gateway (nginx) — the public half of the edge
-#   app  172.28.32.0/24   woca-server ×2, woca-worker ×2, woca-tenant
+#   app  172.28.32.0/24   woca-scheduler ×2, woca-worker ×2, woca-tenant
 #   data 172.28.10.0/24   woca-pg-primary + hot-standby
 #   infra 172.28.20.0/24  the platform substrate: NATS ×3, ladyM, nacos,
 #                         woca-collector (trace bridge) + Langfuse (LLM
@@ -25,9 +25,15 @@
 #     an mgmt outage never blocks role restarts/scale-outs.
 #
 # Roles (§5.1 artifact matrix):
-#   - woca-server  ×2  L1+L2 modular-monolith role (auth, routing, sessions,
-#                      skill-svc; also executes in-process runs)
-#   - woca-worker  ×2  L3 execution role (claims queued runs; probe port 9092)
+#   - woca-scheduler  ×2  L1+L2 modular-monolith role (auth, routing, sessions,
+#                      skill-svc; also executes queued runs in-process through
+#                      the EE sandbox plane)
+#   - woca-executor ×1  EE sandbox host (contract v2 over the host runtime;
+#                      probe port 9094, data plane 8093, §11.1)
+#   - executor-proxy ×1 stateless workspace router (8094; bindings + liveness
+#                      in PG)
+#   - woca-worker  ×2  legacy L3 execution role — NOT in the EE startup set
+#                      (profiles legacy-worker)
 #   - woca-tenant  ×1  admin toolbox (`docker exec` for tenant/key commands)
 #   - gateway      ×1  nginx: TLS-less edge proxy, the only published ports
 #                      (incl. :3000 = the Langfuse ops UI, reverse-proxied
@@ -257,7 +263,7 @@ services:
   # One-shot: publish the stack's service addresses as config entries.
   # Re-running is idempotent (same values republished). Entries:
   #   DEFAULT_GROUP/woca-db.dsn       — the shared settings database
-  #   DEFAULT_GROUP/woca-ops.upstream — woca-server's management listener
+  #   DEFAULT_GROUP/woca-ops.upstream — woca-scheduler's management listener
   nacos-init:
     image: curlimages/curl:8.10.1
     container_name: woca-ent-nacos-init
@@ -285,18 +291,26 @@ services:
           echo "published $$1"
         }
         publish woca-db.dsn "postgres://woca:$${WOCA_PG_PASSWORD}@woca-pg-primary:5432/woca?sslmode=disable"
-        publish woca-ops.upstream "http://woca-server-1:8090"
+        publish woca-ops.upstream "http://woca-scheduler-1:8090"
         # The trace bridge every role pushes telemetry at (resolved from
         # WOCA_OTEL_EXPORTER_OTLP_ENDPOINT like a WOCA_DB reference).
         publish woca-obs.otlp "http://woca-collector:4318"
         # The edge access point's plane legs (registry/auth on the service
         # plane, config pulls, obs forward target) — same discovery
         # discipline as every role.
-        publish woca-edge.service "http://woca-server-1:8090"
+        publish woca-edge.service "http://woca-scheduler-1:8090"
         publish woca-edge.config "http://woca-config:8086"
         # The empty bootstrap config pack: roles refuse to start without
-        # a deliverable pack, so it exists before any console write.
-        publish woca-config.pack '{"version":2,"generation":"","settings":{}}'
+        # a deliverable pack, so it exists before any console write. The
+        # settings object must be BYTE-stable under the roles'
+        # DecodePack→Encode round trip (the watcher fingerprints the
+        # re-encoded pack; a handwritten {"settings":{}} never matches,
+        # so every role would re-apply on every long-poll return — and
+        # each apply of a sandbox-less pack wipes sandbox_backends, the
+        # full-manifest semantics, racing the config plane's enable
+        # window). This exact JSON is the canonical re-encoding
+        # (nacosrt.DecodePack+Encode; same string sandboxlab pins).
+        publish woca-config.pack '{"version":2,"generation":"","settings":{"provider":"","model":"","max_tokens":0,"temperature":0,"thinking_budget":0,"anthropic_base_url":"","openai_base_url":"","glm_base_url":"","deepseek_base_url":"","checkpoint_backend":"","memory_backend":"","checkpoint_dir":"","output_style":"","memory_engine":"","ladym_db_path":"","ladym_embedding":"","ladym_embedding_model":"","ladym_embedding_base_url":"","ladym_llm":"","ladym_autoretain":false,"ladym_topk":0,"ladym_system2":false,"ladym_system2_interval":0,"ladym_endpoint":"","ladym_api_username":"","debug_log":false,"model_whitelist":"","relay_url":"","msg_plane_mode":"","msg_plane_nats_url":"","msg_plane_subject":"","checkpoint_pg_host":"","checkpoint_pg_port":"","checkpoint_pg_db":"","checkpoint_pg_user":"","memory_pg_host":"","memory_pg_port":"","memory_pg_db":"","memory_pg_user":"","claude_skills":null,"claude_mcp":null,"builtin_plugins":null,"builtin_skills":null,"langfuse_enabled":false,"langfuse_base_url":"","langfuse_public_key":"","sandbox_archive_max_bytes":0,"search_providers":null,"search_searxng_endpoint":"","search_custom_endpoint":"","search_allowed_domains":null,"search_denied_domains":null}}'
         echo "nacos service addresses ready"
     restart: "no"
     networks:
@@ -357,7 +371,7 @@ services:
     command: ["--addr", ":8080"]
     restart: unless-stopped
     depends_on:
-      woca-server-1: { condition: service_started }
+      woca-scheduler-1: { condition: service_started }
       woca-config: { condition: service_started }
       nacos-init: { condition: service_completed_successfully }
     environment:
@@ -384,8 +398,8 @@ services:
     image: nginx:1.29-alpine
     container_name: woca-ent-gateway
     depends_on:
-      woca-server-1: { condition: service_started }
-      woca-server-2: { condition: service_started }
+      woca-scheduler-1: { condition: service_started }
+      woca-scheduler-2: { condition: service_started }
       # :8082 proxies the skill console to the ops facade — nginx resolves
       # upstream names once at config load, so it must exist first.
       woca-ops: { condition: service_started }
@@ -396,7 +410,7 @@ services:
       retries: 6
     restart: unless-stopped
     ports:
-      # Business entry: load-balanced across woca-server instances
+      # Business entry: load-balanced across woca-scheduler instances
       - "${ENT_BUSINESS_PORT:-8080}:80"
       # Skill-svc management SPA
       - "${ENT_SKILL_PORT:-9082}:8082"
@@ -417,25 +431,31 @@ services:
       - woca-mgmt
 
   # ─────────────────── woca roles (stateless, edge) ──────────────────────
-  woca-server-1: &woca-server
-    image: woca-server:local
+  woca-scheduler-1: &woca-scheduler
+    image: woca-scheduler:local
     container_name: woca-ent-server-1
     build:
       context: ../../build/dist
       dockerfile: Dockerfile
       args:
-        ROLE_PKG: woca-server.tar.gz
+        ROLE_PKG: woca-scheduler.tar.gz
     command: ["serve", "--addr", ":8080"]
-    environment: &woca-server-env
+    environment: &woca-scheduler-env
       WOCA_DB: "nacos://nacos:8848/DEFAULT_GROUP/woca-db.dsn"
       WOCA_NACOS_URL: "http://nacos:8848"
       WOCA_AUTH: apikey
-      # Phase 3 wiring: runs are enqueued for the workers (the PG queue is
-      # the message plane until traffic needs NATS, design §5.4) and session
-      # transcripts live on a volume shared with the workers.
+      # Phase 3 wiring: runs are enqueued on the PG queue (the message
+      # plane until traffic needs NATS, design §5.4). EE sandbox plane:
+      # the scheduler's embedded loop claims them itself (the standalone
+      # workers stay out of the EE stack — profiles legacy-worker) and
+      # executes every tool call through executor-proxy → woca-executor.
       WOCA_RUN_DISPATCH: "queue"
       WOCA_RUNS_OFF_HOST: "true"
       WOCA_SESSION_DIR: "/var/lib/woca/sessions"
+      # The shared executor volume: workspace identities resolve to
+      # <root>/<id> here (never a host path), same mount point as the
+      # executor's --workspace-root.
+      WOCA_WORKSPACE_ROOT: "/data/workspaces"
       # One secrets master key for every role (WOCA_HOME → shared volume):
       # secrets written by the config plane must decrypt in the roles.
       # ladyM wiring is operator-owned settings now (config console,
@@ -444,7 +464,7 @@ services:
       # Telemetry (§12.2 env layer): the trace bridge address comes from
       # the registry like the DSN — resolved once at startup. Traces are
       # LLM/session reporting into Langfuse via woca-collector.
-      WOCA_SERVICE_NAME: woca-server-1
+      WOCA_SERVICE_NAME: woca-scheduler-1
       WOCA_OTEL_EXPORTER_OTLP_ENDPOINT: "nacos://nacos:8848/DEFAULT_GROUP/woca-obs.otlp"
       # Tenant ops console (v1.7 §6.7) on the internal gateway listener —
       # org credentials, enrollments, audit. Console sign-in env rides the
@@ -455,6 +475,18 @@ services:
     volumes:
       - woca-sessions:/var/lib/woca/sessions
       - woca-crypto:/var/lib/woca/home
+      # The executor workspace storage (EE sandbox plane, §11.1 + §5.3):
+      # the scheduler binds tenants onto it and reads products back from
+      # it. Deliberately a fixed daemon-host path (NOT a named volume):
+      # the executor bind-mounts workspace subdirectories into sibling
+      # sandbox containers, and bind sources resolve in the daemon's
+      # filesystem namespace — only a literal path shared by every mount
+      # points all roles at the same directories.
+      - /data/workspaces:/data/workspaces
+      # NOTE: the unattended-runs allow ruleset (demo posture) is NOT
+      # mounted here — it rides the demo override file
+      # (docker-compose.demo.yml) so a plain self-hosted `up` never
+      # grants allow-all tool permissions. See make ent-sandbox-demo.
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
       interval: 10s
@@ -473,16 +505,16 @@ services:
       # notifications, nacos registry/pack delivery, ladyM, and the
       # woca-collector trace bridge all live on the infra zone now —
       # one interface, no cross-zone forwarding. The role alias feeds
-      # Prometheus DNS-SD (job woca-server): every replica answers to it.
+      # Prometheus DNS-SD (job woca-scheduler): every replica answers to it.
       woca-infra:
-        aliases: ["woca-server"]
+        aliases: ["woca-scheduler"]
 
-  woca-server-2:
-    <<: *woca-server
+  woca-scheduler-2:
+    <<: *woca-scheduler
     container_name: woca-ent-server-2
     environment:
-      <<: *woca-server-env
-      WOCA_SERVICE_NAME: woca-server-2
+      <<: *woca-scheduler-env
+      WOCA_SERVICE_NAME: woca-scheduler-2
     ports: []
 
   # The console UI as its own service (v1.7 §6.7, split): the SPA plus a
@@ -507,16 +539,21 @@ services:
       - "127.0.0.1:${ENT_OPS_PORT:-9091}:8091"
     restart: unless-stopped
     depends_on:
-      woca-server-1: { condition: service_started }
+      woca-scheduler-1: { condition: service_started }
       # The upstream address resolves through nacos at startup.
       nacos-init: { condition: service_completed_successfully }
     networks:
       - woca-mgmt
       - woca-app
 
+  # The standalone worker role left the EE startup set (design §11.1):
+  # the scheduler's embedded loop claims runs, and sandbox execution
+  # lives on woca-executor. The definition stays for the personal /
+  # transition stacks — `--profile legacy-worker` brings it back.
   woca-worker-1: &woca-worker
     image: woca-worker:local
     container_name: woca-ent-worker-1
+    profiles: ["legacy-worker"]
     build:
       context: ../../build/dist
       dockerfile: Dockerfile
@@ -561,9 +598,110 @@ services:
   woca-worker-2:
     <<: *woca-worker
     container_name: woca-ent-worker-2
+    profiles: ["legacy-worker"]
     environment:
       <<: *woca-worker-env
       WOCA_SERVICE_NAME: woca-worker-2
+
+  # ───────────── EE sandbox execution plane (design §11.1) ─────────────
+  # The contract v2 sandbox host: workspace directories on the shared
+  # woca-workspaces volume (same mount point as the schedulers), sandbox
+  # containers on the host runtime through the docker socket. The
+  # identity is executor-<hostname> and must survive restarts (workspace
+  # bindings pin it), hence the pinned hostname + advertise. The boot
+  # order (config plane's backend exists first) is driven by
+  # `make ent-sandbox-demo`, not a depends_on — but the executor's
+  # INITIAL pack fetch can still race the registry's settle and boot
+  # before the enabled row reaches it: it then serves unauthenticated
+  # (a loud WARN, functional on the trusted-network boundary) and arms
+  # the API key on its next restart; the pack listener catches up within
+  # seconds either way. A plain `up` of the EE stack boots the same way
+  # until the console registers and enables a backend.
+  woca-executor:
+    image: woca-executor:local
+    container_name: woca-ent-executor
+    hostname: woca-executor
+    build:
+      context: ../../build/dist
+      dockerfile: Dockerfile
+      args:
+        ROLE_PKG: woca-executor.tar.gz
+    environment:
+      WOCA_DB: "nacos://nacos:8848/DEFAULT_GROUP/woca-db.dsn"
+      WOCA_NACOS_URL: "http://nacos:8848"
+      WOCA_HOME: "/var/lib/woca/home"
+      WOCA_WORKSPACE_ROOT: "/data/workspaces"
+      WOCA_EXECUTOR_ADVERTISE: "woca-executor:8093"
+      WOCA_OBS_ADDR: ":9094"
+      # No WOCA_SANDBOX_HARDENING here on purpose: the unset value is the
+      # code default = the FULL profile (cap drop, no-new-privileges,
+      # readonly rootfs, pids limit — spec §8.4). The minimal profile is
+      # demo-only posture (macOS dev hosts, §11.3) and rides the demo
+      # override file, exactly like the unattended-runs allow ruleset.
+    volumes:
+      # Same fixed daemon-host path the sandbox binds resolve against
+      # (see the scheduler's mount note): the executor owns the
+      # directories (one per workspace identity) and bind-mounts each
+      # into its sandbox at /workspace (spec §5.3).
+      - /data/workspaces:/data/workspaces
+      - woca-crypto:/var/lib/woca/home
+      # The Docker API is a bidirectional stream over the socket: a
+      # read-only bind still carries create/exec/remove calls (verified
+      # against this engine) while blocking filesystem mutation of the
+      # socket inode itself. The executor remains a fully privileged
+      # role either way — it lives on trusted nodes only (§11.1).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9094/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    depends_on:
+      woca-pg-primary: { condition: service_healthy }
+      # The nacos entries must exist before the role resolves its DSN.
+      nacos-init: { condition: service_completed_successfully }
+    networks:
+      # The proxy leg: routing, creates, exec streams.
+      woca-app:
+      # Settings/ack database and the nacos registry/pack delivery.
+      woca-data:
+      woca-infra:
+
+  # The stateless workspace router (design §3.3): the schedulers'
+  # allocate-or-bind and every contract call ride it; bindings and
+  # executor liveness live in the shared database. No nacos identity, no
+  # probe port of its own (the healthcheck is a bare TCP connect).
+  executor-proxy:
+    image: executor-proxy:local
+    container_name: woca-ent-executor-proxy
+    build:
+      context: ../../build/dist
+      dockerfile: Dockerfile
+      args:
+        ROLE_PKG: executor-proxy.tar.gz
+    command: ["--listen", ":8094"]
+    environment:
+      WOCA_DB: "nacos://nacos:8848/DEFAULT_GROUP/woca-db.dsn"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8094 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+    depends_on:
+      woca-pg-primary: { condition: service_healthy }
+      nacos-init: { condition: service_completed_successfully }
+    networks:
+      # scheduler → proxy → executor all share the app zone.
+      woca-app:
+      # Workspace bindings + executor ack rows.
+      woca-data:
+      # The WOCA_DB nacos:// reference resolves against the registry at
+      # startup, like every role (zone discipline: no hardcoded DSN).
+      woca-infra:
 
   # Config plane (design §16): the standalone settings management role —
   # settings API (read/write/export/import) + the embedded ops console
@@ -637,6 +775,136 @@ services:
       - woca-infra
     volumes:
       - woca-crypto:/var/lib/woca/home
+
+  # ─────────────── demo profile (design §11.2, spec §12) ─────────────────
+  # The developer acceptance topology: a scripted model, a one-shot that
+  # writes the model settings + the contract-http backend (endpoint =
+  # executor-proxy) through the config console, and the assertion
+  # container whose exit code is the verdict. Started exclusively by
+  # `make ent-sandbox-demo` (--profile demo); nothing here runs in a
+  # plain `up`.
+  fakemodel:
+    image: woca-fakemodel:full-demo
+    container_name: woca-ent-fakemodel
+    profiles: ["demo"]
+    build:
+      context: ../../e2e/sandboxlab/fakemodel
+      dockerfile: Dockerfile
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      # The schedulers' model leg (anthropic_base_url → fakemodel:8080).
+      woca-app:
+
+  # One-shot config-plane bootstrap: provider settings pointing at
+  # fakemodel, the contract-http backend pointing at executor-proxy with
+  # the demo sandbox image, enabled. Runs BEFORE woca-executor boots (the
+  # make target's phase order), so the executor normally finds the
+  # enabled backend at its initial pack fetch and arms its API key at
+  # boot.
+  sandbox-init:
+    image: curlimages/curl:8.10.1
+    container_name: woca-ent-sandbox-init
+    profiles: ["demo"]
+    depends_on:
+      woca-config: { condition: service_healthy }
+    environment:
+      WOCA_DEMO_SB_API_KEY: ${WOCA_DEMO_SB_API_KEY:-woca-demo-sb-key}
+      WOCA_DEMO_BACKEND_IMAGE: ${WOCA_DEMO_BACKEND_IMAGE:-woca-sandbox-base:demo}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        api() {  # method path body
+          curl -sS -f -X "$$1" -H "Content-Type: application/json" \
+            --data "$$3" "http://woca-config:8080$$2"
+        }
+        api PUT /api/settings '{
+          "provider": "anthropic",
+          "model": "fake-claude",
+          "anthropic_base_url": "http://fakemodel:8080",
+          "anthropic_api_key": "woca-demo-model-key"
+        }' >/dev/null
+        echo "demo model settings published"
+        # Register + enable with settle retries: a consumer role still
+        # applying the previous (backend-less) pack wipes sandbox_backends
+        # full-manifest style (design §10.2 M-2), so the enable can land
+        # in that window and 404 on a just-wiped row. Re-registering is
+        # idempotent (name unique) and the row is stable once the enabled
+        # pack has been applied everywhere.
+        i=0
+        while [ $$i -lt 10 ]; do
+          i=$$((i+1))
+          id=""
+          resp=$$(api POST /api/sandboxes "{
+            \"name\": \"docker-demo\",
+            \"type\": \"contract-http\",
+            \"endpoint\": \"http://executor-proxy:8094\",
+            \"timeout_ms\": 600000,
+            \"api_key\": \"$$WOCA_DEMO_SB_API_KEY\",
+            \"options\": {
+              \"image\": \"$$WOCA_DEMO_BACKEND_IMAGE\",
+              \"runtime\": \"runc\",
+              \"network\": \"none\"
+            }
+          }" 2>/dev/null) && \
+            id=$$(printf '%s' "$$resp" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+          if [ -z "$$id" ]; then
+            list=$$(api GET /api/sandboxes 2>/dev/null) || list=""
+            id=$$(printf '%s' "$$list" | tr '{' '\n' | grep 'docker-demo' | \
+              sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+          fi
+          [ -n "$$id" ] || { sleep 2; continue; }
+          api PUT "/api/sandboxes/$$id" '{"enabled": true}' >/dev/null 2>&1 || { sleep 2; continue; }
+          sleep 2
+          list=$$(api GET /api/sandboxes 2>/dev/null) || list=""
+          if printf '%s' "$$list" | grep -q '"enabled":true'; then
+            echo "demo sandbox backend $$id registered and enabled"
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "demo sandbox backend never settled (wiped or unenableable 10x)"; exit 1
+    restart: "no"
+    networks:
+      # The config console's zone.
+      woca-mgmt:
+
+  # The acceptance container (spec §12): exercises all four levels over
+  # the stack's internal surfaces, asserts products on the shared
+  # workspace volume, exits 0 on green. `docker compose run --rm
+  # sandbox-demo` propagates the code.
+  sandbox-demo:
+    image: woca-sandbox-demo:local
+    container_name: woca-ent-sandbox-demo
+    profiles: ["demo"]
+    build:
+      context: ../../e2e/sandboxlab/demo
+      dockerfile: Dockerfile
+    depends_on:
+      woca-scheduler-1: { condition: service_healthy }
+      woca-config: { condition: service_healthy }
+      executor-proxy: { condition: service_healthy }
+      woca-executor: { condition: service_healthy }
+      fakemodel: { condition: service_healthy }
+      sandbox-init: { condition: service_completed_successfully }
+    environment:
+      WOCA_DEMO_SB_API_KEY: ${WOCA_DEMO_SB_API_KEY:-woca-demo-sb-key}
+      WOCA_DEMO_MARKER_IMAGE: ${WOCA_DEMO_MARKER_IMAGE:-woca-sandbox-marker:demo}
+    volumes:
+      # Products assert straight off the executor's workspace storage —
+      # the same fixed daemon-host path, read-only.
+      - /data/workspaces:/data/workspaces:ro
+    restart: "no"
+    networks:
+      # Business API (scheduler :8080/:8090) and the executor data plane.
+      woca-app:
+      # The config console (L3's hot options change).
+      woca-mgmt:
 
   # ─────────────────────── ladyM (zone: infra) ────────────────────────────
   # Database physical isolation (§6.3.3) is instance-level: ladym-pg is

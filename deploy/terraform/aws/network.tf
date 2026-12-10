@@ -30,11 +30,11 @@ locals {
   # the NACL (the DOCKER-USER matrix made real). Dual-homed services carry
   # their other legs as ENIs, so nearly all compose traffic stays
   # intra-subnet; the genuinely cross-subnet flows are the gateway (dmz) →
-  # woca-server (app) business proxy target and the gateway → langfuse-web
+  # woca-scheduler (app) business proxy target and the gateway → langfuse-web
   # (infra) ops-UI reverse proxy.
   cross_flows = [
-    { from = "dmz", to = "app", port = 8080, proto = "tcp", note = "gateway nginx → woca-server business entry" },
-    { from = "dmz", to = "app", port = 8090, proto = "tcp", note = "gateway nginx → woca-server service-plane listener (WOCA_GW_ADDR)" },
+    { from = "dmz", to = "app", port = 8080, proto = "tcp", note = "gateway nginx → woca-scheduler business entry" },
+    { from = "dmz", to = "app", port = 8090, proto = "tcp", note = "gateway nginx → woca-scheduler service-plane listener (WOCA_GW_ADDR)" },
     { from = "dmz", to = "infra", port = 3000, proto = "tcp", note = "gateway nginx → langfuse-web ops UI (NLB :3000)" },
   ]
 }
@@ -64,9 +64,10 @@ resource "aws_internet_gateway" "this" {
   tags   = { Name = local.name }
 }
 
-# The NAT gateway lives in the DMZ subnet (it needs the IGW route) but the
-# DMZ *instances* have no route to it unless allow_dmz_egress is set —
-# egress control is a route-table property, not a placement one.
+# The NAT gateway lives in the DMZ subnet (it needs the IGW route); the
+# DMZ instances themselves egress directly through the IGW — the dmz
+# egress posture (open for first-boot pulls vs VPC-only) is enforced at
+# the SG, not by routing.
 resource "aws_eip" "nat" {
   domain = "vpc"
   tags   = { Name = "${local.name}-nat" }
@@ -79,8 +80,8 @@ resource "aws_nat_gateway" "this" {
   depends_on    = [aws_internet_gateway.this]
 }
 
-# Route tables: public (dmz + NAT) vs private (NAT default route). The DMZ
-# instance route table gets the NAT route ONLY when allow_dmz_egress.
+# Route tables: the dmz (public zone) rides the IGW route table; every
+# private zone routes 0.0.0.0/0 through the NAT gateway.
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.this.id
   route {
@@ -91,22 +92,28 @@ resource "aws_route_table" "public" {
 }
 
 resource "aws_route_table" "private" {
-  for_each = local.subnets
+  for_each = { for z, s in local.subnets : z => s if !s.public }
 
   vpc_id = aws_vpc.this.id
   tags   = { Name = "${local.name}-${each.key}" }
 }
 
 resource "aws_route" "private_nat" {
-  for_each = { for z, s in local.subnets : z => s if !s.public || var.allow_dmz_egress }
+  for_each = { for z, s in local.subnets : z => s if !s.public }
 
   route_table_id         = aws_route_table.private[each.key].id
   destination_cidr_block = "0.0.0.0/0"
   nat_gateway_id         = aws_nat_gateway.this.id
 }
 
+# The public zone (dmz) → IGW; everything else → its private (NAT) table.
+resource "aws_route_table_association" "dmz_public" {
+  subnet_id      = aws_subnet.zone["dmz"].id
+  route_table_id = aws_route_table.public.id
+}
+
 resource "aws_route_table_association" "zone" {
-  for_each = local.subnets
+  for_each = { for z, s in local.subnets : z => s if !s.public }
 
   subnet_id      = aws_subnet.zone[each.key].id
   route_table_id = aws_route_table.private[each.key].id
@@ -128,6 +135,24 @@ resource "aws_network_acl" "zone" {
 }
 
 # Intra-subnet: all protocols, both directions (docker-bridge semantics).
+# Egress path for the private zones: NAT-routed flows (dnf, image pulls)
+# enter the dmz subnet still addressed to their ORIGINAL destination
+# (the NAT rewrites only on the way out), so the dmz inbound side must
+# admit them from the VPC on the service ports — without this the NACL
+# deny (rule 900) blackholes every private-zone egress through the NAT.
+resource "aws_network_acl_rule" "dmz_nat_flows_in" {
+  count = length([80, 443])
+
+  network_acl_id = aws_network_acl.zone["dmz"].id
+  rule_number    = 110 + count.index
+  egress         = false
+  protocol       = "tcp"
+  from_port      = element([80, 443], count.index)
+  to_port        = element([80, 443], count.index)
+  rule_action    = "allow"
+  cidr_block     = local.vpc_cidr
+}
+
 resource "aws_network_acl_rule" "intra_in" {
   for_each = local.subnets
 

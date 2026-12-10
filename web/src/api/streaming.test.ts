@@ -1,13 +1,16 @@
 // The run-events dispatch switch: every SSE event name → handler routing,
 // seq-gap detection, and the terminal/retry state machine.
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { fetchEventSource } = vi.hoisted(() => ({ fetchEventSource: vi.fn() }))
+const { fetchEventSource, getNativeBridge } = vi.hoisted(() => ({
+  fetchEventSource: vi.fn(),
+  getNativeBridge: vi.fn<() => unknown>(),
+}))
 vi.mock('@microsoft/fetch-event-source', () => ({ fetchEventSource }))
-vi.mock('../native/bridge', () => ({ getNativeBridge: () => null }))
+vi.mock('../native/bridge', () => ({ getNativeBridge }))
 
-import { streamRun, type StreamHandlers } from './streaming'
+import { streamEvents, streamRun, type GlobalEventHandlers, type StreamHandlers } from './streaming'
 import { setStreamAuth, setStreamBase, setStreamBridge } from './transport'
 import { useAuthStore } from '../stores/auth'
 import i18n from '../i18n'
@@ -17,6 +20,7 @@ function handlers(): StreamHandlers {
     onDelta: vi.fn(),
     onReasoning: vi.fn(),
     onGoalNote: vi.fn(),
+    onCompaction: vi.fn(),
     onToolCall: vi.fn(),
     onToolResult: vi.fn(),
     onInterrupt: vi.fn(),
@@ -55,6 +59,7 @@ describe('run-events dispatch', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     fetchEventSource.mockReset().mockResolvedValue(undefined)
+    getNativeBridge.mockReturnValue(null)
     setStreamBase('')
     setStreamBridge('')
     setStreamAuth('', '')
@@ -68,6 +73,12 @@ describe('run-events dispatch', () => {
     expect(h.onDelta).toHaveBeenCalledWith('answer')
     expect(h.onReasoning).toHaveBeenCalledWith('thinking')
     expect(h.onGoalNote).toHaveBeenCalledWith('cycle 1')
+  })
+
+  it('routes compaction with the token estimates around the summarization', () => {
+    const { h, options } = startRun()
+    msg(options, 'compaction', { before: 1200, after: 300 }, '3')
+    expect(h.onCompaction).toHaveBeenCalledWith({ before: 1200, after: 300 })
   })
 
   it('routes tool traffic, interrupts and lifecycle updates', () => {
@@ -92,6 +103,14 @@ describe('run-events dispatch', () => {
     expect(h.onResync).toHaveBeenCalledWith('retention')
   })
 
+  it('run_started carries the payload: auto/trigger on wake-driver runs', () => {
+    const { h, options } = startRun()
+    msg(options, 'run_started', { auto: true, trigger: 'notification' })
+    msg(options, 'run_started', {})
+    expect(h.onRunStarted).toHaveBeenNthCalledWith(1, { auto: true, trigger: 'notification' })
+    expect(h.onRunStarted).toHaveBeenNthCalledWith(2, {})
+  })
+
   it('treats timeout as renderless and ignores empty or malformed frames', () => {
     const { h, options } = startRun()
     options.onmessage({ event: 'timeout', data: '{}' })
@@ -107,7 +126,7 @@ describe('run-events dispatch', () => {
     expect(h.onResync).toHaveBeenCalledWith('seq_gap')
   })
 
-  it('terminal events close the stream: done carries cancelled, error the message', () => {
+  it('terminal events close the stream: done carries cancelled and reason, error the message', () => {
     const { h, options } = startRun()
     msg(options, 'error', { message: 'boom' })
     expect(h.onError).toHaveBeenCalledWith('boom')
@@ -116,8 +135,17 @@ describe('run-events dispatch', () => {
 
     const second = startRun()
     msg(second.options, 'done', { cancelled: true })
-    expect(second.h.onDone).toHaveBeenCalledWith(true)
+    expect(second.h.onDone).toHaveBeenCalledWith(true, undefined)
     expect(() => second.options.onclose()).not.toThrow()
+
+    // A stopped run's done carries its typed cause alongside the flag.
+    const third = startRun()
+    msg(third.options, 'done', { cancelled: true, reason: 'server_stop' })
+    expect(third.h.onDone).toHaveBeenCalledWith(true, 'server_stop')
+
+    const fourth = startRun()
+    msg(fourth.options, 'done', { cancelled: false })
+    expect(fourth.h.onDone).toHaveBeenCalledWith(false, undefined)
   })
 
   it('auth_revoked surfaces the code and raises the login gate', () => {
@@ -138,14 +166,59 @@ describe('run-events dispatch', () => {
     await expect(options.onopen(sse('', { status: 503 }))).rejects.toThrow()
   })
 
-  it('a close before any terminal event is an error; retries back off to 1000ms', () => {
+  it('a close before any terminal event is an error; onerror never retries inside the library', () => {
     const { options } = startRun()
     expect(() => options.onclose()).toThrow('stream closed before terminal event')
-    expect(options.onerror(new Error('flake'))).toBe(1000)
-    let last: unknown = 1000
-    for (let i = 0; i < 4; i++) last = options.onerror(new Error('flake')) // 5 attempts total
-    expect(last).toBe(1000)
-    expect(() => options.onerror(new Error('given up'))).toThrow('given up') // 6th exceeds maxRetries
+    // The reconnect loop is ours (headers must rebuild per attempt); the
+    // library's built-in retry — a returned backoff — stays disabled.
+    expect(() => options.onerror(new Error('flake'))).toThrow('flake')
+  })
+
+  it('reconnects carrying the current Last-Event-ID', async () => {
+    vi.useFakeTimers()
+    fetchEventSource.mockReset()
+      .mockImplementationOnce((_url: string, opts: CapturedOptions) => {
+        opts.onmessage({ event: 'delta', data: JSON.stringify({ text: 'a' }), id: '1' })
+        opts.onmessage({ event: 'delta', data: JSON.stringify({ text: 'b' }), id: '2' })
+        return Promise.reject(new Error('flake'))
+      })
+      .mockImplementationOnce((_url: string, opts: CapturedOptions) => {
+        opts.onmessage({ event: 'done', data: JSON.stringify({ cancelled: false }), id: '3' })
+        return Promise.resolve()
+      })
+    try {
+      const p = streamRun('run-1', handlers())
+      await vi.advanceTimersByTimeAsync(0) // first connection delivers 1-2, then breaks
+      expect(fetchEventSource).toHaveBeenCalledTimes(1)
+      expect(
+        (fetchEventSource.mock.calls[0][1] as CapturedOptions).headers['Last-Event-ID'],
+      ).toBeUndefined() // fresh start: nothing received yet
+      await vi.advanceTimersByTimeAsync(1000) // backoff, then the reconnect
+      await p
+      expect(fetchEventSource).toHaveBeenCalledTimes(2)
+      expect(
+        (fetchEventSource.mock.calls[1][1] as CapturedOptions).headers['Last-Event-ID'],
+      ).toBe('2') // the seq the broken connection already delivered
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the reconnect loop gives up after five retries', async () => {
+    vi.useFakeTimers()
+    fetchEventSource.mockReset().mockRejectedValue(new Error('flake'))
+    try {
+      const p = streamRun('run-1', handlers())
+      // Attach the rejection handler BEFORE advancing the clock: the loop
+      // rejects mid-advance and a late handler would surface as an
+      // unhandled rejection for the whole suite.
+      const outcome = expect(p).rejects.toThrow('flake')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await outcome
+      expect(fetchEventSource).toHaveBeenCalledTimes(6) // 1 + 5 retries
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('carries stream overrides: base without trailing slash, bridge header, auth', () => {
@@ -157,5 +230,139 @@ describe('run-events dispatch', () => {
     expect(url).toBe('https://edge.example.com/api/runs/run-2/events')
     expect(options.headers['X-Woca-Bridge']).toBe('br-77')
     expect(options.headers.Authorization).toBe('Bearer tok-1')
+  })
+})
+
+// --- global stream (GET /api/events): multi-event dispatch ---
+
+/** Captures the listeners a browser EventSource registered. */
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  readonly url: string
+  readonly listeners: Record<string, EventListener[]> = {}
+  closed = false
+
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: EventListener) {
+    ;(this.listeners[type] ??= []).push(listener)
+  }
+
+  close() {
+    this.closed = true
+  }
+}
+
+function emit(es: FakeEventSource, type: string, data: string) {
+  for (const listener of es.listeners[type] ?? []) listener({ data } as MessageEvent)
+}
+
+describe('global event dispatch', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    FakeEventSource.instances.length = 0
+    fetchEventSource.mockReset().mockResolvedValue(undefined)
+    getNativeBridge.mockReturnValue(null)
+    setStreamBase('')
+    setStreamBridge('')
+    setStreamAuth('', '')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function globalHandlers() {
+    return {
+      onSessionState: vi.fn(),
+      onWakeCapped: vi.fn(),
+      onActivityChanged: vi.fn(),
+      onOpen: vi.fn(),
+    }
+  }
+
+  it('browser transport subscribes by name and routes each event to its handler', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const h = globalHandlers()
+    streamEvents(h)
+    const es = FakeEventSource.instances.at(-1)!
+    expect(es.url).toBe('/api/events')
+    expect(Object.keys(es.listeners).sort()).toEqual(['activity_changed', 'open', 'session_state', 'wake_capped'])
+
+    emit(es, 'session_state', JSON.stringify({ session_id: 's1', status: 'running', run_id: 'r1' }))
+    emit(es, 'wake_capped', JSON.stringify({ session: 's1', queued: 2 }))
+    emit(es, 'activity_changed', JSON.stringify({ kind: 'shells', session_id: 's1' }))
+
+    expect(h.onSessionState).toHaveBeenCalledWith({ session_id: 's1', status: 'running', run_id: 'r1' })
+    expect(h.onWakeCapped).toHaveBeenCalledWith({ session: 's1', queued: 2 })
+    expect(h.onActivityChanged).toHaveBeenCalledWith({ kind: 'shells', session_id: 's1' })
+  })
+
+  it('native transport dispatches the same events through fetchEventSource', () => {
+    getNativeBridge.mockReturnValue({ id: 'native' })
+    const h = globalHandlers()
+    streamEvents(h)
+    const options = fetchEventSource.mock.calls.at(-1)![1] as CapturedOptions
+
+    options.onmessage({ event: 'session_state', data: JSON.stringify({ session_id: 's2', status: 'awaiting' }) })
+    options.onmessage({ event: 'wake_capped', data: JSON.stringify({ session: 's2', queued: 5 }) })
+    options.onmessage({ event: 'activity_changed', data: JSON.stringify({ kind: 'crons', session_id: 's2' }) })
+
+    expect(h.onSessionState).toHaveBeenCalledWith({ session_id: 's2', status: 'awaiting' })
+    expect(h.onWakeCapped).toHaveBeenCalledWith({ session: 's2', queued: 5 })
+    expect(h.onActivityChanged).toHaveBeenCalledWith({ kind: 'crons', session_id: 's2' })
+  })
+
+  it('onOpen fires on every (re)open on both transports', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const browserHandlers = globalHandlers()
+    streamEvents(browserHandlers)
+    const es = FakeEventSource.instances.at(-1)!
+    es.listeners.open[0](new Event('open'))
+    es.listeners.open[0](new Event('open'))
+    expect(browserHandlers.onOpen).toHaveBeenCalledTimes(2)
+
+    getNativeBridge.mockReturnValue({ id: 'native' })
+    const nativeHandlers = globalHandlers()
+    streamEvents(nativeHandlers)
+    const options = fetchEventSource.mock.calls.at(-1)![1] as CapturedOptions
+    const opened = new Response('', { headers: { 'Content-Type': 'text/event-stream' } })
+    await options.onopen(opened)
+    await options.onopen(opened) // a reconnect is a fresh open
+    expect(nativeHandlers.onOpen).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops malformed frames and activity_changed kinds outside the typed union', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const h = globalHandlers()
+    streamEvents(h)
+    const es = FakeEventSource.instances.at(-1)!
+
+    emit(es, 'session_state', '{not json')
+    emit(es, 'session_state', 'null')
+    emit(es, 'session_state', '5')
+    emit(es, 'wake_capped', '[]')
+    emit(es, 'activity_changed', JSON.stringify({ kind: 'snowflakes', session_id: 's1' })) // a server kind this client doesn't know
+    emit(es, 'activity_changed', JSON.stringify({ session_id: 's1' })) // kind missing
+
+    expect(h.onSessionState).not.toHaveBeenCalled()
+    expect(h.onWakeCapped).not.toHaveBeenCalled()
+    expect(h.onActivityChanged).not.toHaveBeenCalled()
+  })
+
+  it('delivers every documented activity_changed kind', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const h = globalHandlers()
+    streamEvents(h)
+    const es = FakeEventSource.instances.at(-1)!
+
+    for (const kind of ['todos', 'shells', 'tasks', 'crons', 'wake']) {
+      emit(es, 'activity_changed', JSON.stringify({ kind, session_id: 's1' }))
+    }
+
+    expect(h.onActivityChanged).toHaveBeenCalledTimes(5)
+    expect(h.onActivityChanged).toHaveBeenLastCalledWith({ kind: 'wake', session_id: 's1' })
   })
 })

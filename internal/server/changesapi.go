@@ -11,11 +11,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/projanvil/langchain-golang/core/messages"
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/internal/diffutil"
+	"github.com/projanvil/woca/internal/platform/httpx"
 )
 
 // changeFile is one pending (undoable) workspace change rendered for the
@@ -34,10 +36,7 @@ type changeFile struct {
 const binaryScanLimit = 8192
 
 func isBinary(b []byte) bool {
-	limit := len(b)
-	if limit > binaryScanLimit {
-		limit = binaryScanLimit
-	}
+	limit := min(len(b), binaryScanLimit)
 	for i := range limit {
 		if b[i] == 0 {
 			return true
@@ -130,6 +129,33 @@ func (s *Server) handleWorkspaceUndo(w http.ResponseWriter, r *http.Request) {
 // handleTruncateSession drops every message after the first `keep` (clamped
 // to [0, len]) and persists the shortened transcript — the conversation leg
 // of "revert code + conversation" rollback.
+//
+// F1 admission ordering: the truncate is a full-overwrite session writer, so
+// it takes the session admission gate like any turn (the same posture as
+// the gated /undo //redo command runs, T7). The former ungated path
+// snapshotted the transcript and saved at once: racing an in-flight
+// holder's load+save meant last-writer-wins message loss in BOTH
+// directions — the truncate silently undone by the holder's later save, or
+// the holder's new turn wiped by the truncate. Acquire→drain→load→save→
+// release makes the snapshot exact: the holder (and every queued
+// predecessor, FIFO) has finished and persisted before promotion, so `kept`
+// is true at response time — the synchronous contract callers rely on.
+//
+// Cost (deliberate): the request blocks while the session's runs settle,
+// bounded by run length. The only caller is the web Changes tab's
+// drop-conversation action, which already awaits behind a confirm dialog,
+// never reads `kept`, and reloads the session on completion (the fetch has
+// no client-side timeout); the TUI has no truncate path. The pre-fix
+// alternative was silent transcript loss, which is strictly worse.
+//
+// Pre-existing limitation, unchanged: the local gate orders this writer
+// against this instance's runs only — a cross-instance (dispatch/executor)
+// holder is serialized by the run ledger, not here. Truncate deliberately
+// writes no ledger row or events even so: it is not a run (no run id, no
+// event stream to replay — the synchronous response IS the contract), so
+// there is nothing to mirror. The command runs share the gate ordering but
+// NOT this exemption: they are registered streaming runs and carry ledger
+// rows (see startCommandRun).
 func (s *Server) handleTruncateSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Keep         int  `json:"keep"`
@@ -140,14 +166,55 @@ func (s *Server) handleTruncateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
-	msgs := s.sessions.load(r.Context(), sid)
+	// Queue for the session gate like any waiter: an idle session grants it
+	// on the spot (the truncate stays immediate); a busy session serializes
+	// this writer behind the in-flight run. Beyond maxQueuedPerSession the
+	// request is refused with the same 409 the run surface returns — the
+	// runaway-client guard applies to every gate waiter.
+	gw, _, ok := s.admission.enter(sid, nil)
+	if !ok {
+		httpx.WriteCodedMsg(w, http.StatusConflict, httpx.SegBusiness, httpx.CodeQueueFull, "session run queue is full")
+		return
+	}
+	if gw != nil {
+		promoted, _ := s.admission.wait(r.Context(), sid, gw)
+		if !promoted {
+			// The client went away or the server is shutting down: the
+			// waiter was removed from the FIFO (no gate leak — later runs
+			// still enter cleanly) and nothing was written.
+			httpx.WriteCodedMsg(w, http.StatusServiceUnavailable, httpx.SegBusiness, httpx.CodeAbandoned, "session busy; truncate abandoned before it started")
+			return
+		}
+	}
+	// Gate held. The in-window snapshot and save run detached from the client
+	// connection — the same persistence posture as completeRun
+	// (WithoutCancel: keep the ctx values, drop the cancellation). A
+	// cancellable ctx here forked mem and disk on a post-promotion
+	// disconnect: sessionStore.save publishes the truncated transcript to
+	// memory first, then the blob Put failed on any ctx-honoring store (the
+	// interface's remote implementations; Local ignores ctx) while the
+	// handler answered 500 into a dead connection.
+	ctx := context.WithoutCancel(r.Context())
+	// Drain any residue queued-cancel finalizers BEFORE the
+	// snapshot: completeRun drains between its save and its release, but a
+	// finalizer pushed in that residue window would otherwise survive this
+	// truncate's overwrite and later append its derived turn on top of the
+	// truncated history — resurrecting a turn past the user's rollback
+	// point. Draining first keeps the invariant: after any gate window the
+	// finalizer FIFO is empty and the transcript is exactly what the last
+	// writer wrote.
+	s.drainCancelFinalizers(sid)
+	msgs := s.sessions.load(ctx, sid)
 	keep := req.Keep
 	if req.DropLastTurn {
 		// Roll the conversation back to before the final user turn: keep
-		// everything up to (not including) the last human message.
+		// everything up to (not including) the last human message. Because
+		// the snapshot is taken inside the gate window, "last" anchors on
+		// the settled transcript — an in-flight holder's turn became the
+		// last turn and is what gets dropped.
 		keep = len(msgs)
-		for i := len(msgs) - 1; i >= 0; i-- {
-			if msgs[i].Role == messages.RoleHuman {
+		for i, msg := range slices.Backward(msgs) {
+			if msg.Role == messages.RoleHuman {
 				keep = i
 				break
 			}
@@ -160,10 +227,14 @@ func (s *Server) handleTruncateSession(w http.ResponseWriter, r *http.Request) {
 		keep = len(msgs)
 	}
 	ws := s.sessions.workspaceOf(sid)
-	if err := s.sessions.save(r.Context(), sid, msgs[:keep], ws); err != nil {
+	if err := s.sessions.save(ctx, sid, msgs[:keep], ws); err != nil {
+		// The gate must not leak on a failed write: release before
+		// reporting so the session's next run is still admitted.
+		s.admission.release(sid)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.auditEvent(r, "session_truncate", sid)
+	s.admission.release(sid)
 	writeJSON(w, http.StatusOK, map[string]any{"kept": keep})
 }

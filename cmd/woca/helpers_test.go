@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,13 +18,15 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/hooks"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/hooks"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/repl"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // isolateEnv points HOME and the woca env overrides at a temp directory so
@@ -34,7 +38,6 @@ func isolateEnv(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("WOCA_DB", filepath.Join(home, "woca.db"))
 	t.Setenv("WOCA_PLUGIN_ROOT", filepath.Join(home, "plugins"))
-	t.Setenv("WOCA_NO_BROWSER", "1")
 	return home
 }
 
@@ -43,7 +46,7 @@ func isolateEnv(t *testing.T) string {
 // buildAgent/run.
 func seedSettings(t *testing.T, pairs ...[2]string) {
 	t.Helper()
-	st, err := settings.Open(os.Getenv("WOCA_DB"))
+	st, err := settingsstore.Open(os.Getenv("WOCA_DB"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,15 +94,15 @@ func fakeOpenAI(t *testing.T, content string) string {
 
 // baseOpts returns agentbuild.Options wired to an isolated environment with
 // the OpenAI provider pointed at url and a temp workdir.
-func baseOpts(t *testing.T, url string) agentbuild.Options {
+func baseOpts(t *testing.T, url string) assembly.Options {
 	t.Helper()
-	return agentbuild.Options{
+	return assembly.Options{Options: agentbuild.Options{
 		Provider: "openai",
 		Model:    "gpt-test",
 		APIKey:   "test-key",
 		BaseURL:  url,
 		Workdir:  t.TempDir(),
-	}
+	}}
 }
 
 func TestStripSystem(t *testing.T) {
@@ -236,13 +239,13 @@ func TestInterruptHandler(t *testing.T) {
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
 
 	// Permission, non-interactive: denied.
-	v, err := nonInteractive(agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"})
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive permission = %v %v", v, err)
 	}
 
 	// AskUser, non-interactive: empty answers.
-	ans, err := nonInteractive(agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}})
+	ans, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,24 +254,24 @@ func TestInterruptHandler(t *testing.T) {
 	}
 
 	// Plan approval, non-interactive: denied.
-	v, err = nonInteractive(agent.PlanApprovalRequest{Plan: "do it"})
+	v, err = nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "do it"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive plan = %v %v", v, err)
 	}
 
 	// Unknown interrupt type.
-	if _, err := nonInteractive(42); err == nil {
+	if _, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: 42}}); err == nil {
 		t.Fatal("unknown interrupt should error")
 	}
 
 	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
-	v, err = interactive(agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "runs stuff"}}})
 	if err != nil || v != "y" {
 		t.Fatalf("interactive permission = %v %v", v, err)
 	}
 
 	interactive = interruptHandler(bufio.NewReader(strings.NewReader("a\nb\n")), true, &stderr)
-	ans, err = interactive(agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}})
+	ans, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "q1"}, {Question: "q2", MultiSelect: true}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,9 +281,61 @@ func TestInterruptHandler(t *testing.T) {
 	}
 
 	interactive = interruptHandler(bufio.NewReader(strings.NewReader("")), true, &stderr)
-	v, err = interactive(agent.PlanApprovalRequest{Plan: "the plan"})
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.PlanApprovalRequest{Plan: "the plan"}}})
 	if err != nil || v != "n" {
 		t.Fatalf("interactive plan EOF = %v %v", v, err)
+	}
+}
+
+// TestInterruptHandlerApprovalEnvelope: the Task-5 ask envelope iterates
+// asks and builds one ApprovalAnswer (per-ask y/N; ask_user asks collect
+// text); non-interactive runs fail closed.
+func TestInterruptHandlerApprovalEnvelope(t *testing.T) {
+	var stderr bytes.Buffer
+	envelope := agent.ApprovalRequest{Asks: []agent.Ask{
+		{CallID: "b1", ToolName: "Bash", Reason: "Run command: make", SessionRuleKey: "bash:make*"},
+		{CallID: "e1", ToolName: "ExitPlanMode", Plan: "the plan"},
+		{CallID: "q1", ToolName: "AskUserQuestion", Questions: []tools.Question{{Question: "pick"}}},
+	}}
+
+	// Non-interactive: every permission/plan ask denied, ask_user empty.
+	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: envelope}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans, ok := v.(agent.ApprovalAnswer)
+	if !ok {
+		t.Fatalf("resume value = %T, want ApprovalAnswer", v)
+	}
+	if d := ans.Decisions["b1"]; d.Outcome != agent.OutcomeDeny {
+		t.Fatalf("b1 = %+v, want deny", d)
+	}
+	if d := ans.Decisions["e1"]; d.Outcome != agent.OutcomeDeny {
+		t.Fatalf("e1 = %+v, want deny", d)
+	}
+	if d := ans.Decisions["q1"]; d.Outcome != agent.OutcomeAllow || len(d.Answers) != 0 {
+		t.Fatalf("q1 = %+v, want allow with empty answers", d)
+	}
+
+	// Interactive: y for the Bash, n for the plan, free text for the ask.
+	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\nn\npick-one\n")), true, &stderr)
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: envelope}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans, ok = v.(agent.ApprovalAnswer)
+	if !ok {
+		t.Fatalf("resume value = %T, want ApprovalAnswer", v)
+	}
+	if d := ans.Decisions["b1"]; d.Outcome != agent.OutcomeAllow || d.Grant != agent.GrantNone {
+		t.Fatalf("b1 = %+v, want once-allow", d)
+	}
+	if d := ans.Decisions["e1"]; d.Outcome != agent.OutcomeDeny {
+		t.Fatalf("e1 = %+v, want deny", d)
+	}
+	if d := ans.Decisions["q1"]; len(d.Answers) != 1 || d.Answers[0] != "pick-one" {
+		t.Fatalf("q1 = %+v, want the typed answer", d)
 	}
 }
 
@@ -293,14 +348,14 @@ func TestInterruptHandlerSubagent(t *testing.T) {
 	// Non-interactive: denied, same posture as a plain permission.
 	var stderr bytes.Buffer
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
-	v, err := nonInteractive(sub)
+	v, err := nonInteractive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: sub}})
 	if err != nil || v != "n" {
 		t.Fatalf("non-interactive subagent = %v %v", v, err)
 	}
 
 	// Interactive: "y" approves; the prompt names the subagent.
 	interactive := interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
-	v, err = interactive(sub)
+	v, err = interactive(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: sub}})
 	if err != nil || v != "y" {
 		t.Fatalf("interactive subagent = %v %v", v, err)
 	}
@@ -431,15 +486,27 @@ func fakeOpenAICustomToolFlow(t *testing.T, tool string, args string, final stri
 	})
 }
 
-func fakeOpenBinary(t *testing.T) {
+// stubBrowserOpen swaps agentbuild.OpenBrowser for the duration of t so no
+// browser is launched. It records every URL and, when fetch is true, issues a
+// GET so flows that need the URL visited still work.
+func stubBrowserOpen(t *testing.T, fetch bool) *[]string {
 	t.Helper()
-	dir := t.TempDir()
-	script := "#!/bin/sh\nexec /usr/bin/curl -s -o /dev/null -L \"$1\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "open"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	var got []string
+	old := agentbuild.OpenBrowser
+	agentbuild.OpenBrowser = func(url string) {
+		got = append(got, url)
+		if !fetch {
+			return
+		}
+		resp, err := http.Get(url)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
 	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	t.Setenv("WOCA_NO_BROWSER", "")
+	t.Cleanup(func() { agentbuild.OpenBrowser = old })
+	return &got
 }
 
 func TestIsTerminalStdin(t *testing.T) {
@@ -454,7 +521,7 @@ func TestInterruptHandlerAskUserShortInput(t *testing.T) {
 	// Two questions but input for only one: the second read errors and the
 	// answer is appended empty.
 	h := interruptHandler(bufio.NewReader(strings.NewReader("one\n")), true, &stderr)
-	ans, err := h(agent.AskUserRequest{Questions: []tools.Question{{Question: "a"}, {Question: "b"}}})
+	ans, err := h(context.Background(), []agent.PauseCard{{NS: "ns-a", Value: agent.AskUserRequest{Questions: []tools.Question{{Question: "a"}, {Question: "b"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,5 +580,72 @@ func TestConfigOpenError(t *testing.T) {
 	t.Setenv("HOME", home)
 	if err := execCmd(t, "--db", filepath.Join(blocker, "woca.db"), "config", "list"); err == nil {
 		t.Fatal("expected settings open error")
+	}
+}
+
+// TestInterruptHandlerMultiCard: a pause with several pending cards (one
+// per parallel subagent ask) walks one y/n per card and answers as the
+// NS-keyed map; one card answers as the plain scalar.
+func TestInterruptHandlerMultiCard(t *testing.T) {
+	var stderr bytes.Buffer
+	cards := []agent.PauseCard{
+		{NS: "subagent:researcher-ad33:se1", Value: agent.ApprovalRequest{Asks: []agent.Ask{
+			{CallID: "w1", ToolName: "Write", Reason: "writes a.txt", Origin: "researcher"},
+		}}},
+		{NS: "subagent:coder-77aa:se2", Value: agent.ApprovalRequest{Asks: []agent.Ask{
+			{CallID: "w2", ToolName: "Write", Reason: "writes b.txt", Origin: "coder"},
+		}}},
+	}
+
+	// Interactive: y for the first card, n for the second.
+	h := interruptHandler(bufio.NewReader(strings.NewReader("y\nn\n")), true, &stderr)
+	v, err := h(context.Background(), cards)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp, ok := v.(map[string]any)
+	if !ok || len(mp) != 2 {
+		t.Fatalf("resume value = %#v, want the two-entry NS map", v)
+	}
+	first, ok := mp["subagent:researcher-ad33:se1"].(agent.ApprovalAnswer)
+	if !ok || first.Decisions["w1"].Outcome != agent.OutcomeAllow {
+		t.Fatalf("card 1 = %#v, want allow", mp["subagent:researcher-ad33:se1"])
+	}
+	second, ok := mp["subagent:coder-77aa:se2"].(agent.ApprovalAnswer)
+	if !ok || second.Decisions["w2"].Outcome != agent.OutcomeDeny {
+		t.Fatalf("card 2 = %#v, want deny", mp["subagent:coder-77aa:se2"])
+	}
+
+	// Non-interactive: every card fails closed.
+	var stderr2 bytes.Buffer
+	h = interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr2)
+	v, err = h(context.Background(), cards)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp, ok = v.(map[string]any)
+	if !ok || len(mp) != 2 {
+		t.Fatalf("non-interactive resume = %#v", v)
+	}
+	for key, val := range mp {
+		ans, ok := val.(agent.ApprovalAnswer)
+		if !ok {
+			t.Fatalf("card %s = %#v, want ApprovalAnswer", key, val)
+		}
+		for _, d := range ans.Decisions {
+			if d.Outcome != agent.OutcomeDeny {
+				t.Fatalf("card %s decision = %+v, want deny", key, d)
+			}
+		}
+	}
+
+	// Single card: the plain scalar answer.
+	h = interruptHandler(bufio.NewReader(strings.NewReader("y\n")), true, &stderr)
+	v, err = h(context.Background(), cards[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans, ok := v.(agent.ApprovalAnswer); !ok || ans.Decisions["w1"].Outcome != agent.OutcomeAllow {
+		t.Fatalf("single-card answer = %#v", v)
 	}
 }

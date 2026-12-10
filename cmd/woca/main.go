@@ -6,7 +6,7 @@
 //
 // It bundles every frontend: the terminal UIs below plus the serve/web
 // commands from internal/servefront. The enterprise role entries
-// (woca-server, woca-worker, woca-config, woca-tenant, woca-bridge,
+// (woca-scheduler, woca-worker, woca-config, woca-tenant, woca-bridge,
 // woca-edge, woca-ops) assemble from
 // internal/agentbuild, internal/servefront, and internal/ee without
 // linking this package's terminal frontends — this binary never links the
@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,31 +37,32 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agentbuild"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/hooks"
+	"github.com/projanvil/woca/engine/logging"
+	"github.com/projanvil/woca/engine/mcp"
+	"github.com/projanvil/woca/engine/plugins"
+	"github.com/projanvil/woca/engine/runner"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/mcp"
 	"github.com/projanvil/woca/internal/oauth"
 	"github.com/projanvil/woca/internal/platform/authn"
-	"github.com/projanvil/woca/internal/pluginrt"
-	"github.com/projanvil/woca/internal/plugins"
 	"github.com/projanvil/woca/internal/relayclient"
 	"github.com/projanvil/woca/internal/repl"
-	"github.com/projanvil/woca/internal/runner"
 	"github.com/projanvil/woca/internal/sdkout"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/server"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/tui"
 	"github.com/projanvil/woca/internal/webgui"
 	webdist "github.com/projanvil/woca/web"
 )
 
-const version = "0.3.0"
+const version = "0.2.0"
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
@@ -69,7 +71,7 @@ func main() {
 }
 
 func newRootCmd() *cobra.Command {
-	opts := &agentbuild.Options{}
+	opts := &assembly.Options{}
 	root := &cobra.Command{
 		Use:          "woca",
 		Short:        "woca is a langgraph-style coding-agent harness",
@@ -82,7 +84,7 @@ func newRootCmd() *cobra.Command {
 	}
 	// Persistent flags are inherited by subcommands (tui, serve, ...) so the
 	// agent configuration can be set after the subcommand name as well.
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -100,14 +102,14 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 			log := logging.NewConsole(os.Stderr, level)
-			ap, err := agentbuild.BuildAgent(cmd.Context(), *opts, log)
+			ap, st, err := assembly.BuildAgent(cmd.Context(), *opts, log)
 			if err != nil {
 				return err
 			}
 			defer ap.PluginMgr.Close()
 			defer ap.Agent.Close()
-			cons := newConsole(ap, log)
-			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(ap.Settings))
+			cons := newConsole(ap, st)
+			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
 			_ = ap.Agent.RunSessionEnd(cmd.Context(), "exit")
 			return runErr
 		},
@@ -137,7 +139,7 @@ func newRootCmd() *cobra.Command {
 			mux.Handle("POST /api/relay/disconnect", relaySvc.DisconnectHandler())
 		},
 		OnSettings: relaySvc.SetSettings,
-		Start: func(ctx context.Context, _ servefront.Observability, st *settings.Store, log zerolog.Logger) {
+		Start: func(ctx context.Context, _ servefront.Observability, st *settingsstore.Store, log zerolog.Logger) {
 			relaySvc.Run(ctx, st, log)
 		},
 	}))
@@ -165,7 +167,7 @@ func newMcpAuthCmd() *cobra.Command {
 			if dbTarget == "" {
 				dbTarget = os.Getenv("WOCA_DB")
 			}
-			st, err := settings.Open(dbTarget)
+			st, err := settingsstore.Open(dbTarget)
 			if err != nil {
 				return err
 			}
@@ -197,7 +199,9 @@ func newMcpAuthCmd() *cobra.Command {
 }
 
 // newPluginCmd builds `woca plugin list|install|remove` for managing the
-// plugin root (~/.woca/plugins) outside the interactive UIs.
+// plugin root (~/.woca/plugins) outside the interactive UIs. The list rows
+// mirror the console's /plugins rendering, including (disabled) markers for
+// plugins skipped via the disabled-plugins settings key.
 func newPluginCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plugin",
@@ -207,27 +211,35 @@ func newPluginCmd() *cobra.Command {
 		Use:   "list",
 		Short: "List installed plugins",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			list, errs := plugins.Load(plugins.DefaultRoot())
+			root := plugins.DefaultRoot()
+			list, skipped, errs := plugins.LoadWithSkipped(root, pluginDisabledList(cmd))
 			for _, err := range errs {
 				fmt.Fprintln(os.Stderr, "woca:", err)
 			}
-			if len(list) == 0 {
-				fmt.Println("no plugins installed (woca plugin install <path-or-git-url>)")
+			if len(list) == 0 && len(skipped) == 0 && len(errs) == 0 {
+				fmt.Println("no plugins installed (woca plugin install <path-or-git-url-or-name@marketplace>)")
 				return nil
 			}
 			for _, p := range list {
-				extra := ""
-				if n := len(p.Skills) + len(p.Agents); n > 0 {
-					extra = fmt.Sprintf(" (%d skills, %d agents)", len(p.Skills), len(p.Agents))
+				writePluginRow(os.Stdout, p, false)
+			}
+			for _, name := range skipped {
+				// A skipped name may be recorded as the directory or the
+				// manifest spelling; display the manifest name like the
+				// enabled rows.
+				p, err := plugins.LoadPlugin(filepath.Join(root, name))
+				if err != nil {
+					fmt.Printf("  %-18s (disabled)\n", name)
+					continue
 				}
-				fmt.Printf("%-20s %-8s %s%s\n", p.Manifest.Name, p.Manifest.Version, p.Manifest.Description, extra)
+				writePluginRow(os.Stdout, p, true)
 			}
 			return nil
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
-		Use:   "install <path-or-git-url>",
-		Short: "Install a plugin from a local directory or git URL",
+		Use:   "install <path-or-git-url-or-name@marketplace>",
+		Short: "Install a plugin from a local path, git URL or marketplace",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := plugins.Install(args[0], plugins.DefaultRoot())
@@ -253,6 +265,52 @@ func newPluginCmd() *cobra.Command {
 	return cmd
 }
 
+// pluginDisabledList reads the disabled-plugins settings key so `woca
+// plugin list` can mark skipped plugins. Same --db/WOCA_DB resolution as
+// `woca config`; an unavailable settings database (--db none, open error)
+// only drops the markers — the warning goes to stderr and the listing
+// itself stays useful.
+func pluginDisabledList(cmd *cobra.Command) []string {
+	dbTarget, _ := cmd.Flags().GetString("db")
+	if dbTarget == "" {
+		dbTarget = os.Getenv("WOCA_DB")
+	}
+	st, err := settingsstore.Open(dbTarget)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "woca:", err)
+		return nil
+	}
+	if st == nil {
+		return nil
+	}
+	defer func() { _ = st.Close() }()
+	return st.Load().DisabledPlugins
+}
+
+// writePluginRow renders one `woca plugin list` row, byte-identical to the
+// console's /plugins row (internal/console writePluginRow) so both
+// surfaces report the same contribution counts and disabled markers.
+func writePluginRow(w io.Writer, p plugins.Plugin, disabled bool) {
+	marker := ""
+	if disabled {
+		marker = " (disabled)"
+	}
+	fmt.Fprintf(w, "  %-18s %-8s %s (%d skills, %d agents, %d commands, %d hooks, %d MCP)%s\n",
+		p.Manifest.Name, p.Manifest.Version, p.Manifest.Description,
+		len(p.Skills), len(p.Agents), len(p.Commands), pluginHookEntries(p.Hooks), len(p.MCPSpecs), marker)
+	for _, key := range p.Ignored {
+		fmt.Fprintf(w, "    ⚠ ignored: %s\n", key)
+	}
+}
+
+// pluginHookEntries counts a hooks configuration's entries across every
+// event (same count the console prints per plugin row).
+func pluginHookEntries(cfg hooks.Config) int {
+	n := 0
+	cfg.EachEvent(func(_ string, entries *[]hooks.Entry) { n += len(*entries) })
+	return n
+}
+
 // newConfigCmd builds `woca config list|get|set` for managing persisted
 // settings outside the interactive UIs.
 func newConfigCmd() *cobra.Command {
@@ -262,12 +320,12 @@ func newConfigCmd() *cobra.Command {
 	}
 	// The --db flag is parsed at Execute time (after this constructor ran),
 	// so read it off the command instead of capturing an options copy.
-	open := func(cmd *cobra.Command) (*settings.Store, error) {
+	open := func(cmd *cobra.Command) (*settingsstore.Store, error) {
 		dbTarget, _ := cmd.Flags().GetString("db")
 		if dbTarget == "" {
 			dbTarget = os.Getenv("WOCA_DB")
 		}
-		st, err := settings.Open(dbTarget)
+		st, err := settingsstore.Open(dbTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -357,12 +415,12 @@ func newRelayCmd(svc *relayclient.Service) *cobra.Command {
 		Short: "Manage the personal remote relay (connect | status | disconnect)",
 	}
 	// Same --db/WOCA_DB pattern as `woca config` (parsed at Execute time).
-	open := func(cmd *cobra.Command) (*settings.Store, error) {
+	open := func(cmd *cobra.Command) (*settingsstore.Store, error) {
 		dbTarget, _ := cmd.Flags().GetString("db")
 		if dbTarget == "" {
 			dbTarget = os.Getenv("WOCA_DB")
 		}
-		st, err := settings.Open(dbTarget)
+		st, err := settingsstore.Open(dbTarget)
 		if err != nil {
 			return nil, err
 		}
@@ -529,14 +587,14 @@ func login(ctx context.Context) error {
 	return nil
 }
 
-func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, stderr io.Writer) error {
+func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, stderr io.Writer) error {
 	level, err := logging.ParseLevel(opts.LogLevel)
 	if err != nil {
 		return err
 	}
 	log := logging.NewConsole(stderr, level)
 
-	ap, err := agentbuild.BuildAgent(ctx, opts, log)
+	ap, st, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		return err
 	}
@@ -548,9 +606,9 @@ func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, 
 		if err != nil {
 			return err
 		}
-		for i := len(result) - 1; i >= 0; i-- {
-			if result[i].Role == messages.RoleAI && result[i].Content != "" {
-				fmt.Fprintln(stdout, result[i].Content)
+		for _, r := range slices.Backward(result) {
+			if r.Role == messages.RoleAI && r.Content != "" {
+				fmt.Fprintln(stdout, r.Content)
 				break
 			}
 		}
@@ -641,56 +699,34 @@ func run(ctx context.Context, opts agentbuild.Options, stdin io.Reader, stdout, 
 	}
 
 	// Interactive REPL with a slash-command registry.
-	cons := newConsole(ap, log)
+	cons := newConsole(ap, st)
 
 	// Interactive: launch the TUI on a terminal, else fall back to the plain
 	// line-based REPL (piped input / tests).
 	if isTerminal(stdin) {
-		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(ap.Settings))
+		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
 		_ = a.RunSessionEnd(context.Background(), "exit")
 		return err
 	}
-	loop := newREPLLoop(r, history, in, stdout, stderr, a, cons)
+	// Auto-wake policy for the line REPL's idle-notification continuation.
+	// Load is nil-safe: a nil store (embedders without settings) yields the
+	// design defaults, wake on with the default chain budget.
+	wake := ap.Settings.Load()
+	loop := newREPLLoop(r, history, in, stdout, stderr, a, cons, wake.AutoWake, wake.AutoWakeLimit)
 	return loop.Loop(ctx)
 }
 
 // newConsole builds the shared slash-command layer used by both the TUI and
 // the line REPL, including the on-demand web GUI (/web) and settings (/settings).
-func newConsole(ap *agentbuild.App, log zerolog.Logger) *console.Console {
+func newConsole(ap *agentbuild.App, st *settingsstore.Store) *console.Console {
 	a, cfg := ap.Agent, ap.Cfg
-	sessionDir := ""
-	if d := session.DefaultDir(); d != "" {
-		sessionDir = filepath.Join(d, "sessions")
-	}
-	web := webgui.New(server.Config{
-		Agent:        a,
-		Static:       webdist.DistFS(),
-		Logger:       log,
-		SessionDir:   sessionDir,
-		WorkDir:      cfg.WorkDir,
-		Settings:     ap.Settings,
-		Memory:       ap.Memory,
-		MemoryEngine: ap.MemEngine,
-		RebuildMemory: func() error {
-			return ap.RebuildMemory()
-		},
-		RebuildModel: func() error {
-			return ap.RebuildModel()
-		},
-		CfgLive:           func() config.Config { return ap.CurrentCfg() },
-		SetThinkingBudget: ap.SetThinkingBudget,
-		Quota:             ap.FetchQuota,
-		ApplyClaudeEnv:    ap.ApplyClaudeEnv,
-		Plugins: func(enabled []string) []pluginrt.Status {
-			return ap.PluginMgr.Statuses(enabled)
-		},
-		InstallPlugin: func(ctx context.Context, name string, reinstall bool) error {
-			if reinstall {
-				return ap.PluginMgr.Reinstall(ctx, name)
-			}
-			return ap.PluginMgr.Install(ctx, name)
-		},
-	})
+	// The TUI's embedded web UI starts from the shared base config — the
+	// same fields the serve path assembles from — and adds only its
+	// specifics: the embedded frontend. agentbuild stays webdist-free so
+	// headless roles never link the chat UI, hence Static is wired here.
+	webCfg := assembly.BaseServerConfig(ap, st)
+	webCfg.Static = webdist.DistFS()
+	web := webgui.New(webCfg)
 	factory := func(name string) (language.ChatModel, error) {
 		c := cfg
 		// Re-resolve credentials so a provider/baseURL/key change made via
@@ -713,8 +749,7 @@ func newConsole(ap *agentbuild.App, log zerolog.Logger) *console.Console {
 		ModelFactory: factory,
 		Version:      version,
 		OpenBrowser:  agentbuild.OpenBrowser,
-		Settings:     ap.Settings,
-		Memory:       ap.Memory,
+		Settings:     st,
 		MemoryEngine: ap.MemEngine,
 		MemoryWorkspace: func() string {
 			return a.MemoryWorkspace()
@@ -764,11 +799,15 @@ type replLoop struct {
 	cons    *console.Console
 	agent   *agent.Agent
 	hist    *repl.History
+	// wakeEnabled gates the idle-notification continuation; wakeLimit caps
+	// the chained continuation runs one submit may start (0 = unlimited).
+	wakeEnabled bool
+	wakeLimit   int
 }
 
-func newREPLLoop(r *runner.Runner, history []messages.Message, stdin io.Reader, stdout, stderr io.Writer, a *agent.Agent, cons *console.Console) *replLoop {
+func newREPLLoop(r *runner.Runner, history []messages.Message, stdin io.Reader, stdout, stderr io.Writer, a *agent.Agent, cons *console.Console, wakeEnabled bool, wakeLimit int) *replLoop {
 	hist := &repl.History{}
-	return &replLoop{r: r, history: history, editor: repl.NewEditor(stdin, stdout, hist), stdout: stdout, stderr: stderr, cons: cons, agent: a, hist: hist}
+	return &replLoop{r: r, history: history, editor: repl.NewEditor(stdin, stdout, hist), stdout: stdout, stderr: stderr, cons: cons, agent: a, hist: hist, wakeEnabled: wakeEnabled, wakeLimit: wakeLimit}
 }
 
 func (r *replLoop) Loop(ctx context.Context) error {
@@ -818,7 +857,12 @@ func (r *replLoop) Loop(ctx context.Context) error {
 }
 
 // submit appends a user message and runs one agent turn, keeping the history
-// in sync on both success and failure.
+// in sync on both success and failure. After a successful run it delivers, as
+// chained continuation turns, any notifications that queued while the turn
+// was busy or finishing (a background shell or task completion, a cron
+// firing) — otherwise they would sit in the agent's queue until the next
+// typed prompt. Continuations bypass submitHooks: the input is
+// machine-generated, not a user prompt.
 func (r *replLoop) submit(ctx context.Context, text string) {
 	r.history = append(r.history, messages.Human(text))
 	result, err := r.r.Run(ctx, r.history)
@@ -828,6 +872,29 @@ func (r *replLoop) submit(ctx context.Context, text string) {
 		return
 	}
 	r.history = stripSystem(result)
+	if !r.wakeEnabled {
+		return
+	}
+	for i := 0; r.wakeLimit <= 0 || i < r.wakeLimit; i++ {
+		// Wake-worthy items only: a Quiet notification (a user stop, D1)
+		// waits for the next typed prompt instead of continuing the turn.
+		if r.agent.WakeableCountFor("") == 0 {
+			break
+		}
+		fmt.Fprintln(r.stdout, "\x1b[2m⏵ background notification\x1b[0m")
+		items := r.agent.DrainQueuedInputsFor("")
+		if len(items) == 0 {
+			break
+		}
+		r.history = append(r.history, agent.CoalesceQueuedInputs(items))
+		result, err := r.r.Run(ctx, r.history)
+		if err != nil {
+			fmt.Fprintln(r.stderr, "woca:", err)
+			r.history = r.history[:len(r.history)-1]
+			return
+		}
+		r.history = stripSystem(result)
+	}
 }
 
 // turnTokenBudgetFromEnv resolves WOCA_TURN_TOKEN_BUDGET: the per-turn
@@ -845,11 +912,71 @@ func turnTokenBudgetFromEnv() int {
 	return n
 }
 
-// interruptHandler resolves graph interrupts in interactive mode and
-// auto-denies in one-shot mode.
+// interruptHandler resolves graph pauses in interactive mode and
+// auto-denies in one-shot mode. A pause carries one card per pending
+// interrupt (the main approval envelope and/or each paused subagent
+// child): one y/n exchange per card; several pending cards answer as one
+// NS-keyed map.
 func interruptHandler(stdin *bufio.Reader, interactive bool, stderr io.Writer) runner.InterruptHandler {
-	return func(value any) (any, error) {
-		switch v := value.(type) {
+	answerCard := func(card agent.PauseCard, header string) (any, error) {
+		switch v := card.Value.(type) {
+		case agent.ApprovalRequest:
+			// The Task-5 ask envelope: print each ask, answer per-ask, and
+			// build one ApprovalAnswer for the whole batch. Non-interactive
+			// runs fail closed (deny everything, empty ask_user answers).
+			if header != "" {
+				fmt.Fprintln(stderr, header)
+			}
+			decisions := make(map[string]agent.AskDecision, len(v.Asks))
+			for _, ask := range v.Asks {
+				switch ask.ToolName {
+				case "AskUserQuestion":
+					for i, q := range ask.Questions {
+						fmt.Fprintf(stderr, "\n%s", tools.FormatQuestion(i, q))
+					}
+					if !interactive {
+						decisions[ask.CallID] = agent.AskDecision{Outcome: agent.OutcomeAllow, Answers: nil}
+						continue
+					}
+					answers := make([]string, 0, len(ask.Questions))
+					for i, q := range ask.Questions {
+						fmt.Fprintf(stderr, "  Answer %d%s: ", i+1, multiHint(q.MultiSelect))
+						line, err := stdin.ReadString('\n')
+						if err != nil {
+							answers = append(answers, "")
+							continue
+						}
+						answers = append(answers, strings.TrimSpace(line))
+					}
+					decisions[ask.CallID] = agent.AskDecision{Outcome: agent.OutcomeAllow, Answers: answers}
+				case "ExitPlanMode":
+					fmt.Fprintln(stderr, "\nPlan proposed for approval:")
+					if ask.Plan != "" {
+						fmt.Fprintln(stderr, ask.Plan)
+					}
+					if !interactive {
+						decisions[ask.CallID] = agent.AskDecision{Outcome: agent.OutcomeDeny}
+						continue
+					}
+					fmt.Fprint(stderr, "  Approve plan? [y/N] ")
+					decisions[ask.CallID] = yesNoDecision(readYesNo(stdin))
+				default:
+					origin := ""
+					if ask.Origin != agent.OriginMain {
+						origin = fmt.Sprintf(" (subagent %s)", ask.Origin)
+					}
+					fmt.Fprintf(stderr, "\nPermission requested%s: %s — %s\n", origin, ask.ToolName, ask.Reason)
+					if !interactive {
+						fmt.Fprintln(stderr, "  (non-interactive: denied; use --dangerously-skip-permissions or --accept-edits to allow)")
+						decisions[ask.CallID] = agent.AskDecision{Outcome: agent.OutcomeDeny}
+						continue
+					}
+					fmt.Fprint(stderr, "  Allow? [y/N] ")
+					decisions[ask.CallID] = yesNoDecision(readYesNo(stdin))
+				}
+			}
+			return agent.ApprovalAnswer{Decisions: decisions}, nil
+
 		case agent.PermissionRequest:
 			fmt.Fprintf(stderr, "\nPermission requested: %s — %s\n", v.ToolName, v.Reason)
 			if !interactive {
@@ -899,8 +1026,23 @@ func interruptHandler(stdin *bufio.Reader, interactive bool, stderr io.Writer) r
 			return readYesNo(stdin)
 
 		default:
-			return nil, fmt.Errorf("unknown interrupt value %T", value)
+			return nil, fmt.Errorf("unknown interrupt value %T", card.Value)
 		}
+	}
+	return func(_ context.Context, cards []agent.PauseCard) (any, error) {
+		if len(cards) == 1 {
+			return answerCard(cards[0], "")
+		}
+		out := make(map[string]any, len(cards))
+		for i, card := range cards {
+			header := fmt.Sprintf("\n[approval %d/%d]", i+1, len(cards))
+			v, err := answerCard(card, header)
+			if err != nil {
+				return nil, err
+			}
+			out[agent.CardKey(card)] = v
+		}
+		return out, nil
 	}
 }
 
@@ -921,6 +1063,15 @@ func readYesNo(stdin *bufio.Reader) (any, error) {
 		line = "n"
 	}
 	return line, nil
+}
+
+// yesNoDecision converts a readYesNo result into an ask decision.
+func yesNoDecision(v any, _ error) agent.AskDecision {
+	outcome := agent.OutcomeDeny
+	if s, ok := v.(string); ok && (s == "y" || s == "yes") {
+		outcome = agent.OutcomeAllow
+	}
+	return agent.AskDecision{Outcome: outcome, Grant: agent.GrantNone}
 }
 
 // endSession persists the last-session snapshot and runs SessionEnd hooks.

@@ -16,6 +16,7 @@ import {
   Plug,
   Puzzle,
   Radio,
+  Search,
   Server,
   Settings2,
   Unplug,
@@ -32,6 +33,7 @@ import PreferencesSection from './settings/PreferencesSection.vue'
 import ProviderSection from './settings/ProviderSection.vue'
 import ClaudeEnvSection from './settings/ClaudeEnvSection.vue'
 import PluginsSection from './settings/PluginsSection.vue'
+import WebSearchSection from './settings/WebSearchSection.vue'
 import StorageSection from './settings/StorageSection.vue'
 import AdminSection from './settings/AdminSection.vue'
 import CloudAccessSection from './settings/CloudAccessSection.vue'
@@ -62,6 +64,7 @@ const baseSections = [
   { id: 'provider', label: 'settings.nav.provider', icon: Server },
   { id: 'claudeenv', label: 'settings.nav.claudeenv', icon: Plug },
   { id: 'plugins', label: 'settings.nav.plugins', icon: Puzzle },
+  { id: 'websearch', label: 'settings.nav.websearch', icon: Search },
   { id: 'storage', label: 'settings.nav.storage', icon: Database },
   { id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio },
   { id: 'memory', label: 'settings.nav.memory', icon: Brain },
@@ -72,23 +75,23 @@ const baseSections = [
 // when the server reports a dispatching deployment.
 const sections = computed(() => [
   ...baseSections.slice(0, 4), // through claudeenv
-  // The 远端配置 page (config-plane delivery, read-only): bridge only —
+  // The Org config page (config-plane delivery, read-only): bridge only —
   // personal and plain-server editions have no config-plane channel.
   ...(statusInfo.value?.edition === 'bridge'
     ? [{ id: 'managed', label: 'settings.nav.managed', icon: CloudDownload }]
     : []),
-  ...baseSections.slice(4, 6), // plugins, storage
+  ...baseSections.slice(4, 7), // plugins, websearch, storage
   ...(server.server?.msg_plane_available
     ? [{ id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio }]
     : []),
-  ...baseSections.slice(7), // memory, model, stats
-  // The bridge switcher (接入点) appears only behind an edge access
+  ...baseSections.slice(8), // memory, model, stats
+  // The bridge switcher (access point) appears only behind an edge access
   // point — the probe answers null on direct-bridge and personal
   // origins, so nothing else changes shape.
   ...(edgeBridges.value?.length
     ? [{ id: 'edge', label: 'settings.nav.edge', icon: Network }]
     : []),
-  // Remote profiles (接入点切换, bridge 形态): direct-bridge origins keep
+  // Remote profiles (access-point switching, bridge posture): direct-bridge origins keep
   // their own saved remote list in the bridge's settings database.
   ...(isBridge.value && !edgeBridges.value?.length
     ? [{ id: 'remotes', label: 'settings.nav.remotes', icon: Globe }]
@@ -216,8 +219,8 @@ onBeforeUnmount(() => {
     <div class="card settings-card">
       <div class="card-head">
         <span class="card-title">{{ t('settings.title') }}</span>
-        <button class="icon-btn" @click="settings.closePanel()">
-          <X :size="16" />
+        <button class="icon-btn" type="button" :aria-label="t('common.close')" @click="settings.closePanel()">
+          <X :size="16" aria-hidden="true" />
         </button>
       </div>
 
@@ -280,6 +283,7 @@ onBeforeUnmount(() => {
               <ClaudeEnvSection v-if="active === 'claudeenv'" :bridge="isBridge" />
               <ManagedSection v-if="active === 'managed'" :status="statusInfo" />
               <PluginsSection v-if="active === 'plugins'" :bridge="isBridge" />
+              <WebSearchSection v-if="active === 'websearch'" />
               <StorageSection v-if="active === 'storage'" :bridge="isBridge" />
               <!-- Message plane is not a private-cloud concept (product design
                    §2 rule 2): the section disappears on managed bridges. -->
@@ -309,20 +313,9 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Sticky footer: server-settings save actions -->
-      <div class="settings-footer">
-        <span v-if="server.serverError" class="row-hint" style="color: var(--danger)">
-          {{ server.serverError }}
-        </span>
-        <span v-else-if="server.savedMessage" class="row-hint">{{ server.savedMessage }}</span>
-        <span v-else class="row-hint">{{ t('settings.footer.hint') }}</span>
-        <span v-if="server.restartRequired" class="row-hint" style="color: var(--warn)">
-          {{ t('settings.footer.restart') }}
-        </span>
-        <button class="btn" :disabled="server.saving" @click="server.saveServer()">
-          {{ server.saving ? t('settings.shared.saving') : t('settings.footer.save') }}
-        </button>
-      </div>
+      <!-- No global save bar (F2 variant A): every editable section saves
+           itself from its own header; save results announce through the
+           app toast stack. -->
     </div>
   </div>
 </template>
@@ -330,7 +323,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .settings-card {
   width: min(880px, 94vw);
-  height: min(640px, 86vh);
+  /* Content-sized, viewport-capped (w320 audit): a short section no longer
+     pads the card to a fixed 640px, and long sections scroll inside. */
+  height: fit-content;
+  max-height: 86vh;
   max-width: 100%;
   display: flex;
   flex-direction: column;
@@ -430,6 +426,16 @@ onBeforeUnmount(() => {
   padding: 6px 24px 16px;
 }
 
+/* Switch rows inside the sections: the shared pill (panels.css) is 36×20 —
+   under the 24px minimum hit target (w320 audit). The visual pill stays
+   untouched; an invisible ::before grows the button's hit surface to
+   44×24. Scoped to the settings content so the rule cannot leak. */
+.settings-content :deep(.switch)::before {
+  content: '';
+  position: absolute;
+  inset: -2px -4px;
+}
+
 /* Managed-domains banner: lock + who manages it + where to look. */
 .managed-banner {
   display: flex;
@@ -465,14 +471,58 @@ onBeforeUnmount(() => {
   text-decoration: underline;
 }
 
-/* Sticky save bar shared by the server-backed sections. */
-.settings-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+/* Narrow viewports (w320/w375 audit): the 168px sidebar column starves the
+   content pane (~83px at w320). The nav becomes a horizontally scrolling
+   chip row above the content; the selected chip keeps the token accent
+   (black on white / inverted in dark) — no new colors. */
+@media (max-width: 768px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+  .settings-nav {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 12px 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .settings-nav-item {
+    flex: 0 0 auto;
+    display: inline-flex;
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .settings-nav-item.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    box-shadow: none;
+  }
+  .settings-nav-footer {
+    /* The identity/logout block rides along at the row's end. */
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    margin-top: 0;
+    margin-left: auto;
+    padding-top: 0;
+    padding-left: 10px;
+    border-top: none;
+  }
+  .nav-identity {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 4px;
+  }
+  .settings-content {
+    padding: 6px 14px 16px;
+  }
 }
 </style>

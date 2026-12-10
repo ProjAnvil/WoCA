@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 )
 
 func TestServeAPIDrivesClosures(t *testing.T) {
@@ -48,7 +48,7 @@ func TestServeAPIDrivesClosures(t *testing.T) {
 	// real handler (and the closures under test) only swaps in once the
 	// agent build finishes, so wait for an API route instead.
 	healthOK := false
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		resp, err := http.Get(base + "/api/quota")
 		if err == nil {
 			resp.Body.Close()
@@ -153,7 +153,7 @@ func TestServeBuildAgentError(t *testing.T) {
 func TestServeOpensBrowserWithFakeOpen(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
-	fakeOpenBinary(t)
+	stubBrowserOpen(t, true)
 	opts := baseOpts(t, fakeOpenAI(t, "hi"))
 	ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
 	defer cancel()
@@ -164,7 +164,7 @@ func TestServeOpensBrowserWithFakeOpen(t *testing.T) {
 
 // The serve path rejects apikey auth when no enterprise edition assembly
 // is attached (the personal binary): multi-tenant auth is an enterprise
-// capability, wired in by woca-server.
+// capability, wired in by woca-scheduler.
 func TestServeAPIKeyRequiresEdition(t *testing.T) {
 	isolateEnv(t)
 	opts := baseOpts(t, fakeOpenAI(t, "hi"))
@@ -197,7 +197,7 @@ func TestWebCmdSubcommands(t *testing.T) {
 // the agent builds.
 func TestServeCmdInvalidAuthMode(t *testing.T) {
 	isolateEnv(t)
-	cmd := NewServeCmdWithEdition(&agentbuild.Options{}, Edition{})
+	cmd := NewServeCmdWithEdition(&assembly.Options{}, Edition{})
 	cmd.SetArgs([]string{"--auth", "bogus"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("bogus auth mode accepted")
@@ -239,7 +239,7 @@ func TestServeDirectTLS(t *testing.T) {
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 	}}
 	var ok bool
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		resp, err := client.Get("https://" + addr + "/api/health")
 		if err == nil {
 			resp.Body.Close()

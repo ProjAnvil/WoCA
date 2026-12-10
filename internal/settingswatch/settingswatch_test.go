@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/rs/zerolog"
 )
 
@@ -15,7 +15,7 @@ import (
 // hook; writes that do not change the fingerprint (none here) do not.
 func TestWatchFiresOnChange(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "w.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "w.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,14 +53,13 @@ func TestWatchFiresOnChange(t *testing.T) {
 // the run dispatcher can route by ability, not just by liveness.
 func TestWatchAcksCapabilities(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "w.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "w.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { _ = st.Close() })
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go Watch(ctx, st, st.DB(), Identity{ServiceID: "cap-worker", Role: "worker", Capabilities: "sandbox"}, zerolog.Nop(), nil, func() {})
 
 	deadline := time.Now().Add(3 * time.Second)

@@ -16,7 +16,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/bridge"
 	"github.com/projanvil/woca/internal/ee/edgegw"
@@ -24,7 +25,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/nativeauth"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -63,7 +64,10 @@ func runEnterprise() {
 		{"WOCA_EDGE_URL", edgeBase},
 		{"WOCA_EDGE_INSECURE", "1"},
 	} {
-		os.Setenv(kv[0], kv[1])
+		if err := os.Setenv(kv[0], kv[1]); err != nil {
+			fmt.Fprintf(os.Stderr, "lab/enterprise: set %s: %v\n", kv[0], err)
+			os.Exit(1)
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -111,11 +115,14 @@ func runEnterprise() {
 		fmt.Fprintf(os.Stderr, "lab/enterprise: enrollment token: %v\n", err)
 		os.Exit(1)
 	}
-	os.Setenv("WOCA_ENROLL_TOKEN", enrollToken)
+	if err := os.Setenv("WOCA_ENROLL_TOKEN", enrollToken); err != nil {
+		fmt.Fprintf(os.Stderr, "lab/enterprise: set enrollment token: %v\n", err)
+		os.Exit(1)
+	}
 
 	coreMux := http.NewServeMux()
 	entrygw.NewRegistryHandler(reg).RegisterRoutes(coreMux)
-	// The native credential machine channel (what woca-server mounts
+	// The native credential machine channel (what woca-scheduler mounts
 	// beside authcore on its gateway listener) — the activate endpoint
 	// the native client's connect flow posts to.
 	coreMux.Handle("/gw/native/", nativeauth.MachineHandler(nativeauth.New(keys, tenant.NewAPIKeyProvider(keys))))
@@ -158,14 +165,9 @@ func runEnterprise() {
 	}
 	state := &bridge.ServeState{}
 	state.AuthMode.Store("apikey")
-	opts := agentbuild.Options{
-		Provider: "openai",
-		Model:    "gpt-test",
-		APIKey:   "test-key",
-		BaseURL:  coreBase + "/fake-llm",
-		Workdir:  filepath.Join(tmp, "work"),
-		LogLevel: "warn",
-	}
+	opts := assembly.NewOptions()
+	opts.Provider, opts.Model, opts.APIKey = "openai", "gpt-test", "test-key"
+	opts.BaseURL, opts.Workdir, opts.LogLevel = coreBase+"/fake-llm", filepath.Join(tmp, "work"), "warn"
 	serveDone := make(chan error, 1)
 	go func() {
 		serveDone <- servefront.ServeWithEdition(ctx, opts, bridgeAddr, true, "apikey", state.Edition())
@@ -198,7 +200,8 @@ func runEnterprise() {
 	stop()
 	// ServeWithEdition traps SIGTERM itself; give it a grace window.
 	select {
-	case <-serveDone:
+	case err := <-serveDone:
+		fmt.Fprintf(os.Stderr, "lab/enterprise: serve exited early: %v\n", err)
 	case <-time.After(5 * time.Second):
 	}
 	_ = os.RemoveAll(tmp)
@@ -218,7 +221,7 @@ func waitForChain() (string, error) {
 			lastErr = err
 			return false
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			lastErr = fmt.Errorf("%s = %d", url, resp.StatusCode)
 			return false
@@ -264,7 +267,7 @@ func probeLogin(key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out struct {
 		Token string `json:"token"`
 	}
@@ -282,7 +285,7 @@ func liveBridgeID(edge string) string {
 	if err != nil {
 		return ""
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var bridges []struct {
 		BridgeID string `json:"bridge_id"`
 		Live     bool   `json:"live"`
@@ -299,11 +302,11 @@ func liveBridgeID(edge string) string {
 }
 
 func seedSettings(path string, pairs ...[2]string) error {
-	st, err := settings.Open(path)
+	st, err := settingsstore.Open(path)
 	if err != nil {
 		return err
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 	cfg := st.Load()
 	for _, p := range pairs {
 		if err := settings.Apply(&cfg, p[0], p[1]); err != nil {

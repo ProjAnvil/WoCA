@@ -55,6 +55,15 @@ eval-binary:
 eval-swebench-test:
 	python3 -m unittest discover -s eval -t . -p "test_*.py"
 
+# Live smoke: the engine against a REAL model — connectivity, an actual
+# tool-calling round trip, usage accounting. Costs tokens; runs only with
+# the live tag and a credential in the environment (skips without one):
+#   ANTHROPIC_API_KEY=sk-... make live-test
+#   LIVE_PROVIDER=deepseek DEEPSEEK_API_KEY=... make live-test
+#   OPENAI_API_KEY=... LIVE_MODEL=gpt-4o make live-test
+live-test:
+	cd engine && GOWORK=off go test -tags live -v -timeout 15m ./test/smoke/
+
 test:
 	go test ./...
 
@@ -74,14 +83,38 @@ test-ui: web-test ee-web-test
 # Browser E2E over the four frontend forms (e2e/README.md): the personal
 # binary, the lab's real bridge/edge chain, the native-wizard shim, and —
 # with WOCA_E2E_NATIVE_DEV=1 — the real wails process (opens a window).
-e2e-install:
-	cd e2e && npm install && npx playwright install chromium
+#
+# E2E_ENV keeps loopback off the proxy. Every target here talks only to the
+# lab's fixed 127.0.0.1 ports, and Playwright's webServer readiness probe
+# inherits the environment too: with HTTP_PROXY set (corporate machines, CI
+# sandboxes) that probe otherwise reaches the proxy, gets a 502, and reports
+# the port as "already used" when nothing is listening on it. e2e-install is
+# deliberately NOT wrapped — downloading browsers needs the proxy.
+E2E_ENV := env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+	NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 
+.PHONY: e2e-install e2e e2e-native-dev e2e-personal
+# Dev-machine install. CI uses `--with-deps` instead (see .github/workflows),
+# which additionally needs root to install the system libraries headless
+# Chromium links against — pointless on a machine that already has them.
+e2e-install:
+	cd e2e && bun install --frozen-lockfile && npx playwright install chromium
+
+# Every target depends on `web`: the Go binary embeds web/dist, so skipping
+# the frontend build makes the browser tests drive the previous bundle.
 e2e: web
-	cd e2e && npx playwright test
+	cd e2e && $(E2E_ENV) npx playwright test
 
 e2e-native-dev: web
-	cd e2e && WOCA_E2E_NATIVE_DEV=1 npx playwright test
+	cd e2e && WOCA_E2E_NATIVE_DEV=1 $(E2E_ENV) npx playwright test
+
+# Just the personal form's specs, for iterating on one section. The webServers
+# still all start (Playwright starts every webServer the config declares,
+# whatever you select); what this saves is the other four forms' specs.
+# Pass extra args with ARGS, e.g.
+#   make e2e-personal ARGS=websearch.spec.ts
+e2e-personal: web
+	cd e2e && $(E2E_ENV) npx playwright test tests/personal $(ARGS)
 
 vet:
 	go vet ./...
@@ -96,11 +129,15 @@ fmt:
 check-sse:
 	ci/check-sse-contract.sh
 
+# Machine-tag contract drift check (same gate as CI).
+check-machinetag:
+	ci/check-machinetag-contract.sh
+
 # Matches CI's Go + UI jobs: format, vet, lint, unit tests, frontend tests,
 # and the hygiene gates. CI additionally runs `race` and the Postgres-backed
 # tests (service-gated; skipped here unless WOCA_TEST_PG_DSN/WOCA_PG_TEST_DSN
 # are set), plus native-test on a macOS runner.
-check: fmt vet lint test web-test ee-web-test check-sse check-deps check-server-artifacts check-editions
+check: fmt vet lint test web-test ee-web-test check-sse check-machinetag check-deps check-server-artifacts check-editions
 
 run:
 	go run ./cmd/woca
@@ -197,6 +234,105 @@ ent-full-down:
 	docker run --rm --privileged --pid=host alpine:3.22 nsenter -t 1 -m -n -- \
 		sh -c 'iptables -D DOCKER-USER -j WOCA-ENT-ISOLATION 2>/dev/null; iptables -F WOCA-ENT-ISOLATION 2>/dev/null; iptables -X WOCA-ENT-ISOLATION 2>/dev/null; echo woca-enterprise: isolation rules removed'
 
+# ─────────── ent-sandbox-demo: EE sandbox plane acceptance (spec §12) ───────────
+# Drives the full stack's demo profile through the four-phase startup
+# (design §11.2) and asserts all four acceptance levels; the sandbox-demo
+# container's exit code is the verdict:
+#
+#   1. base plane: pg, nacos, nacos-init, woca-config, woca-scheduler,
+#      executor-proxy, fakemodel (config comes up BEFORE the executor, so
+#      its boot arms the backend's API key);
+#   2. config plane: sandbox-init writes the model settings + the
+#      contract-http backend (endpoint executor-proxy) and enables it;
+#   3. execution plane: woca-executor (registers with nacos, declares the
+#      sandbox capability);
+#   4. acceptance: sandbox-demo (L1 scripted model → product + reclaim,
+#      L2 cross-run continuity/fresh container/mutex, L3 hot options,
+#      L4 isolation/403/egress/no leftovers).
+#
+# The stack is hermetic per run (down -v teardown) and needs no .env —
+# the compose file's required variables get demo defaults here. The
+# sandbox images (bash+python+tar base, marker variant) build from
+# e2e/sandboxlab/demo. Requires a linux-container docker engine
+# (OrbStack: hardening runs minimal, spec §11.3). ENT_SANDBOX_DEMO_KEEP=1
+# keeps a failing stack up for troubleshooting.
+#
+# The demo override (docker-compose.demo.yml) carries the unattended-runs
+# allow ruleset — the one piece of demo posture that must never ride the
+# plain self-hosted stack, hence a separate -f and not a profile.
+ENT_DEMO_COMPOSE = docker compose -f deploy/selfhosted/docker-compose.full.yml \
+	-f deploy/selfhosted/docker-compose.demo.yml --profile demo
+ENT_DEMO_ENV = WOCA_PG_PASSWORD=woca-demo-pg \
+	WOCA_PG_REPL_PASSWORD=woca-demo-repl \
+	LADYM_PG_PASSWORD=woca-demo-ladym \
+	LANGFUSE_PG_PASSWORD=woca-demo-lf-pg \
+	LANGFUSE_CLICKHOUSE_PASSWORD=woca-demo-lf-ch \
+	LANGFUSE_REDIS_AUTH=woca-demo-lf-redis \
+	LANGFUSE_MINIO_ROOT_PASSWORD=woca-demo-lf-minio \
+	LANGFUSE_SALT=woca-demo-lf-salt \
+	LANGFUSE_ENCRYPTION_KEY=woca-demo-lf-enc \
+	LANGFUSE_NEXTAUTH_SECRET=woca-demo-lf-na
+ENT_DEMO_ROLES := woca-scheduler woca-config executor-proxy
+
+.PHONY: ent-sandbox-demo
+ent-sandbox-demo:
+	@for r in $(ENT_DEMO_ROLES); do \
+		GOOS=linux $(MAKE) --no-print-directory dist-role ROLE=$$r || exit 1; \
+	done
+	# The executor role package always carries the docker driver: without
+	# -tags dockerlab the binary refuses to start (fail-closed no-backend).
+	GOOS=linux $(MAKE) --no-print-directory dist-role ROLE=woca-executor || exit 1
+	docker build -q -t woca-sandbox-base:demo \
+		-f e2e/sandboxlab/demo/Dockerfile.sandbox-base e2e/sandboxlab/demo || exit 1
+	docker build -q -t woca-sandbox-marker:demo \
+		-f e2e/sandboxlab/demo/Dockerfile.sandbox-marker e2e/sandboxlab/demo || exit 1
+	# Hermetic start: drop any previous project state (volumes included).
+	-$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) down -v --remove-orphans --timeout 20
+	# The workspace storage is a fixed daemon-host path now (the bind
+	# source the executor mounts into sandbox containers, spec §5.3), so
+	# down -v no longer wipes it — clean it with a helper container.
+	-docker run --rm -v /data/workspaces:/ws alpine:3 sh -c 'rm -rf /ws/.[!.]* /ws/* 2>/dev/null || true'
+	# Phase 1 — base plane without the executor (config first: the
+	# executor's boot resolves the enabled backend + its API key).
+	$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) up -d --build \
+		woca-pg-primary nacos nacos-init woca-config woca-scheduler-1 \
+		executor-proxy fakemodel || exit 1
+	# Phase 2 — config plane (model settings + backend, enabled).
+	$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) run --rm sandbox-init || exit 1
+	# Phase 3 — execution plane. Record the roles' boot state: the L3
+	# hot-reload assertion requires NO restarts across the options change.
+	$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) up -d --build woca-executor || exit 1
+	@state0=$$(docker inspect -f '{{.Name}} {{.State.StartedAt}} restarts={{.RestartCount}}' \
+		woca-ent-executor woca-ent-server-1 2>/dev/null); \
+	rc=0; \
+	$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) run --rm --build sandbox-demo || rc=$$?; \
+	state1=$$(docker inspect -f '{{.Name}} {{.State.StartedAt}} restarts={{.RestartCount}}' \
+		woca-ent-executor woca-ent-server-1 2>/dev/null); \
+	if [ $$rc -eq 0 ] && [ "$$state0" != "$$state1" ]; then \
+		echo "ent-sandbox-demo: executor/scheduler restarted during the demo (L3 requires no restarts)"; \
+		echo "  before: $$state0"; echo "  after:  $$state1"; \
+		rc=1; \
+	fi; \
+	if [ $$rc -eq 0 ]; then \
+		if docker logs woca-ent-server-1 2>&1 | grep -q 'falling back to client-side archives'; then \
+			echo "ent-sandbox-demo: scheduler logged a local archive fallback (no-local-fallback violated)"; \
+			rc=1; \
+		fi; \
+	fi; \
+	if [ $$rc -eq 0 ]; then echo "ent-sandbox-demo: ALL LEVELS GREEN"; \
+	else echo "ent-sandbox-demo: FAILED (rc=$$rc)"; fi; \
+	if [ "$$(docker ps -q --filter label=woca.sandbox=1 | wc -l | tr -d ' ')" != "0" ]; then \
+		echo "ent-sandbox-demo: leftover sandbox containers:"; \
+		docker ps --filter label=woca.sandbox=1; \
+		docker ps -q --filter label=woca.sandbox=1 | xargs docker rm -f >/dev/null 2>&1 || true; \
+	fi; \
+	if [ "$$ENT_SANDBOX_DEMO_KEEP" = "1" ]; then \
+		echo "ENT_SANDBOX_DEMO_KEEP=1 — stack left running for troubleshooting"; \
+	else \
+		$(ENT_DEMO_ENV) $(ENT_DEMO_COMPOSE) down -v --remove-orphans --timeout 20 >/dev/null 2>&1 || true; \
+	fi; \
+	exit $$rc
+
 # Observability overlay (design §12.3): OTel Collector + Prometheus +
 # Alertmanager + Grafana + Jaeger onto the full stack. Requires the full
 # stack to be up (ent-full-up).
@@ -204,7 +340,7 @@ ent-full-down:
 ent-obs-up:
 	# up -d (not restart): the overlay changes app env/networks, and only
 	# up recreates containers whose merged configuration drifted.
-	$(ENT_FULL_COMPOSE) up -d gateway woca-server-1 woca-server-2 woca-worker-1 woca-worker-2 $(ENT_OBS_SVCS)
+	$(ENT_FULL_COMPOSE) up -d gateway woca-scheduler-1 woca-scheduler-2 woca-worker-1 woca-worker-2 $(ENT_OBS_SVCS)
 	# nginx resolves static upstream names once at config load; recreated
 	# app containers get new IPs, so reload the gateway to re-resolve.
 	$(ENT_FULL_COMPOSE) restart gateway
@@ -291,6 +427,23 @@ edge-bridge:
 edge-bridge-down:
 	$(EDGE_BRIDGE_COMPOSE) down
 
+# ─────────── cloud: EE control plane + remote bridge on real cloud VMs ───────────
+# deploy/cloud carries the cloud-agnostic scripts (SSH/rsync provisioning,
+# credential minting, the smoke chain); deploy/terraform/aws (edgebridge.tf profile) carries the
+# terraform stack and this run book. The topology mirrors the product
+# scenario: a public edge host (the "VPS side") and a NAT-hidden bridge
+# host (the "home side", private subnet + NAT gateway, outbound-only).
+# Throwaway by design — `make cloud-aws-down` destroys everything.
+.PHONY: cloud-aws-up cloud-aws-test cloud-aws-down cloud-aws-outputs
+cloud-aws-up:
+	./deploy/terraform/aws/run.sh up
+cloud-aws-test:
+	./deploy/terraform/aws/run.sh test
+cloud-aws-down:
+	./deploy/terraform/aws/run.sh down
+cloud-aws-outputs:
+	./deploy/terraform/aws/run.sh outputs
+
 # ─────────── netlab: 网络层 docker 隔离集成测试（e2e/netlab） ───────────
 # The network layer split out of the e2e pyramid and tested on its own:
 # each edition gets a dedicated compose topology whose docker networks
@@ -309,7 +462,7 @@ edge-bridge-down:
 # e2e/netlab/README.md). Requires a linux-container docker engine; the
 # role packages cross-compile with GOOS=linux at the host's GOARCH.
 NETLAB_PERSONAL_ROLES := woca woca-relay
-NETLAB_ENTERPRISE_ROLES := woca-server woca-config woca-edge woca-bridge
+NETLAB_ENTERPRISE_ROLES := woca-scheduler woca-config woca-edge woca-bridge
 
 .PHONY: netlab netlab-personal netlab-enterprise
 netlab: netlab-personal netlab-enterprise
@@ -339,7 +492,7 @@ netlab-enterprise:
 # docker engine; the role packages cross-compile with GOOS=linux at the
 # host's GOARCH. The scripted anthropic-compatible model (fakemodel/)
 # needs no package — it builds in its own docker stage.
-SANDBOXLAB_ROLES := woca-server woca-config woca-worker woca-fakesandbox
+SANDBOXLAB_ROLES := woca-scheduler woca-config woca-worker woca-fakesandbox
 
 .PHONY: sandboxlab
 sandboxlab:
@@ -348,10 +501,44 @@ sandboxlab:
 	done
 	go test -tags sandboxlab -count=1 -timeout 25m -run 'TestSandboxLab' -v ./e2e/sandboxlab
 
+# ─────────── executor-dockerlab: docker driver smoke test (internal/ee/executor) ──────
+# The EE sandbox plane's real Docker driver (docker_backend.go) lives behind
+# the dockerlab build tag, so plain `go test ./...` needs no daemon. This
+# target runs its smoke test against the local docker engine: create a
+# hardened alpine container → exec variants → stdin → timeout kill ladder →
+# CopyIn/CopyOut round-trip → Start/Kill → remove. DOCKER_HOST is honored
+# for OrbStack-style sockets; without a reachable daemon the test skips.
+.PHONY: executor-dockerlab-test
+executor-dockerlab-test:
+	go test -tags dockerlab -count=1 -timeout 10m -run 'DockerLab' -v ./internal/ee/executor
+
+# ─────────── complab: component integration tests (e2e/complab) ───────────
+# Unlike netlab / sandboxlab there is no docker topology here: woca is
+# assembled in-process the way production wires it, each component is checked
+# for actually working, and components are exercised in combination
+# (search -> fetch).
+#
+#	make complab          every component (including WebSearch / WebFetch,
+#	                      which need internet)
+#	make complab-offline  only the components that work offline (CI with no
+#	                      egress)
+#
+# The failure semantics for the networked components are deliberate: no
+# internet -> skip (environment problem); internet present but every free
+# backend blocked -> FAIL (a real finding: this network needs a self-hosted
+# SearXNG or Tavily keyless) — see the Web search section in the settings UI.
+.PHONY: complab complab-offline
+complab:
+	go test -tags complab -count=1 -timeout 10m -v ./e2e/complab
+
+complab-offline:
+	WOCA_COMPLAB_OFFLINE=1 go test -tags complab -count=1 -timeout 5m -v ./e2e/complab
+
 # Server-side artifacts (design §5.1/Phase 3 T9): no TUI/REPL/CLI surfaces.
 # woca-edge joins the set with the v1.5 topology split (stateless public
-# entry; still a role artifact — thin, no interactive surfaces).
-SERVER_ARTIFACTS := woca-server woca-tenant woca-worker woca-config woca-bridge woca-edge woca-ops
+# entry; still a role artifact — thin, no interactive surfaces). The EE
+# sandbox plane adds woca-executor + executor-proxy (sandbox-plane task 17).
+SERVER_ARTIFACTS := woca-scheduler woca-tenant woca-worker woca-config woca-bridge woca-edge woca-ops woca-executor executor-proxy
 
 .PHONY: build-server check-server-artifacts check-editions
 build-server:
@@ -400,14 +587,21 @@ dist-images: dist-linux
 		echo "image: $$r:local"; \
 	done
 
+# ROLE_BUILD_TAGS: per-role default build tags for dist packages. The
+# executor's docker driver lives behind -tags dockerlab (plain builds
+# refuse to start — fail-closed no-backend), and a shipped executor
+# package without it would be dead weight; override with GO_BUILDTAGS.
 dist-role:
 	@test -n "$(ROLE)" || { echo "usage: make dist-role ROLE=woca-ops (or just: make woca-ops)"; exit 2; }
 	@test -d cmd/$(ROLE) || { echo "unknown role $(ROLE): no cmd/$(ROLE)"; exit 2; }
-	@stage="build/dist/.stage-$(ROLE)"; out="build/dist/$(ROLE)-$(VERSION)-$(DIST_GOOS)-$(DIST_GOARCH)"; \
+	@tags="$(GO_BUILDTAGS)"; \
+	if [ -z "$$tags" ] && [ "$(ROLE)" = "woca-executor" ]; then tags=dockerlab; fi; \
+	if [ -n "$$tags" ]; then tagflags="-tags $$tags"; else tagflags=""; fi; \
+	stage="build/dist/.stage-$(ROLE)"; out="build/dist/$(ROLE)-$(VERSION)-$(DIST_GOOS)-$(DIST_GOARCH)"; \
 	rm -rf "$$stage" "$$out" "$$out.tar.gz"; \
 	mkdir -p "$$stage/$(ROLE)"; \
 	CGO_ENABLED=0 GOOS=$(DIST_GOOS) GOARCH=$(DIST_GOARCH) \
-		go build -trimpath -ldflags "-s -w" -o "$$stage/$(ROLE)/$(ROLE)$(DIST_EXE)" ./cmd/$(ROLE) || exit 1; \
+		go build $$tagflags -trimpath -ldflags "-s -w" -o "$$stage/$(ROLE)/$(ROLE)$(DIST_EXE)" ./cmd/$(ROLE) || exit 1; \
 	if [ "$(DIST_GOOS)" = "windows" ]; then scripts="start.ps1 stop.ps1"; else scripts="start.sh stop.sh"; fi; \
 	for f in $$scripts; do \
 		sed -e "s/@ROLE@/$(ROLE)/g" deploy/micro/$$f.tmpl > "$$stage/$(ROLE)/$$f" || exit 1; \
@@ -431,8 +625,8 @@ check-server-artifacts: build-server
 		fi; \
 	done
 	@for p in woca/web internal/ee/opsui internal/ee/configsvc internal/ee/skillsvcui; do \
-		if go list -deps ./cmd/woca-server | grep -q "projanvil/woca/$$p$$"; then \
-			echo "woca-server links a web/frontend package ($$p): it must stay pageless"; exit 1; \
+		if go list -deps ./cmd/woca-scheduler | grep -q "projanvil/woca/$$p$$"; then \
+			echo "woca-scheduler links a web/frontend package ($$p): it must stay pageless"; exit 1; \
 		fi; \
 	done
 	@echo "server artifacts pass dependency hygiene"

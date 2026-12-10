@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -40,8 +40,22 @@ type Run struct {
 	LeaseExpiresAt int64
 	ThreadID       string
 	ConfigSnapshot string
-	CreatedAt      int64
-	UpdatedAt      int64
+	// WorkspaceID is the sandbox workspace identity the run executes in
+	// (EE sandbox plane, Task 14): the execution-side channel the worker
+	// reads to route tool execution — session metadata never carries it
+	// across the queue. Empty on personal-edition runs.
+	WorkspaceID string
+	// TenantID is the tenant the run row belongs to (its RLS ownership on
+	// postgres). Enqueue stamps it from the enqueueing context's tenant
+	// (the gateway injects the originating request's identity), and Claim
+	// returns it so the worker can restore the tenant into its execution
+	// context — every run_events write of the run then lands under the
+	// owning tenant and stays visible to its readers. Empty on sqlite
+	// ledgers (single-tenant by design) and on rows enqueued without a
+	// tenant (they keep the 'local' default).
+	TenantID  string
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 // Event is one immutable fact in a run's event stream (seq is assigned by
@@ -81,7 +95,9 @@ func New(db *wocadb.DB) (*Ledger, error) {
 // postgres run inside a transaction carrying SET LOCAL app.tenant_id (the
 // GUC the runs/run_events RLS policies compare against), mirroring the
 // store package's Phase-1 pattern; sqlite and the local tenant use the
-// shared pool.
+// shared pool. Every row-writing call (Enqueue, Start, PutEvent, Append)
+// routes through it, so a context carrying the originating request's tenant
+// tags its rows with that tenant instead of the 'local' default.
 func (l *Ledger) begin(ctx context.Context) (querier, func(bool) error, error) {
 	tc, _ := tenancy.FromContext(ctx)
 	if tc.TenantID == "" || tc.TenantID == "local" || l.dialect != wocadb.DialectPostgres {
@@ -146,56 +162,105 @@ func (l *Ledger) ph(i int) string {
 func (l *Ledger) nowMilli() int64 { return l.now().UnixMilli() }
 
 // Enqueue inserts a queued run. A second active run for the same session is
-// rejected by the one_active_run_per_session partial unique index.
+// rejected by the one_active_run_per_session partial unique index; the
+// run's workspace identity (when present) rides the row for the executor.
+// The insert runs through begin, so a context carrying the originating
+// request's tenant tags the row with that tenant (Claim hands it back to
+// the worker).
 func (l *Ledger) Enqueue(ctx context.Context, run Run) error {
 	if run.RunID == "" || run.SessionID == "" {
 		return errors.New("runstate: run id and session id are required")
 	}
 	now := l.nowMilli()
-	_, err := l.db.DB.ExecContext(ctx,
-		`INSERT INTO runs (run_id, session_id, status, owner, lease_expires_at, thread_id, config_snapshot, created_at, updated_at)
-		 VALUES (`+l.ph(0)+`, `+l.ph(1)+`, '`+StatusQueued+`', '', 0, `+l.ph(2)+`, `+l.ph(3)+`, `+l.ph(4)+`, `+l.ph(5)+`)`,
-		run.RunID, run.SessionID, run.ThreadID, run.ConfigSnapshot, now, now)
-	if err != nil && isUniqueViolation(err) {
-		if !isSessionConstraint(err) {
-			return fmt.Errorf("runstate: run id %s already exists (cross-process id collision)", run.RunID)
-		}
-		return fmt.Errorf("%w (session %s)", ErrActiveRun, run.SessionID)
+	q, finish, err := l.begin(ctx)
+	if err != nil {
+		return err
 	}
-	return err
+	_, err = q.ExecContext(ctx,
+		`INSERT INTO runs (run_id, session_id, status, owner, lease_expires_at, thread_id, config_snapshot, workspace_id, created_at, updated_at)
+		 VALUES (`+l.ph(0)+`, `+l.ph(1)+`, '`+StatusQueued+`', '', 0, `+l.ph(2)+`, `+l.ph(3)+`, `+l.ph(4)+`, `+l.ph(5)+`, `+l.ph(6)+`)`,
+		run.RunID, run.SessionID, run.ThreadID, run.ConfigSnapshot, run.WorkspaceID, now, now)
+	if err != nil {
+		_ = finish(false)
+		if isUniqueViolation(err) {
+			if !isSessionConstraint(err) {
+				return fmt.Errorf("runstate: run id %s already exists (cross-process id collision)", run.RunID)
+			}
+			return fmt.Errorf("%w (session %s)", ErrActiveRun, run.SessionID)
+		}
+		return err
+	}
+	return finish(true)
+}
+
+// claimColumns returns the run projection a claim returns (the postgres
+// branch RETURNs it, the sqlite branch SELECTs it) — workspace_id rides
+// along so the worker's Run.WorkspaceID has an execution-side source, and
+// on postgres tenant_id does too: the claimed run carries the tenant it was
+// enqueued under, the identity the worker restores into its execution
+// context so the run's event writes land under the owning tenant. Sqlite
+// has no tenant column (single-tenant by design), so its projection
+// substitutes an empty literal and claims report no tenant.
+func (l *Ledger) claimColumns() string {
+	cols := `run_id, session_id, thread_id, config_snapshot, workspace_id`
+	if l.dialect == wocadb.DialectPostgres {
+		return cols + `, tenant_id, created_at`
+	}
+	return cols + `, '' AS tenant_id, created_at`
+}
+
+// claimWorkspaceMutex is the per-workspace mutual-exclusion predicate every
+// claim candidate selection applies (EE sandbox plane): a queued run whose
+// workspace already has a running run is not a candidate. The residual race
+// (two workers selecting the same queued row under READ COMMITTED snapshots
+// while another run of that workspace is mid-commit) is caught by the
+// one_running_run_per_workspace partial unique index at UPDATE time — claim
+// returns that error and the caller's retry (Worker.Run's 1s backoff) skips
+// past it cleanly.
+const claimWorkspaceMutex = ` AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.workspace_id = runs.workspace_id AND r2.workspace_id <> '' AND r2.status='` + StatusRunning + `')`
+
+// claimUpdateSQL builds the single-statement postgres claim: the lease
+// columns flip in the same write, so two racing workers cannot both win.
+// The outer WHERE re-checks status = queued: under READ COMMITTED, two
+// racing UPDATEs can both select the same queued row from the subquery
+// (each with its own snapshot); the loser then blocks on the winner's
+// row lock, and without the status re-check EvalPlanQual would let it
+// steal the already-running row (observed live: two workers claimed one
+// run in the same millisecond and double-executed it).
+func (l *Ledger) claimUpdateSQL() string {
+	return `UPDATE runs SET status = '` + StatusRunning + `', owner = ` + l.ph(0) +
+		`, lease_expires_at = ` + l.ph(1) + `, updated_at = ` + l.ph(2) +
+		` WHERE run_id = (SELECT run_id FROM runs WHERE status = '` + StatusQueued + `'` +
+		claimWorkspaceMutex +
+		` ORDER BY updated_at, created_at LIMIT 1) AND status = '` + StatusQueued +
+		`' RETURNING ` + l.claimColumns()
+}
+
+// claimSelectSQL builds the sqlite branch's candidate selection (no
+// UPDATE...RETURNING on every driver version used here; select-then-update
+// inside a transaction is equivalent because the whole ledger is a single
+// database with its own locking). The same per-workspace mutex applies.
+func (l *Ledger) claimSelectSQL() string {
+	return `SELECT ` + l.claimColumns() + ` FROM runs WHERE status = '` + StatusQueued + `'` +
+		claimWorkspaceMutex + ` ORDER BY updated_at, created_at LIMIT 1`
 }
 
 // Claim atomically takes the oldest queued run (or one re-queued by the
-// reconciler) under a lease for workerID. It returns (nil, nil) when the
-// queue is empty.
+// reconciler) under a lease for workerID, skipping queued runs whose
+// workspace already has a running run. It returns (nil, nil) when the
+// queue has no claimable run.
 func (l *Ledger) Claim(ctx context.Context, workerID string, lease time.Duration) (*Run, error) {
 	if workerID == "" {
 		return nil, errors.New("runstate: worker id is required")
 	}
-	// Single-statement claim: newest-updated queued row wins; the lease
-	// columns flip in the same write, so two racing workers cannot both win.
-	// The outer WHERE re-checks status = queued: under READ COMMITTED, two
-	// racing UPDATEs can both select the same queued row from the subquery
-	// (each with its own snapshot); the loser then blocks on the winner's
-	// row lock, and without the status re-check EvalPlanQual would let it
-	// steal the already-running row (observed live: two workers claimed one
-	// run in the same millisecond and double-executed it).
 	now := l.nowMilli()
 	expires := now + lease.Milliseconds()
-	q := `UPDATE runs SET status = '` + StatusRunning + `', owner = ` + l.ph(0) +
-		`, lease_expires_at = ` + l.ph(1) + `, updated_at = ` + l.ph(2) +
-		` WHERE run_id = (SELECT run_id FROM runs WHERE status = '` + StatusQueued +
-		`' ORDER BY updated_at, created_at LIMIT 1) AND status = '` + StatusQueued +
-		`' RETURNING run_id, session_id, thread_id, config_snapshot, created_at`
 	if l.dialect != wocadb.DialectPostgres {
-		// sqlite has no UPDATE...RETURNING on every driver version used here;
-		// select-then-update inside a transaction is equivalent because the
-		// whole ledger is a single database with its own locking.
 		return l.claimSQLite(ctx, workerID, expires, now)
 	}
 	var run Run
-	err := l.db.DB.QueryRowContext(ctx, q, workerID, expires, now).
-		Scan(&run.RunID, &run.SessionID, &run.ThreadID, &run.ConfigSnapshot, &run.CreatedAt)
+	err := l.db.DB.QueryRowContext(ctx, l.claimUpdateSQL(), workerID, expires, now).
+		Scan(&run.RunID, &run.SessionID, &run.ThreadID, &run.ConfigSnapshot, &run.WorkspaceID, &run.TenantID, &run.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -216,10 +281,8 @@ func (l *Ledger) claimSQLite(ctx context.Context, workerID string, expires, now 
 	}
 	defer func() { _ = tx.Rollback() }()
 	var run Run
-	err = tx.QueryRowContext(ctx,
-		`SELECT run_id, session_id, thread_id, config_snapshot, created_at FROM runs
-		 WHERE status = '`+StatusQueued+`' ORDER BY updated_at, created_at LIMIT 1`).
-		Scan(&run.RunID, &run.SessionID, &run.ThreadID, &run.ConfigSnapshot, &run.CreatedAt)
+	err = tx.QueryRowContext(ctx, l.claimSelectSQL()).
+		Scan(&run.RunID, &run.SessionID, &run.ThreadID, &run.ConfigSnapshot, &run.WorkspaceID, &run.TenantID, &run.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -229,7 +292,10 @@ func (l *Ledger) claimSQLite(ctx context.Context, workerID string, expires, now 
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE runs SET status = '`+StatusRunning+`', owner = ?, lease_expires_at = ?, updated_at = ? WHERE run_id = ? AND status = '`+StatusQueued+`'`,
 		workerID, expires, now, run.RunID); err != nil {
-		return nil, err
+		// The workspace mutex's residual race lands here on sqlite too (the
+		// partial unique index fires on the UPDATE): a retryable unique
+		// violation, surfaced to the caller's backoff loop.
+		return nil, fmt.Errorf("runstate: claim: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -288,6 +354,39 @@ func (l *Ledger) ActiveRun(ctx context.Context, sessionID string) (*Run, bool, e
 	return &run, true, nil
 }
 
+// SessionTenant returns the tenant a session's background-side work belongs
+// to: the tenant of its most recently updated run row. The run ledger is
+// the persistent, tenant-scoped record of a session's activity (Enqueue and
+// Start stamp the originating request's tenant), so a wake-driver path with
+// no request to read restores the session's identity from it — crash-safe,
+// the tenant was persisted at enqueue time. The lookup runs on the bare
+// pool: runs is deliberately NO FORCE RLS (the queue operator must see
+// every tenant's rows to claim them), so the tenantless background caller
+// reads across tenants here. "" means no derivable tenant: the session has
+// no runs, all of them predate tenant propagation, or the latest is
+// 'local' — callers then proceed with the default, unchanged. Sqlite has
+// no tenant column (single-tenant by design) and always reports "".
+func (l *Ledger) SessionTenant(ctx context.Context, sessionID string) (string, error) {
+	if l.dialect != wocadb.DialectPostgres {
+		return "", nil
+	}
+	var tenant string
+	err := l.db.DB.QueryRowContext(ctx,
+		`SELECT tenant_id FROM runs WHERE session_id = `+l.ph(0)+
+			` ORDER BY updated_at DESC, created_at DESC LIMIT 1`,
+		sessionID).Scan(&tenant)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("runstate: session tenant: %w", err)
+	}
+	if tenant == "" || tenant == "local" {
+		return "", nil
+	}
+	return tenant, nil
+}
+
 // ReapExpired re-queues running runs whose lease has lapsed (the worker
 // died) and returns their ids. The next Claim hands them out again.
 func (l *Ledger) ReapExpired(ctx context.Context) ([]string, error) {
@@ -312,33 +411,46 @@ func (l *Ledger) ReapExpired(ctx context.Context) ([]string, error) {
 }
 
 // Append adds one event to a run's stream, assigning the next per-run seq.
+// Each attempt runs through begin, so a context carrying the run's tenant
+// (the worker restores it from the claimed row) inserts the event under
+// that tenant instead of the 'local' default.
 func (l *Ledger) Append(ctx context.Context, runID string, ev Event) (int64, error) {
 	if ev.Kind == "" {
 		return 0, errors.New("runstate: event kind is required")
 	}
-	for attempt := 0; attempt < 5; attempt++ {
-		var next int64
-		err := l.db.DB.QueryRowContext(ctx,
-			`SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = `+l.ph(0), runID).Scan(&next)
+	for attempt := range 5 {
+		q, finish, err := l.begin(ctx)
 		if err != nil {
 			return 0, err
 		}
+		var next int64
+		if err := q.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = `+l.ph(0), runID).Scan(&next); err != nil {
+			_ = finish(false)
+			return 0, err
+		}
 		var exists bool
-		if err := l.db.DB.QueryRowContext(ctx,
+		if err := q.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM runs WHERE run_id = `+l.ph(0)+`)`, runID).Scan(&exists); err != nil {
+			_ = finish(false)
 			return 0, err
 		}
 		if !exists {
+			_ = finish(false)
 			return 0, fmt.Errorf("runstate: unknown run %s", runID)
 		}
-		_, err = l.db.DB.ExecContext(ctx,
+		_, err = q.ExecContext(ctx,
 			`INSERT INTO run_events (run_id, seq, kind, payload, at) VALUES (`+
 				l.ph(0)+`, `+l.ph(1)+`, `+l.ph(2)+`, `+l.ph(3)+`, `+l.ph(4)+`)`,
 			runID, next, ev.Kind, ev.Payload, l.nowMilli())
 		if err != nil {
+			_ = finish(false)
 			if isUniqueViolation(err) && attempt < 4 {
 				continue // concurrent append won the seq; retry with the next
 			}
+			return 0, err
+		}
+		if err := finish(true); err != nil {
 			return 0, err
 		}
 		return next, nil
@@ -428,21 +540,30 @@ func (l *Ledger) Row(ctx context.Context, runID string) (Run, bool, error) {
 // Start registers a run this caller executes itself: the row is born
 // running under workerID's lease (the one_active_run_per_session constraint
 // still applies). Workers that pick runs up from a queue use Enqueue/Claim
-// instead.
+// instead. Like Enqueue, the insert runs through begin so a tenant-carrying
+// context tags the row with that tenant.
 func (l *Ledger) Start(ctx context.Context, run Run, workerID string, lease time.Duration) error {
 	if run.RunID == "" || run.SessionID == "" {
 		return errors.New("runstate: run id and session id are required")
 	}
 	now := l.nowMilli()
-	_, err := l.db.DB.ExecContext(ctx,
-		`INSERT INTO runs (run_id, session_id, status, owner, lease_expires_at, thread_id, config_snapshot, created_at, updated_at)
-		 VALUES (`+l.ph(0)+`, `+l.ph(1)+`, '`+StatusRunning+`', `+l.ph(2)+`, `+l.ph(3)+`, `+l.ph(4)+`, `+l.ph(5)+`, `+l.ph(6)+`, `+l.ph(7)+`)`,
-		run.RunID, run.SessionID, workerID, now+lease.Milliseconds(), run.ThreadID, run.ConfigSnapshot, now, now)
-	if err != nil && isUniqueViolation(err) {
-		if !isSessionConstraint(err) {
-			return fmt.Errorf("runstate: run id %s already exists (cross-process id collision)", run.RunID)
-		}
-		return fmt.Errorf("%w (session %s)", ErrActiveRun, run.SessionID)
+	q, finish, err := l.begin(ctx)
+	if err != nil {
+		return err
 	}
-	return err
+	_, err = q.ExecContext(ctx,
+		`INSERT INTO runs (run_id, session_id, status, owner, lease_expires_at, thread_id, config_snapshot, workspace_id, created_at, updated_at)
+		 VALUES (`+l.ph(0)+`, `+l.ph(1)+`, '`+StatusRunning+`', `+l.ph(2)+`, `+l.ph(3)+`, `+l.ph(4)+`, `+l.ph(5)+`, `+l.ph(6)+`, `+l.ph(7)+`, `+l.ph(8)+`)`,
+		run.RunID, run.SessionID, workerID, now+lease.Milliseconds(), run.ThreadID, run.ConfigSnapshot, run.WorkspaceID, now, now)
+	if err != nil {
+		_ = finish(false)
+		if isUniqueViolation(err) {
+			if !isSessionConstraint(err) {
+				return fmt.Errorf("runstate: run id %s already exists (cross-process id collision)", run.RunID)
+			}
+			return fmt.Errorf("%w (session %s)", ErrActiveRun, run.SessionID)
+		}
+		return err
+	}
+	return finish(true)
 }

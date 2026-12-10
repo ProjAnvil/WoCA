@@ -1,6 +1,6 @@
 // Package configsvc is the standalone settings management plane (design
 // §16): a dedicated role that owns configuration read/write, validation,
-// export/import, and its console SPA. Business roles (woca-server,
+// export/import, and its console SPA. Business roles (woca-scheduler,
 // woca-worker) keep reading the shared settings tables directly — the
 // config service is the sole management entry, deployed independently
 // behind the gateway's admin port.
@@ -27,12 +27,13 @@ import (
 
 	"github.com/projanvil/woca/internal/platform/httpx"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/consoleauth"
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -43,7 +44,7 @@ var spaFS embed.FS
 
 // Service wires the config plane over a settings store and a tenant store.
 type Service struct {
-	settings *settings.Store
+	settings *settingsstore.Store
 	tenants  *tenant.Store
 	db       *wocadb.DB
 	log      zerolog.Logger
@@ -86,7 +87,7 @@ func (s *Service) broadcast() {
 
 // New builds the service (both stores over the same shared database). db
 // backs the config-ack inventory and the pack's shared tables.
-func New(st *settings.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger) (*Service, error) {
+func New(st *settingsstore.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger) (*Service, error) {
 	// Timestamp columns hold unix milliseconds — BIGINT on postgres
 	// (int4 overflows; the house convention).
 	tsCol := "INTEGER"
@@ -101,12 +102,12 @@ func New(st *settings.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger
 				body TEXT NOT NULL,
 				updated_at ` + tsCol + ` NOT NULL
 			)`,
-		`CREATE TABLE IF NOT EXISTS managed_mcp (
+			`CREATE TABLE IF NOT EXISTS managed_mcp (
 			name TEXT PRIMARY KEY,
 			spec TEXT NOT NULL,
 			updated_at ` + tsCol + ` NOT NULL
 		)`,
-		`CREATE TABLE IF NOT EXISTS sandbox_backends (
+			`CREATE TABLE IF NOT EXISTS sandbox_backends (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL UNIQUE,
 			type TEXT NOT NULL DEFAULT 'contract-http',
@@ -116,6 +117,7 @@ func New(st *settings.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger
 			last_probe_at ` + tsCol + `,
 			last_probe_ok INTEGER,
 			last_probe_error TEXT,
+			options TEXT NOT NULL DEFAULT '',
 			created_at ` + tsCol + ` NOT NULL,
 			updated_at ` + tsCol + ` NOT NULL
 		)`,
@@ -126,10 +128,22 @@ func New(st *settings.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.Logger
 			ddls = append(ddls,
 				`ALTER TABLE managed_skills ALTER COLUMN updated_at TYPE BIGINT`,
 				`ALTER TABLE managed_mcp ALTER COLUMN updated_at TYPE BIGINT`)
+			// options (design §17 sandbox params) arrived after the first
+			// v2 deployments: upgrade pre-options tables in place.
+			ddls = append(ddls,
+				`ALTER TABLE sandbox_backends ADD COLUMN IF NOT EXISTS options TEXT NOT NULL DEFAULT ''`)
 		}
 		for _, ddl := range ddls {
 			if _, err := q.Exec(ddl); err != nil {
 				return fmt.Errorf("configsvc: skills/mcp migrate: %w", err)
+			}
+		}
+		if db.Dialect != wocadb.DialectPostgres {
+			// SQLite's ADD COLUMN has no IF NOT EXISTS form: the
+			// duplicate-column error is the "already there" marker.
+			if _, err := q.Exec(`ALTER TABLE sandbox_backends ADD COLUMN options TEXT NOT NULL DEFAULT ''`); err != nil &&
+				!strings.Contains(err.Error(), "duplicate column") {
+				return fmt.Errorf("configsvc: sandbox backends migrate: %w", err)
 			}
 		}
 		return nil
@@ -207,6 +221,11 @@ func (s *Service) Handler() http.Handler {
 	r.Handle("DELETE /api/mcp/{name}", s.requireScope(authz.ScopeSettingsWrite, s.handleDeleteManagedMCP))
 	// Sandbox backends (§4.3): registration, the single-enabled toggle,
 	// and full-chain verify. Keys ride the encrypted secrets table.
+	// The web-search probe runs the same search a managed machine would, so
+	// an operator can confirm the chain they are about to ship actually
+	// answers. It reaches the public internet, hence the write scope (the
+	// same posture as the sandbox verify endpoint).
+	r.Handle("POST /api/websearch/test", s.requireScope(authz.ScopeSettingsWrite, s.handleTestWebSearch))
 	r.Handle("GET /api/sandboxes", s.requireScope(authz.ScopeSettingsRead, s.handleListSandboxes))
 	r.Handle("POST /api/sandboxes", s.requireScope(authz.ScopeSettingsWrite, s.handleCreateSandbox))
 	r.Handle("PUT /api/sandboxes/{id}", s.requireScope(authz.ScopeSettingsWrite, s.handleUpdateSandbox))
@@ -235,7 +254,7 @@ func (s *Service) Handler() http.Handler {
 		r.Handle("/", webfx.SPA(spaRoot))
 	}
 
-	// The config plane keeps the /gw/config pull (v1.5 拓扑拆分) plus the
+	// The config plane keeps the /gw/config pull (v1.5 topology split) plus the
 	// model catalog bridges pull on demand (§16: presets are config-plane
 	// assets — bridges fetch the list and verify their preferred model
 	// here; enrollment/renewal/heartbeat live on the service plane).
@@ -276,7 +295,6 @@ func (u *update) patches() []patch {
 		{settings.KeyGLMBaseURL, u.GLMBaseURL},
 		{settings.KeyDeepSeekBaseURL, u.DeepSeekBaseURL},
 		{settings.KeyCheckpoint, u.CheckpointBackend},
-		{settings.KeyMemory, u.MemoryBackend},
 		{settings.KeyCheckpointDir, u.CheckpointDir},
 		{settings.KeyMemoryEngine, u.MemoryEngine},
 		{settings.KeyLadyMDBPath, u.LadyMDBPath},
@@ -295,24 +313,26 @@ func (u *update) patches() []patch {
 		{settings.KeyCheckpointPGPort, u.CheckpointPGPort},
 		{settings.KeyCheckpointPGDB, u.CheckpointPGDB},
 		{settings.KeyCheckpointPGUser, u.CheckpointPGUser},
-		{settings.KeyMemoryPGHost, u.MemoryPGHost},
-		{settings.KeyMemoryPGPort, u.MemoryPGPort},
-		{settings.KeyMemoryPGDB, u.MemoryPGDB},
-		{settings.KeyMemoryPGUser, u.MemoryPGUser},
 		{settings.KeyMsgPlaneMode, u.MsgPlaneMode},
 		{settings.KeyMsgPlaneNATSURL, u.MsgPlaneNATSURL},
 		{settings.KeyMsgPlaneSubject, u.MsgPlaneSubject},
 		{settings.KeyLangfuseEnabled, u.boolPtr(u.LangfuseEnabled)},
 		{settings.KeyLangfuseBaseURL, u.LangfuseBaseURL},
 		{settings.KeyLangfusePublicKey, u.LangfusePublicKey},
+		{settings.KeySearchProviders, jsonListPtr(u.SearchProviders)},
+		{settings.KeySearchSearXNGEndpoint, u.SearchSearXNGEndpoint},
+		{settings.KeySearchCustomEndpoint, u.SearchCustomEndpoint},
+		{settings.KeySearchAllowedDomains, jsonListPtr(u.SearchAllowedDomains)},
+		{settings.KeySearchDeniedDomains, jsonListPtr(u.SearchDeniedDomains)},
+		// Subagent concurrency cap (graph-native HITL D12): console-managed;
+		// settings.Apply enforces the [1,64] range here.
+		{settings.KeySubagentsMaxConcurrent, intPtr(u.SubagentsMaxConcurrent)},
 	}
 	// The enterprise plugin set (a JSON array of enabled built-ins) rides
 	// as one settings key; present means "pin this set", absent leaves
 	// plugins to the bridge's users.
-	if u.BuiltinPlugins != nil {
-		if raw, err := json.Marshal(*u.BuiltinPlugins); err == nil {
-			p = append(p, patch{key: settings.KeyBuiltinPlugins, value: new(string(raw))})
-		}
+	if raw := jsonListPtr(u.BuiltinPlugins); raw != nil {
+		p = append(p, patch{key: settings.KeyBuiltinPlugins, value: raw})
 	}
 	out := make([]patch, 0, len(p))
 	for _, e := range p {
@@ -327,7 +347,6 @@ func (u *update) patches() []patch {
 func (u *update) secretPatches() []patch {
 	return []patch{
 		{settings.SecretCheckpointPGPassword, u.CheckpointPGPassword},
-		{settings.SecretMemoryPGPassword, u.MemoryPGPassword},
 		{settings.SecretPostgresURL, u.PostgresURL},
 		{settings.SecretLadyMAPIPassword, u.LadyMAPIPassword},
 		{settings.SecretAnthropicAPIKey, u.AnthropicAPIKey},
@@ -336,6 +355,7 @@ func (u *update) secretPatches() []patch {
 		{settings.SecretDeepSeekAPIKey, u.DeepSeekAPIKey},
 		{settings.SecretLadyMEmbeddingAPIKey, u.LadyMEmbeddingAPIKey},
 		{settings.SecretLangfuseSecretKey, u.LangfuseSecretKey},
+		{settings.SecretSearchCustomKey, u.SearchCustomKey},
 	}
 }
 

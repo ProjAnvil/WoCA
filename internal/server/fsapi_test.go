@@ -16,9 +16,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/platform/authn"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 )
 
 // rejectProvider denies every credential.

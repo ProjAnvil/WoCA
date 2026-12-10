@@ -22,11 +22,12 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/edgegw"
 	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/tenant"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -153,9 +154,9 @@ func (s *stack) enrollmentToken(t *testing.T) string {
 	return token
 }
 
-func newBridgeSettings(t *testing.T) *settings.Store {
+func newBridgeSettings(t *testing.T) *settingsstore.Store {
 	t.Helper()
-	st, err := settings.Open("sqlite:" + filepath.Join(t.TempDir(), "bridge.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "bridge.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func clearCloudEnv(t *testing.T) {
 }
 
 // newCloudAccess builds the manager with the environment cleared.
-func newCloudAccess(t *testing.T, st *settings.Store) *CloudAccess {
+func newCloudAccess(t *testing.T, st *settingsstore.Store) *CloudAccess {
 	t.Helper()
 	clearCloudEnv(t)
 	return NewCloudAccess(st, zerolog.Nop())
@@ -219,7 +220,7 @@ func TestCloudAccessLifecycle(t *testing.T) {
 		t.Fatal("enrollment token not consumed")
 	}
 
-	// 注销: reset wipes the local identity.
+	// Sign-out: reset wipes the local identity.
 	if err := ca.Reset(); err != nil {
 		t.Fatal(err)
 	}

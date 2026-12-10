@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { messagesToItems, stripGoalReport } from './transcript'
+import {
+  compactSummaryBody,
+  compactedNotice,
+  isCompactedNotice,
+  isNoticeContent,
+  isRunStoppedNotice,
+  messagesToItems,
+  normalizeStopCause,
+  parseRunStopped,
+  stopNoticeKey,
+  stripGoalReport,
+} from './transcript'
+import { parseCompacted } from './transcript'
 import type { TranscriptMessage } from '../types'
 
 function msg(over: Partial<TranscriptMessage>): TranscriptMessage {
@@ -73,6 +85,105 @@ describe('messagesToItems', () => {
     expect(items[1]).toMatchObject({ kind: 'assistant', content: 'the answer' })
   })
 
+  it('renders tagged harness notifications as dim notices, not user bubbles', () => {
+    const tagged = [
+      '<background-task-completed>\ntask t1 finished (done)\n</background-task-completed>',
+      '<scheduled-task>\ncheck the build\n</scheduled-task>',
+      '<queued-user-input>\nand this too\n</queued-user-input>',
+    ]
+    const items = messagesToItems([
+      ...tagged.map((content) => msg({ role: 'user', content })),
+      msg({ role: 'user', content: 'plain question' }),
+    ])
+
+    // One notice per tagged message — never a user bubble.
+    expect(items.filter((i) => i.kind === 'notice')).toHaveLength(3)
+    expect(items.filter((i) => i.kind === 'user')).toEqual([
+      expect.objectContaining({ content: 'plain question' }),
+    ])
+    // The notice keeps the raw message content (tags included).
+    expect(items.filter((i) => i.kind === 'notice').map((i) => i.content)).toEqual(tagged)
+  })
+
+  it('keeps a tagged notification with an empty body a notice', () => {
+    const items = messagesToItems([
+      msg({ role: 'user', content: '<queued-user-input>\n\n</queued-user-input>' }),
+    ])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ kind: 'notice', content: '<queued-user-input>\n\n</queued-user-input>' })
+  })
+
+  it('tolerates attributes on the wrapper tags (parity with the Go retain filter)', () => {
+    const tagged = [
+      '<background-task-completed id="t7">\ndone\n</background-task-completed>',
+      '<scheduled-task id="cron-2">\ncheck the build\n</scheduled-task>',
+      '<queued-user-input ts="1">\nand this too\n</queued-user-input>',
+    ]
+    const items = messagesToItems(tagged.map((content) => msg({ role: 'user', content })))
+    expect(items.filter((i) => i.kind === 'notice')).toHaveLength(3)
+    expect(items.filter((i) => i.kind === 'user')).toEqual([])
+  })
+
+  it('renders a persisted run-stopped stop notice as a notice, not a user bubble', () => {
+    const items = messagesToItems([
+      msg({ role: 'user', content: 'go' }),
+      msg({ role: 'user', content: '<run-stopped run="run-9" reason="user_stop"/>' }),
+      msg({ role: 'user', content: 'again' }),
+    ])
+    // The stop tag is a machine notification: the user bubbles stay real
+    // speech, the tag becomes the one notice.
+    expect(items.filter((i) => i.kind === 'user').map((i) => i.content)).toEqual(['go', 'again'])
+    expect(items.filter((i) => i.kind === 'notice')).toEqual([
+      expect.objectContaining({ content: '<run-stopped run="run-9" reason="user_stop"/>' }),
+    ])
+  })
+
+  it('renders a persisted compaction summary as a notice and drops other system messages', () => {
+    const summary = '<summary of earlier conversation>\nThe user asked about the build.'
+    const items = messagesToItems([
+      msg({ role: 'system', content: summary }),
+      msg({ role: 'system', content: 'assembled system prompt' }),
+      msg({ role: 'user', content: 'next question' }),
+    ])
+
+    // The summary is history: it stays visible. An assembled prompt is not.
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'notice', content: summary }),
+      expect.objectContaining({ kind: 'user', content: 'next question' }),
+    ])
+    expect(compactSummaryBody(summary)).toBe('The user asked about the build.')
+  })
+
+  it('recognizes the run-stopped prefix via isNoticeContent', () => {
+    expect(isNoticeContent('<run-stopped run="run-9" reason="parked_ttl"/>')).toBe(true)
+    expect(isNoticeContent('<run-stop')).toBe(false)
+    expect(isRunStoppedNotice('<run-stopped run="run-9" reason="parked_ttl"/>')).toBe(true)
+    expect(isRunStoppedNotice('<queued-user-input>\nx\n</queued-user-input>')).toBe(false)
+  })
+
+  it('folds a coalesced multi-block notification into one notice', () => {
+    // CoalesceQueuedInputs joins several tagged blocks with a blank line.
+    const content =
+      '<queued-user-input>\ntyped while busy\n</queued-user-input>\n\n<background-task-completed>\ndone\n</background-task-completed>'
+    const items = messagesToItems([msg({ role: 'user', content })])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ kind: 'notice', content })
+  })
+
+  it('does not end a goal segment: chatter after a notification stays goal narration', () => {
+    const items = messagesToItems([
+      msg({ role: 'user', content: '<goal-cycle n=1>' }),
+      msg({ role: 'user', content: '<background-task-completed>\ndone\n</background-task-completed>' }),
+      msg({ role: 'ai', content: 'cycle chatter' }),
+      msg({ role: 'ai', content: '<goal-report>\nfinal\n</goal-report>' }),
+    ])
+    expect(items.find((i) => i.kind === 'notice')).toMatchObject({
+      content: '<background-task-completed>\ndone\n</background-task-completed>',
+    })
+    expect(items.find((i) => i.kind === 'goal_note')).toMatchObject({ content: 'cycle chatter' })
+    expect(items.find((i) => i.kind === 'assistant')).toMatchObject({ content: 'final' })
+  })
+
   it('extracts image attachments from human multimodal blocks', () => {
     const items = messagesToItems([
       msg({
@@ -91,9 +202,75 @@ describe('messagesToItems', () => {
   })
 })
 
+describe('live compaction notice', () => {
+  it('carries the token estimates as a machine tag and reads them back', () => {
+    const content = compactedNotice({ before: 1200, after: 300 })
+    expect(content).toBe('<context-compacted before="1200" after="300"/>')
+    expect(isCompactedNotice(content)).toBe(true)
+    expect(parseCompacted(content)).toEqual({ before: 1200, after: 300 })
+  })
+
+  it('is not confused with other notices and tolerates a missing estimate', () => {
+    expect(isCompactedNotice('<run-stopped run="r1" reason="user_stop"/>')).toBe(false)
+    expect(isCompactedNotice('<context-compacted-other/>')).toBe(false)
+    expect(parseCompacted(compactedNotice({}))).toEqual({ before: 0, after: 0 })
+  })
+})
+
 describe('stripGoalReport', () => {
   it('removes exactly the wrapping markers', () => {
     expect(stripGoalReport('<goal-report>\nbody\n</goal-report>')).toBe('body')
     expect(stripGoalReport('no markers')).toBe('no markers')
+  })
+})
+
+describe('parseRunStopped', () => {
+  it('extracts the run id and every wire-stable stop cause', () => {
+    expect(parseRunStopped('<run-stopped run="run-9" reason="user_stop"/>')).toEqual({
+      run: 'run-9',
+      reason: 'user_stop',
+    })
+    expect(parseRunStopped('<run-stopped run="r1" reason="parked_ttl"/>')).toEqual({
+      run: 'r1',
+      reason: 'parked_ttl',
+    })
+    expect(parseRunStopped('<run-stopped run="r1" reason="server_stop"/>')).toEqual({
+      run: 'r1',
+      reason: 'server_stop',
+    })
+    expect(parseRunStopped('<run-stopped run="r1" reason="lease_lost"/>')).toEqual({
+      run: 'r1',
+      reason: 'lease_lost',
+    })
+  })
+
+  it('treats a malformed or missing reason attribute as a user stop', () => {
+    expect(parseRunStopped('<run-stopped run="r1"/>').reason).toBe('user_stop')
+    expect(parseRunStopped('<run-stopped reason="garbled"/>')).toEqual({ run: '', reason: 'user_stop' })
+    expect(parseRunStopped('<run-stopped/>').reason).toBe('user_stop')
+  })
+})
+
+// The cause set is the web twin of the Go constants in
+// internal/server/stopmark.go (see internal/machinetag for the tag prefix);
+// unknown causes must degrade to the user-stop copy, never render raw.
+describe('stop cause normalization and copy routing', () => {
+  it('normalizes every known cause and degrades unknowns to user_stop', () => {
+    expect(normalizeStopCause('user_stop')).toBe('user_stop')
+    expect(normalizeStopCause('parked_ttl')).toBe('parked_ttl')
+    expect(normalizeStopCause('server_stop')).toBe('server_stop')
+    expect(normalizeStopCause('lease_lost')).toBe('lease_lost')
+    expect(normalizeStopCause('garbled')).toBe('user_stop')
+    expect(normalizeStopCause(undefined)).toBe('user_stop')
+    expect(normalizeStopCause(42)).toBe('user_stop')
+  })
+
+  it('routes each cause to its chat message key, unknowns to the stop copy', () => {
+    expect(stopNoticeKey('user_stop')).toBe('chat.generationStopped')
+    expect(stopNoticeKey('parked_ttl')).toBe('chat.runTimedOut')
+    expect(stopNoticeKey('server_stop')).toBe('chat.runServerStopped')
+    expect(stopNoticeKey('lease_lost')).toBe('chat.runLeaseLost')
+    expect(stopNoticeKey(undefined)).toBe('chat.generationStopped')
+    expect(stopNoticeKey('garbled')).toBe('chat.generationStopped')
   })
 })

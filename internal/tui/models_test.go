@@ -8,9 +8,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -20,7 +20,7 @@ func newCatalogModel(t *testing.T, presets ...wocadb.ModelPreset) (*Model, *int)
 	t.Helper()
 	a := newFakeAgent(t, messages.AI("ok"))
 	cfg := config.Config{Model: "old-model"}
-	st, err := settings.Open(filepath.Join(t.TempDir(), "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

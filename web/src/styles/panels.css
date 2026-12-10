@@ -35,7 +35,7 @@
 }
 
 /* Settings panel shell styles (settings-card / settings-layout / settings-nav
-   / settings-content / settings-footer) live scoped in SettingsPanel.vue. */
+   / settings-content) live scoped in SettingsPanel.vue. */
 
 .setting-section {
   padding: 14px 0 22px;
@@ -52,6 +52,47 @@
   text-transform: uppercase;
   color: var(--muted);
   margin-bottom: 10px;
+}
+
+/* Section titles that carry a right-aligned affordance (the per-section
+   save control or the instant-apply badge) lay out as a flex row. */
+.setting-section-title.with-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Instant-apply sections (appearance/preferences): no save control —
+   changes apply the moment they are made. */
+.badge-instant {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 16px;
+  color: var(--text-2);
+}
+
+/* "Secrets are encrypted at rest" — per-section body hint (F2 variant A:
+   the old global footer that carried it is gone). */
+.sec-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--faint);
+}
+.sec-hint svg {
+  flex: none;
+  color: var(--faint);
 }
 
 /* Theme choice card styles live scoped in the appearance section component. */
@@ -302,15 +343,22 @@
   border-radius: var(--radius);
 }
 
-/* On narrow screens the sidebar overlays instead of squeezing the chat. */
-@media (max-width: 860px) {
+/* On narrow screens the sidebar overlays instead of squeezing the chat.
+   Threshold 1100 (was 860): at 861–1100px (w1024 audit) the inline panel
+   still overflowed the viewport, so those widths take the overlay branch
+   too. The parent width override now applies to the OPEN state only — the
+   closed panel keeps the base width 0; the previous closed-state width
+   made the collapsed panel occupy min(420px, 62vw) of the row and crush
+   the chat (w320/w768 audit). The inner keeps its width in both states so
+   the open/close width animation never reflows the panes (it is clipped
+   by the parent's overflow while collapsing). */
+@media (max-width: 1100px) {
   .main {
     min-width: 0;
   }
   .split-handle {
     display: none;
   }
-  .right-sidebar,
   .right-sidebar.open,
   .right-sidebar-inner {
     width: min(420px, 62vw);
@@ -445,6 +493,17 @@ html.dark .shiki-host span {
   border-radius: var(--radius-full);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  /* Long pills must not push the chat header past the viewport on narrow
+     shells. The pill itself is inline-flex, so text-overflow cannot reach
+     its anonymous text item — the label span (.pill-text) carries the
+     ellipsis trio and the pill only caps the width. */
+  max-width: 100%;
+}
+.task-pill .pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pill-dot {
   width: 7px;
@@ -485,6 +544,11 @@ html.dark .shiki-host span {
 .pill-queued .pill-dot {
   background: var(--muted);
 }
+/* Auto-wake runs (run_started.auto) carry an explicit marker so a session
+ * starting on its own is explained (UIUX §4.3). */
+.pill-auto {
+  font-weight: 600;
+}
 
 .error-banner {
   max-width: 820px;
@@ -505,6 +569,17 @@ html.dark .shiki-host span {
 .stream-card {
   max-width: var(--chat-col);
   margin: 0 auto 16px;
+}
+
+/* Collapsed tool-call header status (shape + fill, never color alone):
+   spinner while running (.spin from misc.css), filled check on success,
+   outlined X on failure. Failure keeps the mono-gray theme — the only
+   chromatic exception is the existing danger text token. */
+.tool-status-ok {
+  fill: currentColor;
+}
+.tool-status-err {
+  color: var(--danger-text);
 }
 
 .tool-section-label {
@@ -565,6 +640,107 @@ html.dark .shiki-host span {
 }
 .reasoning-cursor {
   margin: 0 12px 8px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Session activity popover — shared bits across the three tabs (rows and    */
+/* tab-specific styling live scoped in components/activity/*).                */
+/* -------------------------------------------------------------------------- */
+
+.act-tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) 0 var(--space-4);
+}
+
+/* Per-tab one-liner empty state: a 16px glyph + a sentence, centered. */
+.act-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* Quiet ghost icon action, shared by BackgroundTab rows (stop shell / stop
+ * task) and ScheduledTab rows (delete cron): in a monochrome panel the
+ * destructive emphasis belongs to the confirm dialog, so the row control is
+ * a muted ghost that only turns danger on hover/focus. The accessible name
+ * (title/aria-label) carries the verb. Lives here (not scoped) because both
+ * components render it. */
+.act-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.act-stop-btn:hover {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.act-stop-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.act-stop-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Narrow screens: inline action targets reach the 44×44 touch minimum
+ * (UIUX §3 A) — the popover stays an anchored popover, never a sheet. */
+@media (max-width: 640px) {
+  .act-out-toggle,
+  .act-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .act-stop-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .act-wake-action {
+    min-height: 44px;
+  }
+  /* OutputTail's inline copy/retry links sit inside expanded rows; they are
+   * primary touch targets once the tail is open. */
+  .act-link-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* HITL stack + grants surfaces (graph-native HITL §4.2): the approval
+   * buttons, the fold toggle, the grants chip and per-row revokes are all
+   * primary touch targets on narrow screens. */
+  .interrupt-actions .btn,
+  .hitl-queue-more,
+  .grants-chip,
+  .grant-revoke,
+  .act-origin,
+  .act-origin-pop input[type='checkbox'],
+  .sub-copy-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -635,6 +811,7 @@ html.dark .shiki-host span {
 
 .interrupt-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   padding: 14px 20px;

@@ -2,19 +2,24 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
   Attachment,
+  CardAnswerEntry,
   ChatItem,
   Goal,
   Interrupt,
+  InterruptCardData,
   RunStatus,
   Session,
+  SessionDeleteReport,
   WorkspaceGroup,
 } from '../types'
 import * as api from '../api/client'
 import i18n from '../i18n'
 import { truncate, baseName } from '../lib/format'
-import { messagesToItems, nid } from '../lib/transcript'
+import { asksOf, hitlCardKey } from '../lib/hitl'
+import { isNoticeContent, isRunStoppedNotice, messagesToItems, nid, parseRunStopped, stopNoticeKey } from '../lib/transcript'
 import { useAgentStore, isPermissionMode, isThinkingLevel } from './agent'
 import { toErrorMessage } from '../lib/errors'
+import { useActivityStore } from './activity'
 import { createItemMutations } from './sessions/items'
 import { createContextTracker } from './sessions/context'
 import { createRunStreams } from './sessions/stream'
@@ -51,7 +56,11 @@ export const useSessionStore = defineStore('sessions', () => {
   const queuePosition = ref<Record<string, number>>({})
   const error = ref<Record<string, string>>({})
   const runId = ref<Record<string, string>>({})
-  const interrupt = ref<Record<string, Interrupt | null>>({})
+  // Parked interrupt cards per session, in pause order: one entry per
+  // pending card of the parked pause (multi-card stacks, design §4). The
+  // legacy single-card shape is derived (activeInterrupt) so InterruptModal
+  // keeps rendering old-style pauses; HitlStack renders everything else.
+  const interrupt = ref<Record<string, InterruptCardData[] | null>>({})
   // Text submitted via send() while a run is active: queued into the live
   // run's input immediately (Codex-style steering) rather than waiting for
   // it to finish. Cleared on completion; resubmitted as a fresh turn if the
@@ -67,12 +76,41 @@ export const useSessionStore = defineStore('sessions', () => {
   const goal = ref<Record<string, Goal | null>>({})
   const goalRunning = ref<Record<string, boolean>>({})
   const goalPanelOpen = ref(false)
+  // Session activity popover (F3): the open flag lives here (goalPanelOpen
+  // precedent) so the header trigger and the ⌘K palette share one source.
+  const activityPanelOpen = ref(false)
+  // True while a session's live run was auto-started by the wake driver
+  // (run_started.auto) — the header marks such runs "auto" (UIUX §4.3).
+  // Cleared when the run reaches done/error.
+  const runAuto = ref<Record<string, boolean>>({})
+  // Session activity panel state (F2): keyed by session inside the store;
+  // this orchestrator only triggers its lifecycle (switch/delete/demo).
+  const activity = useActivityStore()
 
   // --- demo mode (the standalone demo app seeds this instead of the backend) ---
   const demo = ref(false)
 
   const mutations = createItemMutations({ items, streamingId, reasoningId, goalNoteId, runId })
   const { list, push, closeStreaming, closeReasoning, closeGoalNote } = mutations
+
+  // Stopped-run marker (audit): a stopped run's trace is covered by a live
+  // signal and a persisted one. Live: the SSE done event's cancelled flag
+  // (other tabs, replays, reattach) and cancel()'s own confirmed stop (the
+  // cancelling tab aborts its stream before done can arrive). Persisted: the
+  // <run-stopped …/> tag a cancelled run's derived history ends with, which
+  // the reload path (loadSession → messagesToItems) rebuilds as a notice.
+  // All routes funnel through this per-run-guarded notice push — one marker
+  // per run, never two when the paths race; the reload path seeds the guard
+  // from the persisted tags' run ids (the run attribute is the live key).
+  const stoppedRunNotices = new Set<string>()
+  // reason is the done event's typed stop cause; unknown or missing values
+  // route to the user-stop copy (stopNoticeKey degrades defensively), the
+  // same routing the persisted tag renders on reload.
+  function pushStoppedNotice(sid: string, rid: string, reason?: string) {
+    if (!rid || stoppedRunNotices.has(rid)) return
+    stoppedRunNotices.add(rid)
+    push(sid, { id: nid(), kind: 'notice', content: i18n.global.t(stopNoticeKey(reason)) })
+  }
 
   const { contextInfo, contextLoading, contextError, refreshContext } = createContextTracker({
     activeId,
@@ -102,8 +140,10 @@ export const useSessionStore = defineStore('sessions', () => {
     goalNoteId,
     goal,
     goalRunning,
+    runAuto,
     items: mutations,
     sending,
+    onRunCancelled: (sid, rid, reason) => pushStoppedNotice(sid, rid, reason),
     loadSession: (id) => loadSession(id),
     refreshContext: () => refreshContext(),
   })
@@ -113,7 +153,24 @@ export const useSessionStore = defineStore('sessions', () => {
   const activeItems = computed(() => items.value[activeId.value] ?? [])
   const activeStatus = computed(() => status.value[activeId.value] ?? 'idle')
   const activeError = computed(() => error.value[activeId.value] ?? '')
-  const activeInterrupt = computed(() => interrupt.value[activeId.value] ?? null)
+  // The legacy single-card view: only a pure legacy pause (one NS-less card
+  // of a legacy kind) surfaces here; multi-card pauses, approvals envelopes
+  // and NS-keyed cards belong to the HitlStack (activeHitlCards below).
+  const activeInterrupt = computed<Interrupt | null>(() => {
+    const cards = interrupt.value[activeId.value]
+    if (!cards || cards.length !== 1) return null
+    const c = cards[0]
+    if (c.kind === 'approvals' || c.ns) return null
+    return { kind: c.kind, payload: c.payload } as unknown as Interrupt
+  })
+  // The stack's card list: every pause the HitlStack renders (more than one
+  // pending card, an approvals envelope, or an NS-keyed new-topology card).
+  const activeHitlCards = computed<InterruptCardData[] | null>(() => {
+    const cards = interrupt.value[activeId.value]
+    if (!cards || !cards.length) return null
+    if (cards.length > 1 || cards.some((c) => c.kind === 'approvals' || c.ns)) return cards
+    return null
+  })
   const activeGoal = computed(() => goal.value[activeId.value] ?? null)
   const activePendingSteers = computed(() => pendingSteers.value[activeId.value] ?? [])
 
@@ -163,6 +220,7 @@ export const useSessionStore = defineStore('sessions', () => {
 
   function setDemo(v: boolean) {
     demo.value = v
+    activity.setDemo(v)
   }
   function seed(seedSessions: Session[], itemsMap: Record<string, ChatItem[]>) {
     sessions.value = seedSessions.map((s) => ({
@@ -179,11 +237,16 @@ export const useSessionStore = defineStore('sessions', () => {
   function triggerInterrupt(intr: Interrupt) {
     const sid = activeId.value
     if (!sid) return
-    interrupt.value[sid] = intr
+    interrupt.value[sid] = [{ id: '', ns: '', kind: intr.kind, payload: intr.payload }]
     status.value[sid] = 'awaiting'
   }
 
   async function init() {
+    // The global events stream must live on EVERY boot path: a fresh
+    // install (empty list) and a failed listing still need activity_changed
+    // / wake / session-state signals — otherwise the first session's
+    // activity badge and run state never update until a reload.
+    connectGlobalEvents()
     try {
       const list = await api.listSessions()
       if (list.length === 0) {
@@ -200,7 +263,6 @@ export const useSessionStore = defineStore('sessions', () => {
       }))
       activeId.value = sessions.value[0].id
       seedRunState(list)
-      connectGlobalEvents()
       await loadSession(sessions.value[0].id)
       // A run still in flight from before the refresh: stream it again.
       maybeReattach(activeId.value)
@@ -245,7 +307,17 @@ export const useSessionStore = defineStore('sessions', () => {
       historyLoading.value = true
       try {
         const { messages } = await api.getSession(id)
-        items.value[id] = messagesToItems(messages)
+        const built = messagesToItems(messages)
+        items.value[id] = built
+        // Persisted stop notices claim their run ids in the stopped-run
+        // guard so a later live cancelled-done for the same run (reattach
+        // replay racing the reloaded history) cannot double-card it.
+        for (const it of built) {
+          if (it.kind === 'notice' && isRunStoppedNotice(it.content)) {
+            const rid = parseRunStopped(it.content).run
+            if (rid) stoppedRunNotices.add(rid)
+          }
+        }
         s.loaded = true
       } catch {
         items.value[id] = []
@@ -265,6 +337,10 @@ export const useSessionStore = defineStore('sessions', () => {
 
   async function setActive(id: string) {
     activeId.value = id
+    // The activity panel follows the active session (PM §F2): schedule its
+    // snapshot refetch before the (slower) transcript load so both land
+    // together; a cached session keeps its snapshot meanwhile.
+    activity.refresh(id)
     await loadSession(id)
     // Switching onto a session whose run lives on the server (started in
     // another tab / before a refresh): pick its stream back up.
@@ -272,21 +348,24 @@ export const useSessionStore = defineStore('sessions', () => {
   }
 
   // removeSession deletes a session server-side and drops all of its local
-  // state. Deleting the active session switches to the newest remaining
-  // session of the same workspace (else the newest overall, else a fresh one).
-  // A session with a live run refuses — stop it first.
-  async function removeSession(id: string) {
+  // state, returning the D2 teardown report (what the release actually
+  // killed/stopped/removed) for the caller to surface. Deleting the active
+  // session switches to the newest remaining session of the same workspace
+  // (else the newest overall, else a fresh one). A session with a live run
+  // refuses — stop it first.
+  async function removeSession(id: string): Promise<SessionDeleteReport | null> {
     const st = status.value[id] ?? 'idle'
     if (st === 'running' || st === 'awaiting' || st === 'queued') {
       throw new Error(i18n.global.t('sessions.sessionBusyDeleteFirst'))
     }
-    if (!demo.value) await api.deleteSession(id)
+    const report = demo.value ? null : await api.deleteSession(id)
     const target = sessions.value.find((s) => s.id === id)
     const wsPath = target?.workspace ?? ''
     sessions.value = sessions.value.filter((s) => s.id !== id)
-    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning]) {
+    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning, runAuto]) {
       delete m.value[id]
     }
+    activity.forget(id)
     if (serverRunState.value[id]) {
       const next = { ...serverRunState.value }
       delete next[id]
@@ -298,6 +377,7 @@ export const useSessionStore = defineStore('sessions', () => {
       if (next) await setActive(next.id)
       else await createSession(wsPath ? { path: wsPath } : undefined)
     }
+    return report
   }
 
   /*
@@ -350,21 +430,30 @@ export const useSessionStore = defineStore('sessions', () => {
     // the dedicated APIs instead of a model turn.
     if (await tryAgentCommand(prompt)) return
 
-    push(sid, {
-      id: nid(),
-      kind: 'user',
-      content: prompt,
-      attachments: attachments?.length ? attachments : undefined,
-      fresh: true,
-    })
+    // Tagged notifications are harness-injected, never user speech: the
+    // isNoticeContent rule messagesToItems applies on reload keeps the live
+    // optimistic item and the reloaded transcript identical. (The command
+    // echoes below push "/…"-prefixed strings — they can never match a tag.)
+    if (isNoticeContent(prompt)) {
+      push(sid, { id: nid(), kind: 'notice', content: prompt })
+    } else {
+      push(sid, {
+        id: nid(),
+        kind: 'user',
+        content: prompt,
+        attachments: attachments?.length ? attachments : undefined,
+        fresh: true,
+      })
+    }
     error.value[sid] = ''
     interrupt.value[sid] = null
     streamingId.value[sid] = null
 
     const s = sessions.value.find((x) => x.id === sid)
-    // The zh literal also matches sessions created before the i18n switch or
-    // under the other locale, so the default title is still replaced.
-    if (s && (s.title === '新会话' || s.title === i18n.global.t('sessions.newSession') || !s.title)) {
+    // Match every placeholder spelling: the pre-i18n zh literal (legacy
+    // sessions), the server's English default title, the active locale's
+    // rendering, and an empty title.
+    if (s && (s.title === '\u65B0\u4F1A\u8BDD' || s.title === 'New session' || s.title === i18n.global.t('sessions.newSession') || !s.title)) {
       s.title = truncate(prompt || attachments?.[0]?.name || i18n.global.t('sessions.imageMessage'), 40)
     }
 
@@ -513,8 +602,9 @@ export const useSessionStore = defineStore('sessions', () => {
   async function answerInterrupt(approve: boolean, answers?: string[]) {
     const sid = activeId.value
     const rid = runId.value[sid]
-    const intr = interrupt.value[sid]
-    if (!intr) return
+    const cards = interrupt.value[sid]
+    if (!cards?.length) return
+    const intr = activeInterrupt.value
     // Demo mode (no live run): just clear the interrupt.
     if (!rid || demo.value) {
       interrupt.value[sid] = null
@@ -522,7 +612,7 @@ export const useSessionStore = defineStore('sessions', () => {
       return
     }
     try {
-      const body = intr.kind === 'ask' ? { answers: answers ?? [] } : { approve }
+      const body = intr?.kind === 'ask' ? { answers: answers ?? [] } : { approve }
       await api.answerRun(rid, body)
       interrupt.value[sid] = null
       status.value[sid] = 'running'
@@ -533,10 +623,64 @@ export const useSessionStore = defineStore('sessions', () => {
     }
   }
 
+  // answerCards answers a subset of the parked cards with the list-form body
+  // {answers: [{key, value}]} (Task 8 contract): entries address cards by
+  // their NS-keyed answer key; cards without an entry re-park server-side,
+  // so the optimistic removal only drops what this call answered.
+  async function answerCards(entries: CardAnswerEntry[]) {
+    const sid = activeId.value
+    const rid = runId.value[sid]
+    const cards = interrupt.value[sid]
+    if (!cards?.length || !entries.length) return
+    if (!rid || demo.value) {
+      interrupt.value[sid] = null
+      status.value[sid] = 'done'
+      return
+    }
+    try {
+      await api.answerRun(rid, { answers: entries })
+      const answered = new Set(entries.map((e) => e.key))
+      // A session-grant entry collapses the server's same-rule-key siblings
+      // (their ask decisions predate the grant): mirror that here so the
+      // optimistic remainder matches what actually re-parks.
+      const grantedKeys = new Set<string>()
+      for (const e of entries) {
+        const dec = (e.value as { decisions?: Record<string, { grant?: string }> })?.decisions ?? {}
+        const card = cards.find((c) => hitlCardKey(c) === e.key)
+        for (const a of asksOf(card ?? ({ payload: {} } as never))) {
+          if (dec[a.call_id]?.grant === 'session' && a.session_rule_key) {
+            grantedKeys.add(a.session_rule_key)
+          }
+        }
+      }
+      const rest = cards.filter((c) => {
+        if (answered.has(hitlCardKey(c))) return false
+        if (!grantedKeys.size) return true
+        const asks = asksOf(c)
+        return !(asks.length && asks.every((a) => a.session_rule_key && grantedKeys.has(a.session_rule_key)))
+      })
+      if (rest.length) {
+        interrupt.value[sid] = rest
+      } else {
+        interrupt.value[sid] = null
+        status.value[sid] = 'running'
+      }
+    } catch (e) {
+      // The parked cards stay for retry; the failing card surfaces the
+      // error inline (HitlCard) and the session error channel records it.
+      error.value[sid] = toErrorMessage(e)
+      throw e
+    }
+  }
+
   function cancel() {
     const sid = activeId.value
     if (!sid) return
     const rid = runId.value[sid]
+    // Only a still-live run earns a stop marker: a click racing the run's
+    // own completion (the POST succeeds on a finished run too) must not
+    // stamp "stopped" over a cleanly persisted answer.
+    const wasBusy = ['running', 'awaiting', 'queued'].includes(status.value[sid] ?? 'idle')
     if (rid) abortRun(rid)
     closeStreaming(sid)
     closeReasoning(sid)
@@ -556,6 +700,22 @@ export const useSessionStore = defineStore('sessions', () => {
     api.cancelRun(rid).then(
       () => {
         status.value[sid] = 'done'
+        // The local stream was aborted above before the server's
+        // synthesized tool_result events could arrive — flip every open
+        // tool card (no result yet) to the local aborted terminal so no
+        // spinner survives the stop. Live view only: a reload rebuilds from
+        // the persisted transcript, where the server's synthesized results
+        // are the truth (spec 2026-11-19-cancel-partial-output D5).
+        const ls = items.value[sid]
+        if (ls?.length) {
+          const aborted = i18n.global.t('chat.toolAborted')
+          items.value[sid] = ls.map((it) =>
+            it.kind === 'tool_call' && it.result === undefined ? { ...it, result: aborted } : it,
+          )
+        }
+        // Mark the stopped run through the same guarded push the stream
+        // path uses.
+        if (wasBusy) pushStoppedNotice(sid, rid)
         if (steers && steers.length) void send(steers.join('\n'))
       },
       (e) => {
@@ -593,11 +753,19 @@ export const useSessionStore = defineStore('sessions', () => {
     status,
     activeError,
     activeInterrupt,
+    // The parked-card map (read-only consumers and component tests; the
+    // write paths are the stream handlers and the answer actions below).
+    interrupt,
+    activeHitlCards,
     activeGoal,
     activePendingSteers,
     goal,
     goalRunning,
     goalPanelOpen,
+    activityPanelOpen,
+    // True while the session's current run was auto-started by the wake
+    // driver — the header's running pill marks it "auto" (UIUX §4.3).
+    runAuto,
     runId,
     queuePosition,
     workspaceGroups,
@@ -620,6 +788,7 @@ export const useSessionStore = defineStore('sessions', () => {
     sendGoalCommand,
     continueGoalLoop,
     answerInterrupt,
+    answerCards,
     cancel,
     steer,
     setDemo,

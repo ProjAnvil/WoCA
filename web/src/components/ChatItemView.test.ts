@@ -53,8 +53,8 @@ describe('bubble copy split button', () => {
     const write = stubClipboard()
     const w = mountAssistant()
     try {
-      await w.get('.bubble-action.copy-side').trigger('click') // span 上 toggle 打开
-      // 菜单 Teleport 到 body——从 document 查（wrapper 查不到）
+      await w.get('.bubble-action.copy-side').trigger('click') // toggle opens on the span
+      // the menu is teleported to body — query it from document (the wrapper can't see it)
       const items = Array.from(document.body.querySelectorAll('[role="menuitem"]'))
       expect(items).toHaveLength(2)
       items[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -198,6 +198,32 @@ describe('collapsible cards', () => {
     expect(w.get('.tool-output').text()).toContain('orphan')
   })
 
+  it('tool status: terminal icons are labeled for screen readers (collapsed state)', () => {
+    const ok = mountItem({
+      id: 't2', kind: 'tool_call', toolCallId: 'tc2', name: 'Read', args: {}, result: 'file',
+    } as ChatItem)
+    const okIcon = ok.get('.tool-status-ok')
+    expect(okIcon.attributes('role')).toBe('img')
+    expect(okIcon.attributes('aria-label')).toBe(i18n.global.t('chat.toolStatusOk'))
+    expect(okIcon.attributes('aria-hidden')).toBeUndefined()
+
+    const err = mountItem({
+      id: 't3', kind: 'tool_call', toolCallId: 'tc3', name: 'Bash', args: {}, result: 'Error: exit 1',
+    } as ChatItem)
+    const errIcon = err.get('.tool-status-err')
+    expect(errIcon.attributes('role')).toBe('img')
+    expect(errIcon.attributes('aria-label')).toBe(i18n.global.t('chat.toolStatusErr'))
+    expect(errIcon.attributes('aria-hidden')).toBeUndefined()
+  })
+
+  it('tool failure detection survives leading whitespace in the result', () => {
+    const w = mountItem({
+      id: 't4', kind: 'tool_call', toolCallId: 'tc4', name: 'Bash', args: {}, result: '\n  Error: boom',
+    } as ChatItem)
+    expect(w.find('.tool-status-err').exists()).toBe(true)
+    expect(w.find('.tool-status-ok').exists()).toBe(false)
+  })
+
   it('reasoning: live block stays open and collapses when done', async () => {
     const w = mountItem({ id: 'r1', kind: 'reasoning', content: 'deep', streaming: true } as ChatItem)
     expect(w.get('.reasoning-body').text()).toContain('deep')
@@ -217,5 +243,86 @@ describe('collapsible cards', () => {
     })
     expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.goalLoopDone'))
     expect(w.find('[inert]').exists()).toBe(true)
+  })
+})
+
+describe('notice card content routing', () => {
+  const notice = (content: string): ChatItem => ({ id: 'n1', kind: 'notice', content }) as ChatItem
+
+  async function openNotice(w: ReturnType<typeof mountItem>) {
+    await w.get('.w-collapse-head').trigger('click')
+  }
+
+  it('renders a persisted parked_ttl stop as the timeout copy, not the raw tag', async () => {
+    const w = mountItem(notice('<run-stopped run="run-9" reason="parked_ttl"/>'))
+    await openNotice(w)
+    const text = w.get('.tool-output').text()
+    expect(text).toContain(i18n.global.t('chat.runTimedOut'))
+    expect(text).not.toContain('run-stopped')
+  })
+
+  it('renders a persisted user_stop stop as the stopped copy', async () => {
+    const w = mountItem(notice('<run-stopped run="run-9" reason="user_stop"/>'))
+    await openNotice(w)
+    const text = w.get('.tool-output').text()
+    expect(text).toContain(i18n.global.t('chat.generationStopped'))
+    expect(text).not.toContain('run-stopped')
+  })
+
+  it('renders a persisted server_stop stop as the service-stopped copy', async () => {
+    const w = mountItem(notice('<run-stopped run="run-9" reason="server_stop"/>'))
+    await openNotice(w)
+    const text = w.get('.tool-output').text()
+    expect(text).toContain(i18n.global.t('chat.runServerStopped'))
+    expect(text).not.toContain('run-stopped')
+  })
+
+  it('renders a persisted lease_lost stop as the lease-lost copy', async () => {
+    const w = mountItem(notice('<run-stopped run="run-9" reason="lease_lost"/>'))
+    await openNotice(w)
+    const text = w.get('.tool-output').text()
+    expect(text).toContain(i18n.global.t('chat.runLeaseLost'))
+    expect(text).not.toContain('run-stopped')
+  })
+
+  it('renders an unknown persisted cause as the user-stop copy, never raw', async () => {
+    const w = mountItem(notice('<run-stopped run="run-9" reason="garbled"/>'))
+    await openNotice(w)
+    const text = w.get('.tool-output').text()
+    expect(text).toContain(i18n.global.t('chat.generationStopped'))
+    expect(text).not.toContain('garbled')
+  })
+
+  it('treats a malformed stop tag as a user stop', async () => {
+    const w = mountItem(notice('<run-stopped/>'))
+    await openNotice(w)
+    expect(w.get('.tool-output').text()).toContain(i18n.global.t('chat.generationStopped'))
+  })
+
+  it('keeps rendering other notices raw', async () => {
+    const raw = '<queued-user-input>\ntyped while busy\n</queued-user-input>'
+    const w = mountItem(notice(raw))
+    await openNotice(w)
+    expect(w.get('.tool-output').text()).toContain(raw)
+  })
+
+  it('titles the live compaction notice as compacted context and shows the localized copy', async () => {
+    const w = mountItem(notice('<context-compacted before="1200" after="300"/>'))
+    expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.compactNotice'))
+    await openNotice(w)
+    const body = w.get('.tool-output').text()
+    expect(body).toBe(
+      i18n.global.t('chat.compactedLive', { before: '1k', after: '300' }),
+    )
+    expect(body).not.toContain('context-compacted')
+  })
+
+  it('titles a compaction summary as compacted context and shows the summary body', async () => {
+    const w = mountItem(notice('<summary of earlier conversation>\nThe user asked about the build.'))
+    expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.compactNotice'))
+    await openNotice(w)
+    const body = w.get('.tool-output').text()
+    expect(body).toContain('The user asked about the build.')
+    expect(body).not.toContain('summary of earlier conversation')
   })
 })

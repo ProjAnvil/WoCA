@@ -22,10 +22,10 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -37,38 +37,38 @@ func TestDBSessionStateClosedDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &dbSessionState{db: db}
-	s.Set(wocadb.SessionState{SessionID: "s1", RunID: "r1"})
-	if ok := s.ClearIfRun("s1", "r1"); !ok {
+	s.Set(t.Context(), wocadb.SessionState{SessionID: "s1", RunID: "r1"})
+	if ok := s.ClearIfRun(t.Context(), "s1", "r1"); !ok {
 		t.Fatal("ClearIfRun on live DB should succeed")
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	// Every method degrades silently on a closed DB.
-	s.Set(wocadb.SessionState{SessionID: "s1"})
-	if s.ClearIfRun("s1", "r1") {
+	s.Set(t.Context(), wocadb.SessionState{SessionID: "s1"})
+	if s.ClearIfRun(t.Context(), "s1", "r1") {
 		t.Fatal("ClearIfRun on closed DB should report false")
 	}
-	if got := s.Snapshot(); len(got) != 0 {
+	if got := s.Snapshot(t.Context()); len(got) != 0 {
 		t.Fatalf("Snapshot on closed DB = %v", got)
 	}
 }
 
 func TestMemSessionStateLifecycle(t *testing.T) {
 	s := newMemSessionState()
-	s.Set(wocadb.SessionState{SessionID: "s1", RunID: "r1", Status: wocadb.SessionRunning})
-	if ok := s.ClearIfRun("s1", "other"); ok {
+	s.Set(t.Context(), wocadb.SessionState{SessionID: "s1", RunID: "r1", Status: wocadb.SessionRunning})
+	if ok := s.ClearIfRun(t.Context(), "s1", "other"); ok {
 		t.Fatal("run-id mismatch should not clear")
 	}
-	if ok := s.ClearIfRun("s1", "r1"); !ok {
+	if ok := s.ClearIfRun(t.Context(), "s1", "r1"); !ok {
 		t.Fatal("matching run id should clear")
 	}
-	if s.ClearIfRun("ghost", "x") {
+	if s.ClearIfRun(t.Context(), "ghost", "x") {
 		t.Fatal("unknown session should not clear")
 	}
-	s.Set(wocadb.SessionState{SessionID: "s2"})
-	s.Delete("s2")
-	if got := s.Snapshot(); len(got) != 0 {
+	s.Set(t.Context(), wocadb.SessionState{SessionID: "s2"})
+	s.Delete(t.Context(), "s2")
+	if got := s.Snapshot(t.Context()); len(got) != 0 {
 		t.Fatalf("snapshot after delete = %v", got)
 	}
 }
@@ -127,7 +127,7 @@ func TestSessionContextWithoutAgent(t *testing.T) {
 }
 
 func TestPutPluginsAndSettingsOnClosedDB(t *testing.T) {
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,9 +255,10 @@ func TestSSELastEventIDReplayAndGap(t *testing.T) {
 func TestCancelWhileQueued(t *testing.T) {
 	a := newScriptedAgent(t, "first-reply")
 	s, srv, _ := newLedgerServer(t, a)
-	// Deviation note: same cleanup race as above — run1's transcript save
-	// fires after its done event (the cancelled queued run2 never persists,
-	// so exactly one save is expected).
+	// Deviation note: same cleanup race as above — saves trail their done
+	// events. Both runs persist now: run1's completed transcript AND the
+	// cancelled queued run2's derived stop-notice history (F1), so exactly
+	// two saves are expected and drained.
 	saved := make(chan string, 4)
 	s.sessions.testAfterSave = func(id string) { saved <- id }
 
@@ -277,10 +278,12 @@ func TestCancelWhileQueued(t *testing.T) {
 	}
 
 	waitRunDone(t, srv.URL, run1)
-	select {
-	case <-saved:
-	case <-time.After(10 * time.Second):
-		t.Fatal("transcript save not completed")
+	for i := 0; i < 2; i++ {
+		select {
+		case <-saved:
+		case <-time.After(10 * time.Second):
+			t.Fatal("transcript save not completed")
+		}
 	}
 	types := streamSince(t, srv.URL, run2, "", true)
 	if len(types) == 0 {

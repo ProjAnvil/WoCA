@@ -15,12 +15,12 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/relay"
 	"github.com/projanvil/woca/internal/relayclient"
 	"github.com/projanvil/woca/internal/servefront"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	webdist "github.com/projanvil/woca/web"
 )
@@ -54,7 +54,10 @@ func runRelay() {
 		{"WOCA_PLUGIN_ROOT", filepath.Join(home, "plugins")},
 		{"WOCA_NO_BROWSER", "1"},
 	} {
-		os.Setenv(kv[0], kv[1])
+		if err := os.Setenv(kv[0], kv[1]); err != nil {
+			fmt.Fprintf(os.Stderr, "lab/relay: set %s: %v\n", kv[0], err)
+			os.Exit(1)
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -106,7 +109,7 @@ func runRelay() {
 	// ---- personal serve side: cmd/woca's exact relay wiring ------------
 	// Persist the coordinates the way `woca relay connect` does (the
 	// serve path picks them up from the settings store).
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lab/relay: settings open: %v\n", err)
 		os.Exit(1)
@@ -127,11 +130,12 @@ func runRelay() {
 			mux.Handle("POST /api/relay/disconnect", relaySvc.DisconnectHandler())
 		},
 		OnSettings: relaySvc.SetSettings,
-		Start: func(ctx context.Context, _ servefront.Observability, st *settings.Store, log zerolog.Logger) {
+		Start: func(ctx context.Context, _ servefront.Observability, st *settingsstore.Store, log zerolog.Logger) {
 			relaySvc.Run(ctx, st, log)
 		},
 	}
-	opts := agentbuild.Options{Workdir: filepath.Join(tmp, "work"), LogLevel: "warn"}
+	opts := assembly.NewOptions()
+	opts.Workdir, opts.LogLevel = filepath.Join(tmp, "work"), "warn"
 	serveDone := make(chan error, 1)
 	go func() {
 		serveDone <- servefront.ServeWithEdition(ctx, opts, relayWocaAddr, true, "", ed)
@@ -162,7 +166,8 @@ func runRelay() {
 	<-ctx.Done()
 	stop()
 	select {
-	case <-serveDone:
+	case err := <-serveDone:
+		fmt.Fprintf(os.Stderr, "lab/relay: serve exited early: %v\n", err)
 	case <-time.After(5 * time.Second):
 	}
 	_ = os.RemoveAll(tmp)
@@ -180,7 +185,7 @@ func waitForRelayChain(key string) error {
 			lastErr = err
 			return false
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			lastErr = fmt.Errorf("%s = %d", url, resp.StatusCode)
 			return false
@@ -214,7 +219,7 @@ func relayLogin(base, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out struct {
 		Token string `json:"token"`
 	}
@@ -232,6 +237,6 @@ func tunneledGet(url, token string) int {
 	if err != nil {
 		return -1
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
 }

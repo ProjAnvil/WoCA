@@ -29,6 +29,13 @@ export interface Settings {
   ladym_api_password_set: boolean
   ladym_embedding: string
   ladym_llm: string
+  search_providers: string[]
+  search_searxng_endpoint: string
+  search_custom_endpoint: string
+  search_custom_key_set: boolean
+  search_allowed_domains: string[]
+  search_denied_domains: string[]
+
   ladym_topk: number
   ladym_autoretain: boolean
   ladym_system2: boolean
@@ -37,10 +44,23 @@ export interface Settings {
   msg_plane_nats_url: string
   msg_plane_subject: string
   msg_plane_available: boolean
+  subagents_max_concurrent: number
   langfuse_enabled: boolean
   langfuse_base_url: string
   langfuse_public_key: string
   langfuse_secret_key_set: boolean
+}
+
+// The backend's execution options (design §17): image, runtime, network,
+// cpu/memory caps and env — validated by the backend (runtime only
+// runc|runsc, network only none|bridge, cpu/memory >= 0).
+export interface SandboxBackendOptions {
+  image: string
+  runtime: string
+  network: string
+  cpu: number
+  memory_mb: number
+  env?: Record<string, string>
 }
 
 // One managed sandbox backend (configsvc /api/sandboxes). The API key
@@ -56,6 +76,7 @@ export interface SandboxBackend {
   last_probe_at?: number
   last_probe_ok?: boolean
   last_probe_error?: string
+  options?: SandboxBackendOptions
 }
 
 // The verify probe's answer: per-step outcomes without credentials.

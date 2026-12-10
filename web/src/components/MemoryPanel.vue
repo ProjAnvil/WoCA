@@ -80,13 +80,21 @@ async function addMemory() {
   if (!content || adding.value) return
   adding.value = true
   try {
-    const tags = newTags.value.split(/[,，\s]+/).filter(Boolean)
+    const tags = newTags.value.split(/[,\uFF0C\s]+/).filter(Boolean)
     await memory.add(content, tags)
     newContent.value = ''
     newTags.value = ''
   } finally {
     adding.value = false
   }
+}
+
+function fmtMB(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1)
+}
+
+async function downloadDict() {
+  await memory.downloadDict()
 }
 
 function toggleLayer(layer: string) {
@@ -104,8 +112,8 @@ function toggleLayer(layer: string) {
           {{ t('memory.title') }}
           <span class="mem-ws">{{ memory.workspaceName || t('memory.defaultWorkspace') }}</span>
         </span>
-        <button class="icon-btn" @click="memory.close()">
-          <X :size="16" />
+        <button class="icon-btn" type="button" :aria-label="t('common.close')" @click="memory.close()">
+          <X :size="16" aria-hidden="true" />
         </button>
       </div>
 
@@ -128,6 +136,21 @@ function toggleLayer(layer: string) {
               {{ c.label }} {{ c.count }}
             </button>
           </div>
+        </div>
+
+        <div v-if="memory.engine !== 'none' && memory.dictStatus" class="mem-dict">
+          <span class="mem-dict-label">{{ t('memory.dict.label') }}</span>
+          <span v-if="memory.dictStatus.available" class="mem-dict-state on">
+            {{ t('memory.dict.installedShort', { size: fmtMB(memory.dictStatus.bytes) }) }}
+          </span>
+          <button
+            v-else
+            class="mem-dict-btn"
+            :disabled="memory.dictLoading"
+            @click="downloadDict"
+          >
+            {{ memory.dictLoading ? t('memory.dict.downloading') : t('memory.dict.download') }}
+          </button>
         </div>
 
         <p v-if="memory.error" class="mem-error">{{ memory.error }}</p>
@@ -154,8 +177,14 @@ function toggleLayer(layer: string) {
             <div class="mem-item-head">
               <span class="mem-badge" :class="m.layer">{{ label(m) }}</span>
               <span class="mem-time">{{ fmtTime(m.updated_at) }}</span>
-              <button class="mem-del" :title="t('memory.forget')" @click="removeItem(m)">
-                <Trash2 :size="12" />
+              <button
+                class="mem-del"
+                type="button"
+                :title="t('memory.forget')"
+                :aria-label="t('memory.forget')"
+                @click="removeItem(m)"
+              >
+                <Trash2 :size="14" aria-hidden="true" />
               </button>
             </div>
             <div class="mem-summary">{{ m.summary }}</div>
@@ -169,8 +198,14 @@ function toggleLayer(layer: string) {
             <div class="mem-item-head">
               <span class="mem-badge" :class="m.layer">{{ label(m) }}</span>
               <span class="mem-time">{{ fmtTime(m.updated_at) }}</span>
-              <button class="mem-del" :title="t('memory.forget')" @click="removeItem(m)">
-                <Trash2 :size="12" />
+              <button
+                class="mem-del"
+                type="button"
+                :title="t('memory.forget')"
+                :aria-label="t('memory.forget')"
+                @click="removeItem(m)"
+              >
+                <Trash2 :size="14" aria-hidden="true" />
               </button>
             </div>
             <div class="mem-summary">{{ m.summary }}</div>

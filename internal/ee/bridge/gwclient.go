@@ -28,9 +28,10 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/machineid"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // Gateway cadences: poll/heartbeat interval, token renewal margin, and the
@@ -56,7 +57,7 @@ type GatewayConfig struct {
 	// Persist overrides the file persistence when set.
 	Persist StatePersist
 	// Insecure skips TLS verification against the gateway — development
-	// 联调 only (self-signed gateways); the management page's
+	// use only (self-signed gateways); the management page's
 	// allow_insecure toggle declares the matching server posture.
 	Insecure bool
 	// PinSource supplies the pinned edge SPKI (TOFU, design §6.5): when
@@ -265,7 +266,7 @@ func (g *GatewayClient) Enroll(ctx context.Context, enrollmentToken string) erro
 	return nil
 }
 
-// RequestEnrollment runs the worker-led flow (product design §2.3 备选):
+// RequestEnrollment runs the worker-led flow (product design §2.3 alternative):
 // register this machine's key, print the fingerprint for the
 // administrator, then poll until the console approves — no token pasting.
 func (g *GatewayClient) RequestEnrollment(ctx context.Context, onFingerprint func(fp string)) error {
@@ -364,7 +365,7 @@ func (g *GatewayClient) PullWait(ctx context.Context, wait time.Duration) (*Conf
 // the plain pull, a positive wait parks server-side until the config
 // generation moves. The long-poll client outlives the wait window but
 // keeps the pinned (or explicitly insecure) transport — TOFU must hold on
-// the steady pull path, and self-signed 联调 edges must answer long polls
+// the steady pull path, and self-signed development edges must answer long polls
 // too.
 func (g *GatewayClient) pull(ctx context.Context, wait time.Duration) (*ConfigPayload, error) {
 	g.mu.Lock()
@@ -418,7 +419,8 @@ func (g *GatewayClient) pull(ctx context.Context, wait time.Duration) (*ConfigPa
 	}
 	var out ConfigPayload
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		// 解析失败绝不清缓存：坏包只标记 STALE，旧配置继续生效。
+		// Never clear the cache on a parse failure: a bad payload only marks the
+		// state STALE, and the previous configuration keeps applying.
 		g.markStale(err)
 		return nil, err
 	}
@@ -675,7 +677,7 @@ func (g *GatewayClient) Renew(ctx context.Context) error {
 // steady loop of config pulls, heartbeats, and token renewal. The loop is
 // failure-tolerant by design — gateway outages mark STALE and never stop
 // the bridge.
-func (g *GatewayClient) Run(ctx context.Context, st *settings.Store) {
+func (g *GatewayClient) Run(ctx context.Context, st *settingsstore.Store) {
 	lg := g.logger()
 	if st != nil && g.Apply == nil {
 		g.Apply = func(kv map[string]string) error { return applyManaged(st, kv) }
@@ -893,7 +895,7 @@ var ErrLayerViolation = errors.New("bridge: config plane pushed infrastructure k
 // Infrastructure keys (the bridge-local edge.* layer) reject the package
 // up front; unknown-but-innocuous keys are stripped with a warning —
 // single-field isolation, §3.2.
-func applyManaged(st *settings.Store, kv map[string]string) error {
+func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	for k := range kv {
 		if strings.HasPrefix(k, "edge.") {
 			return fmt.Errorf("%w: %s", ErrLayerViolation, k)
@@ -933,7 +935,6 @@ func applyManaged(st *settings.Store, kv map[string]string) error {
 	set("glm-base-url", func(v string) { cfg.GLMBaseURL = v })
 	set("deepseek-base-url", func(v string) { cfg.DeepSeekBaseURL = v })
 	set("checkpoint-backend", func(v string) { cfg.CheckpointBackend = v })
-	set("memory-backend", func(v string) { cfg.MemoryBackend = v })
 	set("memory-engine", func(v string) { cfg.MemoryEngine = v })
 	set("model-whitelist", func(v string) { cfg.ModelWhitelist = v })
 	set("max-tokens", func(v string) { _, _ = fmt.Sscanf(v, "%d", &cfg.MaxTokens) })
@@ -946,10 +947,6 @@ func applyManaged(st *settings.Store, kv map[string]string) error {
 	set("checkpoint-pg-port", func(v string) { cfg.CheckpointPGPort = v })
 	set("checkpoint-pg-db", func(v string) { cfg.CheckpointPGDB = v })
 	set("checkpoint-pg-user", func(v string) { cfg.CheckpointPGUser = v })
-	set("memory-pg-host", func(v string) { cfg.MemoryPGHost = v })
-	set("memory-pg-port", func(v string) { cfg.MemoryPGPort = v })
-	set("memory-pg-db", func(v string) { cfg.MemoryPGDB = v })
-	set("memory-pg-user", func(v string) { cfg.MemoryPGUser = v })
 	set("ladym-endpoint", func(v string) { cfg.LadyMEndpoint = v })
 	set("ladym-api-username", func(v string) { cfg.LadyMAPIUsername = v })
 	// The enterprise plugin set: a JSON array pinning the enabled
@@ -960,6 +957,12 @@ func applyManaged(st *settings.Store, kv map[string]string) error {
 		if err := json.Unmarshal([]byte(v), &list); err == nil {
 			cfg.BuiltinPlugins = list
 		}
+	})
+	// The subagent concurrency cap (graph-native HITL D12): a plain int
+	// under the settings key spelling; agent assembly reads it from the
+	// overlaid settings store.
+	set("subagents.max-concurrent", func(v string) {
+		_, _ = fmt.Sscanf(v, "%d", &cfg.SubagentsMaxConcurrent)
 	})
 	// The Langfuse observability plugin (enterprise-owned: the console
 	// enables it; the secret rides ManagedSecretKeys into the encrypted

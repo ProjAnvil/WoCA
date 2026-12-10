@@ -131,6 +131,11 @@ export const useAgentStore = defineStore('agent', () => {
   const thinkingLevels = computed<string[]>(() => state.value?.thinking.levels ?? [])
   const thinkingNote = computed(() => state.value?.thinking.note ?? '')
 
+  // Boolean form of the quotaShort "shortNone" branch: the chip's
+  // placeholder swap (and any other logic) keys off the underlying quota
+  // state, never off comparing a rendered localized string.
+  const quotaNone = computed(() => quota.value?.quota?.available !== true)
+
   // Short summary for the quota chip: balance-type quotas show the amount
   // directly; plan-type quotas prefer the remaining 5h window.
   const quotaShort = computed(() => {
@@ -154,8 +159,11 @@ export const useAgentStore = defineStore('agent', () => {
 
   // Multi-line text for the /quota command and the quota popover.
   const quotaText = computed(() => {
+    // Guarded on q.quota, not just q: the /api/quota payload can arrive with
+    // an outer envelope and no quota block, and quotaText is a computed —
+    // throwing here takes the whole composer chip down with it.
     const q = quota.value
-    if (!q) return i18n.global.t('agent.quota.notLoaded')
+    if (!q?.quota) return i18n.global.t('agent.quota.notLoaded')
     const lines: string[] = []
     if (q.quota.available) {
       if (q.quota.type === 'balance') {
@@ -206,9 +214,13 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  async function setMode(m: PermissionMode) {
+  /** setMode switches the permission mode. The optional session scopes the
+   * switch to one session's policy (the composer passes the active session
+   * id so the chip is session-scoped, design §4.2); absent writes the base
+   * policy every session inherits. */
+  async function setMode(m: PermissionMode, session?: string) {
     if (!MODE_LABELS[m]) throw new Error(i18n.global.t('agent.unknownMode', { mode: m }))
-    await api.setPermissionMode(m)
+    await api.setPermissionMode(m, session)
     if (state.value) state.value.permission_mode = m
   }
 
@@ -261,6 +273,7 @@ export const useAgentStore = defineStore('agent', () => {
     thinkingSupported,
     thinkingLevels,
     thinkingNote,
+    quotaNone,
     quotaShort,
     quotaText,
     load,

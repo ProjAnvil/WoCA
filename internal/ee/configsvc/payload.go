@@ -1,6 +1,6 @@
 // Package configsvc is the standalone settings management plane (design
 // §16): a dedicated role that owns configuration read/write, validation,
-// export/import, and its console SPA. Business roles (woca-server,
+// export/import, and its console SPA. Business roles (woca-scheduler,
 // woca-worker) keep reading the shared settings tables directly — the
 // config service is the sole management entry, deployed independently
 // behind the gateway's admin port.
@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // bridgeConfig is the config-plane payload for one bridge (product design
@@ -40,7 +40,6 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 		"glm-base-url":       cfg.GLMBaseURL,
 		"deepseek-base-url":  cfg.DeepSeekBaseURL,
 		"checkpoint-backend": cfg.CheckpointBackend,
-		"memory-backend":     cfg.MemoryBackend,
 		"memory-engine":      cfg.MemoryEngine,
 		"model-whitelist":    cfg.ModelWhitelist,
 	}
@@ -58,12 +57,6 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 		kv["checkpoint-pg-db"] = cfg.CheckpointPGDB
 		kv["checkpoint-pg-user"] = cfg.CheckpointPGUser
 	}
-	if cfg.MemoryPGHost != "" {
-		kv["memory-pg-host"] = cfg.MemoryPGHost
-		kv["memory-pg-port"] = cfg.MemoryPGPort
-		kv["memory-pg-db"] = cfg.MemoryPGDB
-		kv["memory-pg-user"] = cfg.MemoryPGUser
-	}
 	if cfg.LadyMEndpoint != "" {
 		kv["ladym-endpoint"] = cfg.LadyMEndpoint
 		kv["ladym-api-username"] = cfg.LadyMAPIUsername
@@ -75,6 +68,14 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 		if raw, err := json.Marshal(cfg.BuiltinPlugins); err == nil {
 			kv["builtin-plugins"] = string(raw)
 		}
+	}
+	// The subagent concurrency cap (D12) rides only when the operator set
+	// it: like every other pack key, an absent value leaves the bridge's
+	// own users in control (agent assembly defaults an unset cap to 8).
+	// The loaded config normalizes 0 to 8, so the RAW key's presence — not
+	// the resolved value — is the "operator pinned it" signal.
+	if s.settings.HasKey("subagents_max_concurrent") { // the settings ROW spelling (Save writes snake_case)
+		kv["subagents.max-concurrent"] = strconv.Itoa(cfg.SubagentsMaxConcurrent)
 	}
 	// The Langfuse observability plugin rides when the console enabled it
 	// (its secret travels via ManagedSecretKeys below).
@@ -191,7 +192,6 @@ type payload struct {
 	GLMBaseURL            string `json:"glm_base_url"`
 	DeepSeekBaseURL       string `json:"deepseek_base_url"`
 	CheckpointBackend     string `json:"checkpoint_backend"`
-	MemoryBackend         string `json:"memory_backend"`
 	CheckpointDir         string `json:"checkpoint_dir"`
 	Database              string `json:"database"`
 	DebugLog              bool   `json:"debug_log"`
@@ -216,11 +216,6 @@ type payload struct {
 	CheckpointPGDB          string `json:"checkpoint_pg_db"`
 	CheckpointPGUser        string `json:"checkpoint_pg_user"`
 	CheckpointPGPasswordSet bool   `json:"checkpoint_pg_password_set"`
-	MemoryPGHost            string `json:"memory_pg_host"`
-	MemoryPGPort            string `json:"memory_pg_port"`
-	MemoryPGDB              string `json:"memory_pg_db"`
-	MemoryPGUser            string `json:"memory_pg_user"`
-	MemoryPGPasswordSet     bool   `json:"memory_pg_password_set"`
 
 	MsgPlaneMode    string `json:"msg_plane_mode"`
 	MsgPlaneNATSURL string `json:"msg_plane_nats_url"`
@@ -230,6 +225,11 @@ type payload struct {
 	// server reports its own dispatch availability separately).
 	MsgPlaneAvailable bool `json:"msg_plane_available"`
 
+	// SubagentsMaxConcurrent is the foreground-subagent concurrency cap
+	// (graph-native HITL D12): a per-session limit on concurrently active
+	// Task children; the settings loader normalizes 0 to the default 8.
+	SubagentsMaxConcurrent int `json:"subagents_max_concurrent"`
+
 	// Langfuse observability plugin — enterprise-owned: configured here,
 	// delivered to business roles via the shared settings tables and to
 	// bridges via the config package.
@@ -237,6 +237,17 @@ type payload struct {
 	LangfuseBaseURL      string `json:"langfuse_base_url"`
 	LangfusePublicKey    string `json:"langfuse_public_key"`
 	LangfuseSecretKeySet bool   `json:"langfuse_secret_key_set"`
+
+	// Web search — the enterprise default chain. A non-empty provider list
+	// pins the exact allowed set on every managed machine; the endpoints are
+	// the ones that need one. The custom endpoint's bearer key is write-only
+	// (search_custom_key_set only reports whether one is stored).
+	SearchProviders       []string `json:"search_providers"`
+	SearchSearXNGEndpoint string   `json:"search_searxng_endpoint"`
+	SearchCustomEndpoint  string   `json:"search_custom_endpoint"`
+	SearchCustomKeySet    bool     `json:"search_custom_key_set"`
+	SearchAllowedDomains  []string `json:"search_allowed_domains"`
+	SearchDeniedDomains   []string `json:"search_denied_domains"`
 }
 
 // update is the PUT body. Pointer fields distinguish "unchanged" (absent)
@@ -255,7 +266,6 @@ type update struct {
 	GLMAPIKey             *string  `json:"glm_api_key"`
 	DeepSeekAPIKey        *string  `json:"deepseek_api_key"`
 	CheckpointBackend     *string  `json:"checkpoint_backend"`
-	MemoryBackend         *string  `json:"memory_backend"`
 	CheckpointDir         *string  `json:"checkpoint_dir"`
 	DebugLog              *bool    `json:"debug_log"`
 	MemoryEngine          *string  `json:"memory_engine"`
@@ -290,6 +300,11 @@ type update struct {
 	MsgPlaneNATSURL *string `json:"msg_plane_nats_url"`
 	MsgPlaneSubject *string `json:"msg_plane_subject"`
 
+	// SubagentsMaxConcurrent caps concurrently active foreground subagent
+	// children per session (D12). Present pins the value on managed
+	// machines; absent leaves it to the bridge's users.
+	SubagentsMaxConcurrent *int `json:"subagents_max_concurrent"`
+
 	// BuiltinPlugins pins the enterprise plugin set delivered to bridges
 	// (present = pin; absent = user-managed on each bridge).
 	BuiltinPlugins *[]string `json:"builtin_plugins"`
@@ -298,6 +313,16 @@ type update struct {
 	LangfuseBaseURL   *string `json:"langfuse_base_url"`
 	LangfusePublicKey *string `json:"langfuse_public_key"`
 	LangfuseSecretKey *string `json:"langfuse_secret_key"`
+
+	// Web search. Present pins the value on managed machines; absent leaves
+	// it to the user. Lists are replaced wholesale, not merged.
+	SearchProviders       *[]string `json:"search_providers"`
+	SearchSearXNGEndpoint *string   `json:"search_searxng_endpoint"`
+	SearchCustomEndpoint  *string   `json:"search_custom_endpoint"`
+	SearchAllowedDomains  *[]string `json:"search_allowed_domains"`
+	SearchDeniedDomains   *[]string `json:"search_denied_domains"`
+
+	SearchCustomKey *string `json:"search_custom_key"`
 }
 
 type patch struct {
@@ -324,4 +349,18 @@ func (u *update) boolPtr(p *bool) *string {
 		return nil
 	}
 	return new(strconv.FormatBool(*p))
+}
+
+// jsonListPtr renders a list patch as the JSON array string settings.Apply
+// expects. A nil pointer means "not in the request" and is dropped; a non-nil
+// empty list means "clear".
+func jsonListPtr(p *[]string) *string {
+	if p == nil {
+		return nil
+	}
+	raw, err := json.Marshal(*p)
+	if err != nil {
+		return nil
+	}
+	return new(string(raw))
 }

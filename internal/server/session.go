@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/compact"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/platform/blobstore"
 	"github.com/projanvil/woca/internal/session"
 )
@@ -45,7 +48,10 @@ type sessionStore struct {
 	// owning Server wires its own in.
 	log zerolog.Logger
 
-	// mu guards mem, tombstones and index ONLY — no file I/O under it.
+	// mu guards mem, tombstones and index ONLY — no file I/O under it. One
+	// deliberate exception: saveTodos publishes its final rename under mu so
+	// the tombstone check and the rename are atomic with delete() setting
+	// the tombstone (a rename is metadata, not buffered I/O; see saveTodos).
 	mu         sync.Mutex
 	mem        map[string][]messages.Message
 	tombstones map[string]bool
@@ -194,7 +200,7 @@ func (s *sessionStore) save(ctx context.Context, id string, msgs []messages.Mess
 			Workspace:     workspace,
 			WorkspaceName: workspaceDisplayName(workspace),
 			UpdatedAt:     time.Now().Format(time.RFC3339),
-			Title:         sessionTitle(msgs),
+			Title:         titleAfterSave(msgs),
 			MessageCount:  len(msgs),
 		})
 	}
@@ -209,9 +215,16 @@ type sessionMeta struct {
 	ID            string `json:"id"`
 	Workspace     string `json:"workspace"`      // absolute workdir path
 	WorkspaceName string `json:"workspace_name"` // display name (dir basename)
-	UpdatedAt     string `json:"updated_at"`
-	Title         string `json:"title,omitempty"`
-	MessageCount  int    `json:"message_count,omitempty"` // absent in old indexes shows 0; self-heals on next save
+	// WorkspaceID is the sandbox workspace identity (EE sandbox plane): the
+	// executor-proxy binding allocated at session creation, or backfilled at
+	// enqueue for sessions that predate the binding. Runs inherit it into
+	// runs.workspace_id — the execution-side channel. Absent in pre-binding
+	// index.json files; it self-heals on the next binding event, so old
+	// indexes stay readable without migration.
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	UpdatedAt    string `json:"updated_at"`
+	Title        string `json:"title,omitempty"`
+	MessageCount int    `json:"message_count,omitempty"` // absent in old indexes shows 0; self-heals on next save
 }
 
 // loadIndex reads the sidecar metadata index (empty map when absent).
@@ -244,6 +257,9 @@ func (s *sessionStore) recordMeta(meta sessionMeta) {
 			meta.Workspace = old.Workspace
 			meta.WorkspaceName = old.WorkspaceName
 		}
+		if meta.WorkspaceID == "" {
+			meta.WorkspaceID = old.WorkspaceID
+		}
 		if meta.Title == "" {
 			meta.Title = old.Title
 		}
@@ -251,6 +267,38 @@ func (s *sessionStore) recordMeta(meta sessionMeta) {
 	s.index[meta.ID] = meta
 	s.mu.Unlock()
 	s.flushIndex()
+}
+
+// workspaceIDOf resolves a session's sandbox workspace identity ("" when the
+// session is unknown or unbound).
+func (s *sessionStore) workspaceIDOf(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.index[id].WorkspaceID
+}
+
+// setWorkspaceID records the sandbox workspace identity on a session,
+// preserving every other recorded field (an enqueue-time backfill for
+// sessions that predate the binding, or the write-back of a fresh
+// allocation). Unknown sessions get a minimal entry so the binding survives
+// the next restart.
+func (s *sessionStore) setWorkspaceID(id, workspaceID string) {
+	if id == "" || workspaceID == "" {
+		return
+	}
+	s.mu.Lock()
+	meta, ok := s.index[id]
+	changed := !ok || meta.WorkspaceID != workspaceID
+	meta.ID = id
+	meta.WorkspaceID = workspaceID
+	if meta.UpdatedAt == "" {
+		meta.UpdatedAt = time.Now().Format(time.RFC3339)
+	}
+	s.index[id] = meta
+	s.mu.Unlock()
+	if changed {
+		s.flushIndex()
+	}
 }
 
 // flushIndex snapshots the index and rewrites index.json atomically. The
@@ -261,9 +309,7 @@ func (s *sessionStore) flushIndex() {
 	}
 	s.mu.Lock()
 	snapshot := make(map[string]sessionMeta, len(s.index))
-	for k, v := range s.index {
-		snapshot[k] = v
-	}
+	maps.Copy(snapshot, s.index)
 	s.mu.Unlock()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -271,8 +317,9 @@ func (s *sessionStore) flushIndex() {
 }
 
 // delete removes a session: the in-memory transcript, the .jsonl file, the
-// goal sidecar and the index entry. The tombstone keeps a run still in flight
-// from resurrecting the transcript via its completion save.
+// goal and todo sidecars and the index entry. The tombstone keeps a run
+// still in flight from resurrecting the transcript via its completion save
+// — and lets the wake driver refuse to start a run for the session (D2).
 func (s *sessionStore) delete(ctx context.Context, id string) {
 	s.mu.Lock()
 	delete(s.mem, id)
@@ -291,7 +338,29 @@ func (s *sessionStore) delete(ctx context.Context, id string) {
 	if err := os.Remove(s.goalPath(id)); err != nil && !os.IsNotExist(err) {
 		s.log.Debug().Err(err).Str("session", id).Msg("goal sidecar remove failed")
 	}
+	if err := os.Remove(s.todosPath(id)); err != nil && !os.IsNotExist(err) {
+		s.log.Debug().Err(err).Str("session", id).Msg("todo sidecar remove failed")
+	}
 	s.flushIndex()
+}
+
+// exists reports whether a session with this id is recorded. The index is
+// the single source of truth (startup reconcile folds legacy transcripts and
+// prunes zombies), so this is authoritative for "a run could target it".
+func (s *sessionStore) exists(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.index[id]
+	return ok && !s.tombstones[id]
+}
+
+// isDeleted reports whether the session was deleted in this process
+// (tombstone): the wake driver consults it so a deleted session is never
+// woken, even by a completion racing the release (D2).
+func (s *sessionStore) isDeleted(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tombstones[id]
 }
 
 // writeIndex rewrites index.json atomically. Callers must hold s.writeMu;
@@ -317,7 +386,7 @@ func (s *sessionStore) writeIndex(index map[string]sessionMeta) {
 func workspaceDisplayName(workspace string) string {
 	ws := strings.TrimSpace(workspace)
 	if ws == "" {
-		return "未分类工作区"
+		return "Uncategorized workspace"
 	}
 	name := filepath.Base(ws)
 	if name == "." || name == string(filepath.Separator) || name == "" {
@@ -383,6 +452,93 @@ func (s *sessionStore) loadGoal(id string) *agent.Goal {
 	return &g
 }
 
+// todoSidecar is the todo sidecar's on-disk shape: the session's list plus
+// its last-write time, so a restart can restore both (an empty items array
+// is a cleared list, distinct from an absent file).
+type todoSidecar struct {
+	UpdatedAt time.Time    `json:"updated_at"`
+	Items     []tools.Todo `json:"items"`
+}
+
+// todosPath is the per-session todo sidecar (PM §4.5), next to the
+// transcript like the goal sidecar.
+func (s *sessionStore) todosPath(id string) string {
+	return filepath.Join(s.dir, id+".todos.json")
+}
+
+// saveTodos persists the todo sidecar atomically. Write failures are
+// warned, never silent — unlike saveGoal's swallow, a lost todo sidecar is
+// a user-visible regression the operator should see. A tombstoned session
+// is not published: the check and the rename share the mutex delete() sets
+// the tombstone under, so a save racing the delete can never resurrect the
+// sidecar the delete just removed.
+func (s *sessionStore) saveTodos(id string, items []tools.Todo, updatedAt time.Time) {
+	if s.dir == "" {
+		return
+	}
+	b, err := json.MarshalIndent(todoSidecar{UpdatedAt: updatedAt, Items: items}, "", "  ")
+	if err != nil {
+		s.log.Warn().Err(err).Str("session", id).Msg("todo sidecar marshal failed")
+		return
+	}
+	// A unique temp name in the target dir (same filesystem, so the rename
+	// stays atomic) keeps concurrent writers from clobbering each other's
+	// tmp file.
+	tmp, err := os.CreateTemp(s.dir, id+".todos.json.*")
+	if err != nil {
+		s.log.Warn().Err(err).Str("session", id).Msg("todo sidecar write failed")
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		s.log.Warn().Err(err).Str("session", id).Msg("todo sidecar write failed")
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		s.log.Warn().Err(err).Str("session", id).Msg("todo sidecar write failed")
+		return
+	}
+	_ = os.Chmod(tmpName, 0o644)
+	// Publish under mu, paired with delete()'s tombstone set: either the
+	// rename lands first and the delete's removal takes the fresh file, or
+	// the tombstone is visible here and the rename is skipped. The rename
+	// is local-FS metadata, not buffered I/O — the one deliberate exception
+	// to "no file I/O under mu" (see the field comment).
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tombstones[id] {
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, s.todosPath(id)); err != nil {
+		_ = os.Remove(tmpName)
+		s.log.Warn().Err(err).Str("session", id).Msg("todo sidecar rename failed")
+	}
+}
+
+// loadTodos reads the persisted todo sidecar. ok=false means no readable
+// sidecar (absent or corrupt): the live store stays authoritative then.
+func (s *sessionStore) loadTodos(id string) (items []tools.Todo, updatedAt time.Time, ok bool) {
+	if s.dir == "" {
+		return nil, time.Time{}, false
+	}
+	b, err := os.ReadFile(s.todosPath(id))
+	if err != nil {
+		return nil, time.Time{}, false
+	}
+	var sc todoSidecar
+	if err := json.Unmarshal(b, &sc); err != nil {
+		return nil, time.Time{}, false
+	}
+	if sc.Items == nil {
+		sc.Items = []tools.Todo{} // a cleared list reads as [], never null
+	}
+	return sc.Items, sc.UpdatedAt, true
+}
+
 // list returns sessions from the in-memory index, newest first — zero JSONL
 // reads. Legacy sessions enter the index via startup reconcile.
 func (s *sessionStore) list() ([]sessionSummary, error) {
@@ -397,7 +553,7 @@ func (s *sessionStore) list() ([]sessionSummary, error) {
 		workspace, workspaceName := s.workspaceOfMeta(m)
 		title := m.Title
 		if title == "" {
-			title = "新会话"
+			title = "New session"
 		}
 		out = append(out, sessionSummary{
 			ID:            m.ID,
@@ -421,7 +577,7 @@ func (s *sessionStore) workspaceOfMeta(m sessionMeta) (string, string) {
 	if s.defaultWorkspace != "" {
 		return s.defaultWorkspace, workspaceDisplayName(s.defaultWorkspace)
 	}
-	return "", "未分类工作区"
+	return "", "Uncategorized workspace"
 }
 
 // workspaceOf resolves one session's absolute workspace path ("" when
@@ -443,7 +599,17 @@ func sessionTitle(msgs []messages.Message) string {
 			return truncateRunes(m.Content, 40)
 		}
 	}
-	return "新会话"
+	return "New session"
+}
+
+// titleAfterSave is the title a save records: the session's title, or empty
+// — which keeps the title the session already has (recordMeta) — once a
+// compaction summarized the first prompt away.
+func titleAfterSave(msgs []messages.Message) string {
+	if slices.ContainsFunc(msgs, compact.IsSummary) {
+		return ""
+	}
+	return sessionTitle(msgs)
 }
 
 func truncateRunes(s string, n int) string {

@@ -12,9 +12,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -36,11 +37,11 @@ const (
 // its RawPack callback still sees every delivered pack).
 type Config struct {
 	Server    string // nacos base URL (http://nacos:8848)
-	Service   string // nacos service name: woca-server / woca-worker / woca-edge
+	Service   string // nacos service name: woca-scheduler / woca-worker / woca-edge
 	Advertise string // host:port this instance serves (host empty = autodetect)
 
-	St       *settings.Store // materialization target (nil = no pack apply)
-	DB       *wocadb.DB      // pack tables + config acks (nil = no ack)
+	St       *settingsstore.Store // materialization target (nil = no pack apply)
+	DB       *wocadb.DB           // pack tables + config acks (nil = no ack)
 	Identity settingswatch.Identity
 	OnChange func()      // rebuild hooks after every applied pack
 	RawPack  func(*Pack) // raw delivery for DB-less subscribers (edge)
@@ -54,7 +55,11 @@ type Runtime struct {
 	cli  *Client
 	ip   string
 	port int
-	pack *Pack // last applied/received pack
+	// pack is the last applied/received pack. Whole-pack swap semantics:
+	// apply (Loop's subscription goroutine) publishes a complete new pack,
+	// readers (LastGeneration — the scheduler/worker heartbeats, watchLoop's
+	// md5 seed) load it — atomic pointer, never a torn or racy read.
+	pack atomic.Pointer[Pack]
 }
 
 // New validates the assembly and prepares the runtime without touching
@@ -167,8 +172,8 @@ func (r *Runtime) beatLoop(ctx context.Context) {
 
 func (r *Runtime) watchLoop(ctx context.Context) {
 	md5 := ""
-	if r.pack != nil {
-		if raw, err := r.pack.Encode(); err == nil {
+	if p := r.pack.Load(); p != nil {
+		if raw, err := p.Encode(); err == nil {
 			md5 = contentMD5(raw)
 		}
 	}
@@ -216,7 +221,7 @@ func (r *Runtime) watchLoop(ctx context.Context) {
 // small on purpose: settings overlay + secrets, then the shared tables,
 // then the ack — each independently readable.
 func (r *Runtime) apply(ctx context.Context, pack *Pack) error {
-	r.pack = pack
+	r.pack.Store(pack)
 	if r.cfg.RawPack != nil {
 		r.cfg.RawPack(pack)
 	}
@@ -289,18 +294,24 @@ func (r *Runtime) materializeTables(pack *Pack) error {
 		if sb.LastProbeAt > 0 {
 			probeAt = sb.LastProbeAt
 		}
+		// Options ride the row as JSON text (design §17): the executor
+		// reads them from this materialized column.
+		optsText, err := EncodeOptionsText(sb.Options)
+		if err != nil {
+			return fmt.Errorf("sandbox backend %s: %w", sb.ID, err)
+		}
 		if _, err := db.Exec(`INSERT INTO sandbox_backends
-			(id, name, type, endpoint, timeout_ms, enabled, last_probe_at, last_probe_ok, last_probe_error, created_at, updated_at)
+			(id, name, type, endpoint, timeout_ms, enabled, last_probe_at, last_probe_ok, last_probe_error, options, created_at, updated_at)
 			VALUES (`+db.Dialect.Placeholder(0)+`, `+db.Dialect.Placeholder(1)+`, `+db.Dialect.Placeholder(2)+`, `+
 			db.Dialect.Placeholder(3)+`, `+db.Dialect.Placeholder(4)+`, `+db.Dialect.Placeholder(5)+`, `+
 			db.Dialect.Placeholder(6)+`, `+db.Dialect.Placeholder(7)+`, `+db.Dialect.Placeholder(8)+`, `+
-			db.Dialect.Placeholder(9)+`, `+db.Dialect.Placeholder(10)+`)
+			db.Dialect.Placeholder(9)+`, `+db.Dialect.Placeholder(10)+`, `+db.Dialect.Placeholder(11)+`)
 			ON CONFLICT(id) DO UPDATE SET name = excluded.name, type = excluded.type, endpoint = excluded.endpoint,
 				timeout_ms = excluded.timeout_ms, enabled = excluded.enabled, last_probe_at = excluded.last_probe_at,
 				last_probe_ok = excluded.last_probe_ok, last_probe_error = excluded.last_probe_error,
-				updated_at = excluded.updated_at`,
+				options = excluded.options, updated_at = excluded.updated_at`,
 			sb.ID, sb.Name, sb.Type, sb.Endpoint, sb.TimeoutMs, enabled, probeAt, probeOK, sb.LastProbeError,
-			wocadb.Now(), wocadb.Now()); err != nil {
+			optsText, wocadb.Now(), wocadb.Now()); err != nil {
 			return fmt.Errorf("sandbox backend %s: %w", sb.ID, err)
 		}
 	}
@@ -340,13 +351,14 @@ func (r *Runtime) ack(pack *Pack) {
 }
 
 // LastGeneration returns the generation of the last applied pack ("" when
-// none was delivered yet) — the worker's capability heartbeat rewrites
-// its ack row with it between pack deliveries.
+// none was delivered yet) — the worker's and scheduler's capability
+// heartbeats rewrite their ack rows with it between pack deliveries, from
+// their own goroutines; the atomic load keeps that race-free.
 func (r *Runtime) LastGeneration() string {
-	if r.pack == nil {
-		return ""
+	if p := r.pack.Load(); p != nil {
+		return p.Generation
 	}
-	return r.pack.Generation
+	return ""
 }
 
 // autodetectIP picks the first non-loopback IPv4 address (container

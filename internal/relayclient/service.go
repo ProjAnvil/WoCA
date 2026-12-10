@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // Service owns the relayclient lifecycle inside `woca serve`: it reads
@@ -19,7 +19,7 @@ import (
 type Service struct {
 	mu         sync.Mutex
 	handler    http.Handler
-	st         *settings.Store
+	st         *settingsstore.Store
 	client     *Client
 	cancel     context.CancelFunc
 	lastStatus *Status
@@ -39,7 +39,7 @@ func (s *Service) SetHandler(h http.Handler) {
 
 // SetSettings receives the settings store (the servefront
 // Edition.OnSettings seam) for the status surface.
-func (s *Service) SetSettings(st *settings.Store) {
+func (s *Service) SetSettings(st *settingsstore.Store) {
 	s.mu.Lock()
 	s.st = st
 	s.mu.Unlock()
@@ -48,7 +48,7 @@ func (s *Service) SetSettings(st *settings.Store) {
 // Run starts the tunnel when a relay is configured (environment wins
 // over persisted settings) and blocks until ctx ends or the tunnel hits
 // a terminal state. Unconfigured is a no-op (local-only posture).
-func (s *Service) Run(ctx context.Context, st *settings.Store, log zerolog.Logger) {
+func (s *Service) Run(ctx context.Context, st *settingsstore.Store, log zerolog.Logger) {
 	url, key := ResolveConfig(st)
 	if url == "" || key == "" {
 		return

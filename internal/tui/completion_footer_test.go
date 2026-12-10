@@ -6,9 +6,9 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agents"
-	"github.com/projanvil/woca/internal/skills"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agents"
+	"github.com/projanvil/woca/engine/skills"
 )
 
 // TestSlashMenuMergesSkills checks the "/"-trigger grammar: console commands

@@ -7,6 +7,8 @@ const api = vi.hoisted(() => ({
   getStatus: vi.fn(),
   getEdgeBridges: vi.fn(),
   logout: vi.fn(),
+  getSettings: vi.fn(),
+  updateSettings: vi.fn(),
 }))
 vi.mock('../api/client', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../api/client')>()
@@ -15,7 +17,9 @@ vi.mock('../api/client', async (importOriginal) => {
 
 import SettingsPanel from './SettingsPanel.vue'
 import { useAuthStore } from '../stores/auth'
+import { useServerSettingsStore } from '../stores/serverSettings'
 import type { BridgeStatus } from '../api/client'
+import type { AppSettings } from '../types'
 
 function bridgeStatus(over: Partial<BridgeStatus> = {}): BridgeStatus {
   return {
@@ -72,6 +76,11 @@ describe('SettingsPanel', () => {
     api.getStatus.mockReset().mockResolvedValue({ edition: 'personal', managed: false })
     api.getEdgeBridges.mockReset().mockResolvedValue(null)
     api.logout.mockReset().mockResolvedValue(undefined)
+    api.getSettings.mockReset().mockResolvedValue({
+      provider: 'anthropic',
+      msg_plane_available: false,
+    })
+    api.updateSettings.mockReset().mockResolvedValue({ ok: true, restart_required: false })
   })
   afterEach(() => {
     w?.unmount()
@@ -87,6 +96,139 @@ describe('SettingsPanel', () => {
     expect(nav.join('|')).not.toContain('Access point')
     expect(nav.join('|')).not.toContain('Administration')
     expect(q('.nav-logout')).toBeNull()
+  })
+
+  it('labels the card close button (audit: icon-only, no accessible name)', async () => {
+    mountPanel()
+    await flushPromises()
+    // The header X carried no aria-label — screen readers announced an
+    // unnamed button in every settings section.
+    const close = q('.card-head .icon-btn')
+    expect(close).not.toBeNull()
+    expect(close!.getAttribute('aria-label')).toBe(i18n.global.t('common.close'))
+  })
+
+  // The nav renders localized labels; mapping each id through the same
+  // message catalog the template uses keeps the assertion id-exact without
+  // pinning English copy in the test.
+  function navLabelsFor(ids: string[]): string[] {
+    return ids.map((id) => i18n.global.t(`settings.nav.${id}`))
+  }
+
+  it('renders the section nav as a real navigation list in the exact base order', async () => {
+    mountPanel()
+    await flushPromises()
+    const nav = q('.settings-nav')
+    expect(nav).not.toBeNull()
+    // The responsive chip-row restyle keys off this element + its items.
+    // Personal edition without the message plane: the ten base entries in
+    // order — storage must be reachable and msgplane absent.
+    const ids = [
+      'appearance',
+      'preferences',
+      'provider',
+      'claudeenv',
+      'plugins',
+      'websearch',
+      'storage',
+      'memory',
+      'model',
+      'stats',
+    ]
+    const items = all('.settings-nav .settings-nav-item:not(.nav-logout)')
+    expect(items.length).toBe(ids.length)
+    for (const item of items) {
+      expect(item.tagName).toBe('BUTTON')
+    }
+    expect(navLabels()).toEqual(navLabelsFor(ids))
+  })
+
+  it('inserts msgplane exactly once between storage and memory when the plane is available', async () => {
+    mountPanel()
+    const serverSettings = useServerSettingsStore()
+    serverSettings.server = { msg_plane_available: true } as AppSettings
+    await flushPromises()
+    // Enterprise posture: same base order with the message-plane entry
+    // wedged between storage and memory — exactly once (a duplicate insert
+    // would also duplicate the v-for :key).
+    const ids = [
+      'appearance',
+      'preferences',
+      'provider',
+      'claudeenv',
+      'plugins',
+      'websearch',
+      'storage',
+      'msgplane',
+      'memory',
+      'model',
+      'stats',
+    ]
+    expect(navLabels()).toEqual(navLabelsFor(ids))
+  })
+
+  // Switches the right pane to a section by nav id (the panel renders one
+  // section at a time; the per-section save affordances live in the
+  // sections' own headers).
+  async function showSection(id: string) {
+    const label = i18n.global.t(`settings.nav.${id}`)
+    const entry = all('.settings-nav .settings-nav-item:not(.nav-logout)').find(
+      (el) => el.textContent?.trim() === label,
+    )
+    expect(entry, `nav entry for ${id}`).toBeTruthy()
+    click(entry!)
+    await flushPromises()
+  }
+
+  it('drops the global save bar (per-section saves replace it)', async () => {
+    mountPanel()
+    await flushPromises()
+    expect(q('.settings-footer')).toBeNull()
+  })
+
+  it('renders the provider save control disabled when clean, enabled when dirty', async () => {
+    mountPanel()
+    const serverSettings = useServerSettingsStore()
+    await serverSettings.loadServer()
+    await showSection('provider')
+
+    const btn = q('[data-testid="section-save"]') as HTMLButtonElement | null
+    expect(btn).not.toBeNull()
+    expect(btn!.disabled).toBe(true)
+
+    serverSettings.serverModel = 'glm-5'
+    await flushPromises()
+    expect(btn!.disabled).toBe(false)
+  })
+
+  it('clicking a dirty section save PUTs that section only', async () => {
+    mountPanel()
+    const serverSettings = useServerSettingsStore()
+    await serverSettings.loadServer()
+    await showSection('storage')
+    serverSettings.checkpointBackend = 'postgres'
+    await flushPromises()
+    click(q('[data-testid="section-save"]')!)
+    await flushPromises()
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+    const patch = api.updateSettings.mock.calls[0][0] as Record<string, unknown>
+    expect(Object.keys(patch).sort()).toEqual(
+      ['checkpoint_backend', 'memory_backend'].sort(),
+    )
+  })
+
+  it('instant sections show the applied-instantly badge and no save control', async () => {
+    mountPanel()
+    const serverSettings = useServerSettingsStore()
+    await serverSettings.loadServer()
+
+    await showSection('preferences')
+    expect(q('.badge-instant')).not.toBeNull()
+    expect(q('[data-testid="section-save"]')).toBeNull()
+
+    await showSection('appearance')
+    expect(q('.badge-instant')).not.toBeNull()
+    expect(q('[data-testid="section-save"]')).toBeNull()
   })
 
   it('shows the bridge surfaces for an enrolled admin', async () => {

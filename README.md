@@ -8,7 +8,7 @@
 [![Go Version](https://img.shields.io/badge/go-1.26%2B-00ADD8)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Features](#features) · [Install](#installation) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Extending](#extending-woca) · [HTTP API](#http-api)
+[Features](#features) · [Install](#installation) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Private cloud](#private-cloud-enterprise) · [Embedding](#embedding-woca-go-engine) · [Extending](#extending-woca) · [HTTP API](#http-api)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -44,7 +44,8 @@ every conversation is persisted as a resumable transcript.
 - [Permissions](#permissions)
 - [Architecture](#architecture)
 - [Editions & repository layout](#editions--repository-layout)
-  - [The bridge (private-cloud form)](#the-bridge-private-cloud-form)
+- [Private cloud (enterprise)](#private-cloud-enterprise)
+  - [Deployment](#deployment)
 - [Configuration](#configuration)
 - [Sessions, memory & undo](#sessions-memory--undo)
 - [Multi-agent](#multi-agent)
@@ -55,9 +56,13 @@ every conversation is persisted as a resumable transcript.
   - [Custom subagents](#custom-subagents)
   - [Hooks](#hooks)
   - [MCP servers](#mcp-servers)
+  - [Marketplace plugins](#marketplace-plugins)
   - [Capability plugins](#capability-plugins)
   - [Reuse your existing setup](#reuse-your-existing-setup)
 - [Slash commands](#slash-commands)
+- [Embedding woca (Go engine)](#embedding-woca-go-engine)
+  - [Official batteries (partners)](#official-batteries-partners)
+  - [Subprocess SDKs (TypeScript / Python)](#subprocess-sdks-typescript--python)
 - [HTTP API](#http-api)
 - [Observability](#observability)
 - [Development](#development)
@@ -69,8 +74,9 @@ every conversation is persisted as a resumable transcript.
 **Agent runtime**
 
 - **Explicit agent graph** with conditional edges, an `add_messages`
-  reducer, checkpoints, and interrupt/resume — pause any run mid-tool-call
-  and continue it later, even across process restarts.
+  reducer, checkpoints, and interrupt/resume — runs paused on an approval
+  resume across process restarts; calls interrupted by a crash are marked
+  interrupted (result unknown) and never re-run.
 - **Token-level streaming** of text and tool-call deltas through the graph;
   the TUI and web UI render output live while tools execute.
 - **Streaming tool execution**: read-only calls are dispatched while the
@@ -83,18 +89,29 @@ every conversation is persisted as a resumable transcript.
   round is held under an aggregate size budget with deterministic
   placeholder replacement.
 - **Auto-compaction** with a CJK-aware token estimator: old tool results are
-  snipped and large ones micro-compacted before the head is summarized; a
-  circuit breaker disables it after repeated failures (`/compact` resets).
+  snipped and large ones micro-compacted before the head is summarized; the
+  threshold follows the live model's context window, so a switch to a
+  smaller-window model compacts before the first request to it. A circuit
+  breaker disables it after repeated failures (`/compact` resets).
 - **Mid-turn steering** (Codex parity): submit a message while a run is in
   flight in the TUI or web UI and it is queued into the live run immediately
   instead of waiting for the turn to finish; interrupting a run with a
   pending steer resubmits it as a fresh turn right away instead of losing it.
+- **Background loop closure**: `Bash run_in_background` shells, background
+  `Task` subagents, and session cron (`ScheduleCron`) queue tagged
+  notifications that ride the next run; when the session is idle they start
+  a run on their own (`auto-wake`), with the chain capped by
+  `auto-wake-limit` so a notification loop cannot run forever.
 - **Thinking / reasoning support**: reasoning effort levels and streamed
   reasoning content, rendered as collapsible blocks in the web UI.
 
 **Tools & safety**
 
-- **20+ built-in tools**: `Bash`, `Read`, `Write`, `Edit`, `NotebookEdit`,
+- **20+ built-in tools**: `Bash`, `BashOutput`/`BashInput`/`KillShell`
+  (background shells: poll output — `wait_ms` blocks until the shell
+  finishes — write stdin; a shell's output keeps the newest 1 MiB, and when
+  older bytes were dropped `BashOutput` starts with an
+  `[N older bytes truncated]` marker), `Read`, `Write`, `Edit`, `NotebookEdit`,
   `Glob`, `Grep`, `ListDir`, `TodoWrite`, `WebFetch`, `WebSearch`,
   `AskUserQuestion`, `EnterPlanMode`/`ExitPlanMode`, `Task`/`TaskOutput`/
   `TaskStop`, `TaskCreate`/`TaskGet`/`TaskUpdate`/`TaskList`, `Skill`,
@@ -119,7 +136,7 @@ every conversation is persisted as a resumable transcript.
 **Ecosystem**
 
 - **Skills** (`SKILL.md` + YAML frontmatter), **custom subagents**
-  (`.woca/agents/*.md`), **hooks** (12 event groups, matchers, exit-code
+  (`.woca/agents/*.md`), **hooks** (13 event groups, matchers, exit-code
   semantics), **MCP** client (stdio + streamable HTTP, tools, resources,
   prompts, notifications, OAuth), and **capability plugins** (managed
   browser automation, PDF tooling, and Office document support) — see
@@ -131,6 +148,20 @@ every conversation is persisted as a resumable transcript.
 - **Usage & quota**: per-session token accounting with estimated cost, and
   remaining-quota display for subscription plans (GLM Coding Plan,
   Anthropic/OpenAI OAuth logins, DeepSeek balance).
+- **Embeddable Go engine**: the whole harness as a library — the `engine`
+  package with zero heavy dependencies in its import closure, official
+  sqlite/postgres/ladym batteries under `partners/` — see
+  [Embedding woca](#embedding-woca-go-engine).
+
+**Enterprise & private cloud**
+
+- **Multi-tenant isolation**: tenant/user/API-key authentication with
+  PostgreSQL **row-level security** (RLS) enforced on every query.
+- **Sandboxed execution plane**: `woca-executor` runs agent shells and file
+  tools inside hardened Docker containers (GC, patrol, process reaping);
+  `executor-proxy` binds runs to workspaces statelessly.
+- **Fail-closed registry**: the enterprise roles hard-gate on nacos — no
+  registry, no start; there is no degraded local mode.
 
 ## Requirements
 
@@ -277,7 +308,7 @@ auto-allows while `Bash("rm -rf …")` asks. Explicit rules override the mode:
   "permissions": {
     "allow": ["Bash(git *)", "Read"],
     "deny":  ["Bash(rm *)"],
-    "ask":   []
+    "ask":   ["FileWrite(secrets/**)"]
   }
 }
 ```
@@ -285,6 +316,21 @@ auto-allows while `Bash("rm -rf …")` asks. Explicit rules override the mode:
 Precedence is `deny` → `ask` → `allow` → mode default. Subagents are
 fail-closed: an un-granted write permission surfaces as *permission denied*
 instead of prompting.
+
+File tools also take **path rules**: `Write`/`Edit`/`NotebookEdit`/
+`Read`/`Glob`/`Grep`/`ListDir` match their path argument against a
+path-shaped glob (`*` and `?` stay inside a segment, `**` spans
+directories), and the virtual names `FileWrite(...)`/`FileRead(...)` cover
+the write/read operation classes — `"deny": ["FileWrite(**/.env)"]` blocks
+every write to any `.env`, `"ask": ["FileWrite(secrets/**)"]` re-asks for
+writes under `secrets/` even in `acceptEdits` mode. Search results
+additionally never follow a symlink that resolves outside the searched
+directory.
+
+**Same-origin by design.** The HTTP API serves no CORS headers: the web UI
+is served by the same origin that owns the API, and remote or cross-origin
+clients connect through the edge/bridge tunnels rather than direct browser
+calls.
 
 ## Architecture
 
@@ -328,7 +374,9 @@ internal/sdkout          machine-readable headless output (json /
 # web & API plumbing
 internal/server          web server: sessions, runs, SSE, settings API
 internal/gateway         L1 edge middlewares shared by every deployment
-internal/searchapi       generic JSON web-search API client
+internal/websearch       WebSearch backends: provider registry, failover,
+                         cooldown, throttling (configured from Settings)
+internal/searchapi       generic JSON web-search API client (--search-api)
 internal/fsb             workspace folder browser (jailed, os.OpenRoot)
 
 # storage & state
@@ -356,7 +404,7 @@ internal/platform/       shared platform primitives (authn, authz, httpx,
                          machineid, …)
 internal/skills          SKILL.md loader (layered: flag > workspace > user)
 internal/agents          subagent definitions (.woca/agents/*.md)
-internal/hooks           hook runner (12 event groups)
+internal/hooks           hook runner (13 event groups)
 internal/mcp             MCP client (stdio + streamable HTTP, OAuth)
 internal/plugins         marketplace plugins (skills/agents bundles)
 internal/pluginrt        capability-plugin runtimes (browser, pdf, office)
@@ -376,7 +424,7 @@ woca ships as **two editions** built from one repository:
   registry DSN discovery. Seven role binaries, none with interactive
   surfaces:
 
-  - `woca-server` — the modular-monolith API surface: business API plus
+  - `woca-scheduler` — the modular-monolith API surface: business API plus
     the console management authority; no pages of its own
   - `woca-worker` — claims runs from the shared runstate ledger and
     executes them through the agent (probe port `:9092` by default)
@@ -391,7 +439,7 @@ woca ships as **two editions** built from one repository:
   - `woca-ops` — the tenant ops console (it issues organization
     credentials), plus the skill-asset console under `/skillsvc/`
 
-  The registry-coupled roles (`woca-server`, `woca-worker`, `woca-config`,
+  The registry-coupled roles (`woca-scheduler`, `woca-worker`, `woca-config`,
   `woca-edge`) are **fail-closed** on the nacos registry: they require
   `WOCA_NACOS_URL` and refuse to start without it, so a minimal
   enterprise deployment includes a nacos registry (dev-grade standalone
@@ -412,9 +460,13 @@ internal/ee/     enterprise-only: msgplane, tenant, configsvc, worker, obs,
                  console API + SPA), bridge (the private-cloud bridge
                  service), entrygw (the private-core machine registry),
                  edgegw (the stateless edge access point), edition
-                 (woca-server's composition root)
+                 (woca-scheduler's composition root)
 internal/platform/machineid  shared machine identity (enrollment tokens,
                  Ed25519 identities, opaque access tokens)
+engine/          public embedding engine (New/Session/Ask; no LadyM/sqlite/
+                 pgx/prometheus in its import closure) — engine/README.md
+partners/        official batteries: sqlite / postgres / ladym adapters
+                 (the host pays the dependency, the engine never does)
 web/             shared web UI (personal + enterprise web surface)
 ee/              enterprise web consoles (configsvc-web, opsconsole-web,
                  skillsvc-web)
@@ -428,70 +480,10 @@ deploy/collector/   OTLP trace bridge into Langfuse / the observability stack
 deploy/observability/  OTel Collector + Prometheus + Jaeger + Grafana stack
 deploy/terraform/   AWS zone-first deployment of the full stack
 cmd/woca         personal entry (everything)
-cmd/woca-*       enterprise role entries (no interactive surfaces)
+cmd/woca-*       enterprise role entries (scheduler, config, worker, bridge,
+                 edge, relay, tenant, executor + executor-proxy, ops) —
+                 no interactive surfaces
 ```
-
-### The bridge (private-cloud form)
-
-`woca-bridge` is the productized private-cloud execution plane: the same
-serve surface plus the product identity model — organization credentials
-issued by the tenant ops console on the private core (the bridge itself
-carries no key management; an unenrolled bridge keeps loopback
-trust only), URL+key login with cookie sessions (revocation cascades
-from the ops console through the config generation), the
-workspace folder browser (`/api/fs/*`, jailed with `os.OpenRoot`), and a
-fail-closed bind check (an unauthenticated non-loopback bind refuses to
-start). Registered bridges see exactly one control-plane peer — the
-stateless edge access point (`cmd/woca-edge`, `internal/ee/edgegw`;
-no database, no files, every machine-token check calls home to the
-service plane). Behind it the private core splits in two: the registry
-routes (`/gw/enroll|renew|heartbeat|resolve|bridges`, mounted on
-woca-server's `WOCA_GW_ADDR` listener) and the config pull (`/gw/config`
-on woca-config). A one-time enrollment token exchanges for a local
-Ed25519 identity plus short-TTL opaque access tokens; pulled settings
-install as the managed overlay (locked, `managed_fields` in
-`/api/settings`), and a control-plane outage keeps the bridge running
-with a STALE flag on the status page. The same outbound channel carries
-the NAT-traversal data plane: client traffic parks at the edge until the
-bridge's tunnel picks it up and answers against its own handler stack
-(SSE streams pass with flushes intact), so any-place web commands a
-NAT-hidden bridge with zero inbound ports. Loopback bridges keep the
-zero-login personal experience; the personal `woca` binary links none of
-this.
-
-The full private-cloud stage ships with it: TLS direct termination
-(`WOCA_TLS_CERT/KEY`), the long-poll config channel (push semantics over
-pull), worker-led enrollment (fingerprint approval — no token pasting),
-the bridge's read-only operations view (live sessions + audit over HTTP +
-SPA; user credentials are organization keys issued by the tenant ops
-console — the bridge itself carries no key management), a global
-health lamp and Markdown diagnostics export, QR pairing on the login
-page, and the native client's embedded bridge (bundled binary, zero-login
-loopback profile, org-key login with TOFU pinning and OS-keychain key
-storage),
-the three-entry connection page (embedded / private cloud via the edge
-with target-bridge selection / direct bridge — one profile mechanism
-underneath), the bridge-local cloud-access settings (`edge.*` keys in the
-settings database, SPKI TOFU pin, env override with source labels, page
-at Settings → Cloud access), and the two dev compose groups (the
-microservices twin plus the edge compose group with `public`/`internal`
-network layering and the bridge as an independent container — see
-`deploy/selfhosted/BRIDGE.md` for the deployment runbook).
-
-The boundary is enforced, not aspirational: the personal binary never links
-`internal/ee` (its dependency baseline is pinned in `ci/deps-personal.txt`),
-the enterprise tree never links the interactive frontends, and core
-packages reach enterprise capabilities only through seams —
-`server.MsgPlane`, `server.NativeAuth`, `servefront.Edition`, and
-`wocadb.DSNResolver`. `make check-editions` guards all three directions.
-
-> **Layout changes (2026-08-22).** The enterprise packages moved under
-> `internal/ee/` (import paths changed accordingly — e.g.
-> `internal/msgplane` → `internal/ee/msgplane`; the enterprise web consoles
-> moved to `ee/`); `deploy/enterprise/` is now `deploy/selfhosted/`. The
-> personal binary no longer ships the `tenant` and `memory` subcommands
-> (use `woca-tenant`), and `woca serve --auth apikey` now requires the
-> `woca-server` binary — multi-tenant auth is an enterprise capability.
 
 ### The agent graph
 
@@ -501,20 +493,25 @@ START ─▶│  model   │─────────────────�
         └────┬─────┘                   └──────┘
              │ has tool calls
              ▼
-        ┌──────────┐   (gate + hooks)   ┌──────┐
-        │  tools   │───────────────────▶│ INT  │
-        └────┬─────┘                   └──┬───┘
-             │ (always loops back)        │ resume
-             └────────────────────────────┘
+        ┌──────────┐              ┌────────────┐   asks pending   ┌──────┐
+        │  hooks   │──▶ approval ─▶│   tools    │────────────────▶│ INT  │
+        └──────────┘   (fan-out)   └─────┬──────┘                 └──┬───┘
+                                    │ (loops back to model)         │ resume
+                                    └───────────────────────────────┘
 ```
 
-The `tools` node runs a per-call **gate** (permissions, AskUserQuestion,
-plan approval) sequentially — so interrupts pause deterministically — then
-executes allowed calls concurrently. Pre/Post tool-use hooks wrap every
-call; a Pre hook exiting `2` denies the tool, a Post hook exiting `2` feeds
-its output back to the model. State is a single `messages` channel with an
-`add_messages` reducer, so streaming deltas, tool results, and interrupts
-all compose.
+Gates run in dedicated supersteps so resumes never re-run them: the
+`hooks` node evaluates rules/grants/mode and fires Pre/Post tool-use hooks
+without interrupting; the `approval` node collects every user ask of the
+round (permission, AskUserQuestion, plan approval) into ONE interrupt whose
+answer is addressed per call id. Foreground `Task` calls fan out from
+`approval` into content-addressed subagent subgraphs (`types.Send` +
+`AddSubgraph`): parallel children pause on their own asks — one pause may
+carry several cards, each answered by its checkpoint namespace. State is a
+`messages` channel (add_messages reducer) plus a `decisions` channel that
+persists the round's gate outcomes, so a resumed run never re-derives
+consent. A crashed superstep resumes with `interrupted` markers — the
+affected tool calls report "may or may not have run" and never re-execute.
 
 ### Goal mode
 
@@ -534,6 +531,78 @@ state persists per session and survives restarts. Manage the loop with
 `/goal status`, `/goal pause|resume`, `/goal budget`, `/goal clear`; the web
 UI shows cycle/token meters and per-cycle verdicts live.
 
+## Private cloud (enterprise)
+
+The bridge form puts the agent on machines the public internet cannot
+reach, yet commands them from anywhere:
+
+```
+browser ──▶ woca-edge (DMZ, stateless, the only public entrance)
+               │  outbound tunnel (NAT traversal, SSE streams pass intact)
+               ▼
+            woca-bridge (inside the NAT, zero inbound ports, org-key login)
+               ▲  outbound enrollment + config pull
+            private core: woca-scheduler (registry + tenant ops console)
+                          woca-config   (config plane)
+```
+
+- **Zero inbound ports**: the bridge dials out (enrollment, config
+  long-poll, and the data-plane tunnel); nothing ever listens on the
+  home network.
+- **Stateless edge**: every machine-token check calls home to the service
+  plane; a restarted edge validates nothing on its own.
+- **Enrollment → identity**: a one-time token exchanges for a local
+  Ed25519 identity plus short-TTL opaque access tokens; revocation
+  cascades from the ops console through the config generation.
+- **Managed overlay**: pulled settings install locked (`managed_fields`);
+  a control-plane outage keeps the bridge running under a STALE flag —
+  no fallback mode, it keeps last-known config and says so.
+- **Ops console on the private core** issues organization credentials and
+  runs the read-only bridge operations view; TLS terminates directly on
+  the bridge (`WOCA_TLS_CERT/KEY`).
+- **Personal relay**: `woca-relay` (a single VPS binary) gives personal
+  NAT-hidden woca instances the same outbound-only posture — clients
+  connect with a `wcr_` rendezvous key, and the relay carries no
+  business data.
+
+Deployment runbook and the v1.4 → v1.5/v1.7 topology evolution:
+[`deploy/selfhosted/BRIDGE.md`](deploy/selfhosted/BRIDGE.md).
+
+### Deployment
+
+| Form | Entry point | For |
+|------|-------------|-----|
+| Compose base stack | `deploy/selfhosted/` | single-machine evaluation |
+| Edge-bridge two-host | `docker-compose.edge.yml` + `edge-bridge.yml` | minimal private cloud |
+| Five-zone AWS stack | `deploy/terraform/aws` (`enable_full`) | production reference architecture |
+| Remote-bridge lab | same dir, `enable_edgebridge` profile + `deploy/cloud/bin` | cloud end-to-end verification |
+| Kubernetes + nacos | `deploy/k8s/` | container platforms |
+
+The terraform tree models the real network the compose stacks only
+simulate: `dmz / app / data / infra / mgmt` zones with NACL and ENI
+isolation — the compose isolation matrix becomes actual cloud security
+groups.
+
+The boundary is enforced, not aspirational: the personal binary never links
+`internal/ee` (its dependency baseline is pinned in `ci/deps-personal.txt`),
+the enterprise tree never links the interactive frontends, and core
+packages reach enterprise capabilities only through seams —
+`server.MsgPlane`, `server.NativeAuth`, `servefront.Edition`, and
+`wocadb.DSNResolver`. `make check-editions` guards all three directions.
+
+> **Layout changes (2026-08-22).** The enterprise packages moved under
+> `internal/ee/` (import paths changed accordingly — e.g.
+> `internal/msgplane` → `internal/ee/msgplane`; the enterprise web consoles
+> moved to `ee/`); `deploy/enterprise/` is now `deploy/selfhosted/`. The
+> personal binary no longer ships the `tenant` and `memory` subcommands
+> (use `woca-tenant`), and `woca serve --auth apikey` now requires the
+> `woca-scheduler` binary — multi-tenant auth is an enterprise capability.
+
+> **Upgrade note (graph-native HITL).** Sessions paused under the previous
+> interrupt-relay topology resume as `interrupted` markers: the affected
+> tool calls report "may or may not have run" and never re-execute —
+> re-approve by sending a new message.
+
 ## Configuration
 
 Settings live in a database under `~/.woca` — SQLite by default (pure Go,
@@ -548,13 +617,18 @@ $ woca config list
 ```
 
 - **Terminal**: `woca config get|set|list`
-- **Interactive**: `/settings`, `/memory list|put|get|del`
+- **Interactive**: `/settings`, `/memory list|recall|remember|stats`
 - **Web UI**: settings panel (`GET`/`PUT /api/settings`)
 
 Key resolution order: `--api-key` flag → `ANTHROPIC_API_KEY` /
 `OPENAI_API_KEY` → database (encrypted) → OAuth token. Graph checkpoints
-and the memory store each pick a backend (`sqlite`, `postgres`, `file`,
-`memory`, `none`).
+pick a backend (`sqlite`, `postgres`, `file`, `none`); the memory
+subsystem is the in-process engine by default, LadyM for the binaries.
+
+Behavior settings live in the same store: `auto-wake` (default on) starts a
+run when a notification queues for an idle session, and `auto-wake-limit`
+(default 20) caps chained auto-wake runs — past the cap notifications stay
+queued until the next user run resets the chain (`-1` lifts the cap).
 
 Important flags:
 
@@ -568,10 +642,17 @@ Important flags:
 | `--mcp` | MCP server as `name=command` or `name=https://…` (repeatable) |
 | `--fallback-model` | fallback on exhausted retries |
 | `--max-turns` | cap model rounds per turn |
-| `--auto-compact` | token-estimate compaction threshold (`0` disables) |
+| `--auto-compact` | token-estimate compaction threshold (`0` disables; default: 80% of the model's context window) |
 | `--resume` | resume a transcript (or `last`) |
 | `--db` | settings database: sqlite path, `postgres://` DSN, or `none` |
 | `--checkpoint-dir` | persist graph checkpoints for cross-process resume |
+
+**Pause, crash and upgrade semantics.** Runs paused on an approval resume
+across process restarts. A run whose execution superstep was interrupted by
+a crash resumes with the affected tool calls marked `interrupted` — the tool
+may or may not have run; verify before retrying — and never re-executes
+them. Threads paused by relay-era (pre-fan-out) builds resume the same way:
+as interrupted markers.
 
 ## Sessions, memory & undo
 
@@ -581,13 +662,35 @@ Important flags:
   resumable JSON, and `--resume <name|last>` continues anywhere.
 - **Memory**: with a memory backend configured, each turn prefetches
   memories relevant to your message and attaches them after tool rounds;
-  `/memory put` writes long-term context that reaches the model later.
+  `/memory remember` writes durable facts that reach the model later.
 - **Instruction files**: `CLAUDE.md` and `AGENTS.md` are injected from the
   user level down through every directory from the git root to your
   working directory.
 - **Undo**: `Write`/`Edit` snapshots are kept per session; `/undo` /
   `/redo` revert and re-apply the last change (repeatable). Changes made
   by `Bash` or outside woca are not tracked.
+
+### Session activity panel
+
+The web chat header carries a **task list button** (left of the memory
+toggle) with a live badge: the brand-colored count is what is running right
+now, a red count means something finished with a failure you have not seen
+yet. Opening it shows this session's activity in three tabs:
+
+- **Todo** — the model's current todo list with statuses and progress.
+- **Background** — background shells and subagent tasks, running items
+  first; expand a row for its output tail. **Stop** kills the item on the
+  spot (a confirm notes the consequence). Finished items are capped at the
+  newest 20 per session; running ones are always kept.
+- **Scheduled** — session cron entries with their spec, prompt and next
+  fire time, plus the auto-wake state (capped / stalled / disabled).
+
+Stop/kill semantics: **stopping an item yourself never wakes the agent** —
+the model learns "killed by the user" only with your next message, so you
+can prune runaway work without triggering a follow-up run. Items the model
+stops or that finish on their own keep the usual auto-wake behavior.
+**Deleting a session stops all of its background work** (shells killed,
+subagents stopped, cron entries and todos removed).
 
 ## Multi-agent
 
@@ -657,12 +760,17 @@ Configure lifecycle hooks in `~/.woca/settings.json` or
 }
 ```
 
-Twelve event groups are supported: `PreToolUse`, `PostToolUse`,
-`UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStop`,
-`Notification`, `PreCompact`, `PostCompact`, `PermissionRequest`, and
-`PostSampling`. Each hook receives a JSON event on stdin;
-stdout is fed back as context. A `PreToolUse` hook exiting `2` denies the
-tool; a `PostToolUse` hook exiting `2` blocks continuation.
+Thirteen event groups are supported: `PreToolUse`, `PostToolUse`,
+`UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`,
+`SubagentStop`, `Notification`, `PreCompact`, `PostCompact`,
+`PermissionRequest`, and `PostSampling`. Each hook receives a JSON event on
+stdin; stdout is fed back as context. A `PreToolUse` hook exiting `2` denies
+the tool; a `PostToolUse` hook exiting `2` blocks continuation.
+`SubagentStart`/`SubagentStop` wrap every Task subagent run (payload field
+`agent_name`); a `SubagentStop` hook exiting `2` has its stdout appended to
+the subagent report as `<subagent-stop-feedback>` (the subagent is not
+re-run). `Notification` fires immediately before the permission interrupt
+with `permission required: <tool>`.
 
 ### MCP servers
 
@@ -679,6 +787,43 @@ supported; OAuth-protected servers are authorized once with
 definitions resolve layered: `--mcp` flag > workspace
 `.woca/mcp.json` > user `~/.woca/mcp.json`, and tools added mid-session are
 picked up between rounds.
+
+### Marketplace plugins
+
+A plugin is a directory with a `plugin.json` manifest (a Claude-style
+`.claude-plugin/plugin.json` layout works too) installed under
+`~/.woca/plugins`:
+
+```text
+/plugins install ./my-plugin
+/plugins install https://github.com/me/my-plugin.git
+/plugins install deploy@acme-marketplace
+```
+
+The last form resolves `deploy` inside a marketplace — a git URL or local
+directory carrying `.claude-plugin/marketplace.json`. `/plugins list`
+shows each plugin's contribution counts; `/plugins enable|disable <name>`
+toggles a plugin through the `disabled-plugins` settings key (a JSON name
+array; disabled plugins contribute nothing and are listed with a
+`(disabled)` marker until re-enabled).
+
+Plugins contribute skills (`skills/`), subagents (`agents/`), commands
+(`commands/*.md`, exposed as skills named `<plugin>:<command>`), hooks
+and MCP servers. Manifest keys accept both spellings:
+
+| Contribution | woca key | Claude key |
+|--------------|----------|------------|
+| skills directory | `skills_dir` | `skills` |
+| agents directory | `agents_dir` | `agents` |
+| commands directory | `commands_dir` | `commands` |
+| hooks | `hooks` (file path or list) | `hooks` (inline object or `{"source": …}`) |
+| MCP servers | `mcp_servers` (file path list) | `mcpServers` (inline object) |
+
+Unsupported keys (`lspServers`, `outputStyles`, …) are ignored and
+reported by `/plugins list`. Hook commands and MCP server definitions can
+reference the plugin's install directory as `${WOCA_PLUGIN_ROOT}` or
+`${CLAUDE_PLUGIN_ROOT}`. Subagents are usable immediately after install;
+skills, commands, hooks and MCP servers attach at the next startup.
 
 ### Capability plugins
 
@@ -729,13 +874,59 @@ completion):
 | `/rewind`, `/branch`, `/rename`, `/export` | session history navigation |
 | `/goal …` | autonomous goal loop (set/status/pause/resume/budget/clear) |
 | `/team` | agent team status |
-| `/memory …` | inspect and edit the memory store |
+| `/memory …` | inspect and manage the memory engine |
 | `/settings …` | persisted settings |
 | `/init` | generate an `AGENTS.md` project guide |
 | `/doctor` | check config, credentials, storage, hooks, permissions |
 | `/theme`, `/vim`, `/keybindings` | UI preferences (`/keybindings open` edits overrides) |
 | `/web [port\|off\|status]` | embedded web UI control |
 | `/output-style` | default \| explanatory \| learning |
+
+## Embedding woca (Go engine)
+
+The `woca` binary is itself the reference embedding: everything the CLI,
+TUI, and web server do is available in-process through the public
+[`engine`](engine/README.md) package — assemble once, run any number of
+conversations.
+
+```go
+import "github.com/projanvil/woca/engine"
+
+eng, _ := engine.New(ctx, engine.WithProvider("anthropic"),
+	engine.WithModel("claude-sonnet-4-5"))
+s, _ := eng.Session(ctx)
+for ev := range s.Ask(ctx, "read the Makefile") { /* stream events */ }
+```
+
+Parts you don't supply get zero-dependency in-process defaults (the
+none-posture settings, an in-memory memory engine, an in-memory
+checkpoint saver); the host-part interfaces (`WithChatModel`,
+`WithTools`, `WithCheckpointSaver`, `WithMemoryEngine`,
+`WithSettingsStore`) let you bring your own. Full guide:
+[`engine/README.md`](engine/README.md).
+
+### Official batteries (partners)
+
+Third-party backends ship as sibling packages under
+[`partners/`](partners/) — import the ones you want, pay only those
+dependencies; the engine core never imports them:
+
+| Package | Provides | Binary cost |
+|---------|----------|-------------|
+| `partners/sqlite` | checkpoint saver (file-backed) | +5.9 MB |
+| `partners/postgres` | checkpoint saver (DSN, migrations) | ~+4 MB |
+| `partners/ladym` | LadyM memory engine (embedded or remote) | +23.8 MB |
+
+The woca binaries run on these same packages.
+
+### Subprocess SDKs (TypeScript / Python)
+
+Prefer not to embed Go? The [TypeScript](engine/typescript/README.md) and
+[Python](engine/python/README.md) SDKs drive the `woca` binary as a child
+process over stream-json — the same event wire as the in-process engine.
+In-process Go engine vs subprocess SDK vs [HTTP API](#http-api):
+embedding shares memory, model, and config inside your process; the SDKs
+and HTTP API treat woca as an external service.
 
 ## HTTP API
 
@@ -749,6 +940,7 @@ The web server exposes the agent over REST + SSE:
 | `DELETE /api/sessions/{id}` | delete a session (tombstoned against revival) |
 | `POST /api/runs` | start a run: `{"session_id":"…","prompt":"…"}` |
 | `GET /api/runs/{id}/events` | SSE: `delta` / `reasoning` / `tool_call` / `tool_result` / `goal` / `goal_note` / `interrupt` / `done` / `error` (goal runs stream cycle narration as `goal_note` and end with one unified `delta` reply) |
+| `GET /api/events` | global SSE: `session_state` snapshots, plus `wake_capped` when a session's auto-wake chain hits its limit (notifications stay queued) |
 | `POST /api/runs/{id}/answer` | resolve an interrupt: `{"approve":true}` or `{"answers":[…]}` |
 | `POST /api/runs/{id}/input` | queue mid-turn input |
 | `POST /api/runs/{id}/cancel` | cancel a run |

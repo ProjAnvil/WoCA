@@ -1,6 +1,6 @@
 // woca-bridge is the private-cloud bridge service (product design v1.7):
 // the execution plane users hold themselves. It is the enterprise-edition
-// server role for user machines — the same serve path as woca-server,
+// server role for user machines — the same serve path as woca-scheduler,
 // with the product identity model layered on top: organization
 // credentials (issued by the tenant ops console on the private core,
 // verified offline against the config-delivered org key), cookie/Bearer
@@ -12,7 +12,7 @@
 // — enrollment, managed-config pulls, heartbeats, and the scenario-four
 // tunnel that lets any-place web command this bridge through
 // https://edge.example.com — is bridge-local configuration, editable on
-// the settings page (云接入) or preset with WOCA_EDGE_URL /
+// the settings page (cloud access) or preset with WOCA_EDGE_URL /
 // WOCA_ENROLL_TOKEN.
 //
 // The serve-front edition wiring itself lives in internal/ee/bridge
@@ -25,20 +25,20 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/bridge"
 	"github.com/projanvil/woca/internal/servefront"
 )
 
 func main() {
-	opts := &agentbuild.Options{}
+	opts := &assembly.Options{}
 	root := &cobra.Command{
 		Use:           "woca-bridge",
 		Short:         "woca bridge (private-cloud execution plane)",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	agentbuild.RegisterFlags(root.PersistentFlags(), opts)
+	assembly.RegisterFlags(root.PersistentFlags(), opts)
 	if f := root.PersistentFlags().Lookup("log-level"); f != nil {
 		f.DefValue = "info"
 		_ = f.Value.Set("info")

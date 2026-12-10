@@ -26,16 +26,19 @@ export async function loginViaGate(page: Page, origin: string, key: string): Pro
   await expect(page.locator('aside.sidebar')).toBeVisible();
 }
 
-/** Open the sidebar settings panel (the footer 设置 button — the footer's
- * 状态 button shares its class, so select by accessible name). */
+/** Open the sidebar settings panel (the footer settings button — the
+ * footer's status button shares its class, so select by accessible name;
+ * both labels are zh, matching the suite's pinned locale). */
 export async function openSettings(page: Page): Promise<void> {
   await page.getByRole('button', { name: '设置' }).click();
   await expect(page.locator('.settings-nav')).toBeVisible();
 }
 
 /** Activate a settings nav section by its zh label and wait for its pane.
- * The panel's motion design keeps nav items animating (never "stable"),
- * so the click bypasses the stability check. */
+ * The label matches exactly — the plain model section must not also catch
+ * the model-provider one (zh substrings of each other). The panel's motion
+ * design keeps nav items animating (never "stable"), so the click bypasses
+ * the stability check. */
 export async function gotoSettingsSection(page: Page, label: string): Promise<void> {
-  await page.locator('.settings-nav-item', { hasText: label }).click({ force: true });
+  await page.locator('.settings-nav-item').filter({ has: page.getByText(label, { exact: true }) }).click({ force: true });
 }

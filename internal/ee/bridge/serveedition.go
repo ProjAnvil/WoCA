@@ -21,7 +21,7 @@ import (
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/servefront"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	webdist "github.com/projanvil/woca/web"
 )
@@ -34,7 +34,7 @@ import (
 type ServeState struct {
 	Auth     atomic.Pointer[Auth]
 	CA       atomic.Pointer[CloudAccess]
-	Store    atomic.Pointer[settings.Store]
+	Store    atomic.Pointer[settingsstore.Store]
 	Handler  atomic.Pointer[http.Handler]
 	AuthMode atomic.Value // string; empty means unset → local trust
 }
@@ -102,7 +102,7 @@ func (s *ServeState) Edition() servefront.Edition {
 			// concrete method servefront's optional assertion looks for.
 			return spansOff{Observability: o}, nil
 		},
-		Authn: func(st *settings.Store) (authn.Provider, server.NativeAuth, error) {
+		Authn: func(st *settingsstore.Store) (authn.Provider, server.NativeAuth, error) {
 			if st == nil {
 				return nil, nil, fmt.Errorf("bridge auth requires a settings database (set --db; it cannot be \"none\")")
 			}
@@ -119,7 +119,7 @@ func (s *ServeState) Edition() servefront.Edition {
 		// are effective when the build-time connections open. The steady
 		// state stays with the Run loop. The CloudAccess instance is kept
 		// for OnSettings to wire callbacks onto.
-		PreBuildConfig: func(ctx context.Context, st *settings.Store, log zerolog.Logger) {
+		PreBuildConfig: func(ctx context.Context, st *settingsstore.Store, log zerolog.Logger) {
 			if st == nil {
 				return
 			}
@@ -132,8 +132,9 @@ func (s *ServeState) Edition() servefront.Edition {
 		// Cloud access (design §6.5/§3.3) rides the settings database and
 		// is NOT auth-dependent: a local-trust bridge (the embedded
 		// default) still enrolls and pulls managed config, and its owner
-		// configures it from the wails app (§6.6 入口① 的配置落点).
-		OnSettings: func(st *settings.Store) {
+		// configures it from the wails app (§6.6 entry ①, where that
+		// configuration lands).
+		OnSettings: func(st *settingsstore.Store) {
 			if st == nil {
 				return
 			}
@@ -235,12 +236,12 @@ func (s *ServeState) Edition() servefront.Edition {
 			if ca := s.CA.Load(); ca != nil {
 				CloudAccessRoutes(mux, ca, scoped)
 			}
-			// The managed-inventory view (远端配置): read-only,
+			// The managed-inventory view (the "remote configuration" page): read-only,
 			// settings:read — the environment-info class every member
 			// reads (the claudeenv page's scope).
 			ManagedInventoryRoutes(mux, scoped(authz.ScopeSettingsRead))
-			// Remote profiles for the embedded web (bridge 形态的接入点
-			// 切换): saved remote origins in the bridge's settings DB.
+			// Remote profiles for the embedded web (access-point switching
+			// in bridge form): saved remote origins in the bridge's settings DB.
 			if st := s.Store.Load(); st != nil {
 				WebProfileRoutes(mux, NewLocalKV(st.DB()), scoped)
 			}
@@ -261,7 +262,7 @@ func (s *ServeState) Edition() servefront.Edition {
 				_ = json.NewEncoder(w).Encode(payload)
 			})
 		},
-		Start: func(ctx context.Context, _ servefront.Observability, st *settings.Store, log zerolog.Logger) {
+		Start: func(ctx context.Context, _ servefront.Observability, st *settingsstore.Store, log zerolog.Logger) {
 			if ca := s.CA.Load(); ca != nil {
 				ca.WithLogger(log)
 				go ca.Run(ctx)

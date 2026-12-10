@@ -10,14 +10,13 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/obslog"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/store"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 type fakeEngine struct {
@@ -91,7 +90,7 @@ func newFullConsole(t *testing.T) (*Console, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(filepath.Join(home, "woca.db"))
+	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +101,6 @@ func newFullConsole(t *testing.T) (*Console, *fakeEngine) {
 		Cfg:          cfg,
 		Version:      "test",
 		Settings:     st,
-		Memory:       store.NewMemory(),
 		MemoryEngine: eng,
 		SessionDir:   filepath.Join(home, "sessions"),
 		AgentsDir:    filepath.Join(home, "agents"),

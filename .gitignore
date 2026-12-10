@@ -19,7 +19,7 @@ ee/opsconsole-web/node_modules/
 /woca-config
 /woca-worker
 /woca-tenant
-/woca-server
+/woca-scheduler
 
 # IDE
 .idea/
@@ -51,6 +51,20 @@ coverage/
 
 # eval/swebench artifacts (instance metadata dumps, runs, venvs)
 .cache/
-eval/results/
 .venv/
-logs/
+# evaluation run outputs (reproducible; keep the repo clean)
+eval/results/
+e2e/.runtime/regression/
+
+# SDD plan workspaces (superpowers scratch)
+.superpowers/
+
+# cloud test harness: generated secrets and terraform state
+deploy/cloud/.secrets/
+deploy/terraform/aws/.tfkeys/
+deploy/terraform/aws/terraform.tfvars
+
+# live smoke credentials — never commit real keys
+engine/test/smoke/.env
+.env
+>>>>>>> main

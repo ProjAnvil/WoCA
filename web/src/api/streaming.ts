@@ -6,19 +6,25 @@ import i18n from '../i18n'
 import { getNativeBridge } from '../native/bridge'
 import { nativeRequestCancellation } from '../native/requestCancellation'
 import type {
+  ActivityChangedPayload,
   AuthRevokedPayload,
+  CompactionPayload,
   DonePayload,
   ErrorPayload,
   GoalPayload,
   InterruptPayload,
   QueuePositionPayload,
   ResyncPayload,
+  RunStartedPayload,
   SSEEventType,
   SessionStatePayload,
   TextPayload,
+  TimeoutPayload,
   ToolCallPayload,
   ToolResultPayload,
+  WakeCappedPayload,
 } from './events'
+import { ACTIVITY_KINDS, type ActivityKind } from '../types'
 import { streamTarget } from './transport'
 
 export interface StreamHandlers {
@@ -26,30 +32,40 @@ export interface StreamHandlers {
   onReasoning?: (text: string) => void
   /** Goal-loop narration (cycle banners, per-cycle chatter) — not an answer. */
   onGoalNote?: (text: string) => void
+  /** The conversation was summarized ahead of a model request (run start,
+   * or the retry after a prompt-too-long rejection). */
+  onCompaction?: (ev: CompactionPayload) => void
   onToolCall: (tc: ToolCallPayload) => void
   onToolResult: (tr: ToolResultPayload) => void
   onInterrupt: (ev: InterruptPayload) => void
   /** An interrupt was answered (also replayed) — clear any pending card. */
   onInterruptResolved?: () => void
+  /** The parked-interrupt TTL fired — cards flip to their timed-out state. */
+  onTimeout?: (ev: TimeoutPayload) => void
   onGoal?: (ev: GoalPayload) => void
   onRunQueued?: (position: number) => void
   onQueuePosition?: (position: number) => void
-  onRunStarted?: () => void
+  /** run_started — auto/trigger are present only on wake-driver runs. */
+  onRunStarted?: (ev: RunStartedPayload) => void
   /** Replay gap (server retention window or client-detected seq jump). */
   onResync?: (reason: string) => void
-  onDone: (cancelled: boolean) => void
+  /** Terminal done — cancelled runs carry their typed stop cause alongside
+   * the legacy flag (unknown/absent reason means the common user stop). */
+  onDone: (cancelled: boolean, reason?: string) => void
   onError: (message: string) => void
 }
 
 /*
  * run-events protocol (SSE): the server emits delta (answer text), reasoning
- * (thinking text), tool_call, tool_result, interrupt (permission/ask/plan
+ * (thinking text), compaction (the conversation was summarized ahead of a
+ * model request), tool_call, tool_result, interrupt (permission/ask/plan
  * prompts), timeout (parked-interrupt TTL — the terminal done follows), goal
  * (goal-chip snapshot), run_queued / queue_position / run_started
  * (per-session admission gate), resync (the replay window can't cover the
  * gap — refetch a full snapshot), auth_revoked (credential revoked
- * mid-stream) and the terminal done (carries cancelled) / error (carries
- * message) pair. Event names and payload shapes are the contract in
+ * mid-stream) and the terminal done (carries cancelled plus the typed stop
+ * cause reason) / error (carries message) pair. Event names and payload
+ * shapes are the contract in
  * ./events.ts (mirrored from internal/server/ssevents.go; CI drift check).
  * Every event carries an id: line with its per-run seq for Last-Event-ID
  * resume.
@@ -67,19 +83,22 @@ export function streamRun(
   const maxRetries = 5
   let terminal = false
 
-  // Reconnect with Last-Event-ID: the server replays only the events we
-  // missed (or sends `resync` when the gap exceeds its retention window),
-  // so reconnecting a live run is now safe — the old "never reconnect"
-  // assumption (see git history for the removed comment) no longer holds.
-  const cancellation = nativeRequestCancellation(
-    signal,
-    lastSeq != null ? { 'Last-Event-ID': String(lastSeq) } : {},
-  )
-  const streamHeaders: Record<string, string> = { ...cancellation.headers }
-  if (bridge) streamHeaders['X-Woca-Bridge'] = bridge
-  if (auth) streamHeaders.Authorization = `${auth.scheme} ${auth.token}`
-  const connect = (): Promise<void> =>
-    fetchEventSource(`${base}/api/runs/${runId}/events`, {
+  // One connection attempt. Headers are rebuilt PER attempt so a reconnect
+  // carries the CURRENT Last-Event-ID — the seq the broken connection
+  // already delivered; a snapshot taken at setup would always be null and
+  // the resume header would never leave the client (the native-path bug
+  // this fixes). The library's built-in retry stays disabled (onerror
+  // always throws) because it would reuse the stale headers; the loop
+  // below owns the backoff.
+  const connectOnce = (): Promise<void> => {
+    const cancellation = nativeRequestCancellation(
+      signal,
+      lastSeq != null ? { 'Last-Event-ID': String(lastSeq) } : {},
+    )
+    const streamHeaders: Record<string, string> = { ...cancellation.headers }
+    if (bridge) streamHeaders['X-Woca-Bridge'] = bridge
+    if (auth) streamHeaders.Authorization = `${auth.scheme} ${auth.token}`
+    return fetchEventSource(`${base}/api/runs/${runId}/events`, {
       openWhenHidden: true,
       headers: streamHeaders,
       signal,
@@ -116,6 +135,9 @@ export function streamRun(
           case 'goal_note':
             handlers.onGoalNote?.((data as TextPayload).text ?? '')
             break
+          case 'compaction':
+            handlers.onCompaction?.(data as CompactionPayload)
+            break
           case 'tool_call':
             handlers.onToolCall(data as ToolCallPayload)
             break
@@ -130,7 +152,9 @@ export function streamRun(
             break
           case 'timeout':
             // Parked-interrupt TTL fired; the server cancels the run and the
-            // terminal done event closes the stream — nothing to render.
+            // terminal done event closes the stream. Pending cards flip to
+            // their persisted "timed out" state until then.
+            handlers.onTimeout?.(data as TimeoutPayload)
             break
           case 'goal':
             handlers.onGoal?.(data as GoalPayload)
@@ -143,7 +167,7 @@ export function streamRun(
             break
           }
           case 'run_started':
-            handlers.onRunStarted?.()
+            handlers.onRunStarted?.(data as RunStartedPayload)
             break
           case 'resync':
             handlers.onResync?.((data as ResyncPayload).reason ?? 'unknown')
@@ -158,10 +182,12 @@ export function streamRun(
             useAuthStore().raise()
             break
           }
-          case 'done':
+          case 'done': {
             terminal = true
-            handlers.onDone((data as DonePayload).cancelled ?? false)
+            const done = data as DonePayload
+            handlers.onDone(done.cancelled ?? false, done.reason)
             break
+          }
           case 'error':
             terminal = true
             handlers.onError((data as ErrorPayload).message ?? i18n.global.t('api.unknownError'))
@@ -172,12 +198,24 @@ export function streamRun(
         if (!terminal) throw new Error('stream closed before terminal event')
       },
       onerror(err) {
-        if (terminal || ++attempts > maxRetries) throw err
-        // Returning a number makes fetch-event-source retry after that many
-        // milliseconds (reusing its built-in reconnection).
-        return 1000
+        throw err // retries belong to the loop below, with fresh headers
       },
-    })
+    }).finally(cancellation.release)
+  }
+
+  // The reconnect loop: 1s backoff, at most maxRetries retries, never past
+  // a terminal event or an aborted signal.
+  const connect = async (): Promise<void> => {
+    for (;;) {
+      try {
+        await connectOnce()
+        return
+      } catch (error) {
+        if (terminal || signal?.aborted || ++attempts > maxRetries) throw error
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
+  }
 
   let onAbort: (() => void) | undefined
   const streaming = new Promise<void>((resolve, reject) => {
@@ -212,7 +250,8 @@ export function streamRun(
   })
   return streaming.finally(() => {
     if (onAbort) signal?.removeEventListener('abort', onAbort)
-    cancellation.release()
+    // Per-attempt cancellations are released inside connectOnce's own
+    // finally; nothing stream-scoped remains to release here.
   })
 }
 
@@ -221,29 +260,80 @@ function streamAbortError(): DOMException {
 }
 
 /*
- * Global event stream (GET /api/events, SSE): server-level session state
- * changes — {session_id, status: 'running' | 'awaiting' | '', run_id}. Every
- * connection is seeded with the current snapshot, so (re)connecting is itself
- * a resync; the browser EventSource reconnects automatically.
+ * Global event stream (GET /api/events, SSE): server-level signals —
+ * session_state ({session_id, status, run_id}), wake_capped (the session hit
+ * its auto-wake chain budget) and activity_changed (signal-only: which
+ * session's activity changed and which slice; clients refetch the snapshot
+ * through the authorized REST route). Every connection is seeded with the
+ * current session_state snapshot, so (re)connecting is itself a resync; the
+ * browser EventSource reconnects automatically.
  */
 export interface EventStream {
   close(): void
 }
 
-export function streamEvents(
-  onSessionState: (ev: SessionStatePayload) => void,
-): EventStream {
-  const handleMessage = (data: string) => {
-    try {
-      onSessionState(JSON.parse(data))
-    } catch {
-      /* malformed frame — the next one re-syncs */
+/** Consumer hook for the global stream; the activity store (F2) subscribes
+ * to the activity/wake signals, onOpen re-pulls the current session. */
+export interface GlobalEventHandlers {
+  onSessionState: (ev: SessionStatePayload) => void
+  /** Auto-wake chain budget hit — queued items wait for the next user run. */
+  onWakeCapped?: (ev: WakeCappedPayload) => void
+  /** A session's activity changed (todos | shells | tasks | crons | wake). */
+  onActivityChanged?: (ev: ActivityChangedPayload) => void
+  /** Fires on every (re)connection — the seeded snapshot is itself a resync,
+   * so consumers refetch their current-session state (PM §4.4). */
+  onOpen?: () => void
+}
+
+function isActivityKind(kind: unknown): kind is ActivityKind {
+  return typeof kind === 'string' && (ACTIVITY_KINDS as readonly string[]).includes(kind)
+}
+
+/**
+ * Dispatches one global-stream frame (event name + raw data). Malformed JSON
+ * and payloads outside the contract are dropped — the next frame (or the
+ * reconnect's seeded snapshot) re-syncs; consumer handler errors are not
+ * caught here. Unknown activity_changed kinds are dropped too: the kind
+ * union is closed at the type level, so a kind this client doesn't know
+ * cannot be delivered as ActivityChangedPayload.
+ */
+function dispatchGlobalEvent(handlers: GlobalEventHandlers, name: string, data: string): void {
+  let payload: unknown
+  try {
+    payload = JSON.parse(data)
+  } catch {
+    return // malformed frame — the next one re-syncs
+  }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return
+  switch (name) {
+    case 'session_state':
+      handlers.onSessionState(payload as SessionStatePayload)
+      break
+    case 'wake_capped':
+      handlers.onWakeCapped?.(payload as WakeCappedPayload)
+      break
+    case 'activity_changed': {
+      const ev = payload as ActivityChangedPayload
+      if (!isActivityKind(ev.kind)) return
+      handlers.onActivityChanged?.(ev)
+      break
     }
   }
+}
+
+const GLOBAL_EVENT_NAMES = ['session_state', 'wake_capped', 'activity_changed'] as const
+
+export function streamEvents(handlers: GlobalEventHandlers): EventStream {
+  const onFrame = (name: string, data: string) => dispatchGlobalEvent(handlers, name, data)
 
   if (!getNativeBridge()) {
     const es = new EventSource('/api/events')
-    es.addEventListener('session_state', (ev) => handleMessage((ev as MessageEvent).data))
+    for (const name of GLOBAL_EVENT_NAMES) {
+      es.addEventListener(name, (ev) => onFrame(name, (ev as MessageEvent).data as string))
+    }
+    // EventSource fires 'open' on every (re)connection — the reconnect's
+    // seeded snapshot is the resync trigger for consumers.
+    es.addEventListener('open', () => handlers.onOpen?.())
     return es
   }
 
@@ -258,9 +348,10 @@ export function streamEvents(
       if (!response.ok || !contentType.includes('text/event-stream')) {
         throw new Error(i18n.global.t('api.streamConnectFailed', { status: response.status }))
       }
+      handlers.onOpen?.()
     },
     onmessage(event) {
-      if (event.event === 'session_state' && event.data) handleMessage(event.data)
+      if (event.data) onFrame(event.event, event.data)
     },
     onclose() {
       if (!controller.signal.aborted) throw new Error('global event stream closed')

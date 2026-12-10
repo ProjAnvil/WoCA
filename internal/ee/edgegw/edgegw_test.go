@@ -59,7 +59,7 @@ func newFakeCore(t *testing.T) *fakeCore {
 	}
 	svcMux := http.NewServeMux()
 	entrygw.NewRegistryHandler(store).RegisterRoutes(svcMux)
-	// The native credential machine channel (what woca-server mounts
+	// The native credential machine channel (what woca-scheduler mounts
 	// beside authcore on its gateway listener).
 	svcMux.Handle("/gw/native/", nativeauth.MachineHandler(nativeauth.New(keys, tenant.NewAPIKeyProvider(keys))))
 	svc := httptest.NewServer(svcMux)
@@ -392,7 +392,7 @@ func TestBridgeSelection(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(body), "选择目标 bridge") {
+	if !strings.Contains(string(body), "Select target bridge") {
 		t.Fatalf("selection page missing: %s", body[:min(200, len(body))])
 	}
 
@@ -705,13 +705,6 @@ func TestRespondIsBridgeScoped(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("legitimate respond never arrived")
 	}
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // TestClientBodyLimit: a request too large for the tunnel is shed with

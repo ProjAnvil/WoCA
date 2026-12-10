@@ -4,7 +4,7 @@
 // opaque short-TTL access tokens with lookup-table revocation, and
 // signature challenges. The same skeleton serves bridges today and
 // workers/executors tomorrow — that is why it lives in platform (design
-// §2.4 推论), stdlib-only, with persistence behind the Registry interface.
+// §2.4 corollary), stdlib-only, with persistence behind the Registry interface.
 //
 // Threat model (per the nine-product survey): enrollment tokens are
 // single-use, short-TTL, and stored server-side as hashes; the private
@@ -80,8 +80,8 @@ func AttachEnrollmentPin(base, pin string) string {
 // (hash it for storage/lookup); the pin is carried information the bridge
 // verifies the edge against. Legacy tokens have no suffix.
 func SplitEnrollment(token string) (base, pin string) {
-	if i := strings.IndexByte(token, '.'); i >= 0 {
-		return token[:i], token[i+1:]
+	if before, after, ok := strings.Cut(token, "."); ok {
+		return before, after
 	}
 	return token, ""
 }

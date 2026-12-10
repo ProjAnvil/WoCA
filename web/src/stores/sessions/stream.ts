@@ -1,7 +1,11 @@
 import { ref, type Ref } from 'vue'
-import type { Goal, Interrupt, RunStatus, Session } from '../../types'
+import type { Goal, InterruptCardData, RunStatus, Session } from '../../types'
+import { hitlCardKey } from '../../lib/hitl'
 import { toErrorMessage } from '../../lib/errors'
 import * as api from '../../api/client'
+import type { CompactionPayload, RunStartedPayload } from '../../api/events'
+import { compactedNotice, nid } from '../../lib/transcript'
+import { useActivityStore } from '../activity'
 import type { ItemMutations } from './items'
 
 function isAbortError(value: unknown): boolean {
@@ -13,7 +17,7 @@ export interface StreamDeps {
   activeId: Ref<string>
   sessions: Ref<Session[]>
   status: Ref<Record<string, RunStatus>>
-  interrupt: Ref<Record<string, Interrupt | null>>
+  interrupt: Ref<Record<string, InterruptCardData[] | null>>
   error: Ref<Record<string, string>>
   queuePosition: Ref<Record<string, number>>
   runId: Ref<Record<string, string>>
@@ -25,11 +29,19 @@ export interface StreamDeps {
   goalNoteId: Ref<Record<string, string | null>>
   goal: Ref<Record<string, Goal | null>>
   goalRunning: Ref<Record<string, boolean>>
+  // True while a session's live run was auto-started by the wake driver —
+  // set from run_started.auto, cleared on done/error.
+  runAuto: Ref<Record<string, boolean>>
   items: ItemMutations
   // Sends with a createRun POST in flight own the run they are about to
   // attach to — reattaching over them would reload the pre-run disk
   // snapshot and wipe the optimistic user bubble.
   sending: Set<string>
+  /** A run ended via the done event's cancelled flag (stopped run): the
+   * orchestrator parks its localized stop notice (guarded per run id). The
+   * reason is the event's typed stop cause (user_stop/parked_ttl/
+   * server_stop/lease_lost; unknown or missing degrades to user_stop). */
+  onRunCancelled: (sid: string, rid: string, reason?: string) => void
   loadSession: (id: string) => Promise<void>
   refreshContext: () => Promise<void>
 }
@@ -55,8 +67,10 @@ export function createRunStreams(deps: StreamDeps) {
     goalNoteId,
     goal,
     goalRunning,
+    runAuto,
     items,
     sending,
+    onRunCancelled,
     loadSession,
     refreshContext,
   } = deps
@@ -95,23 +109,42 @@ export function createRunStreams(deps: StreamDeps) {
 
   // connectGlobalEvents subscribes to /api/events. Native EventSource
   // reconnects on its own; every (re)connection is seeded with the current
-  // snapshot server-side, which keeps the map fresh without polling.
+  // snapshot server-side, which keeps the map fresh without polling. The
+  // activity/wake/onOpen consumers live in the activity store (F2): this
+  // owner just dispatches. Handlers must never throw — on the native
+  // transport a throwing handler surfaces as reconnect jitter — so the
+  // dispatch boundary routes any escape into the store's explicit
+  // per-session error channel (stored, rendered — not swallowed).
   function connectGlobalEvents() {
     if (demo.value || eventsSource) return
-    eventsSource = api.streamEvents((ev) => {
-      if (ev.status === 'running' || ev.status === 'awaiting') {
-        serverRunState.value = {
-          ...serverRunState.value,
-          [ev.session_id]: { status: ev.status, runId: ev.run_id ?? '' },
-        }
-        // A run started elsewhere (or before a refresh) in the visible
-        // session: reattach its stream so the chat streams live again.
-        if (ev.session_id === activeId.value) maybeReattach(ev.session_id)
-      } else if (serverRunState.value[ev.session_id]) {
-        const next = { ...serverRunState.value }
-        delete next[ev.session_id]
-        serverRunState.value = next
+    const activity = useActivityStore()
+    const dispatch = (sid: string, run: () => void) => {
+      try {
+        run()
+      } catch (e) {
+        activity.noteError(sid, e)
       }
+    }
+    eventsSource = api.streamEvents({
+      onSessionState: (ev) => {
+        if (ev.status === 'running' || ev.status === 'awaiting') {
+          serverRunState.value = {
+            ...serverRunState.value,
+            [ev.session_id]: { status: ev.status, runId: ev.run_id ?? '' },
+          }
+          // A run started elsewhere (or before a refresh) in the visible
+          // session: reattach its stream so the chat streams live again.
+          if (ev.session_id === activeId.value) maybeReattach(ev.session_id)
+        } else if (serverRunState.value[ev.session_id]) {
+          const next = { ...serverRunState.value }
+          delete next[ev.session_id]
+          serverRunState.value = next
+        }
+      },
+      onWakeCapped: (ev) => dispatch(ev.session, () => activity.onWakeCapped(ev, activeId.value)),
+      onActivityChanged: (ev) =>
+        dispatch(ev.session_id, () => activity.onActivityChanged(ev, activeId.value)),
+      onOpen: () => dispatch(activeId.value, () => activity.onStreamOpen(activeId.value)),
     })
   }
 
@@ -173,18 +206,51 @@ export function createRunStreams(deps: StreamDeps) {
         onDelta: (t) => appendDelta(sid, t),
         onReasoning: (t) => appendReasoning(sid, t),
         onGoalNote: (t) => appendGoalNote(sid, t),
+        onCompaction: (ev: CompactionPayload) => {
+          // The server summarized the conversation ahead of this run's next
+          // request. The live transcript keeps what it shows, so this notice
+          // is where the user learns of it (a reload shows the summary).
+          items.push(sid, { id: nid(), kind: 'notice', content: compactedNotice(ev) })
+        },
         onToolCall: (tc) => addToolCall(sid, tc),
         onToolResult: (tr) => addToolResult(sid, tr),
         onInterrupt: (ev) => {
-          interrupt.value[sid] = { kind: ev.kind, payload: ev.payload } as unknown as Interrupt
+          // Park every pending card of the pause, in event order. The
+          // reattach path REPLAYS the same interrupt events from history —
+          // dedupe by answer key so a replay never stacks duplicate cards
+          // (design §4 edge cases); a genuine re-park of the same pause
+          // folds into the existing card too.
+          const incoming: InterruptCardData[] = ev.cards?.length
+            ? ev.cards.map((c) => ({ id: c.id, ns: c.ns ?? '', kind: c.kind, payload: c.payload }))
+            : ev.kind && ev.kind !== 'multi'
+              ? [{ id: '', ns: '', kind: ev.kind, payload: ev.payload }]
+              : []
+          const cur = interrupt.value[sid] ?? []
+          const seen = new Set(cur.map(hitlCardKey))
+          const next = [...cur]
+          for (const c of incoming) {
+            const key = hitlCardKey(c)
+            if (seen.has(key)) continue
+            seen.add(key)
+            next.push(c)
+          }
+          interrupt.value[sid] = next
           status.value[sid] = 'awaiting'
         },
         onInterruptResolved: () => {
           // Fired live on answer and on replay: a satisfied interrupt must
           // never linger as an unanswered card (the refresh-reattach path
-          // replays answered interrupts too).
+          // replays answered interrupts too). A partial answer re-parks the
+          // remainder as a fresh interrupt event right after this.
           interrupt.value[sid] = null
           if (status.value[sid] === 'awaiting') status.value[sid] = 'running'
+        },
+        onTimeout: () => {
+          // The parked TTL fired server-side: the run is being cancelled
+          // and the terminal done follows. Cards persist in their "timed
+          // out" state (buttons disabled) until then — never a run error.
+          const cards = interrupt.value[sid]
+          if (cards?.length) interrupt.value[sid] = cards.map((c) => ({ ...c, timedOut: true }))
         },
         onGoal: (ev) => {
           goal.value[sid] = ev.goal
@@ -197,10 +263,14 @@ export function createRunStreams(deps: StreamDeps) {
         onQueuePosition(pos) {
           queuePosition.value[sid] = pos
         },
-        onRunStarted() {
+        onRunStarted(ev: RunStartedPayload) {
           status.value[sid] = 'running'
           delete queuePosition.value[sid]
           runId.value[sid] = rid
+          // Wake-driver runs carry auto=true; user runs leave it absent.
+          // The header's running pill marks auto runs (UIUX §4.3) until the
+          // terminal done/error clears the flag.
+          runAuto.value[sid] = ev?.auto === true
         },
         onResync() {
           // The gap exceeds the server's replay window (or a seq jump was
@@ -215,7 +285,7 @@ export function createRunStreams(deps: StreamDeps) {
             reasoningId.value[sid] = null
           })
         },
-        onDone: () => {
+        onDone: (cancelled, reason) => {
           closeStreaming(sid)
           closeReasoning(sid)
           closeGoalNote(sid)
@@ -224,7 +294,17 @@ export function createRunStreams(deps: StreamDeps) {
           interrupt.value[sid] = null
           status.value[sid] = 'done'
           delete queuePosition.value[sid]
+          delete runAuto.value[sid]
           pendingSteers.value[sid] = []
+          // A cancelled run persists its partial transcript, synthesized
+          // tool results and the stop tag server-side (spec
+          // 2026-11-19-cancel-partial-output), but the LIVE view still
+          // needs the localized marker here — other tabs, replays and
+          // reattach see this event, not the persisted history; a reload
+          // rebuilds from the transcript (the cancelling tab aborts its
+          // stream before this event and marks via cancel() instead). The
+          // done event's typed cause routes the copy (stopNoticeKey).
+          if (cancelled) onRunCancelled(sid, rid, reason)
           afterDone?.()
           // The terminal SSE event fires just before the server persists the
           // final transcript, so let the save land before re-reading it.
@@ -238,6 +318,7 @@ export function createRunStreams(deps: StreamDeps) {
           error.value[sid] = msg
           status.value[sid] = 'error'
           delete queuePosition.value[sid]
+          delete runAuto.value[sid]
           pendingSteers.value[sid] = []
         },
       }, controller.signal)

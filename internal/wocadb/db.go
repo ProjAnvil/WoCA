@@ -192,7 +192,9 @@ func summarizeDSN(dsn string) string {
 // migrate creates the woca schema. All tables are keyed simply: settings and
 // secrets are single-row-per-key; checkpoints store graph checkpoints;
 // memory is a namespace+key JSON document store; session_state records the
-// durable per-session run state (running / awaiting an interrupt answer).
+// durable per-session run state (running / awaiting an interrupt answer);
+// workspace_bindings pin workspaces to executors across runs (EE sandbox
+// plane, design §7.1).
 //
 // On postgres every business table additionally carries tenant_id and is
 // RLS-scoped (design doc §9.1, Phase 1). The policy compares against the
@@ -240,6 +242,7 @@ func (d *DB) migrate() error {
 				lease_expires_at BIGINT NOT NULL DEFAULT 0,
 				thread_id TEXT NOT NULL DEFAULT '',
 				config_snapshot TEXT NOT NULL DEFAULT '',
+				workspace_id TEXT NOT NULL DEFAULT '',
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
 			)`,
@@ -277,18 +280,52 @@ func (d *DB) migrate() error {
 				generation TEXT NOT NULL,
 				addr TEXT NOT NULL DEFAULT '',
 				capabilities TEXT NOT NULL DEFAULT '',
+				load BIGINT NOT NULL DEFAULT 0,
 				updated_at BIGINT NOT NULL
 			)`,
+			// EE sandbox plane (design §7/§17): workspace→executor bindings
+			// with the allocate-or-bind lookup key, the per-workspace run
+			// mutex on runs, and the executor load heartbeat column. New
+			// databases get the columns in CREATE TABLE; the ALTERs below
+			// upgrade databases created by earlier builds.
+			`CREATE TABLE IF NOT EXISTS workspace_bindings (
+				workspace_id TEXT PRIMARY KEY,
+				source_key TEXT NOT NULL UNIQUE,
+				tenant_id TEXT NOT NULL,
+				executor_id TEXT NOT NULL,
+				state TEXT NOT NULL DEFAULT 'active',
+				created_at BIGINT NOT NULL,
+				updated_at BIGINT NOT NULL
+			)`,
+			// Durable scheduled tasks (spec 2026-12-06): due rows are claimed
+			// by the gateway firing loop the way workers claim the runs
+			// queue, so the lease columns mirror runs; tenant visibility
+			// follows the runs treatment (RLS enabled, never forced — the
+			// loop is a queue operator over every tenant's rows).
+			`CREATE TABLE IF NOT EXISTS scheduled_tasks (
+				id TEXT PRIMARY KEY,
+				session_id TEXT NOT NULL,
+				name TEXT NOT NULL DEFAULT '',
+				prompt TEXT NOT NULL,
+				spec TEXT NOT NULL,
+				due_at BIGINT NOT NULL DEFAULT 0,
+				next_fire_at BIGINT NOT NULL DEFAULT 0,
+				last_fired_at BIGINT NOT NULL DEFAULT 0,
+				enabled BOOLEAN NOT NULL DEFAULT TRUE,
+				created_at BIGINT NOT NULL,
+				lease_owner TEXT NOT NULL DEFAULT '',
+				lease_until BIGINT NOT NULL DEFAULT 0
+			)`,
+			`ALTER TABLE runs ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE config_acks ADD COLUMN IF NOT EXISTS load BIGINT NOT NULL DEFAULT 0`,
 		}
-		// The lgcp ownership policies (below) judge "which tenant owns this
-		// checkpoint thread" by querying runs; that subquery must see rows of
-		// every tenant, so runs must not FORCE its policy onto the table
-		// owner (the role non-tenant connections run as). Tenant-scoped
-		// paths still wrap their own queries in SET LOCAL transactions
-		// (store.begin, runstate.begin), so this widens only policy
-		// subqueries, not application reads.
-		stmts = append(stmts, `ALTER TABLE runs NO FORCE ROW LEVEL SECURITY`)
-		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events"} {
+		// The workspace mutex is a partial unique index: only running runs
+		// with a workspace hold it, so legacy rows (empty workspace_id) and
+		// finished runs never collide. Must follow the runs.workspace_id
+		// ALTER above.
+		stmts = append(stmts, `CREATE UNIQUE INDEX IF NOT EXISTS one_running_run_per_workspace
+			ON runs(workspace_id) WHERE status='running' AND workspace_id<>''`)
+		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events", "scheduled_tasks"} {
 			stmts = append(stmts,
 				`ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT `+tenantGUCDefault,
 				// Reset the default every migrate: an earlier Phase 1 build
@@ -313,6 +350,26 @@ func (d *DB) migrate() error {
 					END IF;
 				END $$;`)
 		}
+		// runs must NOT keep the FORCE flag the loop above set: the table
+		// owner (the role every gateway and worker connects as) is the queue
+		// operator — Claim, ReapExpired and the session lookups must see
+		// queued and running rows of EVERY tenant, or a tenant-tagged run
+		// (T6 tenant propagation) sits queued forever behind a policy its
+		// claimer cannot read. The run's content stays isolated where it
+		// lives: run_events keeps FORCE, so only the owning tenant's replay
+		// (serveLedgerRunEvents, runstate.begin) ever sees event bodies.
+		// This statement must run AFTER the per-table loop — an earlier
+		// build placed it before, the loop's FORCE won, and the owner was
+		// silently subject to the policy. Tenant-tagged writes still scope
+		// themselves through SET LOCAL transactions (store.begin,
+		// runstate.begin), so un-forcing widens only the operator paths.
+		stmts = append(stmts, `ALTER TABLE runs NO FORCE ROW LEVEL SECURITY`)
+		// scheduled_tasks gets the runs treatment for the same reason: the
+		// gateway firing loop claims due rows of every tenant, while each
+		// tenant's reads and writes stay scoped through SET LOCAL and the
+		// tenant_isolation policy. Like runs, this must run AFTER the
+		// per-table loop above.
+		stmts = append(stmts, `ALTER TABLE scheduled_tasks NO FORCE ROW LEVEL SECURITY`)
 		// Checkpoint tenant ownership (design §6.3.4 / 2026-08-20 decision): the
 		// upstream langgraph/checkpoint/postgres saver's tables are pre-created
 		// here in a dedicated schema (they share the name "checkpoints" with
@@ -426,6 +483,7 @@ func (d *DB) migrate() error {
 				lease_expires_at BIGINT NOT NULL DEFAULT 0,
 				thread_id TEXT NOT NULL DEFAULT '',
 				config_snapshot TEXT NOT NULL DEFAULT '',
+				workspace_id TEXT NOT NULL DEFAULT '',
 				created_at BIGINT NOT NULL,
 				updated_at BIGINT NOT NULL
 			)`,
@@ -463,7 +521,38 @@ func (d *DB) migrate() error {
 				generation TEXT NOT NULL,
 				addr TEXT NOT NULL DEFAULT '',
 				capabilities TEXT NOT NULL DEFAULT '',
-				updated_at BIGINT NOT NULL
+				load INTEGER NOT NULL DEFAULT 0,
+				updated_at INTEGER NOT NULL
+			)`,
+			// EE sandbox plane (design §7/§17); see the postgres branch.
+			// The runs/config_acks column adds and the workspace-mutex
+			// index live in migrateSQLiteAdditive below — sqlite has no
+			// ALTER TABLE ADD COLUMN IF NOT EXISTS, and the index needs
+			// the column to exist first on legacy databases.
+			`CREATE TABLE IF NOT EXISTS workspace_bindings (
+				workspace_id TEXT PRIMARY KEY,
+				source_key TEXT NOT NULL UNIQUE,
+				tenant_id TEXT NOT NULL,
+				executor_id TEXT NOT NULL,
+				state TEXT NOT NULL DEFAULT 'active',
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`,
+			// Durable scheduled tasks; see the postgres branch. Sqlite is the
+			// single-tenant backend, so there is no tenant_id column here.
+			`CREATE TABLE IF NOT EXISTS scheduled_tasks (
+				id TEXT PRIMARY KEY,
+				session_id TEXT NOT NULL,
+				name TEXT NOT NULL DEFAULT '',
+				prompt TEXT NOT NULL,
+				spec TEXT NOT NULL,
+				due_at INTEGER NOT NULL DEFAULT 0,
+				next_fire_at INTEGER NOT NULL DEFAULT 0,
+				last_fired_at INTEGER NOT NULL DEFAULT 0,
+				enabled INTEGER NOT NULL DEFAULT 1,
+				created_at INTEGER NOT NULL,
+				lease_owner TEXT NOT NULL DEFAULT '',
+				lease_until INTEGER NOT NULL DEFAULT 0
 			)`,
 		}
 	}
@@ -473,15 +562,82 @@ func (d *DB) migrate() error {
 				return fmt.Errorf("wocadb: migrate: %w", err)
 			}
 		}
+		if d.Dialect != DialectPostgres {
+			// sqlite's WithMigrateLock runs inline on this same DB, so the
+			// additive pass below executes inside the same serialized
+			// migration.
+			return d.migrateSQLiteAdditive()
+		}
 		return nil
 	})
+}
+
+// migrateSQLiteAdditive upgrades databases created by earlier builds:
+// columns added to existing tables after their original CREATE TABLE, plus
+// statements that depend on those columns. SQLite has no ADD COLUMN IF NOT
+// EXISTS, so each column is pre-checked via PRAGMA table_info and a
+// "duplicate column name" failure (a racing upgrade) is tolerated. The
+// partial workspace-mutex index follows the column adds — creating it while
+// runs.workspace_id is still missing would fail on legacy databases.
+func (d *DB) migrateSQLiteAdditive() error {
+	for _, c := range []struct{ table, column, ddl string }{
+		{"runs", "workspace_id", `ALTER TABLE runs ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''`},
+		{"config_acks", "load", `ALTER TABLE config_acks ADD COLUMN load INTEGER NOT NULL DEFAULT 0`},
+	} {
+		exists, err := d.sqliteHasColumn(c.table, c.column)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := d.Exec(c.ddl); err != nil {
+			if strings.Contains(err.Error(), "duplicate column name") {
+				continue
+			}
+			return fmt.Errorf("wocadb: migrate: %w", err)
+		}
+	}
+	if _, err := d.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS one_running_run_per_workspace
+		ON runs(workspace_id) WHERE status='running' AND workspace_id<>''`); err != nil {
+		return fmt.Errorf("wocadb: migrate: %w", err)
+	}
+	return nil
+}
+
+// sqliteHasColumn reports whether table carries column, via PRAGMA
+// table_info. The table names come from migrateSQLiteAdditive's compile-time
+// list, never user input, so interpolating them into the pragma is safe.
+func (d *DB) sqliteHasColumn(table, column string) (bool, error) {
+	rows, err := d.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, fmt.Errorf("wocadb: pragma table_info(%s): %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			cid     int
+			name    string
+			typ     string
+			notNull int
+			dflt    sql.NullString
+			pk      int
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return false, fmt.Errorf("wocadb: scan pragma table_info(%s): %w", table, err)
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // migrateLockKey serializes schema migrations across woca processes. PG's
 // CREATE TABLE IF NOT EXISTS is not race-safe (concurrent creators collide
 // on the pg_type rowtype unique index), and enterprise deployments start N
 // replicas against one database — the enterprise stack hit exactly that:
-// woca-server ×2 + worker migrating simultaneously failed with
+// woca-scheduler ×2 + worker migrating simultaneously failed with
 // "duplicate key value violates unique constraint pg_type_typname_nsp_index".
 const migrateLockKey = 0x776F6361 // "woca"
 

@@ -13,21 +13,32 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/obslog"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 func TestInitStartsSpinner(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	cmd := m.Init()
 	if cmd == nil {
-		t.Fatal("Init must return the spinner tick command")
+		t.Fatal("Init must return the startup command")
 	}
-	mm, next := m.Update(cmd())
+	// Init batches the spinner tick with the notification arm (wake.go);
+	// the runtime runs the batched commands, and the arm parks on the
+	// notify channel, so the test only checks the batch shape and drives
+	// the tick itself.
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok {
+		t.Fatalf("Init must batch commands, got %T", cmd())
+	}
+	if len(batch) != 2 {
+		t.Fatalf("Init batch = %d commands, want 2 (spinner tick + notification arm)", len(batch))
+	}
+	mm, next := m.Update(m.spinner.Tick())
 	if mm == nil || next == nil {
 		t.Fatalf("spinner tick did not schedule the next tick: %v", next)
 	}
@@ -105,7 +116,7 @@ func TestObsBeginEnd(t *testing.T) {
 	m.obsEnd(run, []messages.Message{messages.AI("x")}, errors.New("kaput"))
 
 	// A settings store re-reads the debug-log switch before each run.
-	st, err := settings.Open(filepath.Join(dir, "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(dir, "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +244,7 @@ func TestRunHeadlessFailsWithoutTTY(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	cfg := config.Config{}
 	c := console.New(console.Deps{Agent: a, Cfg: &cfg})
-	st, err := settings.Open(filepath.Join(t.TempDir(), "settings.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

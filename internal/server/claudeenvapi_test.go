@@ -13,14 +13,14 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // newClaudeEnvServer builds a server with a temp settings store and the
 // optional ApplyClaudeEnv hook.
 func newClaudeEnvServer(t *testing.T, apply func(skills, mcp []string) error) (*Server, *httptest.Server) {
 	t.Helper()
-	st, err := settings.Open(t.TempDir() + "/s.db")
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
 		t.Fatal(err)
 	}

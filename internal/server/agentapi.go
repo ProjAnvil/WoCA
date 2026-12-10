@@ -14,9 +14,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/cost"
-	"github.com/projanvil/woca/internal/quota"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/cost"
+	"github.com/projanvil/woca/engine/quota"
 )
 
 // quotaTimeout bounds the upstream monitor request.
@@ -69,14 +69,19 @@ func (s *Server) handleGetAgent(w http.ResponseWriter, _ *http.Request) {
 
 // handleSetPermissionMode switches the permission gate mode (default |
 // acceptEdits | bypassPermissions | readOnly | plan) for subsequent tool
-// calls; it takes effect immediately, even mid-run.
+// calls; it takes effect immediately, even mid-run. The optional session
+// scopes the switch to one session's policy: runs of that session resolve
+// their mode from the per-session store (see agent.WithSessionPolicy), while
+// an absent/empty session writes the base policy every session inherits —
+// the pre-session behavior of a single shared mode.
 func (s *Server) handleSetPermissionMode(w http.ResponseWriter, r *http.Request) {
 	if s.agent == nil {
 		writeError(w, http.StatusServiceUnavailable, "agent is not available")
 		return
 	}
 	var req struct {
-		Mode string `json:"mode"`
+		Mode    string `json:"mode"`
+		Session string `json:"session"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -89,7 +94,7 @@ func (s *Server) handleSetPermissionMode(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "unknown permission mode "+req.Mode)
 		return
 	}
-	s.agent.SetMode(mode)
+	s.agent.SetModeFor(req.Session, mode)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": mode})
 }
 
@@ -154,13 +159,53 @@ func (s *Server) handleSetThinking(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// grantEntry is one granted rule key of GET /api/agent/grants.
+type grantEntry struct {
+	Key string `json:"key"`
+}
+
+// handleListGrants lists a session's granted rule keys ("allow for session"
+// answers, design §3.3/§4.1): GET /api/agent/grants?session=… — the base
+// policy's grants when the session is absent or empty. The web grants panel
+// (and the approval stack's "N granted · manage" footnote) consume this.
+func (s *Server) handleListGrants(w http.ResponseWriter, r *http.Request) {
+	if s.agent == nil {
+		writeError(w, http.StatusServiceUnavailable, "agent is not available")
+		return
+	}
+	session := r.URL.Query().Get("session")
+	keys := s.agent.PolicySource().ListGrants(session)
+	grants := make([]grantEntry, 0, len(keys))
+	for _, k := range keys {
+		grants = append(grants, grantEntry{Key: k})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": session, "grants": grants})
+}
+
+// handleRevokeGrant removes one session grant:
+// DELETE /api/agent/grants?session=…&key=… — revoking an absent key is a
+// no-op (the next gate evaluation simply does not match it).
+func (s *Server) handleRevokeGrant(w http.ResponseWriter, r *http.Request) {
+	if s.agent == nil {
+		writeError(w, http.StatusServiceUnavailable, "agent is not available")
+		return
+	}
+	key := r.URL.Query().Get("key")
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "key is required")
+		return
+	}
+	s.agent.PolicySource().RevokeGrant(r.URL.Query().Get("session"), key)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // handleQuota reports the provider quota plus this process's session usage
 // (the always-available fallback when the provider has no quota API).
 func (s *Server) handleQuota(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Quota   quota.Info     `json:"quota"`
 		Session map[string]any `json:"session"`
-	}{Quota: quota.Info{Available: false, Reason: "该部署未配置额度查询"}}
+	}{Quota: quota.Info{Available: false, Reason: "quota lookup is not configured for this deployment"}}
 
 	if s.quotaFetch != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), quotaTimeout)

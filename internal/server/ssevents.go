@@ -24,6 +24,9 @@ const (
 	EventDone              = "done"
 	EventError             = "error"
 	EventSessionState      = "session_state"
+	EventWakeCapped        = "wake_capped"
+	EventActivityChanged   = "activity_changed"
+	EventCompaction        = "compaction"
 )
 
 // toolCallPayload is the data of a tool_call event. Fields are declared in
@@ -35,6 +38,13 @@ type toolCallPayload struct {
 	Name string         `json:"name"`
 }
 
+// compactionPayload is the data of a compaction event: the token estimates
+// of the conversation around a summarization.
+type compactionPayload struct {
+	After  int `json:"after"`
+	Before int `json:"before"`
+}
+
 // toolResultPayload is the data of a tool_result event. Fields are declared
 // in JSON-key alphabetical order for the same byte-identity reason.
 type toolResultPayload struct {
@@ -42,9 +52,34 @@ type toolResultPayload struct {
 	ToolCallID string `json:"tool_call_id"`
 }
 
-// interruptPayload is the data of an interrupt event; Payload is the
-// parked request value (permission/ask/plan), whose shape depends on Kind.
+// interruptPayload is the data of an interrupt event. A pause with ONE
+// pending card keeps the legacy single-card shape (Kind selects the payload
+// renderer); Cards always carries every pending card of the pause — the
+// multi-card stack the Hitl UI renders — each with its answer key (NS, or
+// ID for legacy NS-less interrupts). Kind "multi" marks a pause with
+// several pending cards (no single top-level payload).
 type interruptPayload struct {
+	Kind    string               `json:"kind"`
+	Payload any                  `json:"payload,omitempty"`
+	Cards   []interruptCardEvent `json:"cards"`
+}
+
+// interruptCardEvent is one pending card of an interrupt event.
+type interruptCardEvent struct {
+	ID      string `json:"id"`
+	NS      string `json:"ns,omitempty"`
 	Kind    string `json:"kind"`
 	Payload any    `json:"payload"`
+}
+
+// activityChangedPayload is the data of an activity_changed event on the
+// global stream (PM §4.4): which session's activity changed and which
+// slice. It carries no content — clients pull the snapshot through the
+// authorized REST route, so the broadcast never leaks commands, todo text
+// or cron prompts to clients that cannot read the session (D4). kind is
+// one of the agent.ActivityKind values (todos|shells|tasks|crons) plus
+// "wake", which the server's wake driver emits itself.
+type activityChangedPayload struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id"`
 }

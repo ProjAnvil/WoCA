@@ -1,6 +1,6 @@
 // Package configsvc is the standalone settings management plane (design
 // §16): a dedicated role that owns configuration read/write, validation,
-// export/import, and its console SPA. Business roles (woca-server,
+// export/import, and its console SPA. Business roles (woca-scheduler,
 // woca-worker) keep reading the shared settings tables directly — the
 // config service is the sole management entry, deployed independently
 // behind the gateway's admin port.
@@ -21,9 +21,9 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/gateway"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/settings"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -51,7 +51,6 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		GLMBaseURL:              cfg.GLMBaseURL,
 		DeepSeekBaseURL:         cfg.DeepSeekBaseURL,
 		CheckpointBackend:       cfg.CheckpointBackend,
-		MemoryBackend:           cfg.MemoryBackend,
 		CheckpointDir:           cfg.CheckpointDir,
 		Database:                s.settings.Path(),
 		DebugLog:                cfg.DebugLog,
@@ -74,11 +73,6 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		CheckpointPGDB:          orDefault(cfg.CheckpointPGDB, "woca"),
 		CheckpointPGUser:        cfg.CheckpointPGUser,
 		CheckpointPGPasswordSet: s.settings.HasSecret(settings.SecretCheckpointPGPassword),
-		MemoryPGHost:            cfg.MemoryPGHost,
-		MemoryPGPort:            orDefault(cfg.MemoryPGPort, "5432"),
-		MemoryPGDB:              orDefault(cfg.MemoryPGDB, "woca"),
-		MemoryPGUser:            cfg.MemoryPGUser,
-		MemoryPGPasswordSet:     s.settings.HasSecret(settings.SecretMemoryPGPassword),
 		MsgPlaneMode:            orDefault(cfg.MsgPlaneMode, "pg"),
 		MsgPlaneNATSURL:         cfg.MsgPlaneNATSURL,
 		MsgPlaneSubject:         orDefault(cfg.MsgPlaneSubject, "runs.dispatch"),
@@ -88,10 +82,21 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		// dispatch state).
 		MsgPlaneAvailable: true,
 
+		// Foreground-subagent concurrency cap (graph-native HITL D12); the
+		// settings loader normalizes an unset value to the default 8.
+		SubagentsMaxConcurrent: cfg.SubagentsMaxConcurrent,
+
 		LangfuseEnabled:      cfg.LangfuseEnabled,
 		LangfuseBaseURL:      cfg.LangfuseBaseURL,
 		LangfusePublicKey:    cfg.LangfusePublicKey,
 		LangfuseSecretKeySet: s.settings.HasSecret(settings.SecretLangfuseSecretKey),
+
+		SearchProviders:       cfg.SearchProviders,
+		SearchSearXNGEndpoint: cfg.SearchSearXNGEndpoint,
+		SearchCustomEndpoint:  cfg.SearchCustomEndpoint,
+		SearchCustomKeySet:    s.settings.HasSecret(settings.SecretSearchCustomKey),
+		SearchAllowedDomains:  cfg.SearchAllowedDomains,
+		SearchDeniedDomains:   cfg.SearchDeniedDomains,
 	})
 }
 
@@ -112,7 +117,7 @@ func (s *Service) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		// persistence (product ruling: no embedded sqlite/file/memory
 		// stores behind the enterprise console) — reject anything else
 		// before it reaches the settings tables.
-		if (p.key == settings.KeyCheckpoint || p.key == settings.KeyMemory) && *p.value != "postgres" {
+		if p.key == settings.KeyCheckpoint && *p.value != "postgres" {
 			writeError(w, http.StatusBadRequest, "the enterprise config plane only supports the postgres backend for checkpoint and memory (got "+*p.value+")")
 			return
 		}
@@ -165,7 +170,7 @@ func (s *Service) handleExport(w http.ResponseWriter, r *http.Request) {
 			settings.SecretAnthropicAPIKey, settings.SecretOpenAIAPIKey,
 			settings.SecretGLMAPIKey, settings.SecretDeepSeekAPIKey,
 			settings.SecretPostgresURL, settings.SecretLadyMEmbeddingAPIKey,
-			settings.SecretCheckpointPGPassword, settings.SecretMemoryPGPassword,
+			settings.SecretCheckpointPGPassword,
 			settings.SecretLangfuseSecretKey,
 		} {
 			if v := s.settings.GetSecret(name); v != "" {

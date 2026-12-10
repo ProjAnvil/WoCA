@@ -20,10 +20,10 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/obslog"
-	"github.com/projanvil/woca/internal/tools"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/obslog"
+	"github.com/projanvil/woca/engine/tools"
 )
 
 // newGoalTestServer builds a server whose agent can run one scripted goal
@@ -419,6 +419,11 @@ func cancelParkedGoalRun(t *testing.T, base, runID string, sc *bufio.Scanner) {
 			if !strings.Contains(ev.Data, `"cancelled":true`) {
 				t.Fatalf("done payload = %s, want cancelled:true", ev.Data)
 			}
+			// The done payload carries the stop cause (gap 2): a user stop
+			// of a parked goal loop reports user_stop, not a bare flag.
+			if !strings.Contains(ev.Data, `"reason":"`+StopReasonUser+`"`) {
+				t.Fatalf("done payload = %s, want reason user_stop", ev.Data)
+			}
 			return
 		}
 	}
@@ -427,6 +432,11 @@ func cancelParkedGoalRun(t *testing.T, base, runID string, sc *bufio.Scanner) {
 func TestGoalCommandLifecycleWhileRunning(t *testing.T) {
 	s, ts, _ := newGoalLifecycleServer(t)
 	sid := "sess-goal-life"
+	// Each cancelled parked loop persists its derived stop-notice history
+	// after its done event (F1); draining the saves keeps the async disk
+	// write from racing the session dir's TempDir cleanup.
+	saved := make(chan string, 8)
+	s.sessions.testAfterSave = func(id string) { saved <- id }
 
 	// Malformed command bodies are 400s.
 	badResp, err := http.Post(ts.URL+"/api/sessions/"+sid+"/goal", "application/json", strings.NewReader(`{bad`))
@@ -453,7 +463,7 @@ func TestGoalCommandLifecycleWhileRunning(t *testing.T) {
 	defer resp.Body.Close()
 
 	// The internal starter refuses a second concurrent loop.
-	if _, err := s.startGoalRun(sid, ""); err == nil || !strings.Contains(err.Error(), "already running") {
+	if _, err := s.startGoalRun(t.Context(), sid, ""); err == nil || !strings.Contains(err.Error(), "already running") {
 		t.Fatalf("startGoalRun while running = %v, want already-running error", err)
 	}
 
@@ -494,6 +504,15 @@ func TestGoalCommandLifecycleWhileRunning(t *testing.T) {
 	resp3, sc3 := waitForRunInterrupt(t, ts.URL, runID3)
 	defer resp3.Body.Close()
 	cancelParkedGoalRun(t, ts.URL, runID3, sc3)
+
+	// Three cancelled loops, three derived stop-notice saves.
+	for i := 0; i < 3; i++ {
+		select {
+		case <-saved:
+		case <-time.After(10 * time.Second):
+			t.Fatal("transcript save not completed")
+		}
+	}
 }
 
 func TestGoalResumeAfterRestart(t *testing.T) {
@@ -533,7 +552,7 @@ func TestGoalResumeAfterRestart(t *testing.T) {
 		t.Fatalf("budget on restored goal = %q", output)
 	}
 	// …and the loop starter refuses non-active goals.
-	if _, err := s2.startGoalRun(sid, ""); err == nil || !strings.Contains(err.Error(), "not active") {
+	if _, err := s2.startGoalRun(t.Context(), sid, ""); err == nil || !strings.Contains(err.Error(), "not active") {
 		t.Fatalf("startGoalRun on complete goal = %v, want not-active error", err)
 	}
 

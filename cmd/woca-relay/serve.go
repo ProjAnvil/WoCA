@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/projanvil/woca/internal/logging"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/relay"
 	"github.com/projanvil/woca/internal/webfx"
 	webdist "github.com/projanvil/woca/web"

@@ -1,5 +1,5 @@
 // Phase 1 acceptance tests: tenant isolation on the API surface (design doc
-// §13, Phase 1: 双租户互不可见 + /api/workspace/file 越权).
+// §13, Phase 1: two tenants invisible to each other + /api/workspace/file cross-tenant access denied).
 package tenant_test
 
 import (
@@ -12,12 +12,12 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/tenancy"
 	"github.com/projanvil/woca/internal/server"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -30,7 +30,7 @@ func newAuthTestServer(t *testing.T, provider authn.Provider) *httptest.Server {
 	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := settings.Open(filepath.Join(t.TempDir(), "s.db"))
+	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestUnauthenticatedRejected(t *testing.T) {
 // fully privileged non-local tenant is refused on every host surface (its
 // runs would execute unsandboxed tools, its workspace reads would reach
 // server-local paths, its settings reads would leak machine secrets). The
-// health probe stays open. This is the API-level 双租户互不可见: tenant A
+// health probe stays open. This is the API-level two-tenants-invisible guarantee: tenant A
 // can never observe anything belonging to the machine or another tenant.
 func TestRemoteTenantDeniedHostSurfaces(t *testing.T) {
 	tenantA := authn.NewStatic("key-a", tenancy.Context{

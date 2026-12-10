@@ -22,18 +22,19 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/agents"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agents"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/machinetag"
+	"github.com/projanvil/woca/engine/runner"
+	"github.com/projanvil/woca/engine/skills"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/keybindings"
 	"github.com/projanvil/woca/internal/notify"
 	"github.com/projanvil/woca/internal/promptref"
 	"github.com/projanvil/woca/internal/repl"
-	"github.com/projanvil/woca/internal/runner"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/skills"
-	"github.com/projanvil/woca/internal/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // lipgloss styles for the terminal look.
@@ -78,11 +79,14 @@ type todosMsg []tools.Todo
 // tree).
 type inFlightMsg []string
 
-// interruptMsg carries a run interrupt to the UI; the run goroutine blocks
+// interruptMsg carries a run pause to the UI; the run goroutine blocks
 // until the answer arrives on answerCh (then the runner resumes via
-// StreamResume).
+// StreamResume). cards holds every pending interrupt of the pause (one per
+// parallel child ask, or the main approval envelope); value is the card
+// currently awaiting a decision.
 type interruptMsg struct {
 	value    any
+	cards    []agent.PauseCard
 	answerCh chan any
 }
 
@@ -108,17 +112,21 @@ type runDone struct {
 
 // Model is the bubbletea application state.
 type Model struct {
-	agent     *agent.Agent
-	cfg       config.Config
-	console   *console.Console
-	version   string
-	history   []messages.Message
-	todos     []tools.Todo
-	input     string
-	lines     []string
-	cur       string
-	running   bool
-	ch        <-chan tea.Msg
+	agent   *agent.Agent
+	cfg     config.Config
+	console *console.Console
+	version string
+	history []messages.Message
+	todos   []tools.Todo
+	input   string
+	lines   []string
+	cur     string
+	running bool
+	ch      <-chan tea.Msg
+	// notifyCh hands queued notifications (background shell/task
+	// completions, cron firings) from the agent observer to the Update
+	// loop; see wake.go.
+	notifyCh  chan agent.QueuedInput
 	viewport  *Viewport
 	height    int
 	inFlight  []string
@@ -138,7 +146,7 @@ type Model struct {
 	// lastPrompt feeds the observability run_start event.
 	lastPrompt string
 	// settings backs the per-run debug-log dynamic refresh (optional).
-	settings *settings.Store
+	settings *settingsstore.Store
 	// cancelRun aborts the in-flight run goroutine (double-esc or ctrl+c
 	// while running). Nil when the session is idle.
 	cancelRun context.CancelFunc
@@ -174,6 +182,18 @@ type Model struct {
 	askSel     int
 	askPicks   []bool
 	askAnswers []string
+	// apprIdx/apprDec walk a Task-5 ApprovalRequest envelope: one ask at a
+	// time (y/n for permission and plan asks, the question UI for
+	// AskUserQuestion asks), accumulating per-call decisions until the last
+	// ask resolves the whole envelope with one ApprovalAnswer.
+	apprIdx int
+	apprDec map[string]agent.AskDecision
+	// cardIdx/cardAnswers walk a MULTI-card pause (several pending
+	// interrupts, e.g. parallel subagent approvals): one card at a time —
+	// the per-card machinery above drives each — until the last card
+	// resolves the pause with the NS-keyed map answer.
+	cardIdx     int
+	cardAnswers map[string]any
 	// blocks is the structured transcript behind the review overlay
 	// (ctrl+o): full tool args/results, reasoning, prompts, and command
 	// output, untruncated.
@@ -216,34 +236,47 @@ func New(a *agent.Agent, history []messages.Message, cfg config.Config) *Model {
 	if path, err := keybindings.DefaultPath(); err == nil {
 		keys, _ = keybindings.Load(path)
 	}
-	return &Model{
+	m := &Model{
 		agent:        a,
 		history:      history,
 		cfg:          cfg,
-		version:      "0.3.0",
+		version:      "0.2.0",
 		viewport:     NewViewport(),
 		height:       24,
 		spinner:      spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		reviewFolded: map[int]bool{},
 		keys:         keys,
+		notifyCh:     make(chan agent.QueuedInput, notifyBufferSize),
 	}
+	if a != nil {
+		// The observer runs synchronously on producer goroutines (background
+		// shells, tasks, cron), so it only hands the item to the Update loop
+		// without ever blocking; the agent queue stays the source of truth,
+		// so a dropped signal is recovered by the next one or by the
+		// clean-finish re-check in the runDone branch.
+		a.SetNotificationObserver(func(q agent.QueuedInput) {
+			select {
+			case m.notifyCh <- q:
+			default:
+			}
+		})
+	}
+	return m
 }
 
 // SetConsole attaches the shared console command layer (/web, /clear, /model,
 // ...). Without it only /help works.
 func (m *Model) SetConsole(c *console.Console) { m.console = c }
 
-// Init returns the initial command (starts the spinner ticker).
-func (m *Model) Init() tea.Cmd { return m.spinner.Tick }
+// Init returns the initial command: the spinner ticker plus the armed
+// notification listener (see wake.go).
+func (m *Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, m.armNotifications()) }
 
 // Update handles messages.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.height = msg.Height - 2
-		if m.height < 1 {
-			m.height = 1
-		}
+		m.height = max(msg.Height-2, 1)
 		m.viewport.SetHeight(m.height)
 	case tea.KeyMsg:
 		// A pending interrupt resolves first: y/enter approves, n/esc denies
@@ -488,9 +521,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A run is paused awaiting this decision; park the composer draft so
 		// the decision keys can never swallow typing in progress, render the
 		// approval UI, and keep draining the run channel while the user
-		// decides.
+		// decides. A multi-card pause walks its cards one at a time.
 		m.holdDraft()
 		m.pending = &msg
+		m.cardIdx = 0
+		m.cardAnswers = nil
 		m.pendingBegin()
 		notify.Attention(os.Stdout, "woca: awaiting your decision")
 		if m.ch != nil {
@@ -500,6 +535,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
+	case notificationQueued:
+		// A notification landed (background shell/task completion, cron
+		// firing): wake the idle session and re-arm the listener.
+		return m, tea.Batch(m.maybeWake(), m.armNotifications())
 	case runDone:
 		m.running = false
 		m.cancelRun = nil
@@ -540,8 +579,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pendingSteers = nil
 		// Goal continuation scheduling (Codex's idle detection): after a run
 		// finishes and the session is idle, an active goal keeps looping.
+		// A clean finish also re-checks the notification queue (see wake.go):
+		// a signal that landed after the run's last tool round would
+		// otherwise wait for a user turn. Canceled or failed runs never wake
+		// — the user stopped the agent (or it failed) — and the resubmitted
+		// steer turn above is a user turn that drains the queue at its start.
 		if msg.err == nil {
-			return m, m.maybeKickGoal()
+			return m, tea.Batch(m.maybeKickGoal(), m.maybeWake())
 		}
 	}
 	return m, nil
@@ -695,6 +739,10 @@ func (m *Model) renderer(ch chan<- tea.Msg) runner.Renderer {
 				if p.Text != "" {
 					ch <- streamMsg(p.Text)
 				}
+			// A compaction ahead of a model request renders as one dim
+			// line: the conversation behind the run was just summarized.
+			case agent.CompactionNote:
+				ch <- streamMsg(dimStyle.Render(fmt.Sprintf("· context compacted: ~%d → ~%d tokens\n", p.Before, p.After)))
 			}
 		case lggraph.StreamUpdates:
 			updates, _ := chunk.Payload.(map[string]any)
@@ -749,16 +797,70 @@ func padRight(s string, width int) string {
 	return s + strings.Repeat(" ", width-len(s))
 }
 
-// resolvePending answers the pending interrupt and echoes the decision into
-// the transcript. The run goroutine unblocks and the runner resumes. Any
-// held composer draft returns to the input line.
+// resolvePending answers the pending card and echoes the decision into the
+// transcript. A multi-card pause records the card's answer and advances to
+// the next card; only the LAST card unblocks the run — with the NS-keyed
+// map when the pause carried several interrupts, the scalar otherwise. Any
+// held composer draft returns to the input line when the pause resolves.
 func (m *Model) resolvePending(answer any) {
 	p := m.pending
 	if p == nil {
 		return
 	}
+	echo := p.value
+	if len(p.cards) > 1 {
+		if m.cardAnswers == nil {
+			m.cardAnswers = map[string]any{}
+		}
+		m.cardAnswers[agent.CardKey(p.cards[m.cardIdx])] = answer
+		m.cardIdx++
+		m.echoCardDecision(echo, answer) // scalar verdict, before the map below replaces it
+		if m.cardIdx < len(p.cards) {
+			// Advance to the next pending card; the decision UI restarts
+			// for it (the echo above fires per card).
+			p.value = p.cards[m.cardIdx].Value
+			m.pendingBegin()
+			return
+		}
+		answer = m.cardAnswers
+	}
 	m.pending = nil
-	switch v := p.value.(type) {
+	if len(p.cards) <= 1 {
+		m.echoCardDecision(echo, answer) // single card: echo its scalar verdict
+	}
+	m.restoreDraft()
+	p.answerCh <- answer
+}
+
+// echoCardDecision writes the resolved card's verdict into the transcript.
+func (m *Model) echoCardDecision(value, answer any) {
+	switch v := value.(type) {
+	case agent.ApprovalRequest:
+		// The Task-5 ask envelope: echo every ask's verdict in order.
+		for _, ask := range v.Asks {
+			verdict := "denied"
+			label := ask.ToolName
+			switch ask.ToolName {
+			case "AskUserQuestion":
+				answers := ""
+				if d, ok := answer.(agent.ApprovalAnswer); ok {
+					if dec := d.Decisions[ask.CallID]; len(dec.Answers) > 0 {
+						answers = strings.Join(dec.Answers, " · ")
+						verdict = "answered: " + answers
+					}
+				}
+				m.write("\n" + dimStyle.Render("[question] "+verdict+" by user") + "\n")
+				continue
+			case "ExitPlanMode":
+				label = "plan approval"
+			}
+			if d, ok := answer.(agent.ApprovalAnswer); ok {
+				if dec := d.Decisions[ask.CallID]; dec.Outcome == agent.OutcomeAllow {
+					verdict = "approved"
+				}
+			}
+			m.write("\n" + dimStyle.Render(fmt.Sprintf("[%s] %s — %s (%s by user)", label, ask.Reason, ask.ToolName, verdict)) + "\n")
+		}
 	case agent.PermissionRequest:
 		verdict := "denied"
 		if s, ok := answer.(string); ok && (s == "y" || s == "Y") {
@@ -784,16 +886,17 @@ func (m *Model) resolvePending(answer any) {
 		}
 		m.write("\n" + dimStyle.Render("[question] answered by user: "+answers) + "\n")
 	}
-	m.restoreDraft()
-	p.answerCh <- answer
 }
 
-// interruptHandler surfaces run interrupts to the UI and blocks the run until
+// interruptHandler surfaces run pauses to the UI and blocks the run until
 // the user answers; the runner then resumes via StreamResume.
 func interruptHandler(ch chan<- tea.Msg) runner.InterruptHandler {
-	return func(value any) (any, error) {
+	return func(_ context.Context, cards []agent.PauseCard) (any, error) {
+		if len(cards) == 0 {
+			return nil, fmt.Errorf("tui: pause carries no cards")
+		}
 		answerCh := make(chan any, 1)
-		ch <- interruptMsg{value: value, answerCh: answerCh}
+		ch <- interruptMsg{value: cards[0].Value, cards: cards, answerCh: answerCh}
 		return <-answerCh, nil
 	}
 }
@@ -919,9 +1022,9 @@ func (m *Model) View() string {
 		title := boldDimStyle.Render("⏵ awaiting your decision")
 		body := m.pendingPrompt()
 		var hint string
-		if ask, isAsk := m.pending.value.(agent.AskUserRequest); isAsk {
-			if m.askIdx < len(ask.Questions) && len(ask.Questions[m.askIdx].Options) > 0 {
-				if ask.Questions[m.askIdx].MultiSelect {
+		if questions, isAsk := m.currentQuestions(); isAsk {
+			if m.askIdx < len(questions) && len(questions[m.askIdx].Options) > 0 {
+				if questions[m.askIdx].MultiSelect {
 					hint = dimStyle.Render("↑↓ move · space toggle · enter confirm · esc skip")
 				} else {
 					hint = dimStyle.Render("↑↓ select · enter confirm · esc skip")
@@ -1235,6 +1338,25 @@ func (m *Model) historyForRun() ([]messages.Message, error) {
 	if m.history[last].Role != messages.RoleHuman {
 		return append([]messages.Message(nil), m.history...), nil
 	}
+	// The persisted stop-notice machine tag (machinetag.RunStopped, built by
+	// the server's stopNotice when a run is cancelled) is the terminal Human
+	// of a cancelled round and must never fold into a run's prompt.
+	if machinetag.IsStopNotice(m.history[last].Content) {
+		// The last Human is the stop notice, a machine tag rather than a
+		// prompt: fold the previous real Human instead. With none, there is
+		// no prompt to expand — pass the history through unchanged.
+		for i := last - 1; i >= 0; i-- {
+			if m.history[i].Role != messages.RoleHuman {
+				continue
+			}
+			if machinetag.IsStopNotice(m.history[i].Content) {
+				continue
+			}
+			base := append([]messages.Message(nil), m.history[:i]...)
+			return m.historyForPromptWithBase(base, m.history[i].Content)
+		}
+		return append([]messages.Message(nil), m.history...), nil
+	}
 	base := append([]messages.Message(nil), m.history[:last]...)
 	return m.historyForPromptWithBase(base, m.history[last].Content)
 }
@@ -1372,7 +1494,7 @@ func WithConsole(c *console.Console) Option {
 
 // WithSettingsStore enables the per-run debug-log dynamic refresh (toggles
 // made in other processes apply to this TUI on its next run).
-func WithSettingsStore(st *settings.Store) Option {
+func WithSettingsStore(st *settingsstore.Store) Option {
 	return func(m *Model) { m.settings = st }
 }
 

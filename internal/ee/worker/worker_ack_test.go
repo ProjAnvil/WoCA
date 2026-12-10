@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ func TestWorkerAckHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
+	t.Cleanup(func() { _ = db.Close() })
 	if err := db.SetConfigAck(wocadb.ConfigAck{
 		ServiceID: "hb-worker", Role: "worker", Generation: "g0", UpdatedAt: wocadb.Now(),
 	}); err != nil {
@@ -29,12 +28,12 @@ func TestWorkerAckHeartbeat(t *testing.T) {
 		log: zerolog.Nop(),
 		db:  db,
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go w.AckHeartbeat(ctx, 10*time.Millisecond,
-		func() string { return "g9" },
-		func() string { return "sandbox" },
-	)
+	ctx := t.Context()
+	go w.AckHeartbeat(ctx, 10*time.Millisecond, func() wocadb.ConfigAck {
+		return wocadb.ConfigAck{
+			Role: "worker", Generation: "g9", Capabilities: "sandbox", Load: 2,
+		}
+	})
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -43,7 +42,8 @@ func TestWorkerAckHeartbeat(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, a := range acks {
-			if a.ServiceID == "hb-worker" && a.Generation == "g9" && a.Capabilities == "sandbox" {
+			if a.ServiceID == "hb-worker" && a.Role == "worker" && a.Generation == "g9" &&
+				a.Capabilities == "sandbox" && a.Load == 2 {
 				return
 			}
 		}

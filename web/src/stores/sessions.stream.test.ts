@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ ...api }))
 
 import { useSessionStore } from './sessions'
+import i18n from '../i18n'
 
 type Handlers = Record<string, (...args: unknown[]) => void>
 
@@ -90,6 +91,22 @@ describe('live-block lifecycle', () => {
     void sent
   })
 
+  it('a compaction event parks a dim notice between the prompt and the answer', async () => {
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onCompaction).toBeTruthy())
+
+    handlers.onCompaction({ before: 1200, after: 300 })
+    handlers.onDelta('answer')
+
+    // The notice carries the estimates as a machine tag; the card renders the copy.
+    expect(store.activeItems.map((i) => i.kind)).toEqual(['user', 'notice', 'assistant'])
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      content: '<context-compacted before="1200" after="300"/>',
+    })
+    void sent
+  })
+
   it('orphan tool results become standalone cards, never dropped', async () => {
     const store = seedStore()
     const sent = store.send('go')
@@ -116,6 +133,105 @@ describe('live-block lifecycle', () => {
     handlers.onInterruptResolved()
     expect(store.activeInterrupt).toBeNull()
     expect(store.activeStatus).toBe('running')
+    void sent
+  })
+
+  it('a cancelled done parks the localized stop notice; a clean done parks none', async () => {
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDelta('partial')
+    handlers.onDone(true)
+    expect(store.activeStatus).toBe('done')
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      kind: 'notice',
+      content: i18n.global.t('chat.generationStopped'),
+    })
+
+    const clean = seedStore()
+    const sent2 = clean.send('go')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDelta('full answer')
+    handlers.onDone(false)
+    expect(clean.activeItems.filter((i) => i.kind === 'notice')).toHaveLength(0)
+    void sent
+    void sent2
+  })
+
+  // The done event's typed cause routes the parked notice's copy — the live
+  // twin of the persisted-tag routing ChatItemView renders (see
+  // parseRunStopped); unknown or missing causes degrade to the user-stop copy.
+  it.each([
+    ['server_stop', 'chat.runServerStopped'],
+    ['lease_lost', 'chat.runLeaseLost'],
+    ['parked_ttl', 'chat.runTimedOut'],
+  ] as const)('a cancelled done with reason %s parks the matching copy', async (reason, key) => {
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDone(true, reason)
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      kind: 'notice',
+      content: i18n.global.t(key),
+    })
+    void sent
+  })
+
+  it('a cancelled done with an unknown cause degrades to the user-stop copy', async () => {
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDone(true, 'garbled')
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      kind: 'notice',
+      content: i18n.global.t('chat.generationStopped'),
+    })
+    void sent
+  })
+
+  it('marks a stopped run once even when the stream done and a local cancel race', async () => {
+    api.cancelRun.mockReset().mockResolvedValue(undefined)
+    const store = seedStore()
+    const sent = store.send('go')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDelta('partial')
+    // Stream path first (another tab's perspective replaying here)…
+    handlers.onDone(true)
+    // …then the cancelling tab's own confirmed stop for the same run.
+    store.cancel()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.activeItems.filter((i) => i.kind === 'notice')).toHaveLength(1)
+    expect(store.activeStatus).toBe('done')
+    void sent
+  })
+
+  it('a reloaded persisted stop notice suppresses the live cancelled-done card for the same run', async () => {
+    // Cancelled runs persist a derived history ending in the stop tag; a
+    // reload rebuilds it as a notice while the run's stream can still
+    // replay its cancelled done (reattach race) — items must keep exactly
+    // one notice for that run id.
+    api.getSession.mockReset().mockResolvedValue({
+      messages: [
+        { role: 'user', content: 'go' },
+        { role: 'user', content: '<run-stopped run="run-1" reason="user_stop"/>' },
+      ],
+    })
+    const store = seedStore()
+    const s = store.sessions.find((x) => x.id === 'session-1')
+    if (s) s.loaded = false
+    await store.loadSession('session-1')
+    expect(store.activeItems.filter((i) => i.kind === 'notice')).toEqual([
+      expect.objectContaining({ content: '<run-stopped run="run-1" reason="user_stop"/>' }),
+    ])
+
+    // The same run's stream lands its cancelled done afterwards — the
+    // persisted notice already claimed the run id, so no second card.
+    const sent = store.send('again')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    handlers.onDelta('partial')
+    handlers.onDone(true)
+    expect(store.activeItems.filter((i) => i.kind === 'notice')).toHaveLength(1)
     void sent
   })
 })

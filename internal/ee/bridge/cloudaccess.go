@@ -4,7 +4,7 @@
 // infrastructure settings, deliberately outside the config plane's
 // managed vocabulary. The two layers never mix: applyManaged drops any
 // edge.* key the config plane tries to push, and this layer writes only
-// the enumerated edge.* keys (越界写入拒绝并记审计, §3.3).
+// the enumerated edge.* keys (out-of-scope writes are rejected and audited, §3.3).
 //
 // Persistence lives in the settings database: edge.* keys in the plain
 // settings table, the machine private key in the encrypted secrets store.
@@ -26,7 +26,7 @@ import (
 
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -77,7 +77,7 @@ func (kv *LocalKV) Delete(key string) error {
 // the encrypted secrets store.
 type settingsPersist struct {
 	kv *LocalKV
-	st *settings.Store
+	st *settingsstore.Store
 }
 
 // Load reads the persisted machine identity.
@@ -134,7 +134,7 @@ type CloudAccessStatus struct {
 // the scenario-four tunnel. Reconfigure at runtime restarts the channel.
 type CloudAccess struct {
 	kv  *LocalKV
-	st  *settings.Store
+	st  *settingsstore.Store
 	log zerolog.Logger
 
 	// OnChannel attaches the freshly (re)built gateway client to a
@@ -167,7 +167,7 @@ type CloudAccess struct {
 }
 
 // NewCloudAccess builds the manager over the settings store.
-func NewCloudAccess(st *settings.Store, log zerolog.Logger) *CloudAccess {
+func NewCloudAccess(st *settingsstore.Store, log zerolog.Logger) *CloudAccess {
 	// v1.5 naming is canonical; the v1.4 gateway spellings stay as
 	// fallbacks so enrolled deployments keep working.
 	url := os.Getenv("WOCA_EDGE_URL")
@@ -526,7 +526,7 @@ func (c *CloudAccess) Configure(url, enrollmentToken string) error {
 	return nil
 }
 
-// Reset deregisters the local identity (注销): the edge.* keys and the
+// Reset deregisters the local identity (deregistration): the edge.* keys and the
 // machine key disappear; server-side revocation stays the admin's action.
 func (c *CloudAccess) Reset() error {
 	for _, k := range []string{KeyEdgeURL, KeyEdgeToken, KeyEdgeBridgeID, KeyEdgeAccess, KeyEdgeAccessExp, KeyEdgeSPKIPin} {

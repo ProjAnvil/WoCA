@@ -12,10 +12,10 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 // newFakeAgent builds a bypass-permission agent over a scripted fake model.
@@ -160,6 +160,59 @@ func TestHistoryForRunExpandsFileReferencesWithoutChangingDisplayHistory(t *test
 	}
 	if got := runHistory[len(runHistory)-1].Content; !strings.Contains(got, "file context") {
 		t.Fatalf("run history omitted referenced file: %q", got)
+	}
+}
+
+// A persisted stop notice (`<run-stopped .../>`) is a machine tag, not a
+// prompt: when it is the last Human, the fold must take the previous real
+// Human as the prompt and keep the tag out of the run history.
+func TestHistoryForRunFoldsPromptBeforeStopNotice(t *testing.T) {
+	model := New(nil, nil, config.Config{WorkDir: t.TempDir()})
+	model.history = []messages.Message{
+		messages.Human("first question"),
+		messages.AI("first answer"),
+		messages.Human("cancelled question"),
+		messages.Human(`<run-stopped run="run-1" reason="user_stop"/>`),
+	}
+
+	runHistory, err := model.historyForRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := runHistory[len(runHistory)-1]
+	if last.Role != messages.RoleHuman || last.Content != "cancelled question" {
+		t.Fatalf("folded prompt = %+v, want the human before the stop notice", last)
+	}
+	for _, m := range runHistory {
+		if strings.HasPrefix(m.Content, "<run-stopped") {
+			t.Fatalf("stop notice leaked into the run history: %+v", runHistory)
+		}
+	}
+	if len(model.history) != 4 {
+		t.Fatalf("display history changed: %+v", model.history)
+	}
+}
+
+// A stop notice with no earlier Human leaves nothing to expand: the history
+// passes through unchanged (no prompt folding). The fold is cause-agnostic —
+// every stop cause (user_stop, parked_ttl, server_stop, lease_lost) produces
+// the same tag prefix.
+func TestHistoryForRunStopNoticeWithoutEarlierHuman(t *testing.T) {
+	for _, cause := range []string{"parked_ttl", "server_stop", "lease_lost"} {
+		model := New(nil, nil, config.Config{WorkDir: t.TempDir()})
+		model.history = []messages.Message{
+			messages.AI("stale reply"),
+			messages.Human(`<run-stopped run="run-2" reason="` + cause + `"/>`),
+		}
+
+		runHistory, err := model.historyForRun()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runHistory) != 2 || runHistory[0].Content != "stale reply" ||
+			runHistory[1].Content != `<run-stopped run="run-2" reason="`+cause+`"/>` {
+			t.Fatalf("run history = %+v, want the unchanged passthrough for %s", runHistory, cause)
+		}
 	}
 }
 

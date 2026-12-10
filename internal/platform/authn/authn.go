@@ -9,7 +9,7 @@ import (
 	"crypto/subtle"
 	"errors"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
 // ErrUnauthenticated is returned when a credential cannot be authenticated.

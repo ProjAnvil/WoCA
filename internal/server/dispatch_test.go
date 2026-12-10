@@ -17,9 +17,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/projanvil/woca/internal/platform/tenancy"
+	"github.com/projanvil/woca/engine/platform/tenancy"
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/runstate"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -156,17 +157,17 @@ func (p tenantProvider) Authenticate(context.Context, string) (tenancy.Context, 
 // host surface forbidden; without it the run surface stays local-gated.
 // With it, the dynamic sandbox gate applies (design §10.2 M-3): an
 // off-host deployment without an enabled sandbox backend fails closed,
-// and a sandboxed one needs a live sandbox-capable worker to dispatch.
+// and a sandboxed one needs a live sandbox-capable executor to dispatch.
 func TestRunsOffHostGate(t *testing.T) {
 	for _, tc := range []struct {
 		offHost              bool
 		sandbox              func() bool
-		liveSandboxWorker    bool
+		liveSandboxExecutor  bool
 		runStatus, setStatus int
 	}{
-		{false, nil, false, http.StatusForbidden, http.StatusForbidden},
-		{true, nil, false, http.StatusForbidden, http.StatusForbidden},  // no sandbox backend: fail closed
-		{true, func() bool { return true }, false, http.StatusServiceUnavailable, http.StatusForbidden}, // no capable worker
+		{false, nil, false, http.StatusForbidden, http.StatusForbidden},                                 // no sandbox backend: fail closed
+		{true, nil, false, http.StatusForbidden, http.StatusForbidden},                                  // no sandbox backend: fail closed
+		{true, func() bool { return true }, false, http.StatusServiceUnavailable, http.StatusForbidden}, // no capable executor
 		{true, func() bool { return true }, true, http.StatusOK, http.StatusForbidden},
 	} {
 		db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "runs.db"))
@@ -178,9 +179,9 @@ func TestRunsOffHostGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tc.liveSandboxWorker {
+		if tc.liveSandboxExecutor {
 			if err := db.SetConfigAck(wocadb.ConfigAck{
-				ServiceID: "wkr-gate", Role: "worker", Generation: "g1",
+				ServiceID: "exec-gate", Role: "executor", Generation: "g1",
 				Capabilities: "sandbox", UpdatedAt: wocadb.Now(),
 			}); err != nil {
 				t.Fatal(err)
@@ -216,7 +217,7 @@ func TestRunsOffHostGate(t *testing.T) {
 // (no restart flag): the plane resolver reads the store per operation.
 func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 // console-managed flag false.
 func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +384,7 @@ func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 // regardless of role.
 func TestLangfusePluginEnterpriseWriteRejected(t *testing.T) {
 	dir := t.TempDir()
-	st, err := settings.Open("sqlite:" + filepath.Join(dir, "s.db"))
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

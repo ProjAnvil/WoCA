@@ -11,7 +11,7 @@ import (
 	"github.com/projanvil/woca/internal/ee/msgplane"
 	"github.com/projanvil/woca/internal/ee/tenant"
 	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -37,7 +37,7 @@ func New() *cobra.Command {
 		if st.DB() == nil {
 			return
 		}
-		sst, err := settings.OpenFromDB(st.DB())
+		sst, err := settingsstore.OpenFromDB(st.DB())
 		if err != nil || sst == nil {
 			return
 		}

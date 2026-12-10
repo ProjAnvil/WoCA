@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import ChatPanel from './ChatPanel.vue'
 import { useSessionStore } from '../stores/sessions'
+import { useUiStore } from '../stores/ui'
+import { useActivityStore } from '../stores/activity'
 import { greetingSlot } from '../lib/greeting'
 
 // The panel renders the full chat surface; the item view is irrelevant to
@@ -48,11 +50,38 @@ describe('ChatPanel message submission', () => {
   })
 })
 
-describe('ChatPanel greeting state', () => {
+describe('ChatPanel sidebar drawer toggle (≤640px shells)', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
+  it('renders the hamburger as the first header control with drawer a11y state', () => {
+    const wrapper = mountPanel()
+    const header = wrapper.get('.chat-header').element
+    // First control on the left; visibility itself is CSS-gated (≤640px).
+    expect(header.firstElementChild?.classList.contains('nav-toggle')).toBe(true)
+    const btn = wrapper.get('.nav-toggle')
+    expect(btn.attributes('aria-label')).toBe(i18n.global.t('chat.toggleSessions'))
+    expect(btn.attributes('aria-expanded')).toBe('false')
+    expect(btn.attributes('aria-controls')).toBe('app-sidebar')
+  })
+
+  it('toggles the drawer and mirrors the state in aria-expanded', async () => {
+    const wrapper = mountPanel()
+    const ui = useUiStore()
+    await wrapper.get('.nav-toggle').trigger('click')
+    expect(ui.sidebarOpen).toBe(true)
+    expect(wrapper.get('.nav-toggle').attributes('aria-expanded')).toBe('true')
+    await wrapper.get('.nav-toggle').trigger('click')
+    expect(ui.sidebarOpen).toBe(false)
+    expect(wrapper.get('.nav-toggle').attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('ChatPanel greeting state', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
   it('shows the centered greeting state on an empty session', () => {
     const wrapper = mountPanel()
     expect(wrapper.get('.chat').classes()).toContain('chat--greeting')
@@ -121,5 +150,96 @@ describe('ChatPanel first-output shimmer', () => {
     s.status = { s1: 'running' }
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.msg-shimmer-row').exists()).toBe(false)
+  })
+})
+
+describe('ChatPanel activity header entry', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders the activity trigger immediately left of the Memory button', () => {
+    const wrapper = mountPanel()
+    const header = wrapper.get('.chat-header').element
+    const kids = Array.from(header.children)
+    const act = kids.findIndex((el) => el.classList.contains('act-trigger'))
+    const mem = kids.findIndex((el) => el.classList.contains('mem-toggle'))
+    expect(act).toBeGreaterThanOrEqual(0)
+    expect(mem).toBeGreaterThanOrEqual(0)
+    expect(act).toBe(mem - 1)
+  })
+
+  it('marks auto-wake runs in the header running pill', async () => {
+    const wrapper = mountPanel()
+    const s = useSessionStore()
+    s.seed(
+      [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+      { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+    )
+    s.status = { s1: 'running' }
+    s.runAuto['s1'] = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.pill-running .pill-auto').text()).toBe(i18n.global.t('chat.autoRun'))
+    expect(wrapper.find('.pill-running .lucide-zap').exists()).toBe(true)
+  })
+
+  it('omits the auto marker for user-initiated runs', async () => {
+    const wrapper = mountPanel()
+    const s = useSessionStore()
+    s.seed(
+      [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+      { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+    )
+    s.status = { s1: 'running' }
+    s.runAuto['s1'] = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.pill-auto').exists()).toBe(false)
+  })
+
+  it('focuses the composer after the capped strip "send a message" action', async () => {
+    const wrapper = mount(ChatPanel, {
+      global: { plugins: [i18n, createPinia()] },
+      stubs,
+      attachTo: document.body,
+    })
+    try {
+      const s = useSessionStore()
+      s.seed(
+        [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+        { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+      )
+      // A capped wake state without any backend round-trip.
+      useActivityStore().bySession['s1'] = {
+        snapshot: {
+          session_id: 's1',
+          server_time: new Date().toISOString(),
+          todos: { items: [], updated_at: null },
+          shells: [],
+          tasks: [],
+          crons: [],
+          subagents: [],
+          wake: { enabled: true, capped: true, stalled: false, pending_notifications: 1 },
+        },
+        loading: false,
+        error: '',
+        unavailable: false,
+        stale: false,
+      }
+      s.activityPanelOpen = true
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      const pop = document.querySelector('.act-pop') as HTMLElement
+      expect(pop).toBeTruthy()
+      ;(pop.querySelector('[data-tab="scheduled"]') as HTMLElement).click()
+      await wrapper.vm.$nextTick()
+      ;(pop.querySelector('.act-wake-action') as HTMLElement).click()
+      await wrapper.vm.$nextTick()
+      // panel closed, composer focused
+      expect(document.querySelector('.act-pop')).toBeNull()
+      expect(document.activeElement).toBe(wrapper.get('textarea').element)
+    } finally {
+      wrapper.unmount()
+      document.body.innerHTML = ''
+    }
   })
 })

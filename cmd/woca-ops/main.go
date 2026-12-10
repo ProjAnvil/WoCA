@@ -3,13 +3,13 @@
 // per request:
 //
 //   - proxy (WOCA_OPS_UPSTREAM, the full/prod topology): a stateless
-//     facade — the console SPA plus a reverse proxy onto woca-server's
+//     facade — the console SPA plus a reverse proxy onto woca-scheduler's
 //     pageless management API. The login exchange and the console
 //     session both live server-side; the session cookie transits.
 //
 //   - direct (WOCA_DB, the single-box dev topology): the console runs
 //     self-contained over the shared database — the same authoritative
-//     opsconsole API plus the SPA in one process, no woca-server hop.
+//     opsconsole API plus the SPA in one process, no woca-scheduler hop.
 //
 // The upstream address follows the discovery discipline (design §12.1):
 // a plain URL or a nacos:// / consul:// reference resolved through the
@@ -18,7 +18,7 @@
 //
 // Both assemblies also serve the skill-asset console (design §6.4) under
 // /skillsvc/ (internal/ee/skillsvcui); its /api/skills calls ride the same
-// channel as the ops console's API — proxied to woca-server in the proxy
+// channel as the ops console's API — proxied to woca-scheduler in the proxy
 // assembly, in-process over the shared database in the direct one.
 package main
 
@@ -32,17 +32,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/projanvil/woca/internal/ee/authcore"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/ee/discovery"
-	"github.com/projanvil/woca/internal/ee/entrygw"
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/opsconsole"
 	"github.com/projanvil/woca/internal/ee/opsui"
-	"github.com/projanvil/woca/internal/ee/skillsvc"
 	"github.com/projanvil/woca/internal/ee/skillsvcui"
-	"github.com/projanvil/woca/internal/ee/tenant"
-	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/rs/zerolog"
 )
@@ -88,7 +84,7 @@ func main() {
 	case db != "":
 		router.Handle("/", directAssembly(log, db))
 	default:
-		log.Fatal().Msg("woca-ops: set WOCA_OPS_UPSTREAM (proxy onto woca-server) or WOCA_DB (direct) — refusing to guess an assembly")
+		log.Fatal().Msg("woca-ops: set WOCA_OPS_UPSTREAM (proxy onto woca-scheduler) or WOCA_DB (direct) — refusing to guess an assembly")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -99,7 +95,7 @@ func main() {
 }
 
 // proxyAssembly is the full/prod form: the SPA plus a stateless proxy
-// onto woca-server's management API.
+// onto woca-scheduler's management API.
 func proxyAssembly(log zerolog.Logger, raw string) http.Handler {
 	resolved, err := discovery.Resolve(context.Background(), raw)
 	if err != nil {
@@ -110,9 +106,10 @@ func proxyAssembly(log zerolog.Logger, raw string) http.Handler {
 		log.Fatal().Str("upstream", resolved).Msg("woca-ops: WOCA_OPS_UPSTREAM must be an http(s) URL")
 	}
 	proxy := &httputil.ReverseProxy{
-		Director: func(r *http.Request) {
-			r.URL.Scheme = upstream.Scheme
-			r.URL.Host = upstream.Host
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme = upstream.Scheme
+			r.Out.URL.Host = upstream.Host
+			r.SetXForwarded()
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Warn().Err(err).Str("path", r.URL.Path).Msg("woca-ops: upstream unreachable")
@@ -123,13 +120,13 @@ func proxyAssembly(log zerolog.Logger, raw string) http.Handler {
 	mux.Handle("/api/", proxy)
 	mux.Handle("/skillsvc/", skillsSPA())
 	mux.Handle("/", opsui.Handler())
-	log.Info().Str("upstream", resolved).Msg("woca-ops: console facade up (SPA + proxy to woca-server)")
+	log.Info().Str("upstream", resolved).Msg("woca-ops: console facade up (SPA + proxy to woca-scheduler)")
 	return mux
 }
 
 // skillsSPA serves the skill-asset console (internal/ee/skillsvcui) under
 // /skillsvc/; its API calls (/api/skills) ride the same channel as the ops
-// console's — proxied to woca-server in the proxy assembly, in-process in
+// console's — proxied to woca-scheduler in the proxy assembly, in-process in
 // the direct one.
 func skillsSPA() http.Handler {
 	return http.StripPrefix("/skillsvc/", skillsvcui.Handler())
@@ -137,33 +134,22 @@ func skillsSPA() http.Handler {
 
 // directAssembly is the single-box dev form: the authoritative opsconsole
 // API over the shared database plus the SPA, one process, no server hop.
+// The console authority itself is the shared opsconsole.Assemble — the
+// same chain woca-scheduler's management listener builds; this assembly
+// only adds the facade's own mounts (console API subtree + the two SPAs).
 func directAssembly(log zerolog.Logger, dsn string) http.Handler {
-	st, err := settings.Open(dsn)
+	st, err := settingsstore.Open(dsn)
 	if err != nil {
 		log.Fatal().Err(err).Msg("woca-ops: settings store open failed")
 	}
-	gwStore, err := entrygw.NewStore(st.DB())
+	asm, err := opsconsole.Assemble(st, log)
 	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: gateway registry store failed")
+		log.Fatal().Err(err).Msg("woca-ops: console assembly failed")
 	}
-	tenantStore, err := tenant.NewStore(st.DB())
-	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: tenant store failed")
-	}
-	auth, err := authcore.New(tenantStore, st.DB(), log)
-	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: core auth service failed")
-	}
-	skillStore, err := skillsvc.NewStore(st.DB())
-	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: skill asset store failed")
-	}
-	console := opsconsole.New(st, gwStore, auth, tenantStore, log)
-	console.AttachSkills(skillStore)
 	mux := http.NewServeMux()
-	mux.Handle("/api/", console.Handler())
+	mux.Handle("/api/", asm.Console.Handler())
 	mux.Handle("/skillsvc/", skillsSPA())
 	mux.Handle("/", opsui.Handler())
-	log.Info().Msg("woca-ops: console up (direct over the shared database; no woca-server hop)")
+	log.Info().Msg("woca-ops: console up (direct over the shared database; no woca-scheduler hop)")
 	return mux
 }

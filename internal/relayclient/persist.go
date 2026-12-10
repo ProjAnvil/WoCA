@@ -4,7 +4,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/settings"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
 // Environment equivalents of `woca relay connect` (design §3.2 —
@@ -18,7 +19,7 @@ const (
 // ResolveConfig reads the relay configuration: environment first, then
 // the settings store (URL is a plain settings row; the key rides the
 // encrypted secrets table — never plaintext on disk, design §7.1).
-func ResolveConfig(st *settings.Store) (url, key string) {
+func ResolveConfig(st *settingsstore.Store) (url, key string) {
 	url = os.Getenv(EnvRelayURL)
 	key = os.Getenv(EnvRelayKey)
 	if url != "" && key != "" {
@@ -41,7 +42,7 @@ func ResolveConfig(st *settings.Store) (url, key string) {
 
 // SaveConfig persists the relay configuration (`woca relay connect`).
 // The URL is stored canonicalized (trailing slashes trimmed).
-func SaveConfig(st *settings.Store, url, key string) error {
+func SaveConfig(st *settingsstore.Store, url, key string) error {
 	url = strings.TrimRight(url, "/")
 	cfg := st.Load()
 	if err := settings.Apply(&cfg, settings.KeyRelayURL, url); err != nil {
@@ -56,7 +57,7 @@ func SaveConfig(st *settings.Store, url, key string) error {
 // ClearConfig removes the persisted relay configuration (`woca relay
 // disconnect`). Save skips empty fields by design, so the URL row goes
 // through Store.Clear and the secret through SetSecret("").
-func ClearConfig(st *settings.Store) error {
+func ClearConfig(st *settingsstore.Store) error {
 	if err := st.Clear("relay_url"); err != nil {
 		return err
 	}

@@ -8,11 +8,12 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/compact"
+	"github.com/projanvil/woca/engine/platform/tenancy"
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/eventbus"
 	"github.com/projanvil/woca/internal/runstate"
-	"github.com/projanvil/woca/internal/settings"
-	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
 )
@@ -30,10 +31,11 @@ type Sessions interface {
 // SessionStates is the durable per-session busy signal (the session_state
 // table behind the server's listings). The worker marks running on claim
 // and lifts the row on finish — ClearIfRun semantics keep a promoted run's
-// row safe.
+// row safe. The context carries the claimed run's tenant (restored in
+// execute), scoping the writes to the owning tenant on postgres.
 type SessionStates interface {
-	MarkRunning(sessionID, runID string)
-	Clear(sessionID, runID string)
+	MarkRunning(ctx context.Context, sessionID, runID string)
+	Clear(ctx context.Context, sessionID, runID string)
 }
 
 // leaseDuration is how long a claimed run's lease lasts before another
@@ -90,10 +92,6 @@ type Config struct {
 	// counterpart of the config plane's sandbox-api-key:<id> secrets).
 	// Nil yields no key.
 	SecretFor func(backendID string) string
-	// MaxArchiveBytes caps the workspace tar.gz uploaded to / downloaded
-	// from a sandbox, in both directions (settings key
-	// sandbox-archive-max-bytes; 0 = the settings default of 512 MiB).
-	MaxArchiveBytes int64
 }
 
 // IdleWaiter blocks a worker between empty claim attempts.
@@ -105,18 +103,17 @@ const idlePollEvery = 200 * time.Millisecond
 
 // Worker claims and executes runs from the queue.
 type Worker struct {
-	ledger   *runstate.Ledger
-	agent    *agent.Agent
-	bus      eventbus.Bus
-	log      zerolog.Logger
-	id       string
-	metrics  *Metrics
-	sessions Sessions
-	states   SessionStates
-	idle     IdleWaiter
-	db       *wocadb.DB
+	ledger    *runstate.Ledger
+	agent     *agent.Agent
+	bus       eventbus.Bus
+	log       zerolog.Logger
+	id        string
+	metrics   *Metrics
+	sessions  Sessions
+	states    SessionStates
+	idle      IdleWaiter
+	db        *wocadb.DB
 	secretFor func(backendID string) string
-	maxArchiveBytes int64
 }
 
 // New returns a Worker over cfg.
@@ -124,16 +121,12 @@ func New(cfg Config) *Worker {
 	if cfg.ID == "" {
 		cfg.ID = fmt.Sprintf("worker-%d", time.Now().UnixNano())
 	}
-	if cfg.MaxArchiveBytes <= 0 {
-		cfg.MaxArchiveBytes = settings.DefaultSandboxArchiveMaxBytes
-	}
 	return &Worker{
 		ledger: cfg.Ledger, agent: cfg.Agent, bus: cfg.Bus, log: cfg.Logger,
 		id: cfg.ID, metrics: cfg.Metrics, sessions: cfg.Sessions, states: cfg.States,
-		idle:            cfg.Idle,
-		db:              cfg.DB,
-		secretFor:       cfg.SecretFor,
-		maxArchiveBytes: cfg.MaxArchiveBytes,
+		idle:      cfg.Idle,
+		db:        cfg.DB,
+		secretFor: cfg.SecretFor,
 	}
 }
 
@@ -157,6 +150,12 @@ func (w *Worker) Step(ctx context.Context) error {
 func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 	w.log.Info().Str("run", run.RunID).Str("session", run.SessionID).Msg("worker claimed run")
 	started := time.Now()
+	// Tenant restoration: the claimed run carries the tenant it was
+	// enqueued under (runs.tenant_id); scope the execution context to it so
+	// every ledger write below — Append's run_events inserts above all —
+	// applies the tenant GUC and stays visible to the owning tenant's
+	// readers instead of defaulting to 'local'.
+	ctx = withRunTenant(ctx, run)
 
 	// Heartbeat the lease while executing; stop when done.
 	hbCtx, hbCancel := context.WithCancel(ctx)
@@ -169,7 +168,7 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 		return w.ledger.Finish(ctx, run.RunID, w.id, "error")
 	}
 	if w.states != nil {
-		w.states.MarkRunning(run.SessionID, run.RunID)
+		w.states.MarkRunning(ctx, run.SessionID, run.RunID)
 	}
 	if snap.Prompt != "" {
 		w.emitAndMirror(ctx, run.RunID, "run_started", map[string]any{})
@@ -180,13 +179,16 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 		if snap.Workspace != "" {
 			ctx = agent.WithRunWorkspace(ctx, snap.Workspace)
 		}
-		// Per-run sandbox (design §4.5): when the materialized config
-		// carries an enabled backend, provision one, upload the workspace,
-		// execute through the run executor, and download the products back.
-		// Any failure — including a sandbox-table read error — fails the
-		// run explicitly; the worker never silently falls back to local
+		// Per-run sandbox (design §4.5/§5.3): when the materialized config
+		// carries an enabled backend, provision one and execute through
+		// the run executor. Runs carrying a workspace identity (runstate
+		// channel, Task 14) route the sandbox under it; the executor
+		// bind-mounts the workspace directory, so products land on the
+		// volume in place — there is no transfer step to run. Any failure
+		// — including a sandbox-table read error — fails the run
+		// explicitly; the worker never silently falls back to local
 		// execution.
-		sbxDownload, teardown, err := w.provisionRunSandbox(&ctx, snap)
+		teardown, err := w.provisionRunSandbox(&ctx, run.WorkspaceID, snap)
 		if teardown != nil {
 			defer teardown()
 		}
@@ -194,12 +196,9 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 			w.emitAndMirror(ctx, run.RunID, "error", map[string]any{"message": err.Error()})
 			w.metrics.finish("error", time.Since(started))
 			if w.states != nil {
-				w.states.Clear(run.SessionID, run.RunID)
+				w.states.Clear(ctx, run.SessionID, run.RunID)
 			}
 			return w.ledger.Finish(ctx, run.RunID, w.id, "error")
-		}
-		if sbxDownload != nil {
-			defer sbxDownload(false) // error-path best-effort recovery
 		}
 		// Tag the execution ctx with the run/session identity so every
 		// telemetry span the agent records (chat, tools) carries it — in the
@@ -207,6 +206,9 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 		// without these tags cannot be grouped by session downstream
 		// (Langfuse session.id, per-run filtering).
 		ctx = tracing.WithRun(ctx, run.RunID, run.SessionID)
+		// This worker is the run's driver: release the agent's speculative
+		// bookkeeping for it on every exit path below (done/error/cancel).
+		defer w.agent.EndRun(ctx)
 		history := []messages.Message{humanMessage(snap)}
 		if w.sessions != nil && snap.SessionID != "" {
 			if prev := w.sessions.Load(snap.SessionID); len(prev) > 0 {
@@ -218,29 +220,15 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 			w.emitAndMirror(ctx, run.RunID, "error", map[string]any{"message": err.Error()})
 			w.metrics.finish("error", time.Since(started))
 			if w.states != nil {
-				w.states.Clear(run.SessionID, run.RunID)
+				w.states.Clear(ctx, run.SessionID, run.RunID)
 			}
 			return w.ledger.Finish(ctx, run.RunID, w.id, "error")
-		}
-		// Recover the products from the sandbox before reporting success:
-		// a download past the archive cap (or a broken download) fails the
-		// run — the products never reached the host workspace, so "done"
-		// would lie.
-		if sbxDownload != nil {
-			if err := sbxDownload(true); err != nil {
-				w.emitAndMirror(ctx, run.RunID, "error", map[string]any{"message": "sandbox download: " + err.Error()})
-				w.metrics.finish("error", time.Since(started))
-				if w.states != nil {
-					w.states.Clear(run.SessionID, run.RunID)
-				}
-				return w.ledger.Finish(ctx, run.RunID, w.id, "error")
-			}
 		}
 		if len(final) > 0 {
 			last := final[len(final)-1]
 			w.emitAndMirror(ctx, run.RunID, "delta", map[string]any{"text": last.Content})
 			if w.sessions != nil && snap.SessionID != "" {
-				if err := w.sessions.Save(snap.SessionID, stripSystem(final), snap.Workspace); err != nil {
+				if err := w.sessions.Save(snap.SessionID, compact.StripSystemPrompts(final), snap.Workspace); err != nil {
 					w.log.Warn().Str("session", snap.SessionID).Err(err).Msg("transcript save failed")
 				}
 			}
@@ -249,9 +237,23 @@ func (w *Worker) execute(ctx context.Context, run *runstate.Run) error {
 	w.emitAndMirror(ctx, run.RunID, "done", map[string]any{"cancelled": false})
 	w.metrics.finish("done", time.Since(started))
 	if w.states != nil {
-		w.states.Clear(run.SessionID, run.RunID)
+		w.states.Clear(ctx, run.SessionID, run.RunID)
 	}
 	return w.ledger.Finish(ctx, run.RunID, w.id, "done")
+}
+
+// withRunTenant restores the claimed run's tenant identity into the
+// execution context. tenancy.NewContext is the canonical injection (the
+// gateway does the same at request ingress); with the tenant present, the
+// ledger's tenant-transaction prologue applies the app.tenant_id GUC so the
+// run's events INSERT under the owning tenant. Runs that carry no tenant
+// (sqlite ledgers, 'local' rows) keep the context untouched — one code path
+// for every edition, the tenant is data, not a mode.
+func withRunTenant(ctx context.Context, run *runstate.Run) context.Context {
+	if run == nil || run.TenantID == "" {
+		return ctx
+	}
+	return tenancy.NewContext(ctx, tenancy.Context{TenantID: run.TenantID})
 }
 
 // emitAndMirror appends one event to run_events (the SSE id sequence).
@@ -342,16 +344,4 @@ func humanMessage(snap runstate.RunSnapshot) messages.Message {
 		blocks = append(blocks, messages.ImageBlock{MimeType: a.MimeType, Base64: a.Data})
 	}
 	return messages.Message{Role: messages.RoleHuman, Content: snap.Prompt, ContentBlocks: blocks}
-}
-
-// stripSystem removes system messages from a transcript before persisting
-// (the session store keeps the conversation, not the assembled prompt).
-func stripSystem(msgs []messages.Message) []messages.Message {
-	out := make([]messages.Message, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Role != messages.RoleSystem {
-			out = append(out, m)
-		}
-	}
-	return out
 }

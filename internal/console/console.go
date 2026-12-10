@@ -7,6 +7,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -16,15 +17,14 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/config"
-	"github.com/projanvil/woca/internal/memory"
-	"github.com/projanvil/woca/internal/quota"
-	"github.com/projanvil/woca/internal/settings"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/quota"
+	"github.com/projanvil/woca/engine/tokens"
+	"github.com/projanvil/woca/engine/tools"
+	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/slashcmds"
-	"github.com/projanvil/woca/internal/store"
-	"github.com/projanvil/woca/internal/tokens"
-	"github.com/projanvil/woca/internal/tools"
 	"github.com/projanvil/woca/internal/webgui"
 )
 
@@ -71,10 +71,9 @@ type Deps struct {
 	OpenBrowser func(url string)
 	// Settings persists runtime configuration (/settings). Nil disables the
 	// command with a helpful message.
-	Settings *settings.Store
+	Settings *settingsstore.Store
 	// Memory is the memoryStore (/memory kv). Nil disables the legacy KV
 	// surface.
-	Memory *store.Store
 	// MemoryEngine is the factual-memory engine (/memory engine subcommands).
 	// When set, /memory surfaces the engine; the legacy KV memoryStore moves
 	// under `kv`. Nil falls back to the KV store command. /memory resolves
@@ -276,7 +275,10 @@ func (c *Console) permissions(args []string) (Result, error) {
 	default:
 		return Result{}, fmt.Errorf("unknown permission mode %q", args[0])
 	}
-	c.deps.Agent.SetMode(mode)
+	// The TUI/REPL is a single-session surface: route the switch through the
+	// same session-policy source the runs resolve (the unnamed session —
+	// the agent-global fields when no per-session store was injected).
+	c.deps.Agent.SetModeFor("", mode)
 	c.deps.Cfg.PermissionMode = mode
 	return Result{Output: "permission mode set to " + string(mode) + "\n"}, nil
 }
@@ -330,9 +332,17 @@ func (c *Console) model(args []string) (Result, error) {
 
 func (c *Console) compact(ctx context.Context, session *Session) (Result, error) {
 	before := tokens.Estimate(session.History)
-	out := c.deps.Agent.ForceCompact(ctx, session.History)
+	out, err := c.deps.Agent.ForceCompact(ctx, session.History)
+	switch {
+	case errors.Is(err, agent.ErrCompactUnavailable):
+		return Result{Output: "nothing to compact (no summarizer model is configured)\n"}, nil
+	case errors.Is(err, agent.ErrCompactBlocked):
+		return Result{Output: "compaction was blocked by a PreCompact hook\n"}, nil
+	case err != nil:
+		return Result{}, err
+	}
 	if len(out) == len(session.History) && tokens.Estimate(out) >= before {
-		return Result{Output: "nothing to compact (already under the summary threshold)\n"}, nil
+		return Result{Output: "nothing to compact (the conversation is a single turn)\n"}, nil
 	}
 	session.History = out
 	return Result{Output: fmt.Sprintf("compacted: ~%d → ~%d tokens\n", before, tokens.Estimate(out))}, nil
@@ -361,7 +371,7 @@ func (c *Console) context(session *Session) string {
 		}
 		fmt.Fprintf(&b, "auto-compact threshold: %d tokens (now ~%d%%)\n", limit, pct)
 	} else {
-		b.WriteString("auto-compact: disabled (enable with --auto-compact <tokens>)\n")
+		b.WriteString("auto-compact: disabled (--auto-compact <tokens> sets it; the default derives it from the model's context window)\n")
 	}
 	// Session usage line (/cost lite): provider-reported totals survive
 	// compaction, unlike the history estimate above.

@@ -3,8 +3,8 @@ package console
 import (
 	"fmt"
 
-	"github.com/projanvil/woca/internal/agent"
-	"github.com/projanvil/woca/internal/cost"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/cost"
 )
 
 // cost renders the cumulative session usage and estimated cost, backed by

@@ -3,8 +3,10 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Folder, Hand, Loader2, MessageSquare, Plus, Trash2 } from 'lucide-vue-next'
 import { useSessionStore } from '../stores/sessions'
+import { useActivityStore } from '../stores/activity'
 import { useConfirmStore } from '../stores/confirm'
 import { useToastStore } from '../stores/toast'
+import { useUiStore } from '../stores/ui'
 import type { Session } from '../types'
 
 // Sessions grouped by workspace with per-group drawers (collapse/expand).
@@ -13,7 +15,26 @@ import type { Session } from '../types'
 const { t } = useI18n()
 const toast = useToastStore()
 const store = useSessionStore()
+const activity = useActivityStore()
 const confirmDialog = useConfirmStore()
+const ui = useUiStore()
+
+// Hosts that need the list to close on selection pass a callback (the
+// tablet rail's flyout); the component stays band-agnostic — no media
+// sniffing, the ≤640 drawer keeps its own sidebarOpen path.
+const props = defineProps<{
+  onSelectExtra?: () => void
+}>()
+
+// Picking a session closes the ≤640px drawer so the chat is visible again.
+// No width sniffing: sidebarOpen is only ever true on drawer shells (the
+// hamburger that sets it is media-scoped), so on wide shells the close is a
+// permanent no-op.
+function selectSession(s: Session) {
+  void store.setActive(s.id)
+  if (ui.sidebarOpen) ui.closeSidebar()
+  props.onSelectExtra?.()
+}
 
 // Collapsed groups (default: expanded); switching the active session's
 // workspace re-expands that group.
@@ -49,19 +70,47 @@ function shortTime(iso: string): string {
 }
 
 // Deleting a session removes its transcript server-side; a live run refuses
-// (removeSession throws — surfaced via toast).
+// (removeSession throws — surfaced via toast). D2: before the destructive
+// confirm, list what is still running in the TARGET session (fetched on
+// demand when not cached); afterwards, surface the server's teardown report.
 async function removeSession(s: Session) {
   const title = s.title || t('sidebar.newSession')
+  // Counts null = unknown (activity API unavailable in this deployment, or
+  // the read failed — the error itself lives in that session's activity
+  // state); the confirm then omits the counts line rather than blocking.
+  const counts = await activity.runningCountsFor(s.id)
+  let body = t('sidebar.deleteSessionConfirm', { title })
+  if (counts && (counts.shells > 0 || counts.tasks > 0 || counts.crons > 0)) {
+    body +=
+      ' ' +
+      t('sidebar.deleteSessionRunning', {
+        shells: counts.shells,
+        tasks: counts.tasks,
+        crons: counts.crons,
+      })
+  }
   const ok = await confirmDialog.ask({
     title: t('sidebar.deleteSession'),
-    body: t('sidebar.deleteSessionConfirm', { title }),
+    body,
     confirmLabel: t('common.delete'),
     cancelLabel: t('common.cancel'),
     tone: 'danger',
   })
   if (!ok) return
   try {
-    await store.removeSession(s.id)
+    const report = await store.removeSession(s.id)
+    if (
+      report &&
+      (report.shells_killed > 0 || report.tasks_stopped > 0 || report.crons_deleted > 0)
+    ) {
+      toast.success(
+        t('sidebar.deleteSessionReport', {
+          shells: report.shells_killed,
+          tasks: report.tasks_stopped,
+          crons: report.crons_deleted,
+        }),
+      )
+    }
   } catch (e) {
     toast.error(e)
   }
@@ -96,7 +145,13 @@ async function removeSession(s: Session) {
           class="session-row"
           :class="{ active: s.id === store.activeId, awaiting: store.runStateOf(s.id) === 'awaiting' }"
         >
-          <button class="session-item" :class="{ active: s.id === store.activeId }" @click="store.setActive(s.id)">
+          <button
+            class="session-item"
+            :class="{ active: s.id === store.activeId }"
+            data-testid="session-item"
+            :data-sid="s.id"
+            @click="selectSession(s)"
+          >
             <Loader2
               v-if="store.runStateOf(s.id) === 'running'"
               :size="15"
@@ -115,11 +170,12 @@ async function removeSession(s: Session) {
           </button>
           <button
             class="session-del"
+            type="button"
             :title="t('sidebar.deleteSession')"
             :aria-label="t('sidebar.deleteSession')"
             @click="removeSession(s)"
           >
-            <Trash2 :size="12" />
+            <Trash2 :size="12" aria-hidden="true" />
           </button>
           </div>
         </div>
@@ -127,3 +183,24 @@ async function removeSession(s: Session) {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Touch-target fixes (w320 audit) layered over the shared row styles in
+   styles/layout.css (owned by another workstream — scoped selectors here
+   win the cascade without touching that file). */
+/* The shared rule sizes the delete affordance at 22px; 24px is the minimum
+   reliable hit target. */
+.session-del {
+  width: 24px;
+  height: 24px;
+}
+/* Hover-only reveal leaves keyboard users a hidden target: surface it as
+   soon as anything inside the row takes focus, and keep it fully visible
+   while it is the focused element. */
+.session-row:focus-within .session-del {
+  opacity: 0.55;
+}
+.session-del:focus-visible {
+  opacity: 1;
+}
+</style>

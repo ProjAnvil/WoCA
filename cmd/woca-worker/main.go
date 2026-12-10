@@ -1,6 +1,6 @@
 // woca-worker is the Phase 3 execution role (design §5.3/§13): it claims
 // runs from the shared runstate ledger and executes them through the
-// agent, mirroring events into run_events. Deploy alongside woca-server
+// agent, mirroring events into run_events. Deploy alongside woca-scheduler
 // against the same database; neither links the interactive surfaces.
 //
 // Server governance baseline (design §12.3): /healthz + /metrics on a
@@ -15,24 +15,23 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
-	"github.com/projanvil/langchain-golang/core/messages"
-
-	"github.com/projanvil/woca/internal/agentbuild"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/logging"
+	"github.com/projanvil/woca/engine/tracing"
+	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/discovery"
 	"github.com/projanvil/woca/internal/ee/msgplane"
 	"github.com/projanvil/woca/internal/ee/nacosrt"
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/worker"
-	"github.com/projanvil/woca/internal/logging"
-	"github.com/projanvil/woca/internal/platform/blobstore"
 	"github.com/projanvil/woca/internal/platform/eventbus"
 	"github.com/projanvil/woca/internal/runstate"
-	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/settingswatch"
-	"github.com/projanvil/woca/internal/tracing"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -40,9 +39,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
-
-// obsAddrEnv is the probe/metrics listener address; "off" disables it.
-const obsAddrEnv = "WOCA_OBS_ADDR"
 
 func main() {
 	discovery.Install()
@@ -55,6 +51,7 @@ func main() {
 
 func newWorkerRoot() *cobra.Command {
 	var logLevel string
+	var autoCompact int
 	root := &cobra.Command{
 		Use:           "woca-worker",
 		Short:         "woca execution worker (claims runs from the shared queue)",
@@ -88,9 +85,11 @@ func newWorkerRoot() *cobra.Command {
 			// The settings database carries the runstate tables. The worker
 			// is a server artifact (design §5.1): the embedded ladyM engine
 			// is excluded — memory is remote (ladyM enterprise) or none,
-			// enforced with the same enterprise gate woca-server uses.
-			opts := agentbuild.Options{LogLevel: logLevel, EnterpriseMemory: true, Sandbox: agentbuild.SandboxFromEnv()}
-			db, err := openWorkerDB(cmd, &opts)
+			// enforced with the same enterprise gate woca-scheduler uses.
+			opts := assembly.NewOptions()
+			opts.LogLevel, opts.EnterpriseMemory, opts.Sandbox = logLevel, true, agentbuild.SandboxFromEnv()
+			opts.CompactLimit = autoCompact
+			db, err := openWorkerDB(cmd, &opts.Options)
 			if err != nil {
 				return err
 			}
@@ -100,15 +99,15 @@ func newWorkerRoot() *cobra.Command {
 				return fmt.Errorf("run ledger: %w", err)
 			}
 
-			ap, err := agentbuild.BuildAgent(cmd.Context(), opts, log)
+			ap, st, err := assembly.BuildAgent(cmd.Context(), opts, log)
 			if err != nil {
 				return err
 			}
 			defer ap.PluginMgr.Close()
 			defer ap.Agent.Close()
 			defer func() {
-				for i := len(ap.Teardown) - 1; i >= 0; i-- {
-					ap.Teardown[i]()
+				for _, v := range slices.Backward(ap.Teardown) {
+					v()
 				}
 			}()
 
@@ -129,34 +128,35 @@ func newWorkerRoot() *cobra.Command {
 				defer idle.(*msgplane.Waiter).Close()
 			}
 
-			sessions := openWorkerSessions(log)
+			// Shared transcript store on WOCA_SESSION_DIR (nil disables
+			// persistence); session busy states ride the same condition.
+			sessions := worker.NewFileSessions(os.Getenv("WOCA_SESSION_DIR"), log)
 			var states worker.SessionStates
 			if sessions != nil {
-				states = &dbSessionStates{db: db}
+				states = worker.NewDBSessionStates(db)
 			}
 
-		w := worker.New(worker.Config{
-			Ledger:  ledger,
-			Agent:   ap.Agent,
-			Bus:     bus,
-			Logger:  log,
-			ID:      workerID(),
-			Metrics: workerMetrics(obsInst),
-			Sessions: sessions,
-			States:   states,
-			Idle:     idle,
-			// Per-run sandbox wiring (design §4.5): the materialized
-			// sandbox_backends table (nacos pack apply) plus the backend
-			// secrets landed in the settings store by the same apply.
-			DB:      db,
-			SecretFor: func(backendID string) string {
-				if ap.Settings == nil {
-					return ""
-				}
-				return ap.Settings.GetSecret("sandbox-api-key:" + backendID)
-			},
-			MaxArchiveBytes: ap.Settings.Load().SandboxArchiveMaxBytes,
-		})
+			w := worker.New(worker.Config{
+				Ledger:   ledger,
+				Agent:    ap.Agent,
+				Bus:      bus,
+				Logger:   log,
+				ID:       workerID(),
+				Metrics:  workerMetrics(obsInst),
+				Sessions: sessions,
+				States:   states,
+				Idle:     idle,
+				// Per-run sandbox wiring (design §4.5): the materialized
+				// sandbox_backends table (nacos pack apply) plus the backend
+				// secrets landed in the settings store by the same apply.
+				DB: db,
+				SecretFor: func(backendID string) string {
+					if ap.Settings == nil {
+						return ""
+					}
+					return ap.Settings.GetSecret("sandbox-api-key:" + backendID)
+				},
+			})
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -173,17 +173,17 @@ func newWorkerRoot() *cobra.Command {
 			if obsAddr == "" || obsAddr == "off" {
 				return fmt.Errorf("worker requires --obs-addr (the advertise port) when registering with nacos")
 			}
-		rt, err := nacosrt.New(nacosrt.Config{
-			Server: nacosBase, Service: "woca-worker", Advertise: obsAddr,
-			St: ap.Settings, DB: db,
-			Identity: settingswatch.Identity{
-				ServiceID: workerID(), Role: "worker", Addr: obsAddr,
-				// Refreshed live by the heartbeat below: the marker rides
-				// every ack rewrite, so enabling/disabling a backend
-				// applies without a restart.
-				Capabilities: workerCapabilities(db),
-			},
-			OnChange: func() {
+			rt, err := nacosrt.New(nacosrt.Config{
+				Server: nacosBase, Service: "woca-worker", Advertise: obsAddr,
+				St: st, DB: db,
+				Identity: settingswatch.Identity{
+					ServiceID: workerID(), Role: "worker", Addr: obsAddr,
+					// Refreshed live by the heartbeat below: the marker rides
+					// every ack rewrite, so enabling/disabling a backend
+					// applies without a restart.
+					Capabilities: workerCapabilities(db),
+				},
+				OnChange: func() {
 					if err := ap.RebuildModel(); err != nil {
 						log.Warn().Err(err).Msg("model hot-swap after config change failed")
 					}
@@ -198,24 +198,31 @@ func newWorkerRoot() *cobra.Command {
 			if err != nil {
 				return err
 			}
-		if err := rt.Start(ctx); err != nil {
-			return err
-		}
-		go rt.Loop(ctx)
+			if err := rt.Start(ctx); err != nil {
+				return err
+			}
+			go rt.Loop(ctx)
 
-		// Capability heartbeat (design §10.2 M-4): rewrite this worker's
-		// ack row every 10s — generation from the last applied pack,
-		// capabilities from the live enabled-sandbox state — so the
-		// dispatcher's 15s live window never prunes a healthy idle
-		// worker.
-		go w.AckHeartbeat(ctx, 0, rt.LastGeneration, func() string { return workerCapabilities(db) })
+			// Capability heartbeat (design §10.2 M-4): rewrite this worker's
+			// ack row every 10s — generation from the last applied pack,
+			// capabilities from the live enabled-sandbox state — so the
+			// dispatcher's 15s live window never prunes a healthy idle
+			// worker.
+			go w.AckHeartbeat(ctx, 0, func() wocadb.ConfigAck {
+				return wocadb.ConfigAck{
+					Role:         "worker",
+					Generation:   rt.LastGeneration(),
+					Capabilities: workerCapabilities(db),
+				}
+			})
 
-		return w.Run(ctx)
+			return w.Run(ctx)
 		},
 	}
 	root.Flags().StringVar(&logLevel, "log-level", "info", "debug | info | warn | error")
+	root.Flags().IntVar(&autoCompact, "auto-compact", agent.AutoCompactThreshold, "auto-compact the conversation above this token estimate (0 disables; default: 80% of the model's context window)")
 	root.Flags().String("db", "", "settings database: sqlite path, postgres:// DSN (env WOCA_DB)")
-	root.Flags().String("obs-addr", defaultObsAddr(), "healthz/metrics listener address, or \"off\" (env WOCA_OBS_ADDR)")
+	root.Flags().String("obs-addr", obs.DefaultAddr(9092), "healthz/metrics listener address, or \"off\" (env WOCA_OBS_ADDR)")
 	return root
 }
 
@@ -247,14 +254,6 @@ func workerMetrics(o *obs.Obs) *worker.Metrics {
 	}
 }
 
-// defaultObsAddr resolves the probe listener default from the environment.
-func defaultObsAddr() string {
-	if v := os.Getenv(obsAddrEnv); v != "" {
-		return v
-	}
-	return ":9092"
-}
-
 // serveProbes binds the /healthz + /metrics listener through webfx — the
 // probe surface gets the same request id + log + recovery treatment as
 // every other woca surface. "off" disables it; a failure to bind is fatal
@@ -281,63 +280,6 @@ func serveProbes(ctx context.Context, addr string, log zerolog.Logger, o *obs.Ob
 		_ = ln.Close()
 		<-done
 	}, nil
-}
-
-// openWorkerSessions opens the shared session transcript store (the same
-// JSONL-behind-blobstore layout woca-server uses) when WOCA_SESSION_DIR
-// points at a directory shared with the gateways. Nil disables transcript
-// persistence (prompt-only history). Note: the listing index (index.json)
-// stays gateway-owned — the worker updates transcripts only, so a gateway's
-// session title/message-count refresh on its next own save.
-func openWorkerSessions(log zerolog.Logger) worker.Sessions {
-	dir := os.Getenv("WOCA_SESSION_DIR")
-	if dir == "" {
-		return nil
-	}
-	blobs, err := blobstore.NewLocal(dir)
-	if err != nil {
-		log.Warn().Str("dir", dir).Err(err).Msg("session store unavailable; runs execute with prompt-only history")
-		return nil
-	}
-	return &blobSessions{blobs: blobs}
-}
-
-// blobSessions implements worker.Sessions over the shared transcript
-// directory.
-type blobSessions struct {
-	blobs blobstore.Store
-}
-
-func (b *blobSessions) Load(id string) []messages.Message {
-	msgs, err := session.LoadBlob(context.Background(), b.blobs, id+".jsonl")
-	if err != nil {
-		return nil
-	}
-	return msgs
-}
-
-func (b *blobSessions) Save(id string, msgs []messages.Message, _ string) error {
-	return session.SaveBlob(context.Background(), b.blobs, id+".jsonl", msgs)
-}
-
-// dbSessionStates implements worker.SessionStates over the shared
-// session_state table (the same rows the gateways' listings read).
-type dbSessionStates struct {
-	db *wocadb.DB
-}
-
-func (s *dbSessionStates) MarkRunning(sessionID, runID string) {
-	_ = s.db.SetSessionState(wocadb.SessionState{
-		SessionID: sessionID,
-		Status:    wocadb.SessionRunning,
-		RunID:     runID,
-		Owner:     fmt.Sprintf("%d@worker", os.Getpid()),
-		UpdatedAt: wocadb.Now(),
-	})
-}
-
-func (s *dbSessionStates) Clear(sessionID, runID string) {
-	_, _ = s.db.ClearSessionState(sessionID, runID)
 }
 
 // openWorkerDB opens the shared settings/runstate database.

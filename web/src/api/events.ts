@@ -2,11 +2,12 @@
 // internal/server/ssevents.go. ci/check-sse-contract.sh fails CI when the
 // two drift apart, so keep the name list below in exact sync and quote only
 // event names with single quotes in this file.
-import type { Goal } from '../types'
+import type { ActivityKind, Goal } from '../types'
 
 export const SSE_EVENT_TYPES = [
   'delta',
   'reasoning',
+  'compaction',
   'goal_note',
   'tool_call',
   'tool_result',
@@ -22,6 +23,8 @@ export const SSE_EVENT_TYPES = [
   'done',
   'error',
   'session_state',
+  'wake_capped',
+  'activity_changed',
 ] as const
 
 export type SSEEventType = (typeof SSE_EVENT_TYPES)[number]
@@ -29,6 +32,13 @@ export type SSEEventType = (typeof SSE_EVENT_TYPES)[number]
 /** delta / reasoning / goal_note — streamed text chunk. */
 export interface TextPayload {
   text?: string
+}
+
+/** compaction — the conversation was summarized ahead of a model request;
+ * the token estimates around it. */
+export interface CompactionPayload {
+  before?: number
+  after?: number
 }
 
 export interface ToolCallPayload {
@@ -42,8 +52,19 @@ export interface ToolResultPayload {
   content: string
 }
 
-/** payload is the parked request value; its shape depends on kind. */
+/** payload is the parked request value; its shape depends on kind. Cards
+ * always carries every pending card of the pause (kind "multi" marks a
+ * several-card pause with no single top-level payload). */
 export interface InterruptPayload {
+  kind: string
+  payload?: unknown
+  cards?: InterruptCardWire[]
+}
+
+/** One pending card of an interrupt event (mirror of the server's shape). */
+export interface InterruptCardWire {
+  id: string
+  ns?: string
   kind: string
   payload: unknown
 }
@@ -77,8 +98,11 @@ export interface AuthRevokedPayload {
   code?: string
 }
 
+/** done — cancelled runs carry their typed stop cause (stopmark.go's
+ * wire-stable cause strings); a clean completion carries neither field. */
 export interface DonePayload {
   cancelled?: boolean
+  reason?: string
 }
 
 export interface ErrorPayload {
@@ -92,9 +116,32 @@ export interface SessionStatePayload {
   run_id?: string
 }
 
+/** run_started — auto/trigger are present only on wake-driver runs. */
+export interface RunStartedPayload {
+  auto?: boolean
+  trigger?: string
+}
+
+/** Global stream: the session hit its auto-wake chain budget; queued items
+ * wait for the next user run. */
+export interface WakeCappedPayload {
+  session: string
+  queued: number
+}
+
+/** Global stream: signal-only — which session's activity changed and which
+ * slice (ActivityKind). Carries no content: clients refetch the snapshot
+ * through the authorized REST route. The kind union lives in ../types so
+ * this file keeps only event names in single quotes (CI drift check). */
+export interface ActivityChangedPayload {
+  kind: ActivityKind
+  session_id: string
+}
+
 export interface SSEEventPayloadMap {
   delta: TextPayload
   reasoning: TextPayload
+  compaction: CompactionPayload
   goal_note: TextPayload
   tool_call: ToolCallPayload
   tool_result: ToolResultPayload
@@ -104,12 +151,14 @@ export interface SSEEventPayloadMap {
   goal: GoalPayload
   run_queued: QueuePositionPayload
   queue_position: QueuePositionPayload
-  run_started: Record<string, never>
+  run_started: RunStartedPayload
   resync: ResyncPayload
   auth_revoked: AuthRevokedPayload
   done: DonePayload
   error: ErrorPayload
   session_state: SessionStatePayload
+  wake_capped: WakeCappedPayload
+  activity_changed: ActivityChangedPayload
 }
 
 export type SSEEventPayload<T extends SSEEventType> = SSEEventPayloadMap[T]

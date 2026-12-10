@@ -3,7 +3,7 @@
 // endpoint, RED metrics for every HTTP route, /healthz for probes, and a
 // telemetry sink mapping woca spans onto the OTel GenAI attributes.
 //
-// It is linked only by the server artifacts (woca-server, woca-worker).
+// It is linked only by the server artifacts (woca-scheduler, woca-worker).
 // The personal edition keeps the zero-dependency local sink (§5.2), so the
 // dependency-hygiene baseline never sees OTel packages.
 package obs
@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,8 +41,8 @@ import (
 
 	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
 
+	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/ee/discovery"
-	"github.com/projanvil/woca/internal/tracing"
 )
 
 // Environment contract (design §12.2: infrastructure config rides env /
@@ -59,6 +60,9 @@ import (
 //	                                        standard OTEL_EXPORTER_OTLP_ENDPOINT)
 //	WOCA_OTEL_EXPORTER_OTLP_INSECURE         "false" to use TLS; plain HTTP
 //	                                        is the in-cluster default
+//	WOCA_OBS_ADDR                            healthz/metrics listener address,
+//	                                        or "off" to disable it (default:
+//	                                        the role's DefaultAddr port)
 //
 // Delivery contract: export is fully asynchronous and bounded — recording a
 // span enqueues into an in-memory batch queue (microseconds, no network on
@@ -70,6 +74,7 @@ const (
 	envServiceName  = "WOCA_SERVICE_NAME"
 	envOTLPEndpoint = "WOCA_OTEL_EXPORTER_OTLP_ENDPOINT"
 	envOTLPInsecure = "WOCA_OTEL_EXPORTER_OTLP_INSECURE"
+	addrEnv         = "WOCA_OBS_ADDR"
 )
 
 const scopeName = "github.com/projanvil/woca/internal/ee/obs"
@@ -107,6 +112,20 @@ func FromEnv() Config {
 		}
 	}
 	return cfg
+}
+
+// DefaultAddr resolves a role's healthz/metrics listener address: the
+// WOCA_OBS_ADDR override when set, else ":port" — the role's slot in the
+// probe series (worker :9092, config :9093, executor :9094). "off" in the
+// override disables the listener; the role binaries treat it as such.
+//
+// Shared so every role binary resolves the probe default the same way
+// (arch-cleanup F7; this used to be three copies of defaultObsAddr).
+func DefaultAddr(port int) string {
+	if v := os.Getenv(addrEnv); v != "" {
+		return v
+	}
+	return fmt.Sprintf(":%d", port)
 }
 
 // Obs owns the OTel providers and the HTTP observability handlers.
@@ -343,8 +362,8 @@ func (o *Obs) Shutdown(ctx context.Context) error {
 	fns := append([]func(context.Context) error(nil), o.shut...)
 	o.mu.Unlock()
 	var errs []error
-	for i := len(fns) - 1; i >= 0; i-- {
-		if err := fns[i](ctx); err != nil {
+	for _, fn := range slices.Backward(fns) {
+		if err := fn(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}

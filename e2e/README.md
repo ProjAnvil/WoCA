@@ -55,12 +55,32 @@ lab/                     # Go：一个进程一个拓扑
 
 ```sh
 make e2e-install     # 一次：npm install + playwright install chromium
-make e2e             # 五形态 24 例（含先 make web；relay 形态默认在内）
-make e2e-native-dev  # 追加真 wails 进程 2 例（opt-in）
+make e2e             # 五形态 58 例（21 个文件），其中 2 例 wails 真机默认跳过
+                     # （含先 make web；relay 形态默认在内）
+make e2e-native-dev  # 加上那 2 例真 wails 进程（opt-in，会开窗口）
+make e2e-personal    # 只跑个人形态的 35 例（16 个文件；改单个分区时省掉其余四形态）
 ```
+
+### 证据模式
+
+`WOCA_E2E_EVIDENCE=1` 时每个用例都保留截图、录屏和 trace（默认只在重试时留
+trace）。功能回归的 stage 02（`e2e/regression/run.sh 02`）默认开着它，并同时
+产出 HTML 报告（`e2e/playwright-report/`）和 JUnit XML
+（`e2e/.runtime/regression/logs/e2e-junit.xml`），用例数与失败数写进审计日志。
+绿色的一次运行因此是之后可以打开核对的东西，而不只是日志里的一行。
 
 调试：`cd e2e && npx playwright test --headed`、失败自动留
 `test-results/`（ARIA 快照 + 上下文）、`npx playwright show-report`。
+
+### 两个会浪费半天的坑
+
+1. **改完 Vue 必须走 make 目标**（`make e2e*` 都依赖 `web`）。Go 二进制嵌的是
+   `web/dist`，直接 `bun run build` 之后不重新构建，浏览器里跑的是上一版产物，
+   新加的选择器全部落空——症状是所有用例一起超时找不到元素。
+2. **环境里设了 HTTP_PROXY 会假报「端口已被占用」**。Playwright 的 webServer
+   就绪探测继承环境变量，探测 `127.0.0.1:13711/api/health` 时请求被代理吃掉，
+   拿到 502 就被判定成端口冲突，而实际上端口是空的。make 目标里的 `E2E_ENV`
+   已经把回环排除在代理之外，绕开 make 直接跑 `npx playwright test` 时会遇到。
 
 ## 已锁定（并修正过测试预期）的产品行为
 
@@ -86,9 +106,26 @@ make e2e-native-dev  # 追加真 wails 进程 2 例（opt-in）
   据是登录响应 200 + 登录门在自我 reload 之后的新页面上消失（跨过
   380ms 交接窗），否则后续点击会撞上导航被清掉（edge 用例曾因此偶发）。
 
+## CI
+
+`.github/workflows/ci.yml` 里的 `e2e` job（ubuntu-latest）：装 Go + bun，
+`npx playwright install --with-deps chromium`，然后 `make e2e`。每次
+push/PR 都跑，与其它 job 同等待遇。失败/取消时上传 `playwright-report`
+和 `test-results`（保留 7 天）——五个形态里定位不到是哪个形态出问题时，
+报告是最省事的办法。
+
+两处与本地的差异，都是刻意的：
+
+- CI 用 `--with-deps`（需要 sudo 装系统库），本地用 `make e2e-install`
+  只装浏览器——开发机上系统库本来就有。
+- CI 不跑 `make ee-web`：`cmd/woca` 和 `e2e/lab` 都不引入企业控制台 SPA，
+  嵌进去的空目录不影响这两个二进制。
+
+不稳定性的兜底在 `playwright.config.ts` 里：`retries: CI ? 1 : 0`，
+一次重试足以吸收端口就绪和首次导航的抖动。
+
 ## 边界与后续
 
-- CI 接线（Playwright 浏览器安装 + `make e2e` 进 CI job）留作后续拍板。
 - 真 wails 层 `reuseExistingServer: true`：若开发者自留 `wails dev` 在跑，
   用例会复用其状态（可能直接 ready 而无向导），属 opt-in 已知行为。
 - relay 的运行中吊销级联（登录成功后再吊销 → 会话 401 回落登录门）由

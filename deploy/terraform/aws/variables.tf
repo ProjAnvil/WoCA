@@ -1,15 +1,37 @@
 # Deployment inputs. Everything address-shaped is derived in compute.tf;
 # this file only carries what the operator actually chooses.
 
+# ── profiles ────────────────────────────────────────────────────────────────
+# One tree, one state, two composable profiles:
+#   enable_full        (default true)  — the five-zone EE reference stack
+#   enable_edgebridge  (default false) — the remote-bridge lab: an edge
+#                                        control-plane host + a NAT-hidden
+#                                        bridge host (edgebridge.tf)
+# The shared substrate (VPC, zones, IGW/NAT, NACL matrix, ECR) is always
+# created; instances/NLB are per-profile. The lab profile is a throwaway
+# (apply → provision → smoke → destroy).
+
+variable "enable_full" {
+  type        = bool
+  default     = true
+  description = "Create the five-zone EE node set (instances, ENIs, data volumes, NLB)."
+}
+
+variable "enable_edgebridge" {
+  type        = bool
+  default     = false
+  description = "Create the remote-bridge lab pair: an edge host in the dmz (EIP, published edge port) + a bridge host in the infra zone (NAT-routed, inboundless)."
+}
+
 variable "region" {
   type        = string
-  default     = "us-east-1"
-  description = "AWS region for the whole stack (single region, single AZ)."
+  default     = "ap-southeast-2"
+  description = "AWS region for the whole stack (single region, single AZ). The current org SCP denies EC2 outside ap-southeast-2 / ap-east-1."
 }
 
 variable "availability_zone" {
   type        = string
-  default     = "us-east-1a"
+  default     = "ap-southeast-2a"
   description = "Single-AZ placement for v1 (multi-AZ is a later profile)."
 }
 
@@ -27,7 +49,34 @@ variable "instance_type" {
 
 variable "key_name" {
   type        = string
-  description = "EC2 key pair for node SSH (admin_cidr gates access)."
+  default     = ""
+  description = "EC2 key pair for node SSH (admin_cidr gates access). Empty = terraform generates an ephemeral pair (edgebridge.tf) and drops the private key in .tfkeys/ (gitignored) — the turnkey path for throwaway stacks."
+}
+
+# ── edgebridge lab (see edgebridge.tf) ──────────────────────────────────────
+
+variable "edgebridge_edge_instance_type" {
+  type        = string
+  default     = "t4g.medium"
+  description = "Edge/control-plane host: pg + nacos + 5 woca roles — 4 GB is the comfortable floor."
+}
+
+variable "edgebridge_bridge_instance_type" {
+  type        = string
+  default     = "t4g.small"
+  description = "Bridge host: one woca-bridge container."
+}
+
+variable "edgebridge_port" {
+  type        = number
+  default     = 8443
+  description = "Published edge port on the edge host (docker-compose.edge.yml EDGE_PUBLIC_PORT; dev posture is plain HTTP)."
+}
+
+variable "edgebridge_ssh_open" {
+  type        = bool
+  default     = false
+  description = "Open the lab hosts' SSH (22) to the internet instead of admin_cidr only. Dev posture for throwaway stacks behind rotating proxy exits (key-only auth, ephemeral key pair)."
 }
 
 variable "admin_cidr" {
@@ -62,7 +111,7 @@ variable "dict_variant" {
 variable "allow_dmz_egress" {
   type        = bool
   default     = false
-  description = "DMZ egress switch. false (default): the gateway node has no NAT route and its SG blocks egress — enterprise DMZ posture; gateway images must reach the node some other way (scp/docker load). true: adds the NAT route + opens egress for first-boot pulls — lock it back after."
+  description = "DMZ egress switch. false (default): the dmz SG allows VPC-only egress — enterprise DMZ posture; gateway images must reach the node some other way (scp/docker load). true: opens SG egress to the internet for first-boot pulls — lock it back after. (Routing-wise the dmz always rides the IGW; the posture is enforced here at the SG.)"
 }
 
 variable "console_user" {

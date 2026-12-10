@@ -7,7 +7,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // TestRenderReasoningDelta locks the SSE vocabulary: a ReasoningDelta custom

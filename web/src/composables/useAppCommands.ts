@@ -86,6 +86,13 @@ export function useAppCommands() {
       run: () => memory.open(sessions.activeWorkspace?.path ?? '', sessions.activeWorkspace?.name),
     })
     cmds.push({
+      id: 'panel:activity',
+      group: 'panels',
+      label: t('palette.toggleActivity'),
+      keywords: 'tasks todos background cron activity shell',
+      run: () => (sessions.activityPanelOpen = !sessions.activityPanelOpen),
+    })
+    cmds.push({
       id: 'panel:changes',
       group: 'panels',
       label: t('palette.openChanges'),
@@ -134,7 +141,16 @@ export function useAppCommands() {
         run: () => void sessions.cancel(),
       })
     }
-    const lastAssistant = [...sessions.activeItems].reverse().find((i) => i.kind === 'assistant')
+    // Last assistant item, searched back-to-front without copying the list.
+    // (Array.prototype.findLast is the ES2023 spelling; the tsconfig lib is
+    // ES2022, so a reverse loop provides the same semantics.)
+    let lastAssistant: (typeof sessions.activeItems)[number] | undefined
+    for (let i = sessions.activeItems.length - 1; i >= 0; i--) {
+      if (sessions.activeItems[i].kind === 'assistant') {
+        lastAssistant = sessions.activeItems[i]
+        break
+      }
+    }
     if (lastAssistant && lastAssistant.kind === 'assistant') {
       const text = lastAssistant.content
       cmds.push({

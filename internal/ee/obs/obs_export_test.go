@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/woca/internal/tracing"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 // TestSetupExportsTracesOverOTLP covers the live export path the unit tests

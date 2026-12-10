@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/projanvil/woca/internal/agent"
+	"github.com/projanvil/woca/engine/agent"
+	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/session"
-	"github.com/projanvil/woca/internal/tools"
 )
 
 // /resume: list and load resumable session snapshots, so switching history
