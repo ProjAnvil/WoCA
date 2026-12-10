@@ -200,7 +200,14 @@ class LoadEnvFileTest(unittest.TestCase):
             os.environ.pop("PROVE_NEW", None)
 
     def test_live_without_env_file_instructs(self):
-        rc = runner.main(["live"])
+        # Isolated from any real eval/swebench/.env (a filled trigger file
+        # must never turn a unit test into a live run).
+        real = runner.ENV_FILE
+        runner.ENV_FILE = Path("/nonexistent/.env")
+        try:
+            rc = runner.main(["live"])
+        finally:
+            runner.ENV_FILE = real
         self.assertEqual(rc, 2)
 
 

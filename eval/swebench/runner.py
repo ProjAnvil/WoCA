@@ -303,7 +303,7 @@ def _generate_one(
         try:
             proc = subprocess.run(
                 ["docker", "exec", "-i", "-w", "/testbed", container, "sh", "-s"],
-                input=script.encode("utf-8"),
+                input=script,  # text mode encodes; bytes input breaks py3.14
                 capture_output=True,
                 text=True,
                 timeout=timeout,
