@@ -214,7 +214,7 @@ func RegisterFlags(fl *pflag.FlagSet, o *Options) {
 	fl.StringVar(&o.Resume, "resume", "", "resume from a session transcript file (or \"last\")")
 	fl.StringVar(&o.LogLevel, "log-level", "warn", "log level: trace | debug | info | warn | error | disabled")
 	fl.IntVar(&o.CompactLimit, "auto-compact", agent.AutoCompactThreshold, "auto-compact the conversation above this token estimate (0 disables; default: 80% of the model's context window)")
-	fl.StringArrayVar(&o.MCPServers, "mcp", nil, "MCP server as name=command or name=http(s)://endpoint (repeatable)")
+	fl.StringArrayVar(&o.MCPServers, "mcp", nil, "MCP server as name=command, name=http(s)://endpoint, or name=sse+http(s)://endpoint (legacy SSE transport; repeatable)")
 	fl.StringVar(&o.FallbackModel, "fallback-model", "", "fallback model name used after transient retries fail")
 	fl.StringVar(&o.SearchAPI, "search-api", "", "JSON web-search API endpoint for WebSearch (with {q} placeholder)")
 	fl.StringVar(&o.SearchAPIKey, "search-api-key", "", "bearer key for --search-api")

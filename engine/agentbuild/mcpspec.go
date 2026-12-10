@@ -23,12 +23,15 @@ type MCPTransport string
 const (
 	MCPStdio MCPTransport = "stdio"
 	MCPHTTP  MCPTransport = "http"
+	// MCPSSE is the deprecated 2024-11-05 "HTTP with SSE" binding (GET
+	// event stream + POST endpoint). Deployed fleets still speak only it;
+	// the transport choice is explicit — no POST-then-GET sniffing.
+	MCPSSE MCPTransport = "sse"
 )
 
 // MCPServerSpec is one structured MCP server definition: stdio carries
-// Command/Args/Env; http carries URL/Headers (plus the OAuth token from
-// the secrets store when present). "sse" is rejected — the mcp package
-// has no SSE transport, and an accepted-but-degraded constant would lie.
+// Command/Args/Env; http (streamable) and sse (legacy) carry URL/Headers
+// (plus the OAuth token from the secrets store when present).
 type MCPServerSpec struct {
 	Name      string
 	Transport MCPTransport
@@ -55,12 +58,10 @@ func (s MCPServerSpec) Validate() error {
 		if s.Command == "" {
 			return fmt.Errorf("mcp spec %s: stdio transport needs Command", s.Name)
 		}
-	case MCPHTTP:
+	case MCPHTTP, MCPSSE:
 		if s.URL == "" {
-			return fmt.Errorf("mcp spec %s: http transport needs URL", s.Name)
+			return fmt.Errorf("mcp spec %s: %s transport needs URL", s.Name, s.Transport)
 		}
-	case "sse":
-		return fmt.Errorf("mcp spec %s: sse transport not supported yet (streamable http only)", s.Name)
 	default:
 		return fmt.Errorf("mcp spec %s: unknown transport %q", s.Name, s.Transport)
 	}
@@ -102,7 +103,7 @@ func ConnectMCPStructured(ctx context.Context, log zerolog.Logger, specs []MCPSe
 // initialize succeeded and only the later exchange failed).
 func connectMCPSpec(ctx context.Context, spec MCPServerSpec, st settings.Source, x executor.Executor) ([]coretools.Tool, *mcp.Client, error) {
 	var client *mcp.Client
-	if spec.Transport == MCPHTTP {
+	if spec.Transport == MCPHTTP || spec.Transport == MCPSSE {
 		var token func() string
 		if st != nil {
 			secret := mcp.McpTokenSecretPrefix + spec.Name + "_token"
@@ -110,7 +111,11 @@ func connectMCPSpec(ctx context.Context, spec MCPServerSpec, st settings.Source,
 				token = func() string { return st.GetSecret(secret) }
 			}
 		}
-		client = mcp.NewStreamableHTTPAuthHeaders(spec.Name, spec.URL, token, spec.Headers)
+		if spec.Transport == MCPSSE {
+			client = mcp.NewSSEAuthHeaders(spec.Name, spec.URL, token, spec.Headers)
+		} else {
+			client = mcp.NewStreamableHTTPAuthHeaders(spec.Name, spec.URL, token, spec.Headers)
+		}
 	} else {
 		client = mcp.NewStdioWithExecutor(x, spec.Name, "sh", "-c", mcp.CommandWithEnv(spec.Env, spec.Command, spec.Args))
 	}

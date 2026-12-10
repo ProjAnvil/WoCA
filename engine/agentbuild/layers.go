@@ -367,6 +367,19 @@ func MergeMCPSpecsLayered(flag, workspace, user, plugin, managed []string, log z
 	return out
 }
 
+// mcpTokenFor reads a server's stored OAuth token (encrypted in the
+// secrets table by `woca mcp auth` / the McpAuth tool); nil when absent.
+func mcpTokenFor(st settings.Source, name string) func() string {
+	if st == nil {
+		return nil
+	}
+	secret := mcp.McpTokenSecretPrefix + name + "_token"
+	if !st.HasSecret(secret) {
+		return nil
+	}
+	return func() string { return st.GetSecret(secret) }
+}
+
 // connectMCP starts MCP servers and returns their tools plus the clients
 // (kept for between-turn tool refreshes). Server processes spawn through x.
 func ConnectMCP(ctx context.Context, log zerolog.Logger, servers []string, st settings.Source, x executor.Executor) ([]coretools.Tool, []*mcp.Client) {
@@ -379,16 +392,13 @@ func ConnectMCP(ctx context.Context, log zerolog.Logger, servers []string, st se
 			continue
 		}
 		var client *mcp.Client
-		if strings.HasPrefix(command, "http://") || strings.HasPrefix(command, "https://") {
-			// OAuth-authorized servers carry their stored token (encrypted
-			// in the secrets table by `woca mcp auth` / the McpAuth tool).
-			var token func() string
-			if st != nil {
-				secret := mcp.McpTokenSecretPrefix + name + "_token"
-				if st.HasSecret(secret) {
-					token = func() string { return st.GetSecret(secret) }
-				}
-			}
+		token := mcpTokenFor(st, name)
+		if rest, ok := strings.CutPrefix(command, "sse+"); ok &&
+			(strings.HasPrefix(rest, "http://") || strings.HasPrefix(rest, "https://")) {
+			// The legacy-transport marker: name=sse+url routes the URL to
+			// the SSE client instead of streamable HTTP.
+			client = mcp.NewSSEAuth(name, rest, token)
+		} else if strings.HasPrefix(command, "http://") || strings.HasPrefix(command, "https://") {
 			client = mcp.NewStreamableHTTPAuth(name, command, token)
 		} else {
 			client = mcp.NewStdioWithExecutor(x, name, "sh", "-c", command)

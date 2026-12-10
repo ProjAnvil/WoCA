@@ -59,9 +59,15 @@ func ParseServerEntry(name string, raw json.RawMessage) (ServerEntry, error) {
 	return srv, nil
 }
 
-// Spec renders the entry as a woca --mcp spec (name=command or name=url).
+// Spec renders the entry as a woca --mcp spec (name=command, name=url, or
+// name=sse+url — the marker routes the URL to the legacy SSE client
+// instead of streamable HTTP, so a `type: "sse"` entry never degrades
+// silently).
 func (s ServerEntry) Spec() string {
 	if s.URL != "" {
+		if s.Type == "sse" {
+			return s.Name + "=sse+" + s.URL
+		}
 		return s.Name + "=" + s.URL
 	}
 	parts := make([]string, 0, len(s.Env)+2)

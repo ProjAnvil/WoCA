@@ -67,6 +67,9 @@ func TestMCPServerSpecValidate(t *testing.T) {
 	if err := (MCPServerSpec{Name: "s", Transport: MCPHTTP, URL: "https://x"}).Validate(); err != nil {
 		t.Fatalf("valid http rejected: %v", err)
 	}
+	if err := (MCPServerSpec{Name: "s", Transport: MCPSSE, URL: "https://x/sse"}).Validate(); err != nil {
+		t.Fatalf("valid sse rejected: %v", err)
+	}
 	for _, spec := range []MCPServerSpec{
 		{Name: "s"},
 		{Name: "s", Transport: MCPStdio},

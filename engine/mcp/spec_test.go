@@ -27,6 +27,10 @@ func TestParseServerEntryHTTP(t *testing.T) {
 	if sse.Type != "sse" || sse.URL == "" {
 		t.Fatalf("sse entry = %+v", sse)
 	}
+	// The sse marker keeps the entry off the streamable path.
+	if got := sse.Spec(); got != "stream=sse+https://example.com/sse" {
+		t.Fatalf("sse spec = %q", got)
+	}
 }
 
 func TestParseServerEntryStdio(t *testing.T) {

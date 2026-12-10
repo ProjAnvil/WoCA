@@ -76,9 +76,8 @@ func askOK(t *testing.T, s *Session, ctx context.Context, prompt string) <-chan 
 	return evs
 }
 
-// Structured MCP specs validate ahead of connecting: sse is rejected
-// (no transport exists — an accepted constant would lie), stdio needs a
-// command, http needs a URL.
+// Structured MCP specs validate ahead of connecting: unknown transports are
+// rejected, stdio needs a command, http and sse need a URL.
 func TestMCPServerSpecValidation(t *testing.T) {
 	cases := []struct {
 		spec agentbuild.MCPServerSpec
@@ -87,7 +86,7 @@ func TestMCPServerSpecValidation(t *testing.T) {
 		{agentbuild.MCPServerSpec{}, "empty name"},
 		{agentbuild.MCPServerSpec{Name: "x", Transport: agentbuild.MCPStdio}, "Command"},
 		{agentbuild.MCPServerSpec{Name: "x", Transport: agentbuild.MCPHTTP}, "URL"},
-		{agentbuild.MCPServerSpec{Name: "x", Transport: "sse"}, "sse transport not supported"},
+		{agentbuild.MCPServerSpec{Name: "x", Transport: agentbuild.MCPSSE}, "URL"},
 		{agentbuild.MCPServerSpec{Name: "x", Transport: "carrier-pigeon"}, "unknown transport"},
 	}
 	for _, tc := range cases {
@@ -100,6 +99,9 @@ func TestMCPServerSpecValidation(t *testing.T) {
 	}
 	if err := (agentbuild.MCPServerSpec{Name: "ok", Transport: agentbuild.MCPHTTP, URL: "https://mcp.internal"}).Validate(); err != nil {
 		t.Errorf("valid http spec rejected: %v", err)
+	}
+	if err := (agentbuild.MCPServerSpec{Name: "ok", Transport: agentbuild.MCPSSE, URL: "https://mcp.internal/sse"}).Validate(); err != nil {
+		t.Errorf("valid sse spec rejected: %v", err)
 	}
 }
 
