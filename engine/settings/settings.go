@@ -204,7 +204,7 @@ func (s Settings) Normalize() (Settings, error) {
 		out.Provider = "anthropic"
 	}
 	switch out.Provider {
-	case "anthropic", "openai", "glm", "deepseek":
+	case "anthropic", "openai":
 	default:
 		return out, fmt.Errorf("settings: unknown provider %q", out.Provider)
 	}

@@ -22,7 +22,7 @@ func TestNormalizeUnknownProvider(t *testing.T) {
 }
 
 func TestNormalizeDefaultMaxTokens(t *testing.T) {
-	n, err := Config{Provider: ProviderOpenAI}.Normalize()
+	n, err := (Config{Provider: ProviderOpenAI, Model: "gpt-4o"}).Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestNormalizeDefaultMaxTokens(t *testing.T) {
 }
 
 func TestNormalizeClampsHighThinkingBudget(t *testing.T) {
-	n, err := Config{Provider: ProviderAnthropic, ThinkingBudget: 500000, MaxTokens: 8192}.Normalize()
+	n, err := Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 500000, MaxTokens: 8192}.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}

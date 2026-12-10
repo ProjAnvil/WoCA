@@ -98,7 +98,7 @@ func TestToolPlanFor(t *testing.T) {
 }
 
 func TestBuildOptionsCarriesToolPlan(t *testing.T) {
-	o := Options{Tools: append(Use("Read", "Grep"), HostTool(probeTool("kb_search"), tools.CatRead))}
+	o := Options{Model: DefaultAnthropic, Tools: append(Use("Read", "Grep"), HostTool(probeTool("kb_search"), tools.CatRead))}
 	bo, err := o.buildOptions("go")
 	if err != nil {
 		t.Fatalf("buildOptions: %v", err)
@@ -107,7 +107,7 @@ func TestBuildOptionsCarriesToolPlan(t *testing.T) {
 		t.Fatalf("ToolPlan did not survive the bridge: %+v", bo.ToolPlan)
 	}
 
-	bad := Options{Tools: []ToolDecl{{BuiltinName: "Teleport"}}}
+	bad := Options{Model: DefaultAnthropic, Tools: []ToolDecl{{BuiltinName: "Teleport"}}}
 	if _, err := bad.buildOptions("go"); !errors.Is(err, ErrInvalidToolDecl) {
 		t.Fatalf("invalid plan must fail the build, got %v", err)
 	}

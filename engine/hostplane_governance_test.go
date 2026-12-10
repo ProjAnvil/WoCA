@@ -107,7 +107,7 @@ func TestMCPServerSpecValidation(t *testing.T) {
 
 // ConfigRoot and NoHostImports flow through the bridge.
 func TestConfigRootBridge(t *testing.T) {
-	o := Options{ConfigRoot: "/srv/woca-root"}
+	o := Options{Model: DefaultAnthropic, ConfigRoot: "/srv/woca-root"}
 	bo, err := o.buildOptions("go")
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestConfigRootBridge(t *testing.T) {
 	if bo.ConfigRoot != "/srv/woca-root" || bo.NoHostImports {
 		t.Fatalf("ConfigRoot lost: %+v", bo)
 	}
-	o = Options{NoHostImports: true}
+	o = Options{Model: DefaultAnthropic, NoHostImports: true}
 	bo, _ = o.buildOptions("go")
 	if !bo.NoHostImports || bo.ConfigRoot != "" {
 		t.Fatalf("NoHostImports lost: %+v", bo)

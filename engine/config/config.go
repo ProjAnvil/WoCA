@@ -10,7 +10,6 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/modelconfig"
-	"github.com/projanvil/langchain-golang/langchain/chatmodels"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 	"github.com/projanvil/langchain-golang/partners/openai"
 )
@@ -44,8 +43,9 @@ func ProviderDefaultBaseURL(p Provider) string {
 	}
 }
 
-// ProviderDefaultModel is the model a provider falls back to when none is
-// configured.
+// ProviderDefaultModel is the model the built-in presets carry and the
+// CLI layer falls back to when its flags are empty — the engine API
+// itself requires an explicit model (Normalize errors on empty).
 func ProviderDefaultModel(p Provider) string {
 	switch p {
 	case ProviderOpenAI:
@@ -146,26 +146,15 @@ func Default() Config {
 // of consumption — BuildModel rejects providers it cannot build.
 func (c Config) Normalize() (Config, error) {
 	out := c
+	// Explicit is the contract: no default provider, no model-name
+	// inference. Callers that want a canned posture take a preset
+	// (engine.DefaultAnthropic / engine.DefaultOpenAI); the CLI layer
+	// fills its own flag defaults. Anything empty here is a caller bug.
 	if out.Provider == "" {
-		// A bare model name still picks its provider (the fork's
-		// inference): WithModel("gpt-5") means openai without saying so.
-		// Inferences we do not wire (gemini, bedrock, ...) fall back to
-		// the anthropic default rather than routing a foreign protocol
-		// through the wrong partner.
-		if out.Model != "" {
-			switch chatmodels.InferModelProvider(out.Model) {
-			case "openai":
-				out.Provider = ProviderOpenAI
-			case "anthropic":
-				out.Provider = ProviderAnthropic
-			}
-		}
-		if out.Provider == "" {
-			out.Provider = ProviderAnthropic
-		}
+		return out, fmt.Errorf("config: provider is required — set it explicitly or via a preset (engine.DefaultAnthropic / engine.DefaultOpenAI)")
 	}
 	if out.Model == "" {
-		out.Model = ProviderDefaultModel(out.Provider)
+		return out, fmt.Errorf("config: model is required — set it explicitly or via a preset (engine.DefaultAnthropic / engine.DefaultOpenAI)")
 	}
 	if out.PermissionMode == "" {
 		out.PermissionMode = ModeDefault

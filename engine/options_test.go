@@ -52,7 +52,7 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 
 // MaxToolRounds compiles to supersteps through the exported factor.
 func TestMaxToolRoundsCompiles(t *testing.T) {
-	o := Options{Limits: LimitsSpec{MaxToolRounds: 6}}
+	o := Options{Model: DefaultAnthropic, Limits: LimitsSpec{MaxToolRounds: 6}}
 	bo, err := o.buildOptions("go")
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +78,7 @@ func TestAutoCompactOptions(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var o Options
+			WithModelSpec(DefaultAnthropic)(&o)
 			for _, opt := range tc.opts {
 				opt(&o)
 			}

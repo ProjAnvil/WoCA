@@ -2,25 +2,20 @@ package config
 
 import "testing"
 
-func TestNormalizeInfersProviderFromModel(t *testing.T) {
-	cases := []struct {
-		model string
-		want  Provider
-	}{
-		{"gpt-5", ProviderOpenAI},
-		{"o3-mini", ProviderOpenAI},
-		{"claude-sonnet-4-5", ProviderAnthropic},
-		{"deepseek-v4-flash", ProviderAnthropic}, // not a wired inference: default posture
-		{"", ProviderAnthropic},                  // nothing given at all
+// The explicit contract: no default provider, no model-name inference —
+// empty fields are caller bugs, not defaults to fill.
+func TestNormalizeRequiresExplicitProviderAndModel(t *testing.T) {
+	if _, err := (Config{Model: "gpt-5"}).Normalize(); err == nil {
+		t.Error("bare model name must not imply a provider")
 	}
-	for _, tc := range cases {
-		got, err := Config{Model: tc.model}.Normalize()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Provider != tc.want {
-			t.Errorf("Normalize(model=%q).Provider = %q, want %q", tc.model, got.Provider, tc.want)
-		}
+	if _, err := (Config{Provider: ProviderAnthropic}).Normalize(); err == nil {
+		t.Error("provider without a model must error")
+	}
+	if _, err := (Config{}).Normalize(); err == nil {
+		t.Error("empty config must error")
+	}
+	if _, err := (Config{Provider: ProviderOpenAI, Model: "gpt-5"}).Normalize(); err != nil {
+		t.Fatalf("explicit pair rejected: %v", err)
 	}
 }
 
@@ -28,7 +23,7 @@ func TestNormalizeInfersProviderFromModel(t *testing.T) {
 // default (200) and the MaxTurns floor — a pinned number here would shadow
 // both (the SWE-bench postmortem's regression vector).
 func TestNormalizeLeavesRecursionToAgent(t *testing.T) {
-	got, err := Config{Model: "claude-x"}.Normalize()
+	got, err := (Config{Provider: ProviderAnthropic, Model: "claude-x"}).Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,20 +32,14 @@ func TestNormalizeLeavesRecursionToAgent(t *testing.T) {
 	}
 }
 
-func TestNormalizeDefaultsModelPerProvider(t *testing.T) {
-	got, err := Config{}.Normalize()
-	if err != nil {
-		t.Fatal(err)
+// The presets carry the canned pairs; the CLI posture fills its own
+// flag defaults through ProviderDefaultModel.
+func TestPresetModelPairs(t *testing.T) {
+	if got := ProviderDefaultModel(ProviderAnthropic); got != "claude-sonnet-4-5" {
+		t.Fatalf("anthropic preset model = %s", got)
 	}
-	if got.Provider != ProviderAnthropic || got.Model != "claude-sonnet-4-5" {
-		t.Fatalf("zero value = %s/%s, want anthropic/claude-sonnet-4-5", got.Provider, got.Model)
-	}
-	got, err = Config{Provider: ProviderOpenAI}.Normalize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Model != "gpt-4o" {
-		t.Fatalf("openai default model = %s", got.Model)
+	if got := ProviderDefaultModel(ProviderOpenAI); got != "gpt-4o" {
+		t.Fatalf("openai preset model = %s", got)
 	}
 }
 

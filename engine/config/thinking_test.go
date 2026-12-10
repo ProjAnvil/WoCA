@@ -79,18 +79,18 @@ func TestBuildModelNoThinkingByDefault(t *testing.T) {
 }
 
 func TestNormalizeThinkingBudget(t *testing.T) {
-	n, err := Config{ThinkingBudget: 100, MaxTokens: 8192}.Normalize()
+	n, err := Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 100, MaxTokens: 8192}.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n.ThinkingBudget != MinThinkingBudget {
 		t.Fatalf("budget = %d, want clamp to %d", n.ThinkingBudget, MinThinkingBudget)
 	}
-	n, _ = Config{ThinkingBudget: 20000, MaxTokens: 8192}.Normalize()
+	n, _ = Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 20000, MaxTokens: 8192}.Normalize()
 	if n.MaxTokens != 20000+ThinkingOutputHeadroom {
 		t.Fatalf("max_tokens = %d, want budget + headroom", n.MaxTokens)
 	}
-	n, _ = Config{ThinkingBudget: 2048, MaxTokens: 16384}.Normalize()
+	n, _ = Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 2048, MaxTokens: 16384}.Normalize()
 	if n.MaxTokens != 16384 {
 		t.Fatalf("ample cap should not change: %d", n.MaxTokens)
 	}

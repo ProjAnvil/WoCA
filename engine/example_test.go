@@ -138,18 +138,18 @@ func ExampleQuery() {
 	}
 }
 
-// The built-in presets: fill the key, everything else defaults — and the
-// zero Options already mean DefaultAnthropic.
+// The model choice is explicit: install a preset and add the key, or
+// name the provider and model outright. No implicit defaults, no
+// model-name inference.
 func ExampleNewSession_defaultPresets() {
 	ctx := context.Background()
-	// anthropic + the default claude + the SDK base URL:
+	// anthropic + the current default claude + the SDK base URL:
 	_, _ = engine.NewSession(ctx,
 		engine.WithModelSpec(engine.DefaultAnthropic),
 		engine.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")))
-	// Equivalent, relying on the zero value:
-	_, _ = engine.NewSession(ctx, engine.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")))
-	// A bare model name infers its provider (gpt-* means openai):
+	// Or fully explicit — provider, model, base URL, key:
 	_, _ = engine.NewSession(ctx,
+		engine.WithProvider("openai"),
 		engine.WithModel("gpt-5"),
 		engine.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
 }

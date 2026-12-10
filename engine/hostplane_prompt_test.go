@@ -168,7 +168,7 @@ func (f hostPromptFunc) ForTurn(ctx context.Context, req PromptRequest) string {
 // AppendTo(DefaultPrompt, extra) keeps the cached native path (the v0.1
 // append semantics); anything else takes the verbatim override.
 func TestPromptBridgeRouting(t *testing.T) {
-	o := Options{Prompt: AppendTo(DefaultPrompt{}, "be brief")}
+	o := Options{Model: DefaultAnthropic, Prompt: AppendTo(DefaultPrompt{}, "be brief")}
 	bo, err := o.buildOptions("go")
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestPromptBridgeRouting(t *testing.T) {
 		t.Fatalf("AppendTo(DefaultPrompt) must keep the native path: ExtraPrompt=%q override=%T", bo.ExtraPrompt, bo.PromptOverride)
 	}
 
-	o = Options{Prompt: StaticPrompt("x")}
+	o = Options{Model: DefaultAnthropic, Prompt: StaticPrompt("x")}
 	bo, err = o.buildOptions("go")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestPromptBridgeRouting(t *testing.T) {
 	}
 
 	// WithSystemPrompt(string) compiles to the append form.
-	o = Options{}
+	o = Options{Model: DefaultAnthropic}
 	WithSystemPrompt("extra")(&o)
 	if _, ok := o.Prompt.(appendedPrompt); !ok {
 		t.Fatalf("WithSystemPrompt must compile to AppendTo, got %T", o.Prompt)
@@ -277,6 +277,7 @@ func TestAgentSpecCompile(t *testing.T) {
 		Limits:     LimitsSpec{MaxTurns: 12, MaxToolRounds: 5, OutputTokenBudget: 9000},
 	}
 	var o Options
+	WithModelSpec(DefaultAnthropic)(&o)
 	for _, fn := range spec.Compile() {
 		fn(&o)
 	}

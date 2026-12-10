@@ -49,7 +49,7 @@ func agentToolNames(t *testing.T, opts ...Option) []string {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	e, err := New(ctx, opts...)
+	e, err := New(ctx, append([]Option{WithModelSpec(DefaultAnthropic)}, opts...)...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

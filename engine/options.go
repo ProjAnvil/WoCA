@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"time"
 
@@ -330,6 +331,9 @@ func WithTranscript(msgs []Message) Option {
 // pinned to error: an embedded agent must not spam the host process (the
 // logger itself is redirected by logFor, not by this field).
 func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
+	if o.Model.Model == nil && (o.Model.Provider == "" || o.Model.Name == "") {
+		return agentbuild.Options{}, fmt.Errorf("engine: provider and model are required — name them explicitly or install a preset (WithModelSpec(engine.DefaultAnthropic) / engine.DefaultOpenAI)")
+	}
 	var sandbox *executor.SandboxConfig
 	if o.Sandbox != "" {
 		sandbox = &executor.SandboxConfig{Endpoint: o.Sandbox, APIKey: o.SandboxAPIKey}
@@ -388,15 +392,14 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 }
 
 // DefaultAnthropic and DefaultOpenAI are the built-in model presets: the
-// harness's standard provider and its current default model, the official
-// SDK base URL (empty = the partner's own default), and no key. A host
-// fills in APIKey and is done:
+// harness's standard provider, its current default model, and the
+// partner's own SDK base URL (empty BaseURL). The model choice is
+// EXPLICIT by contract — no default provider, no model-name inference —
+// so a host either names provider and model outright or installs a
+// preset and adds the key:
 //
 //	engine.NewSession(ctx, engine.WithModelSpec(engine.DefaultAnthropic),
 //		engine.WithAPIKey(k))
-//
-// The zero Options go further — NewSession(ctx, engine.WithAPIKey(k)) is
-// exactly DefaultAnthropic (Normalize defaults provider and model).
 var (
 	DefaultAnthropic = ModelSpec{
 		Provider: "anthropic",

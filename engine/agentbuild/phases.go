@@ -17,6 +17,11 @@ func resolveChatConfig(opts Options, dbSettings settings.Settings, st settings.S
 	if modelName == "" {
 		modelName = dbSettings.Model
 	}
+	if modelName == "" {
+		// The CLI posture's flag default (the engine API requires an
+		// explicit model and never reaches this fill).
+		modelName = config.ProviderDefaultModel(config.Provider(provider))
+	}
 	maxTokens := opts.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = dbSettings.MaxTokens
