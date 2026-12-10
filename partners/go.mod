@@ -8,7 +8,7 @@ require (
 	github.com/projanvil/langchain-golang v0.16.2
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9
-	github.com/projanvil/woca/engine v0.1.0
+	github.com/projanvil/woca/engine v0.2.4
 	modernc.org/sqlite v1.64.0
 )
 

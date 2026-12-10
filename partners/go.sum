@@ -67,8 +67,8 @@ github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9 h1:dM
 github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9/go.mod h1:hA4ADpSDSTOtFTTDCw529hxemK7zMpQmmtVanI9X+dE=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9 h1:Z+CDpe0WASrCGtljY7sZXVdAGKgAbwgJ4dJ9tOqdvbg=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
-github.com/projanvil/woca/engine v0.1.0 h1:FDjutNgIP9nk1q4utzuZdsUwr4cNuslRr5Yi46srGXU=
-github.com/projanvil/woca/engine v0.1.0/go.mod h1:JPRD0sy4bCjls3IOcF1Stj/TlWtKkDEwGMo0U8Np6Fw=
+github.com/projanvil/woca/engine v0.2.4 h1:Zxm+vw5SO3nHqHXB61ZhaQ6kW7kXxVINsjp5SSWrS6I=
+github.com/projanvil/woca/engine v0.2.4/go.mod h1:fjJLuOd/7O/Ff1787XtcsDqYrFB4HPeSabujHeG+Z00=
 github.com/prometheus/client_golang v1.24.1 h1:JnJkREXzWxUdCuPFpIWZiPispT9xVV59uiuyR2bPlnU=
 github.com/prometheus/client_golang v1.24.1/go.mod h1:F+oSRECHg4sse5ucfYpYDeIv/hu68Zo0uoHKetWnzcE=
 github.com/prometheus/client_model v0.6.3 h1:O0jaTVAYNxTHYInEPFJt5I3+sN8zqBtVMPTB1qyxiEo=
