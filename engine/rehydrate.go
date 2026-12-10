@@ -141,13 +141,11 @@ func (s *Session) ResumeFromCheckpoint(ctx context.Context, answers ...CardAnswe
 // event lane — render, tool lifecycle, deltas, deferred re-parks — is the
 // Ask stream's.
 //
-// Cold-instance warm-up (fork langchain-golang cold-resume re-raise): the
-// FIRST resume against a pause checkpointed by another graph instance
-// re-raises the pause once — the interrupted node re-executes only up to
-// its interrupt site (the resume queue is empty, so the call panics at the
-// pause point; nothing downstream runs) — and the second resume binds. A
-// session that has not run a turn yet is cold by construction; warm the
-// checkpoint ahead of the turn machinery, expecting the re-raise.
+// Cold-instance warm-up (fork issue #3, STILL PRESENT in v0.16.2 despite
+// its null-resume delivery fix — our agent-level cold resume re-raises
+// once on the first call): the re-executed node stops AT its interrupt
+// site (nothing downstream runs), so a side-effect-free warm-up precedes
+// the real resume whenever this session instance has not run a turn yet.
 func (s *Session) resumeTurn(ctx context.Context, cancel context.CancelFunc, done chan struct{}, events chan Event, resumeValue any) {
 	s.mu.Lock()
 	cold := s.turnCount == 0
