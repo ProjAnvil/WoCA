@@ -508,6 +508,12 @@ func (a *Agent) transcriptSnapshot() []messages.Message {
 // auto-compaction trips its breaker.
 const maxCompactFails = 3
 
+// SuperstepsPerRound is the graph-superstep cost of one model⇄tools
+// round (model, tools, hooks, and approval supersteps, design §3.1) —
+// the documented conversion factor between MaxTurns round budgets and
+// RecursionLimit superstep budgets. agentbuild re-exports it.
+const SuperstepsPerRound = 4
+
 // New builds and compiles the coding-agent graph.
 func New(cfg Config) (*Agent, error) {
 	if cfg.Model == nil {
@@ -523,11 +529,20 @@ func New(cfg Config) (*Agent, error) {
 		cfg.PermissionMode = config.ModeDefault
 	}
 	if cfg.RecursionLimit <= 0 {
-		// 100 supersteps ≈ 25 model⇄tools rounds: the hooks + approval
-		// supersteps (design §3.1) doubled the per-round step count from 2
-		// to 4, so the default doubled to keep the historical 25-round
-		// budget (the pre-Task-5 default of 50 bought only 12 rounds).
-		cfg.RecursionLimit = 100
+		// 200 supersteps ≈ 50 model⇄tools rounds (SuperstepsPerRound = 4:
+		// the hooks + approval supersteps, design §3.1). The interactive
+		// harness norm is 50+ rounds or unlimited — the old 100-step
+		// default (25 rounds) starved SWE-bench-class workloads, where
+		// dedicated harnesses run 100+ model calls or none capped.
+		cfg.RecursionLimit = 200
+	}
+	if cfg.MaxTurns > 0 {
+		// The recursion cap must never fire before the MaxTurns round
+		// cap: derive a floor from the round budget so --max-turns is the
+		// authoritative limit (entry/exit superstep slack of 8 included).
+		if floor := cfg.MaxTurns*SuperstepsPerRound + 8; cfg.RecursionLimit < floor {
+			cfg.RecursionLimit = floor
+		}
 	}
 	if cfg.WorkDir == "" {
 		cfg.WorkDir = "."
