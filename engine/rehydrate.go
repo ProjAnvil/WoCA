@@ -139,19 +139,12 @@ func (s *Session) ResumeFromCheckpoint(ctx context.Context, answers ...CardAnswe
 // resumeTurn delegates to the turn machinery with the resume slot set:
 // the runner continues the thread's paused run (RunResumed), and every
 // event lane — render, tool lifecycle, deltas, deferred re-parks — is the
-// Ask stream's.
-//
-// Cold-instance warm-up (fork issue #3, STILL PRESENT in v0.16.2 despite
-// its null-resume delivery fix — our agent-level cold resume re-raises
-// once on the first call): the re-executed node stops AT its interrupt
-// site (nothing downstream runs), so a side-effect-free warm-up precedes
-// the real resume whenever this session instance has not run a turn yet.
+// Ask stream's. Cold instances bind on the first call (fork v0.16.2's
+// null-resume delivery, issue #3): the re-raise we observed during
+// bring-up was an artifact of script-positioned fake models — the resumed
+// value HAD been delivered (the tool ran once), and the fresh fake
+// re-issued the same tool call; see hostplane_rehydrate_test.go's
+// input-driven model for the stateless harness this path is tested with.
 func (s *Session) resumeTurn(ctx context.Context, cancel context.CancelFunc, done chan struct{}, events chan Event, resumeValue any) {
-	s.mu.Lock()
-	cold := s.turnCount == 0
-	s.mu.Unlock()
-	if cold {
-		_, _ = s.ap.Agent.Resume(ctx, s.sessionID, resumeValue)
-	}
 	s.turn(ctx, cancel, done, events, "", turnConfig{resumeValue: &resumeValue})
 }

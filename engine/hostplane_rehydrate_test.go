@@ -13,18 +13,47 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
+	"github.com/projanvil/langchain-golang/core/runnables"
+	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 )
 
-func writeCallModel() language.ChatModel {
-	return language.NewFakeChatModel(
-		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
-		language.WithResponses(
-			messages.Message{Role: messages.RoleAI, Content: "Writing.", ToolCalls: []messages.ToolCall{
-				{ID: "c1", Name: "Write", Args: map[string]any{"file_path": "x.txt", "content": "hi"}},
-			}},
-			messages.AI("written after the restart approval"),
-		))
+// writeCallModel is INPUT-DRIVEN and stateless: it answers from the
+// conversation's shape — the pending tool call until the last message is
+// that call's result, the final text afterwards — never from a script
+// position. A script-positioned fake re-issues the same tool call on a
+// fresh instance after a cross-restart resume: the paused run HAS
+// consumed the call, and replaying it creates a same-shaped NEW pause
+// that masquerades as a failed resume (the fork issue #3 artifact — the
+// discriminator probe counted toolRuns=1 during the "failed" call).
+type writeCallModel struct {
+	*language.FakeChatModel
+}
+
+func (m *writeCallModel) Invoke(ctx context.Context, in []messages.Message, opts ...runnables.Option) (messages.Message, error) {
+	for _, msg := range in {
+		if msg.Role == messages.RoleTool && msg.ToolCallID == "c1" {
+			return messages.AI("written after the restart approval"), nil
+		}
+	}
+	return messages.Message{Role: messages.RoleAI, Content: "Writing.", ToolCalls: []messages.ToolCall{
+		{ID: "c1", Name: "Write", Args: map[string]any{"file_path": "x.txt", "content": "hi"}},
+	}}, nil
+}
+
+func (m *writeCallModel) Stream(ctx context.Context, in []messages.Message, opts ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	msg, err := m.Invoke(ctx, in, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return runnables.NewSliceStream([]messages.Message{msg}), nil
+}
+
+func (m *writeCallModel) BindTools(bound []coretools.Tool) (language.ChatModel, error) { return m, nil }
+
+func newWriteCallModel() *writeCallModel {
+	return &writeCallModel{FakeChatModel: language.NewFakeChatModel(
+		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}))}
 }
 
 // RED-GREEN TARGET: the pause survives the session (process); the
@@ -40,7 +69,7 @@ func TestRehydrateResumeFromCheckpoint(t *testing.T) {
 
 	// The "first process": parks at the Write approval and dies unresumed.
 	first, err := NewSession(ctx,
-		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithChatModel(newWriteCallModel()), WithWorkdir(t.TempDir()),
 		WithCheckpointSaver(saver), WithDeferredInterrupts(),
 	)
 	if err != nil {
@@ -67,7 +96,7 @@ func TestRehydrateResumeFromCheckpoint(t *testing.T) {
 
 	// The "restarted process": a fresh session pinned onto the thread.
 	second, err := NewSession(ctx,
-		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithChatModel(newWriteCallModel()), WithWorkdir(t.TempDir()),
 		WithCheckpointSaver(saver), WithDeferredInterrupts(),
 		WithThreadID(threadID),
 	)
@@ -132,7 +161,7 @@ func TestRehydrateNegativePaths(t *testing.T) {
 	}
 
 	parked, err := NewSession(ctx,
-		WithChatModel(writeCallModel()), WithWorkdir(t.TempDir()),
+		WithChatModel(newWriteCallModel()), WithWorkdir(t.TempDir()),
 		WithCheckpointSaver(saver), WithDeferredInterrupts(),
 	)
 	if err != nil {
