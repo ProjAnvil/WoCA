@@ -129,6 +129,7 @@ def build_agent_script(
     api_key: str | None = None,
     base_url: str | None = None,
     max_turns: int = 50,
+    thinking_budget: int = 0,
 ) -> str:
     """Container-side shell script that runs woca headless.
 
@@ -157,6 +158,8 @@ def build_agent_script(
         "--permission-mode bypassPermissions",
         f"--max-turns {int(max_turns)}",
     ]
+    if thinking_budget > 0:
+        parts.append(f"--thinking-budget {int(thinking_budget)}")
     lines.append(" ".join(parts))
     return "\n".join(lines) + "\n"
 
@@ -269,6 +272,7 @@ def _generate_one(
     label: str,
     max_turns: int,
     timeout: int,
+    thinking_budget: int = 0,
     platform_override: str | None,
     network: str,
     logs_dir: Path,
@@ -299,6 +303,7 @@ def _generate_one(
             api_key=api_key,
             base_url=base_url,
             max_turns=max_turns,
+            thinking_budget=thinking_budget,
         )
         try:
             proc = subprocess.run(
@@ -453,6 +458,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             label=args.label,
             max_turns=args.max_turns,
             timeout=args.timeout,
+            thinking_budget=getattr(args, "thinking_budget", 0),
             platform_override=args.platform,
             network=args.network,
             logs_dir=logs_dir,
@@ -596,6 +602,7 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--allow-no-key", action="store_true")
     gen.add_argument("--label", default="woca")
     gen.add_argument("--max-turns", type=int, default=50)
+    gen.add_argument("--thinking-budget", type=int, default=0)
     gen.add_argument("--timeout", type=int, default=1800, help="per-instance wall budget in seconds")
     gen.add_argument(
         "--platform",
@@ -657,6 +664,7 @@ _EVAL_ENV_KEYS = (
     "WOCA_EVAL_INSTANCE_IDS",
     "WOCA_EVAL_MAX_WORKERS",
     "WOCA_EVAL_RUN_ID",
+    "WOCA_EVAL_THINKING_BUDGET",
 )
 
 
@@ -749,6 +757,7 @@ def cmd_live(args: argparse.Namespace) -> int:
         timeout=int(os.environ.get("WOCA_EVAL_TIMEOUT", "1800")),
         platform=None,
         network="",
+        thinking_budget=int(os.environ.get("WOCA_EVAL_THINKING_BUDGET", "0")),
     )
     if instance_ids:
         print(

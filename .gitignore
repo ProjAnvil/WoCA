@@ -54,6 +54,7 @@ coverage/
 .venv/
 logs/
 gold.*.json
+woca.live-*.json
 # evaluation run outputs (reproducible; keep the repo clean)
 eval/results/
 e2e/.runtime/regression/
