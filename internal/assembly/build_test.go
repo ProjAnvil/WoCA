@@ -96,8 +96,8 @@ func TestBuildAgentDefaultsFromSettings(t *testing.T) {
 	cfg := st.Load()
 	for _, kv := range [][2]string{
 		{"memory-engine", "none"},
-		{"provider", "glm"},
-		{"model", "glm-4.6"},
+		{"provider", "openai"},
+		{"model", "gpt-4o"},
 		{"max-tokens", "1234"},
 		{"temperature", "0.7"},
 	} {
@@ -117,7 +117,7 @@ func TestBuildAgentDefaultsFromSettings(t *testing.T) {
 	}
 	defer ap.PluginMgr.Close()
 	defer ap.Agent.Close()
-	if ap.Cfg.Provider != "glm" || ap.Cfg.Model != "glm-4.6" || ap.Cfg.MaxTokens != 1234 || ap.Cfg.Temperature != 0.7 {
+	if ap.Cfg.Provider != "openai" || ap.Cfg.Model != "gpt-4o" || ap.Cfg.MaxTokens != 1234 || ap.Cfg.Temperature != 0.7 {
 		t.Fatalf("cfg from settings = %+v", ap.Cfg)
 	}
 }
@@ -272,7 +272,7 @@ func TestBuildAgentManagedSettings(t *testing.T) {
 	url := fakeOpenAI(t, "hi")
 
 	managed := filepath.Join(home, "managed.json")
-	if err := os.WriteFile(managed, []byte(`{"provider":"deepseek","model":"deepseek-chat"}`), 0o644); err != nil {
+	if err := os.WriteFile(managed, []byte(`{"provider":"openai","model":"gpt-4o"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	opts := baseOpts(t, url)
@@ -287,7 +287,7 @@ func TestBuildAgentManagedSettings(t *testing.T) {
 	if ap.Cfg.Provider != "openai" {
 		t.Fatalf("flag provider should win over managed: %q", ap.Cfg.Provider)
 	}
-	if got := ap.Settings.Load().Model; got != "deepseek-chat" {
+	if got := ap.Settings.Load().Model; got != "gpt-4o" {
 		t.Fatalf("managed model = %q", got)
 	}
 }
@@ -452,7 +452,7 @@ func TestAppFetchQuota(t *testing.T) {
 
 	// deepseek with a custom gateway: no known balance endpoint, no network.
 	opts := baseOpts(t, "http://127.0.0.1:1")
-	opts.Provider = "deepseek"
+	opts.Provider = "openai"
 	opts.Model = "deepseek-chat"
 	ap, _, err := BuildAgent(t.Context(), opts, testLogger())
 	if err != nil {

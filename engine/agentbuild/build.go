@@ -552,20 +552,6 @@ func ResolveKey(flagKey, provider string, st settings.Source) string {
 		if v := st.GetSecret(settings.SecretOpenAIAPIKey); v != "" {
 			return v
 		}
-	case "glm":
-		if v := os.Getenv("GLM_API_KEY"); v != "" {
-			return v
-		}
-		if v := st.GetSecret(settings.SecretGLMAPIKey); v != "" {
-			return v
-		}
-	case "deepseek":
-		if v := os.Getenv("DEEPSEEK_API_KEY"); v != "" {
-			return v
-		}
-		if v := st.GetSecret(settings.SecretDeepSeekAPIKey); v != "" {
-			return v
-		}
 	default:
 		if v := os.Getenv("ANTHROPIC_API_KEY"); v != "" {
 			return v
@@ -609,22 +595,6 @@ func ResolveBaseURL(flagBaseURL, provider string, dbSettings settings.Settings) 
 			return v
 		}
 		return dbSettings.OpenAIBaseURL
-	case "glm":
-		if v := os.Getenv("GLM_BASE_URL"); v != "" {
-			return v
-		}
-		if v := dbSettings.GLMBaseURL; v != "" {
-			return v
-		}
-		return config.ProviderDefaultBaseURL(config.ProviderGLM)
-	case "deepseek":
-		if v := os.Getenv("DEEPSEEK_BASE_URL"); v != "" {
-			return v
-		}
-		if v := dbSettings.DeepSeekBaseURL; v != "" {
-			return v
-		}
-		return config.ProviderDefaultBaseURL(config.ProviderDeepSeek)
 	default:
 		if v := os.Getenv("ANTHROPIC_BASE_URL"); v != "" {
 			return v

@@ -12,7 +12,6 @@ import (
 	"github.com/projanvil/langchain-golang/core/modelconfig"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 	"github.com/projanvil/langchain-golang/partners/openai"
-	"github.com/projanvil/langchain-golang/partners/openaicompat"
 )
 
 // Provider identifies a model provider backend.
@@ -21,29 +20,24 @@ type Provider string
 const (
 	ProviderAnthropic Provider = "anthropic"
 	ProviderOpenAI    Provider = "openai"
-	// ProviderGLM rides Zhipu's Anthropic-compatible endpoint
-	// (open.bigmodel.cn/api/anthropic), which accepts the Messages schema
-	// including extended thinking.
-	ProviderGLM Provider = "glm"
-	// ProviderDeepSeek rides DeepSeek's Anthropic-compatible endpoint
-	// (api.deepseek.com/anthropic); thinking is supported but the budget is
-	// managed server-side.
-	ProviderDeepSeek Provider = "deepseek"
 )
+
+// Vendor gateways (GLM, DeepSeek, ...) are deliberately NOT providers of
+// their own: both expose the Anthropic Messages and OpenAI
+// Chat Completions standards, so a user reaches them with the standard
+// provider plus --base-url (e.g. anthropic + open.bigmodel.cn/api/anthropic,
+// openai + api.deepseek.com/v1). Model-name capabilities (context window,
+// thinking levels) key on the MODEL prefix below, whatever the gateway.
 
 // Providers lists the settable provider names.
 func Providers() []Provider {
-	return []Provider{ProviderAnthropic, ProviderOpenAI, ProviderGLM, ProviderDeepSeek}
+	return []Provider{ProviderAnthropic, ProviderOpenAI}
 }
 
 // ProviderDefaultBaseURL is the API base a provider uses when the user has
 // not configured one ("" = the adapter's own default).
 func ProviderDefaultBaseURL(p Provider) string {
 	switch p {
-	case ProviderGLM:
-		return "https://open.bigmodel.cn/api/anthropic"
-	case ProviderDeepSeek:
-		return "https://api.deepseek.com/v1"
 	default:
 		return ""
 	}
@@ -55,10 +49,6 @@ func ProviderDefaultModel(p Provider) string {
 	switch p {
 	case ProviderOpenAI:
 		return "gpt-4o"
-	case ProviderGLM:
-		return "glm-4.6"
-	case ProviderDeepSeek:
-		return "deepseek-chat"
 	default:
 		return "claude-sonnet-4-5"
 	}
@@ -252,10 +242,12 @@ var thinkingLevels = []string{ThinkingLevelLow, ThinkingLevelMedium, ThinkingLev
 // ThinkingLevelsFor reports which thinking levels the provider's model
 // accepts (the provider template's capability check). An empty result means
 // the model has no thinking mode — callers should disable the thinking
-// selector. Detection is by model-name pattern: the anthropic API gates
-// thinking to claude 3.7+/4.x, OpenAI to the o-series / gpt-5 family
-// (reasoning_effort), GLM to glm-4.5+, and DeepSeek accepts the thinking
-// switch on every model (budget ignored, effort managed server-side).
+// selector. Detection is by model-name pattern — the reliable signal behind
+// any gateway: the anthropic API gates thinking to claude 3.7+/4.x (GLM's
+// Messages-compatible models ride the same shape from glm-4.5 on), OpenAI
+// to the o-series / gpt-5 family (reasoning_effort), and DeepSeek models
+// accept the thinking switch throughout (budget ignored, effort managed
+// server-side).
 func ThinkingLevelsFor(p Provider, model string) []string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if m == "" {
@@ -264,6 +256,10 @@ func ThinkingLevelsFor(p Provider, model string) []string {
 	switch p {
 	case ProviderAnthropic:
 		switch {
+		// GLM's Messages-compatible models ride the anthropic shape.
+		case strings.HasPrefix(m, "glm-4.5"), strings.HasPrefix(m, "glm-4.6"),
+			strings.HasPrefix(m, "glm-4.7"), strings.HasPrefix(m, "glm-5"):
+			return thinkingLevels
 		case !strings.Contains(m, "claude"):
 			return nil
 		// 3.0 and 3.5 generations have no extended thinking.
@@ -273,22 +269,10 @@ func ThinkingLevelsFor(p Provider, model string) []string {
 			return thinkingLevels
 		}
 	case ProviderOpenAI:
-		for _, prefix := range []string{"o1", "o3", "o4", "gpt-5"} {
+		for _, prefix := range []string{"o1", "o3", "o4", "gpt-5", "deepseek"} {
 			if strings.HasPrefix(m, prefix) {
 				return thinkingLevels
 			}
-		}
-		return nil
-	case ProviderGLM:
-		for _, prefix := range []string{"glm-4.5", "glm-4.6", "glm-4.7", "glm-5"} {
-			if strings.HasPrefix(m, prefix) {
-				return thinkingLevels
-			}
-		}
-		return nil
-	case ProviderDeepSeek:
-		if strings.HasPrefix(m, "deepseek") {
-			return thinkingLevels
 		}
 		return nil
 	default:
@@ -342,10 +326,6 @@ func ThinkingSupportNote(p Provider) string {
 	switch p {
 	case ProviderOpenAI:
 		return "OpenAI reasoning_effort"
-	case ProviderGLM:
-		return "GLM thinking (budget trimmed server-side)"
-	case ProviderDeepSeek:
-		return "DeepSeek thinking (no budget breakdown)"
 	default:
 		return ""
 	}
@@ -393,8 +373,8 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 		opts = append(opts, modelconfig.WithTemperature(cfg.Temperature))
 	}
 	switch cfg.Provider {
-	case ProviderAnthropic, ProviderGLM:
-		if cfg.Provider == ProviderAnthropic && isAdaptiveThinkingModel(cfg.Model) {
+	case ProviderAnthropic:
+		if isAdaptiveThinkingModel(cfg.Model) {
 			// Adaptive-thinking families: no manual budget thinking (the API
 			// rejects it); the level rides output_config effort instead.
 			am := anthropic.NewChatModel(opts...)
@@ -403,8 +383,9 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 			}
 			return withName(am, cfg.Model), nil
 		}
-		// GLM rides the Anthropic-compatible endpoint, so its thinking rides
-		// the same budget_tokens schema.
+		// Vendor gateways that mirror the Messages schema (GLM's
+		// open.bigmodel.cn/api/anthropic) reach this branch through
+		// --base-url; their thinking rides the same budget_tokens schema.
 		am := anthropic.NewChatModel(opts...)
 		if cfg.ThinkingBudget > 0 {
 			am = am.WithThinking(map[string]any{
@@ -413,30 +394,6 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 			})
 		}
 		return withName(am, cfg.Model), nil
-	case ProviderDeepSeek:
-		// The fork's openaicompat registry owns the deepseek shape: the
-		// Chat Completions base URL, the env wiring, and the
-		// reasoning_content surfacing (langchain_deepseek parity). woca
-		// injects only the host's explicit credentials over the
-		// descriptor's defaults — no hand-rolled provider logic here.
-		// Thinking rides the server default (the v4 generation reasons
-		// out of the box; there is no CC thinking knob to send).
-		dp, ok := openaicompat.LookupProvider("deepseek")
-		if !ok {
-			return nil, fmt.Errorf("config: openaicompat deepseek descriptor missing")
-		}
-		base := cfg.BaseURL
-		if base == "" {
-			base = dp.DefaultBaseURL
-		}
-		compatOpts := append([]modelconfig.Option{
-			modelconfig.WithModel(cfg.Model),
-			modelconfig.WithBaseURL(base),
-		}, opts...)
-		dm := openai.NewChatModel(compatOpts...).
-			WithChatCompletions().
-			WithReasoningContentKwargs() // the descriptor's surfaceReasoning; unexported, mirrored here
-		return withName(dm, cfg.Model), nil
 	case ProviderOpenAI:
 		// The OpenAI partner defaults to the Responses API, whose input
 		// schema (function_call_output items) is not understood by the

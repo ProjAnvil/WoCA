@@ -176,7 +176,7 @@ func TestCompactedHistoryReachesTheAnthropicWire(t *testing.T) {
 			defer srv.Close()
 
 			m, err := config.BuildModel(config.Config{
-				Provider: config.ProviderGLM, Model: "glm-4.6", APIKey: "k", BaseURL: srv.URL,
+				Provider: config.ProviderAnthropic, Model: "glm-4.6", APIKey: "k", BaseURL: srv.URL,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -244,7 +244,7 @@ func TestSummarizerStreamsLikeTheConversation(t *testing.T) {
 	defer srv.Close()
 
 	m, err := config.BuildModel(config.Config{
-		Provider: config.ProviderGLM, Model: "glm-4.6", APIKey: "k", BaseURL: srv.URL,
+		Provider: config.ProviderAnthropic, Model: "glm-4.6", APIKey: "k", BaseURL: srv.URL,
 	})
 	if err != nil {
 		t.Fatal(err)

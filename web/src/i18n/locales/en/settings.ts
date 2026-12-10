@@ -78,13 +78,11 @@ export default {
     title: 'Model Provider',
     provider: 'Provider',
     providerHint: 'Fill in one Base URL and one API Key; they apply to the selected provider',
-    glmOption: 'glm (Zhipu)',
     baseUrlHint: 'Leave blank to use the official default (current: {provider})',
     apiKeyHint: '{status}; enter a new value to update (current: {provider})',
     defaultModel: 'Default model',
     noCatalog: 'No models have been made available yet. Ask an administrator to add some.',
     defaultTag: ' (default)',
-    glmKeyHint: 'Zhipu API Key',
     managedNotice:
       'Models and keys are managed by your organization. Pick models from the catalog in the Models section — keys are held organization-side, nothing to enter here.',
     managedCta: 'Choose a model',

@@ -108,7 +108,7 @@ func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 	st := newCryptoStore(t)
 	base := settings.Settings{
 		Provider: "openai", Model: "m1", MaxTokens: 111, Temperature: 0.4,
-		AnthropicBaseURL: "http://a", OpenAIBaseURL: "http://o", GLMBaseURL: "http://g", DeepSeekBaseURL: "http://d",
+		AnthropicBaseURL: "http://a", OpenAIBaseURL: "http://o",
 		CheckpointBackend: settings.CheckpointPostgres, CheckpointDir: "/ck",
 		OutputStyle: "concise", MemoryEngine: settings.MemoryEngineNone, LadyMDBPath: "/lady.db",
 		LadyMEmbedding: settings.LadyMEmbeddingOpenAI, LadyMEmbeddingModel: "emb-1", LadyMEmbeddingBaseURL: "http://emb",

@@ -16,8 +16,6 @@ const settings = useServerSettingsStore()
 const providerDefaults = computed<Record<string, { base: string; key: string }>>(() => ({
   anthropic: { base: 'https://api.anthropic.com', key: 'sk-ant-…' },
   openai: { base: 'https://api.openai.com/v1', key: 'sk-…' },
-  glm: { base: `https://open.bigmodel.cn/api/anthropic${t('settings.provider.defaultTag')}`, key: t('settings.provider.glmKeyHint') },
-  deepseek: { base: `https://api.deepseek.com/anthropic${t('settings.provider.defaultTag')}`, key: 'deepseek-…' },
 }))
 const providerHint = computed(
   () => providerDefaults.value[settings.provider] ?? providerDefaults.value.anthropic
@@ -56,8 +54,6 @@ const providerHint = computed(
       >
         <option value="anthropic">anthropic</option>
         <option value="openai">openai</option>
-        <option value="glm">{{ t('settings.provider.glmOption') }}</option>
-        <option value="deepseek">deepseek</option>
       </select>
     </div>
 

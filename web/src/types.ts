@@ -268,18 +268,14 @@ export type ProviderName = AppSettings['provider']
 export type MemoryBackend = 'none' | 'memory' | 'sqlite' | 'postgres'
 
 export interface AppSettings {
-  provider: 'anthropic' | 'openai' | 'glm' | 'deepseek'
+  provider: 'anthropic' | 'openai'
   model: string
   max_tokens: number
   temperature: number
   anthropic_base_url: string
   openai_base_url: string
-  glm_base_url: string
-  deepseek_base_url: string
   anthropic_api_key_set: boolean
   openai_api_key_set: boolean
-  glm_api_key_set: boolean
-  deepseek_api_key_set: boolean
   checkpoint_backend: CheckpointBackend
   memory_backend: MemoryBackend
   checkpoint_dir: string
@@ -323,12 +319,8 @@ export interface AppSettingsUpdate {
   temperature?: number
   anthropic_base_url?: string
   openai_base_url?: string
-  glm_base_url?: string
-  deepseek_base_url?: string
   anthropic_api_key?: string
   openai_api_key?: string
-  glm_api_key?: string
-  deepseek_api_key?: string
   checkpoint_backend?: string
   memory_backend?: string
   checkpoint_dir?: string

@@ -47,12 +47,8 @@ export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
     'model',
     'anthropic_base_url',
     'openai_base_url',
-    'glm_base_url',
-    'deepseek_base_url',
     'anthropic_api_key',
     'openai_api_key',
-    'glm_api_key',
-    'deepseek_api_key',
   ],
   storage: ['checkpoint_backend', 'memory_backend', 'postgres_url'],
   memory: [
@@ -82,8 +78,6 @@ export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
 const SECRET_KEYS: ReadonlySet<string> = new Set([
   'anthropic_api_key',
   'openai_api_key',
-  'glm_api_key',
-  'deepseek_api_key',
   'postgres_url',
   'ladym_embedding_api_key',
   'langfuse_secret_key',
@@ -153,14 +147,10 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   const baseURLs = ref<Record<ProviderName, string>>({
     anthropic: '',
     openai: '',
-    glm: '',
-    deepseek: '',
   })
   const apiKeys = ref<Record<ProviderName, string>>({
     anthropic: '',
     openai: '',
-    glm: '',
-    deepseek: '',
   })
   const checkpointBackend = ref<CheckpointBackend>('sqlite')
   const memoryBackend = ref<MemoryBackend>('sqlite')
@@ -210,10 +200,6 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     switch (provider.value) {
       case 'openai':
         return Boolean(server.value?.openai_api_key_set)
-      case 'glm':
-        return Boolean(server.value?.glm_api_key_set)
-      case 'deepseek':
-        return Boolean(server.value?.deepseek_api_key_set)
       default:
         return Boolean(server.value?.anthropic_api_key_set)
     }
@@ -269,8 +255,6 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       baseURLs.value = {
         anthropic: s.anthropic_base_url,
         openai: s.openai_base_url,
-        glm: s.glm_base_url,
-        deepseek: s.deepseek_base_url,
       }
       checkpointBackend.value = s.checkpoint_backend || 'sqlite'
       memoryBackend.value = s.memory_backend || 'sqlite'
@@ -290,7 +274,7 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       ladymSystem2.value = Boolean(s.ladym_system2)
       ladymSystem2Interval.value = s.ladym_system2_interval || 300
       ladymEmbeddingAPIKey.value = ''
-      apiKeys.value = { anthropic: '', openai: '', glm: '', deepseek: '' }
+      apiKeys.value = { anthropic: '', openai: '' }
       postgresURL.value = ''
       msgPlaneMode.value = s.msg_plane_mode || 'pg'
       msgPlaneNATSURL.value = s.msg_plane_nats_url ?? ''
@@ -321,14 +305,6 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       get: () => baseURLs.value.openai,
       set: (v) => (baseURLs.value.openai = String(v)),
     },
-    glm_base_url: {
-      get: () => baseURLs.value.glm,
-      set: (v) => (baseURLs.value.glm = String(v)),
-    },
-    deepseek_base_url: {
-      get: () => baseURLs.value.deepseek,
-      set: (v) => (baseURLs.value.deepseek = String(v)),
-    },
     anthropic_api_key: {
       get: () => apiKeys.value.anthropic,
       set: (v) => (apiKeys.value.anthropic = String(v)),
@@ -336,14 +312,6 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     openai_api_key: {
       get: () => apiKeys.value.openai,
       set: (v) => (apiKeys.value.openai = String(v)),
-    },
-    glm_api_key: {
-      get: () => apiKeys.value.glm,
-      set: (v) => (apiKeys.value.glm = String(v)),
-    },
-    deepseek_api_key: {
-      get: () => apiKeys.value.deepseek,
-      set: (v) => (apiKeys.value.deepseek = String(v)),
     },
     checkpoint_backend: {
       get: () => checkpointBackend.value,

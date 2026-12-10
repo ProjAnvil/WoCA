@@ -292,8 +292,6 @@ func (u *update) patches() []patch {
 		{settings.KeyTemperature, floatPtr(u.Temperature)},
 		{settings.KeyAnthropicBaseURL, u.AnthropicBaseURL},
 		{settings.KeyOpenAIBaseURL, u.OpenAIBaseURL},
-		{settings.KeyGLMBaseURL, u.GLMBaseURL},
-		{settings.KeyDeepSeekBaseURL, u.DeepSeekBaseURL},
 		{settings.KeyCheckpoint, u.CheckpointBackend},
 		{settings.KeyCheckpointDir, u.CheckpointDir},
 		{settings.KeyMemoryEngine, u.MemoryEngine},
@@ -351,15 +349,13 @@ func (u *update) secretPatches() []patch {
 		{settings.SecretLadyMAPIPassword, u.LadyMAPIPassword},
 		{settings.SecretAnthropicAPIKey, u.AnthropicAPIKey},
 		{settings.SecretOpenAIAPIKey, u.OpenAIAPIKey},
-		{settings.SecretGLMAPIKey, u.GLMAPIKey},
-		{settings.SecretDeepSeekAPIKey, u.DeepSeekAPIKey},
 		{settings.SecretLadyMEmbeddingAPIKey, u.LadyMEmbeddingAPIKey},
 		{settings.SecretLangfuseSecretKey, u.LangfuseSecretKey},
 		{settings.SecretSearchCustomKey, u.SearchCustomKey},
 	}
 }
 
-var modelProviders = map[string]bool{"anthropic": true, "openai": true, "glm": true, "deepseek": true}
+var modelProviders = map[string]bool{"anthropic": true, "openai": true}
 
 func (s *Service) handleListModels(w http.ResponseWriter, _ *http.Request) {
 	if s.db == nil {
@@ -409,7 +405,7 @@ func (s *Service) handleSaveModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !modelProviders[req.Provider] {
-		writeError(w, http.StatusBadRequest, "provider must be anthropic, openai, glm, or deepseek")
+		writeError(w, http.StatusBadRequest, "provider must be anthropic or openai")
 		return
 	}
 	now := wocadb.Now()

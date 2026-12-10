@@ -14,8 +14,6 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyThinkingBudget, "2048"},
 		{KeyAnthropicBaseURL, "http://a"},
 		{KeyOpenAIBaseURL, "http://o"},
-		{KeyGLMBaseURL, "http://g"},
-		{KeyDeepSeekBaseURL, "http://d"},
 		{KeyClaudeSkills, `["a","b"]`},
 		{KeyClaudeMCP, `["m"]`},
 		{KeyBuiltinPlugins, `["browser"]`},
@@ -69,8 +67,6 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyThinkingBudget, "99999"},
 		{KeyAnthropicAPIKey, "secret"},
 		{KeyOpenAIAPIKey, "secret"},
-		{KeyGLMAPIKey, "secret"},
-		{KeyDeepSeekAPIKey, "secret"},
 		{KeyPostgresURL, "postgres://x"},
 		{KeyLadyMEmbeddingAPIKey, "secret"},
 		{KeyClaudeSkills, "not json"},
@@ -113,7 +109,7 @@ func TestKeyHelpAndNames(t *testing.T) {
 }
 
 func TestSecretFor(t *testing.T) {
-	for _, k := range []string{KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyGLMAPIKey, KeyDeepSeekAPIKey, KeyPostgresURL, KeyLadyMEmbeddingAPIKey} {
+	for _, k := range []string{KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyPostgresURL, KeyLadyMEmbeddingAPIKey} {
 		if _, ok := SecretFor(k); !ok {
 			t.Errorf("%s should be a secret", k)
 		}
@@ -126,7 +122,7 @@ func TestSecretFor(t *testing.T) {
 func TestKeyValueAllKeys(t *testing.T) {
 	cfg := Settings{
 		Provider: "openai", Model: "m", MaxTokens: 5, Temperature: 1.5, ThinkingBudget: 7,
-		AnthropicBaseURL: "a", OpenAIBaseURL: "o", GLMBaseURL: "g", DeepSeekBaseURL: "d",
+		AnthropicBaseURL: "a", OpenAIBaseURL: "o",
 		ClaudeSkills: []string{"s"}, ClaudeMCP: []string{"m"}, BuiltinPlugins: []string{"b"},
 		CheckpointBackend: "file", CheckpointDir: "cd",
 		MemoryEngine: "none", LadyMDBPath: "lp", LadyMEmbedding: "openai",

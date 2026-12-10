@@ -19,12 +19,8 @@ const (
 	KeyThinkingBudget         = "thinking-budget"
 	KeyAnthropicBaseURL       = "anthropic-base-url"
 	KeyOpenAIBaseURL          = "openai-base-url"
-	KeyGLMBaseURL             = "glm-base-url"
-	KeyDeepSeekBaseURL        = "deepseek-base-url"
 	KeyAnthropicAPIKey        = "anthropic-api-key"
 	KeyOpenAIAPIKey           = "openai-api-key"
-	KeyGLMAPIKey              = "glm-api-key"
-	KeyDeepSeekAPIKey         = "deepseek-api-key"
 	KeyClaudeSkills           = "claude-skills"
 	KeyClaudeMCP              = "claude-mcp"
 	KeyBuiltinPlugins         = "builtin-plugins"
@@ -113,8 +109,8 @@ const MaxSubagentsConcurrent = 64
 func KeyNames() []string {
 	return []string{
 		KeyProvider, KeyModel, KeyMaxTokens, KeyTemperature, KeyThinkingBudget,
-		KeyAnthropicBaseURL, KeyOpenAIBaseURL, KeyGLMBaseURL, KeyDeepSeekBaseURL,
-		KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyGLMAPIKey, KeyDeepSeekAPIKey,
+		KeyAnthropicBaseURL, KeyOpenAIBaseURL,
+		KeyAnthropicAPIKey, KeyOpenAIAPIKey,
 		KeyClaudeSkills, KeyClaudeMCP, KeyBuiltinPlugins, KeyBuiltinSkills,
 		KeyDisabledPlugins,
 		KeyCheckpoint, KeyCheckpointDir, KeyPostgresURL,
@@ -142,10 +138,6 @@ func SecretFor(key string) (string, bool) {
 		return SecretAnthropicAPIKey, true
 	case KeyOpenAIAPIKey:
 		return SecretOpenAIAPIKey, true
-	case KeyGLMAPIKey:
-		return SecretGLMAPIKey, true
-	case KeyDeepSeekAPIKey:
-		return SecretDeepSeekAPIKey, true
 	case KeyPostgresURL:
 		return SecretPostgresURL, true
 	case KeyLadyMEmbeddingAPIKey:
@@ -169,8 +161,6 @@ func SecretFor(key string) (string, bool) {
 var ManagedSecretKeys = map[string]string{
 	"anthropic-api-key":      SecretAnthropicAPIKey,
 	"openai-api-key":         SecretOpenAIAPIKey,
-	"glm-api-key":            SecretGLMAPIKey,
-	"deepseek-api-key":       SecretDeepSeekAPIKey,
 	"checkpoint-pg-password": SecretCheckpointPGPassword,
 	"ladym-api-password":     SecretLadyMAPIPassword,
 	"langfuse-secret-key":    SecretLangfuseSecretKey,
@@ -194,18 +184,10 @@ func KeyHelp(key string) string {
 		return "anthropic API base URL"
 	case KeyOpenAIBaseURL:
 		return "openai API base URL"
-	case KeyGLMBaseURL:
-		return "glm API base URL (default https://open.bigmodel.cn/api/anthropic)"
-	case KeyDeepSeekBaseURL:
-		return "deepseek API base URL (default https://api.deepseek.com/anthropic)"
 	case KeyAnthropicAPIKey:
 		return "anthropic API key (stored encrypted)"
 	case KeyOpenAIAPIKey:
 		return "openai API key (stored encrypted)"
-	case KeyGLMAPIKey:
-		return "glm API key (stored encrypted)"
-	case KeyDeepSeekAPIKey:
-		return "deepseek API key (stored encrypted)"
 	case KeyClaudeSkills:
 		return "enabled ~/.claude skill names as a JSON array"
 	case KeyClaudeMCP:
@@ -335,11 +317,7 @@ func Apply(cfg *Settings, key, value string) error {
 		cfg.AnthropicBaseURL = value
 	case KeyOpenAIBaseURL:
 		cfg.OpenAIBaseURL = value
-	case KeyGLMBaseURL:
-		cfg.GLMBaseURL = value
-	case KeyDeepSeekBaseURL:
-		cfg.DeepSeekBaseURL = value
-	case KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyGLMAPIKey, KeyDeepSeekAPIKey, KeyPostgresURL, KeyLadyMEmbeddingAPIKey, KeyLangfuseSecretKey, KeySearchCustomKey:
+	case KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyPostgresURL, KeyLadyMEmbeddingAPIKey, KeyLangfuseSecretKey, KeySearchCustomKey:
 		return fmt.Errorf("%s is a secret; use SetSecret", key)
 	case KeyClaudeSkills:
 		list, err := ParseNameList(value)
@@ -638,12 +616,8 @@ func Describe(cfg Settings, secretSet func(string) bool, dbPath string) string {
 	fmt.Fprintf(&b, "thinking-budget: %s\n", orDefault(strconv.Itoa(cfg.ThinkingBudget), "0 (off)"))
 	fmt.Fprintf(&b, "anthropic-base-url: %s\n", orDefault(cfg.AnthropicBaseURL, "(default)"))
 	fmt.Fprintf(&b, "openai-base-url: %s\n", orDefault(cfg.OpenAIBaseURL, "(default)"))
-	fmt.Fprintf(&b, "glm-base-url: %s\n", orDefault(cfg.GLMBaseURL, "(default https://open.bigmodel.cn/api/anthropic)"))
-	fmt.Fprintf(&b, "deepseek-base-url: %s\n", orDefault(cfg.DeepSeekBaseURL, "(default https://api.deepseek.com/anthropic)"))
 	fmt.Fprintf(&b, "anthropic-api-key: %s\n", mask(SecretAnthropicAPIKey))
 	fmt.Fprintf(&b, "openai-api-key: %s\n", mask(SecretOpenAIAPIKey))
-	fmt.Fprintf(&b, "glm-api-key: %s\n", mask(SecretGLMAPIKey))
-	fmt.Fprintf(&b, "deepseek-api-key: %s\n", mask(SecretDeepSeekAPIKey))
 	fmt.Fprintf(&b, "claude-skills: %s\n", orDefault(FormatNameList(cfg.ClaudeSkills), "(none)"))
 	fmt.Fprintf(&b, "claude-mcp: %s\n", orDefault(FormatNameList(cfg.ClaudeMCP), "(none)"))
 	fmt.Fprintf(&b, "builtin-plugins: %s\n", orDefault(FormatNameList(cfg.BuiltinPlugins), "(none)"))
@@ -700,10 +674,6 @@ func KeyValue(cfg Settings, key string) string {
 		return cfg.AnthropicBaseURL
 	case KeyOpenAIBaseURL:
 		return cfg.OpenAIBaseURL
-	case KeyGLMBaseURL:
-		return cfg.GLMBaseURL
-	case KeyDeepSeekBaseURL:
-		return cfg.DeepSeekBaseURL
 	case KeyClaudeSkills:
 		return FormatNameList(cfg.ClaudeSkills)
 	case KeyClaudeMCP:

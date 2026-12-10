@@ -208,7 +208,7 @@ func TestSandboxEnabledUniqueAndDelete(t *testing.T) {
 	if got := f.st.GetSecret("sandbox-api-key:" + byName["b"]); got != "" {
 		t.Fatalf("secret not cleaned after delete: %q", got)
 	}
-	if !f.st.HasSecret(settings.SecretGLMAPIKey) && f.st.HasSecret("sandbox-api-key:"+byName["b"]) {
+	if !f.st.HasSecret(settings.SecretOpenAIAPIKey) && f.st.HasSecret("sandbox-api-key:"+byName["b"]) {
 		t.Fatal("HasSecret still reports the deleted key")
 	}
 	if len(listSandboxes(t, f)) != 1 {

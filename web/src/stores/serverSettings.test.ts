@@ -36,8 +36,6 @@ const BASE_PATCH_KEYS = [
   'model',
   'anthropic_base_url',
   'openai_base_url',
-  'glm_base_url',
-  'deepseek_base_url',
   'checkpoint_backend',
   'memory_backend',
   'memory_engine',
@@ -67,8 +65,6 @@ const LANGFUSE_KEYS = [
 const SECRET_KEYS = [
   'anthropic_api_key',
   'openai_api_key',
-  'glm_api_key',
-  'deepseek_api_key',
   'postgres_url',
   'ladym_embedding_api_key',
   'langfuse_secret_key',
@@ -162,8 +158,6 @@ describe('serverSettings saveSection subset PUT', () => {
     const patch = api.updateSettings.mock.calls[0][0] as Record<string, unknown>
     expect(patch.anthropic_api_key).toBe('sk-ant-new')
     expect(patch.openai_api_key).toBeUndefined()
-    expect(patch.glm_api_key).toBeUndefined()
-    expect(patch.deepseek_api_key).toBeUndefined()
     expect(patch.postgres_url).toBeUndefined()
   })
 

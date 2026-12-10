@@ -192,12 +192,6 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	if v, ok := pairs["openai_base_url"]; ok {
 		out.OpenAIBaseURL = v
 	}
-	if v, ok := pairs["glm_base_url"]; ok {
-		out.GLMBaseURL = v
-	}
-	if v, ok := pairs["deepseek_base_url"]; ok {
-		out.DeepSeekBaseURL = v
-	}
 	if v, ok := pairs["claude_skills"]; ok {
 		out.ClaudeSkills = parseNameList(v)
 	}
@@ -362,8 +356,6 @@ func (s *Store) Save(cfg settings.Settings) error {
 		{"model", cfg.Model},
 		{"anthropic_base_url", cfg.AnthropicBaseURL},
 		{"openai_base_url", cfg.OpenAIBaseURL},
-		{"glm_base_url", cfg.GLMBaseURL},
-		{"deepseek_base_url", cfg.DeepSeekBaseURL},
 		{"checkpoint_backend", cfg.CheckpointBackend},
 		{"checkpoint_dir", cfg.CheckpointDir},
 		{"output_style", cfg.OutputStyle},

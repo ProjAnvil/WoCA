@@ -74,13 +74,11 @@ export default {
     title: '模型服务商',
     provider: '服务商',
     providerHint: 'Base URL 与 API Key 只需填写一组，作用于所选服务商',
-    glmOption: 'glm（智谱）',
     baseUrlHint: '留空使用官方默认（当前：{provider}）',
     apiKeyHint: '{status}；输入新值以更新（当前：{provider}）',
     defaultModel: '默认模型',
     noCatalog: '组织还没有开放任何模型。请联系管理员添加。',
     defaultTag: '（默认）',
-    glmKeyHint: '智谱 API Key',
     managedNotice:
       '模型和密钥由组织统一配置：可用模型在「模型」区的目录里选，密钥保存在组织侧——这里不需要填写任何内容。',
     managedCta: '去「模型」区选择',

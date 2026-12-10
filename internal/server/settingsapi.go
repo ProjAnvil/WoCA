@@ -26,12 +26,8 @@ type appSettings struct {
 	Temperature        float64 `json:"temperature"`
 	AnthropicBaseURL   string  `json:"anthropic_base_url"`
 	OpenAIBaseURL      string  `json:"openai_base_url"`
-	GLMBaseURL         string  `json:"glm_base_url"`
-	DeepSeekBaseURL    string  `json:"deepseek_base_url"`
 	AnthropicAPIKeySet bool    `json:"anthropic_api_key_set"`
 	OpenAIAPIKeySet    bool    `json:"openai_api_key_set"`
-	GLMAPIKeySet       bool    `json:"glm_api_key_set"`
-	DeepSeekAPIKeySet  bool    `json:"deepseek_api_key_set"`
 	CheckpointBackend  string  `json:"checkpoint_backend"`
 	MemoryBackend      string  `json:"memory_backend"`
 	CheckpointDir      string  `json:"checkpoint_dir"`
@@ -141,12 +137,8 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		Temperature:        cfg.Temperature,
 		AnthropicBaseURL:   cfg.AnthropicBaseURL,
 		OpenAIBaseURL:      cfg.OpenAIBaseURL,
-		GLMBaseURL:         cfg.GLMBaseURL,
-		DeepSeekBaseURL:    cfg.DeepSeekBaseURL,
 		AnthropicAPIKeySet: st.HasSecret(settings.SecretAnthropicAPIKey),
 		OpenAIAPIKeySet:    st.HasSecret(settings.SecretOpenAIAPIKey),
-		GLMAPIKeySet:       st.HasSecret(settings.SecretGLMAPIKey),
-		DeepSeekAPIKeySet:  st.HasSecret(settings.SecretDeepSeekAPIKey),
 		CheckpointBackend:  cfg.CheckpointBackend,
 		CheckpointDir:      cfg.CheckpointDir,
 		PostgresURLSet:     st.HasSecret(settings.SecretPostgresURL),
@@ -247,8 +239,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		floatPatch(settings.KeyTemperature, req.Temperature, effModel),
 		strPatch(settings.KeyAnthropicBaseURL, req.AnthropicBaseURL, effModel),
 		strPatch(settings.KeyOpenAIBaseURL, req.OpenAIBaseURL, effModel),
-		strPatch(settings.KeyGLMBaseURL, req.GLMBaseURL, effModel),
-		strPatch(settings.KeyDeepSeekBaseURL, req.DeepSeekBaseURL, effModel),
 		// Storage backends only take effect after a restart.
 		strPatch(settings.KeyCheckpoint, req.CheckpointBackend, effRestart),
 		strPatch(settings.KeyCheckpointDir, req.CheckpointDir, effRestart),
@@ -361,8 +351,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	secrets := []fieldPatch{
 		strPatch(settings.SecretAnthropicAPIKey, req.AnthropicAPIKey, effModel),
 		strPatch(settings.SecretOpenAIAPIKey, req.OpenAIAPIKey, effModel),
-		strPatch(settings.SecretGLMAPIKey, req.GLMAPIKey, effModel),
-		strPatch(settings.SecretDeepSeekAPIKey, req.DeepSeekAPIKey, effModel),
 		strPatch(settings.SecretPostgresURL, req.PostgresURL, effRestart),
 		strPatch(settings.SecretLadyMEmbeddingAPIKey, req.LadyMEmbeddingAPIKey, effMemory),
 		strPatch(settings.SecretLangfuseSecretKey, req.LangfuseSecretKey, effRestart),

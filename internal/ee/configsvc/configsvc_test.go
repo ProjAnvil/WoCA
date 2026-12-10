@@ -111,7 +111,7 @@ func TestAuthPosture(t *testing.T) {
 func TestSettingsRoundTripAndValidation(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{
-		"provider": "glm", "model": "glm-5", "msg_plane_mode": "pg+nats",
+		"provider": "openai", "model": "gpt-4o", "msg_plane_mode": "pg+nats",
 		"msg_plane_nats_url": "nats://cfg:4222",
 	})
 	defer resp.Body.Close()
@@ -119,7 +119,7 @@ func TestSettingsRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("put = %d", resp.StatusCode)
 	}
 	cfg := f.st.Load()
-	if cfg.Provider != "glm" || cfg.Model != "glm-5" {
+	if cfg.Provider != "openai" || cfg.Model != "gpt-4o" {
 		t.Fatalf("store = %+v", cfg)
 	}
 	if cfg.MsgPlaneMode != "pg+nats" || cfg.MsgPlaneNATSURL != "nats://cfg:4222" {
@@ -134,7 +134,7 @@ func TestSettingsRoundTripAndValidation(t *testing.T) {
 		Available    bool   `json:"msg_plane_available"`
 	}
 	_ = json.NewDecoder(get.Body).Decode(&out)
-	if out.Provider != "glm" || out.MsgPlaneMode != "pg+nats" || !out.Available {
+	if out.Provider != "openai" || out.MsgPlaneMode != "pg+nats" || !out.Available {
 		t.Fatalf("get = %+v", out)
 	}
 
@@ -160,7 +160,7 @@ func TestExportImport(t *testing.T) {
 	}
 
 	// Plain export carries values, never secrets.
-	f.st.SetSecret(settings.SecretGLMAPIKey, "woca-secret-value")
+	f.st.SetSecret(settings.SecretOpenAIAPIKey, "woca-secret-value")
 	exp := f.do("GET", "/api/settings/export", "", nil)
 	defer exp.Body.Close()
 	var doc exportFile
@@ -179,7 +179,7 @@ func TestExportImport(t *testing.T) {
 	defer sec.Body.Close()
 	var withSec exportFile
 	_ = json.NewDecoder(sec.Body).Decode(&withSec)
-	if withSec.Secrets[settings.SecretGLMAPIKey] != "woca-secret-value" {
+	if withSec.Secrets[settings.SecretOpenAIAPIKey] != "woca-secret-value" {
 		t.Fatalf("secrets export = %+v", withSec.Secrets)
 	}
 
@@ -198,7 +198,7 @@ func TestExportImport(t *testing.T) {
 	}
 
 	badDoc := f.do("POST", "/api/settings/import", "", exportFile{
-		Values: map[string]string{"glm-api-key": "sneaky"},
+		Values: map[string]string{"openai-api-key": "sneaky"},
 	})
 	defer badDoc.Body.Close()
 	if badDoc.StatusCode != http.StatusBadRequest {

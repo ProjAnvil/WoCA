@@ -202,7 +202,6 @@ const modelSuggestions = [
   'glm-4.6',
   'glm-5',
   'deepseek-chat',
-  'deepseek-reasoner',
 ]
 
 // Closing the panel resets the section stores: their fetched state is

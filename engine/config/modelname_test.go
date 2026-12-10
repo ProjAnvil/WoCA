@@ -8,7 +8,7 @@ import (
 // the system prompt names the model, so BuildModel must return a model that
 // reports its configured id via Name().
 func TestBuildModelNamesModel(t *testing.T) {
-	for _, provider := range []Provider{ProviderAnthropic, ProviderGLM, ProviderDeepSeek, ProviderOpenAI} {
+	for _, provider := range []Provider{ProviderAnthropic, ProviderOpenAI} {
 		cfg := Config{Provider: provider, Model: "test-model-id", APIKey: "k"}
 		m, err := BuildModel(cfg)
 		if err != nil {

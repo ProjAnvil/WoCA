@@ -26,10 +26,10 @@ func TestDeepSeekTwoRoundReplayProbe(t *testing.T) {
 	if key == "" {
 		t.Skip("no key")
 	}
-	// The Chat Completions path through the fork's openaicompat shape
-	// (the anthropic-compatible endpoint is no longer wired for deepseek).
-	cfg := config.Config{Provider: config.ProviderDeepSeek, Model: model,
-		APIKey: key, BaseURL: "https://api.deepseek.com/v1"}
+	// Vendor gateways ride the standard providers: deepseek via the
+	// OpenAI Chat Completions shape plus --base-url.
+	cfg := config.Config{Provider: config.ProviderOpenAI, Model: model,
+		APIKey: key, BaseURL: "https://api.deepseek.com"}
 	cfg, err := cfg.Normalize()
 	if err != nil {
 		t.Fatal(err)

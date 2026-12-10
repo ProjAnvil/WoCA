@@ -48,8 +48,6 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		Temperature:             formatFloat(cfg.Temperature),
 		AnthropicBaseURL:        cfg.AnthropicBaseURL,
 		OpenAIBaseURL:           cfg.OpenAIBaseURL,
-		GLMBaseURL:              cfg.GLMBaseURL,
-		DeepSeekBaseURL:         cfg.DeepSeekBaseURL,
 		CheckpointBackend:       cfg.CheckpointBackend,
 		CheckpointDir:           cfg.CheckpointDir,
 		Database:                s.settings.Path(),
@@ -168,7 +166,6 @@ func (s *Service) handleExport(w http.ResponseWriter, r *http.Request) {
 		secrets := map[string]string{}
 		for _, name := range []string{
 			settings.SecretAnthropicAPIKey, settings.SecretOpenAIAPIKey,
-			settings.SecretGLMAPIKey, settings.SecretDeepSeekAPIKey,
 			settings.SecretPostgresURL, settings.SecretLadyMEmbeddingAPIKey,
 			settings.SecretCheckpointPGPassword,
 			settings.SecretLangfuseSecretKey,

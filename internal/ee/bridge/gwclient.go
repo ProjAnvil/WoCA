@@ -932,8 +932,6 @@ func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	set("model", func(v string) { cfg.Model = v })
 	set("anthropic-base-url", func(v string) { cfg.AnthropicBaseURL = v })
 	set("openai-base-url", func(v string) { cfg.OpenAIBaseURL = v })
-	set("glm-base-url", func(v string) { cfg.GLMBaseURL = v })
-	set("deepseek-base-url", func(v string) { cfg.DeepSeekBaseURL = v })
 	set("checkpoint-backend", func(v string) { cfg.CheckpointBackend = v })
 	set("memory-engine", func(v string) { cfg.MemoryEngine = v })
 	set("model-whitelist", func(v string) { cfg.ModelWhitelist = v })

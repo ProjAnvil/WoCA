@@ -41,10 +41,6 @@ func providerKeySecret(provider string) string {
 	switch provider {
 	case "openai":
 		return settings.SecretOpenAIAPIKey
-	case "glm":
-		return settings.SecretGLMAPIKey
-	case "deepseek":
-		return settings.SecretDeepSeekAPIKey
 	default:
 		return settings.SecretAnthropicAPIKey
 	}
@@ -57,10 +53,6 @@ func providerBaseURLKey(provider string) (string, bool) {
 		return settings.KeyAnthropicBaseURL, true
 	case "openai":
 		return settings.KeyOpenAIBaseURL, true
-	case "glm":
-		return settings.KeyGLMBaseURL, true
-	case "deepseek":
-		return settings.KeyDeepSeekBaseURL, true
 	}
 	return "", false
 }

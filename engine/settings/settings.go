@@ -55,8 +55,6 @@ const MaxThinkingBudget = 31999
 const (
 	SecretAnthropicAPIKey      = "anthropic_api_key"
 	SecretOpenAIAPIKey         = "openai_api_key"
-	SecretGLMAPIKey            = "glm_api_key"
-	SecretDeepSeekAPIKey       = "deepseek_api_key"
 	SecretPostgresURL          = "postgres_url"
 	SecretLadyMEmbeddingAPIKey = "ladym_embedding_api_key"
 	SecretLadyMAPIPassword     = "ladym_api_password"
@@ -80,8 +78,6 @@ type Settings struct {
 	ThinkingBudget        int    `json:"thinking_budget"`
 	AnthropicBaseURL      string `json:"anthropic_base_url"`
 	OpenAIBaseURL         string `json:"openai_base_url"`
-	GLMBaseURL            string `json:"glm_base_url"`
-	DeepSeekBaseURL       string `json:"deepseek_base_url"`
 	CheckpointBackend     string `json:"checkpoint_backend"`
 	CheckpointDir         string `json:"checkpoint_dir"`
 	OutputStyle           string `json:"output_style"`

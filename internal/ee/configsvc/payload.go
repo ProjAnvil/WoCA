@@ -37,8 +37,6 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 	kv := map[string]string{
 		"anthropic-base-url": cfg.AnthropicBaseURL,
 		"openai-base-url":    cfg.OpenAIBaseURL,
-		"glm-base-url":       cfg.GLMBaseURL,
-		"deepseek-base-url":  cfg.DeepSeekBaseURL,
 		"checkpoint-backend": cfg.CheckpointBackend,
 		"memory-engine":      cfg.MemoryEngine,
 		"model-whitelist":    cfg.ModelWhitelist,
@@ -189,8 +187,6 @@ type payload struct {
 	Temperature           string `json:"temperature"`
 	AnthropicBaseURL      string `json:"anthropic_base_url"`
 	OpenAIBaseURL         string `json:"openai_base_url"`
-	GLMBaseURL            string `json:"glm_base_url"`
-	DeepSeekBaseURL       string `json:"deepseek_base_url"`
 	CheckpointBackend     string `json:"checkpoint_backend"`
 	CheckpointDir         string `json:"checkpoint_dir"`
 	Database              string `json:"database"`
@@ -259,12 +255,8 @@ type update struct {
 	Temperature           *float64 `json:"temperature"`
 	AnthropicBaseURL      *string  `json:"anthropic_base_url"`
 	OpenAIBaseURL         *string  `json:"openai_base_url"`
-	GLMBaseURL            *string  `json:"glm_base_url"`
-	DeepSeekBaseURL       *string  `json:"deepseek_base_url"`
 	AnthropicAPIKey       *string  `json:"anthropic_api_key"`
 	OpenAIAPIKey          *string  `json:"openai_api_key"`
-	GLMAPIKey             *string  `json:"glm_api_key"`
-	DeepSeekAPIKey        *string  `json:"deepseek_api_key"`
 	CheckpointBackend     *string  `json:"checkpoint_backend"`
 	CheckpointDir         *string  `json:"checkpoint_dir"`
 	DebugLog              *bool    `json:"debug_log"`

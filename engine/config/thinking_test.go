@@ -167,10 +167,10 @@ func TestThinkingLadder(t *testing.T) {
 	if got := ThinkingLevelsFor(ProviderOpenAI, "o3"); len(got) == 0 {
 		t.Errorf("o3 levels = %v", got)
 	}
-	if got := ThinkingLevelsFor(ProviderGLM, "glm-4.6"); len(got) == 0 {
+	if got := ThinkingLevelsFor(ProviderAnthropic, "glm-4.6"); len(got) == 0 {
 		t.Errorf("glm levels = %v", got)
 	}
-	if got := ThinkingLevelsFor(ProviderDeepSeek, "deepseek-chat"); len(got) == 0 {
+	if got := ThinkingLevelsFor(ProviderOpenAI, "deepseek-chat"); len(got) == 0 {
 		t.Errorf("deepseek levels = %v", got)
 	}
 	for _, m := range []string{"claude-3-opus", "claude-opus-3", "claude-sonnet-3", "claude-haiku-3"} {
@@ -186,8 +186,6 @@ func TestThinkingLadder(t *testing.T) {
 		want string
 	}{
 		{ProviderOpenAI, "OpenAI reasoning_effort"},
-		{ProviderGLM, "GLM"},
-		{ProviderDeepSeek, "DeepSeek"},
 		{ProviderAnthropic, ""},
 	} {
 		note := ThinkingSupportNote(c.p)

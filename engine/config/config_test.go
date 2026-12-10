@@ -5,7 +5,7 @@ import (
 )
 
 func TestProvidersAndDefaults(t *testing.T) {
-	if got := Providers(); len(got) != 4 {
+	if got := Providers(); len(got) != 2 {
 		t.Fatalf("Providers = %v", got)
 	}
 	for _, c := range []struct {
@@ -13,8 +13,6 @@ func TestProvidersAndDefaults(t *testing.T) {
 		url   string
 		model string
 	}{
-		{ProviderGLM, "https://open.bigmodel.cn/api/anthropic", "glm-4.6"},
-		{ProviderDeepSeek, "https://api.deepseek.com/v1", "deepseek-chat"},
 		{ProviderOpenAI, "", "gpt-4o"},
 		{ProviderAnthropic, "", "claude-sonnet-4-5"},
 	} {

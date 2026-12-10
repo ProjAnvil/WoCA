@@ -307,30 +307,6 @@ func TestResolveKey(t *testing.T) {
 		t.Fatalf("openai db: %q", got)
 	}
 
-	t.Setenv("GLM_API_KEY", "env-glm")
-	if got := agentbuild.ResolveKey("", "glm", st); got != "env-glm" {
-		t.Fatalf("glm env: %q", got)
-	}
-	os.Unsetenv("GLM_API_KEY")
-	if err := st.SetSecret(settings.SecretGLMAPIKey, "db-glm"); err != nil {
-		t.Fatal(err)
-	}
-	if got := agentbuild.ResolveKey("", "glm", st); got != "db-glm" {
-		t.Fatalf("glm db: %q", got)
-	}
-
-	t.Setenv("DEEPSEEK_API_KEY", "env-deepseek")
-	if got := agentbuild.ResolveKey("", "deepseek", st); got != "env-deepseek" {
-		t.Fatalf("deepseek env: %q", got)
-	}
-	os.Unsetenv("DEEPSEEK_API_KEY")
-	if err := st.SetSecret(settings.SecretDeepSeekAPIKey, "db-deepseek"); err != nil {
-		t.Fatal(err)
-	}
-	if got := agentbuild.ResolveKey("", "deepseek", st); got != "db-deepseek" {
-		t.Fatalf("deepseek db: %q", got)
-	}
-
 	// Default provider (anthropic): env, then db secret, then OAuth token.
 	t.Setenv("ANTHROPIC_API_KEY", "env-anthropic")
 	if got := agentbuild.ResolveKey("", "anthropic", st); got != "env-anthropic" {
@@ -375,24 +351,6 @@ func TestResolveBaseURL(t *testing.T) {
 		t.Fatalf("openai db: %q", got)
 	}
 
-	t.Setenv("GLM_BASE_URL", "http://env-glm")
-	if got := agentbuild.ResolveBaseURL("", "glm", db); got != "http://env-glm" {
-		t.Fatalf("glm env: %q", got)
-	}
-	os.Unsetenv("GLM_BASE_URL")
-	if got := agentbuild.ResolveBaseURL("", "glm", settings.Settings{}); got != config.ProviderDefaultBaseURL(config.ProviderGLM) {
-		t.Fatalf("glm default: %q", got)
-	}
-
-	t.Setenv("DEEPSEEK_BASE_URL", "http://env-ds")
-	if got := agentbuild.ResolveBaseURL("", "deepseek", db); got != "http://env-ds" {
-		t.Fatalf("deepseek env: %q", got)
-	}
-	os.Unsetenv("DEEPSEEK_BASE_URL")
-	if got := agentbuild.ResolveBaseURL("", "deepseek", settings.Settings{}); got != config.ProviderDefaultBaseURL(config.ProviderDeepSeek) {
-		t.Fatalf("deepseek default: %q", got)
-	}
-
 	t.Setenv("ANTHROPIC_BASE_URL", "http://env-an")
 	if got := agentbuild.ResolveBaseURL("", "anthropic", db); got != "http://env-an" {
 		t.Fatalf("anthropic env: %q", got)
@@ -406,19 +364,6 @@ func TestResolveBaseURL(t *testing.T) {
 	db.AnthropicBaseURL = "http://db-an"
 	if got := agentbuild.ResolveBaseURL("", "anthropic", db); got != "http://db-an" {
 		t.Fatalf("anthropic db: %q", got)
-	}
-}
-
-func TestResolveBaseURLFromSettings(t *testing.T) {
-	db := settings.Settings{
-		GLMBaseURL:      "http://db-glm",
-		DeepSeekBaseURL: "http://db-deepseek",
-	}
-	if got := agentbuild.ResolveBaseURL("", "glm", db); got != "http://db-glm" {
-		t.Fatalf("glm db = %q", got)
-	}
-	if got := agentbuild.ResolveBaseURL("", "deepseek", db); got != "http://db-deepseek" {
-		t.Fatalf("deepseek db = %q", got)
 	}
 }
 

@@ -52,11 +52,9 @@ func TestThinkingLevelsForNegativePatterns(t *testing.T) {
 	if got := ThinkingLevelsFor(ProviderAnthropic, "gpt-4o"); got != nil {
 		t.Errorf("anthropic non-claude = %v", got)
 	}
-	if got := ThinkingLevelsFor(ProviderGLM, "glm-4"); got != nil {
+	// Vendor models key on the model name behind the standard providers.
+	if got := ThinkingLevelsFor(ProviderAnthropic, "glm-4"); got != nil {
 		t.Errorf("glm-4 = %v", got)
-	}
-	if got := ThinkingLevelsFor(ProviderDeepSeek, "llama-3"); got != nil {
-		t.Errorf("deepseek non-deepseek = %v", got)
 	}
 	if got := ThinkingLevelsFor(Provider("nope"), "claude-sonnet-4-5"); got != nil {
 		t.Errorf("unknown provider = %v", got)
@@ -70,22 +68,9 @@ func TestBuildModelTemperatureOption(t *testing.T) {
 	}
 }
 
-func TestBuildModelDeepSeekChatCompletionsShape(t *testing.T) {
-	// DeepSeek rides the fork's openaicompat registry: the Chat
-	// Completions base URL and the reasoning_content surfacing come from
-	// the descriptor; no thinking knob is sent (the v4 generation reasons
-	// by the server default).
-	bodies := invokeOnce(t, Config{Provider: ProviderDeepSeek, Model: "deepseek-chat", ThinkingBudget: 2048, MaxTokens: 8192})
-	if _, has := (*bodies)[0]["thinking"]; has {
-		t.Fatalf("deepseek CC request must not carry a thinking field: %v", (*bodies)[0]["thinking"])
-	}
-	// The CC body addresses the Chat Completions API.
-	if _, has := (*bodies)[0]["messages"]; !has {
-		t.Fatalf("deepseek request is not Chat Completions shaped: %v", (*bodies)[0])
-	}
-
+func TestBuildModelThinkingBudgetClamp(t *testing.T) {
 	// A sub-minimum budget is clamped before it reaches the wire.
-	bodies = invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", ThinkingBudget: 10, MaxTokens: 9000})
+	bodies := invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", ThinkingBudget: 10, MaxTokens: 9000})
 	thinking, _ := (*bodies)[0]["thinking"].(map[string]any)
 	if thinking == nil || int(thinking["budget_tokens"].(float64)) != MinThinkingBudget {
 		t.Fatalf("clamped thinking = %v, want budget %d", thinking, MinThinkingBudget)
