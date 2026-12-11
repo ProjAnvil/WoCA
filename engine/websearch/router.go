@@ -242,17 +242,28 @@ func hostOf(rawurl string) string {
 // eventHook is the process-wide telemetry sink for routers that were not given
 // their own OnEvent. It exists because routers are built in more than one place
 // (the default chain, and the --search-api override); without a package-level
-// sink, events from the override would be invisible.
-var eventHook func(Event)
+// sink, events from the override would be invisible. Embedded hosts assemble
+// more than one agent per process, so the global is guarded — an unsynchronized
+// write there is a data race across concurrent assemblies (issue #4).
+var (
+	eventHookMu sync.RWMutex
+	eventHook   func(Event)
+)
 
 // SetEventHook installs the process-wide event sink. Pass nil to disable.
-func SetEventHook(fn func(Event)) { eventHook = fn }
+func SetEventHook(fn func(Event)) {
+	eventHookMu.Lock()
+	eventHook = fn
+	eventHookMu.Unlock()
+}
 
 func (r *Router) emit(e Event) {
+	eventHookMu.RLock()
 	sink := r.onEvent
 	if sink == nil {
 		sink = eventHook
 	}
+	eventHookMu.RUnlock()
 	if sink == nil {
 		return
 	}

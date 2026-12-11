@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -36,6 +37,10 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/engine/websearch"
 )
+
+// searchEventHookOnce installs the process-wide websearch telemetry sink on
+// the first assembly only — see the comment at the SetEventHook call.
+var searchEventHookOnce sync.Once
 
 // BuildAgent constructs the configured agent (model, prompt, hooks, skills,
 // MCP tools, compaction, storage backends) shared by the REPL/one-shot, the
@@ -99,6 +104,16 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// here unchanged (design doc §8) — the sandbox session is provisioned
 	// once per process and destroyed at teardown.
 	var teardown []func()
+	// fail releases everything the composition root already acquired and
+	// returns the error: a failed build must not leak the clients, sandboxes
+	// and sinks it opened on the way down. It runs only when no App is
+	// returned — the engine runs the same list through App.Teardown.
+	fail := func(err error) (*App, error) {
+		for _, td := range teardown {
+			td()
+		}
+		return nil, err
+	}
 	// The Langfuse observability plugin (personal forms: settings →
 	// plugins; enterprise forms: the config plane; env fallback otherwise)
 	// chains onto the tracing default for every form that runs through
@@ -219,11 +234,22 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	if len(opts.MCPServerSpecs) > 0 {
 		specTools, specClients, err := ConnectMCPStructured(ctx, log, opts.MCPServerSpecs, st, x)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		extraTools = append(extraTools, specTools...)
 		mcpClients = append(mcpClients, specClients...)
 	}
+	// The assembly owns every MCP client it connected — legacy strings and
+	// structured specs alike. They used to stay reachable only through the
+	// RefreshTools closure, so Engine.Close never reached them and every
+	// rebuild leaked them (stdio servers kept their child processes alive;
+	// issue #4). Tearing them down with the assembly makes Engine.Close the
+	// single release point.
+	teardown = append(teardown, func() {
+		for _, c := range mcpClients {
+			_ = c.Close()
+		}
+	})
 
 	// Built-in capability plugins (browser via pinchtab, python/pdf via uv):
 	// tools register when enabled in settings; runtimes install on demand
@@ -245,22 +271,31 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// Search telemetry. Backends fail in ways that are invisible without a
 	// record — an anti-bot page looks like an empty result, and a provider stuck
 	// in cooldown looks like a slow search — so every attempt is logged.
-	websearch.SetEventHook(func(e websearch.Event) {
-		ev := log.Debug().
-			Str("provider", e.Provider).
-			Str("kind", string(e.Kind)).
-			Dur("latency", e.Latency).
-			Int("results", e.Results)
-		switch e.Kind {
-		case websearch.EventRateLimited, websearch.EventFailure, websearch.EventNoBackend:
-			ev = log.Warn()
-			if e.Err != nil {
-				ev = ev.Err(e.Err)
+	// The sink is process-global in websearch, so it installs exactly once
+	// per process: a per-build write would race concurrent assemblies and
+	// last-writer-wins (issue #4 — the reason Corpit serialized every
+	// engine.New behind a mutex). The hook only routes logs and carries no
+	// per-agent state; the first assembly's logger owns it, and a host that
+	// wants its own sink calls websearch.SetEventHook itself — woca never
+	// rewrites it afterwards.
+	searchEventHookOnce.Do(func() {
+		websearch.SetEventHook(func(e websearch.Event) {
+			ev := log.Debug().
+				Str("provider", e.Provider).
+				Str("kind", string(e.Kind)).
+				Dur("latency", e.Latency).
+				Int("results", e.Results)
+			switch e.Kind {
+			case websearch.EventRateLimited, websearch.EventFailure, websearch.EventNoBackend:
+				ev = log.Warn()
+				if e.Err != nil {
+					ev = ev.Err(e.Err)
+				}
+				ev.Str("provider", e.Provider).Str("kind", string(e.Kind)).Msg("web search degraded")
+				return
 			}
-			ev.Str("provider", e.Provider).Str("kind", string(e.Kind)).Msg("web search degraded")
-			return
-		}
-		ev.Msg("web search")
+			ev.Msg("web search")
+		})
 	})
 
 	// Web search is configured from the settings layer, not the environment:
@@ -292,7 +327,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// layer. Exclusions then subtract from the assembled registry.
 	reg, err := buildRegistry(cfg.WorkDir, x, opts.ToolPlan, opts.ToolRegistry)
 	if err != nil {
-		return nil, fmt.Errorf("agentbuild: tool plan: %w", err)
+		return fail(fmt.Errorf("agentbuild: tool plan: %w", err))
 	}
 	applyOmitToRegistry(reg, opts.ToolPlan)
 
@@ -464,7 +499,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		MaxConcurrentSubagents: dbSettings.SubagentsMaxConcurrent,
 	})
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	a.SetMemoryWorkspace(cfg.WorkDir)
 	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil

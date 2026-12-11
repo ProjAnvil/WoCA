@@ -176,7 +176,7 @@ Assembly options map to the equivalent `woca` CLI flags (same semantics as
 | `WithThinkingBudget(int)` | `ThinkingBudget` | `--thinking-budget` |
 | `WithTemperature(float64)` | `Temperature` | `--temperature` |
 | `WithMCPServers(...string)` | `MCPServers` (name=command or name=http(s)://endpoint) | `--mcp` |
-| `WithMCPServerSpecs(...agentbuild.MCPServerSpec)` | `MCPServerSpecs` — structured: transport (stdio\|http\|sse — sse is the deprecated 2024-11-05 binding, spoken by a real SSE client, no auto-sniffing), command/args/env or url/headers, `Optional` (a failed connect is skipped with a warning instead of failing the build) | — |
+| `WithMCPServerSpecs(...agentbuild.MCPServerSpec)` | `MCPServerSpecs` — structured: transport (stdio\|http\|sse — sse is the deprecated 2024-11-05 binding, spoken by a real SSE client, no auto-sniffing), command/args/env or url/headers, `Optional` (a failed connect is skipped with a warning instead of failing the build), `ConnectTimeout` (bounds the boot-time initialize+tools/list handshake; zero = the caller's deadline). Specs dial in parallel; the assembly owns the clients and `Engine.Close` releases them | — |
 | `WithAllowCommands(...string)` | `Permission.AllowCommands` | `--allow-command` |
 | `WithDenyCommands(...string)` | `Permission.DenyCommands` | `--deny-command` |
 | `WithFallbackModel(string)` | `Model.FallbackModel` | `--fallback-model` |

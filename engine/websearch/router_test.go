@@ -3,6 +3,7 @@ package websearch
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -361,6 +362,43 @@ func TestSetEventHookReachesLaterRouters(t *testing.T) {
 	}
 	if len(kinds) == 0 {
 		t.Fatal("global hook received no events")
+	}
+}
+
+// TestSetEventHookConcurrentWithEmit: embedded hosts assemble several
+// agents in one process, so writers of the process-wide sink overlap with
+// routers emitting on it (issue #4). Under -race this is the regression
+// test for the unsynchronized global.
+func TestSetEventHookConcurrentWithEmit(t *testing.T) {
+	orig := eventHook
+	t.Cleanup(func() { eventHook = orig })
+
+	r := NewRouter(RouterOptions{
+		Providers:   []Provider{newFake("p", []Result{{Title: "A"}}, nil)},
+		MinInterval: time.Millisecond,
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			SetEventHook(func(Event) {})
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = r.Search(t.Context(), "go", 0)
+		}()
+	}
+	wg.Wait()
+
+	// The sink stays usable after the churn.
+	var got int
+	SetEventHook(func(Event) { got++ })
+	if _, err := r.Search(t.Context(), "go", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got == 0 {
+		t.Fatal("global hook received no events after concurrent churn")
 	}
 }
 
