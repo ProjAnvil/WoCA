@@ -15,7 +15,7 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/projanvil/langchain-golang v0.16.2
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
-	github.com/projanvil/woca/engine v0.2.4
+	github.com/projanvil/woca/engine v0.3.1
 	github.com/projanvil/woca/partners v0.1.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rs/zerolog v1.35.1
