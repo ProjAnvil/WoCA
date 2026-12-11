@@ -181,7 +181,7 @@ Assembly options map to the equivalent `woca` CLI flags (same semantics as
 | `WithDenyCommands(...string)` | `Permission.DenyCommands` | `--deny-command` |
 | `WithFallbackModel(string)` | `Model.FallbackModel` | `--fallback-model` |
 | `WithCheckpointDir(string)` | `CheckpointDir` | `--checkpoint-dir` |
-| `WithTools(...ToolDecl)` | `Tools` — the flat composition: builtin refs (`Use("Read")`), the whole layer (`UseBuiltin("Bash")` subtracts), host tools (`HostTool(t, cat)` with a declared permission category) | — |
+| `WithTools(...ToolDecl)` | `Tools` — the flat composition: builtin refs (`Use("Read")`), the whole layer (`UseBuiltin("Bash")` subtracts), the agent-built skills entry point (`Use("Skill")` — present only when skills load), host tools (`HostTool(t, cat)` with a declared permission category) | — |
 | `WithoutBuiltinTools()` | `NoBuiltinTools` — a nil or empty `Tools` list compiles to the empty host-only registry instead of the CLI posture (the explicit opt-out for dynamic host tool lists) | — |
 | `WithToolRegistry(*tools.Registry)` | `ToolRegistry` — the registry verbatim, full host ownership | — |
 | `WithConfigRoot(dir)` | `ConfigRoot` — every host-level path derives from dir (OS home untouched; claudeenv imports off) | — |
@@ -239,7 +239,9 @@ The spec-batched surfaces (`docs/superpowers/specs/2026-12-09-engine-host-plane-
   `OutputTokenBudget`, `MaxToolRounds`; every firing is an error result with
   its subtype), structured `MCPServerSpec`s, config-root isolation, the Go
   gates (`StopGate`, `CompactInjector` plugin capabilities), and
-  `Complete(ctx, system, user)` — one bare model invocation.
+  `Complete(ctx, system, user)` — one bare model invocation (model options
+  only; every session-plane option is rejected by name, never silently
+  ignored).
 - **AgentSpec** — the declarative form of every option above:
   `engine.New(ctx, spec.Compile()...)`.
 

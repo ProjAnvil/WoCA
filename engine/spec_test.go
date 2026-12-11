@@ -57,6 +57,31 @@ func TestToolPlanFor(t *testing.T) {
 		}
 	})
 
+	// Issue #3: Skill — the one agent-built tool name-selectable in Use
+	// (the skills subsystem's entry point). It routes to AgentTools, not
+	// RegistryNames: the registry does not own it; the agent appends it
+	// only when skills load.
+	t.Run("Skill routes to AgentTools", func(t *testing.T) {
+		plan, err := toolPlanFor(false, append(Use("Read", "Skill"), host))
+		if err != nil {
+			t.Fatalf("compile: %v", err)
+		}
+		if got := plan.RegistryNames; len(got) != 1 || got[0] != "Read" {
+			t.Errorf("RegistryNames = %v, want only Read", got)
+		}
+		if got := plan.AgentTools; len(got) != 1 || got[0] != "Skill" {
+			t.Errorf("AgentTools = %v, want [Skill]", got)
+		}
+	})
+
+	// The other agent-built families stay trim-only (UseBuiltin's Omit):
+	// selecting Task by name is a declaration error, not a silent no-op.
+	t.Run("trim-only agent tools are rejected by name", func(t *testing.T) {
+		if _, err := toolPlanFor(false, Use("Task")); !errors.Is(err, ErrInvalidToolDecl) {
+			t.Fatalf("Use(\"Task\") = %v, want ErrInvalidToolDecl", err)
+		}
+	})
+
 	t.Run("whole layer minus exceptions", func(t *testing.T) {
 		plan, err := toolPlanFor(false, []ToolDecl{UseBuiltin("Bash", "WebFetch"), host})
 		if err != nil {
@@ -85,6 +110,7 @@ func TestToolPlanFor(t *testing.T) {
 			{"hand-written star", []ToolDecl{{BuiltinName: "*"}}},
 			{"two layer refs", []ToolDecl{UseBuiltin(), UseBuiltin("Read")}},
 			{"unknown builtin", []ToolDecl{{BuiltinName: "Teleport"}}},
+			{"trim-only agent tool", Use("Task")},
 			{"bare host tool no marker", []ToolDecl{{Tool: probeTool("x"), Category: tools.CatRead}}},
 			{"builtin and tool both set", []ToolDecl{{BuiltinName: "Read", Tool: probeTool("x")}}},
 			{"empty decl", []ToolDecl{{}}},

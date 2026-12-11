@@ -46,9 +46,9 @@ func newFakeSSEMCPServer(t *testing.T) string {
 	mux.HandleFunc("/message", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var req struct {
-			ID     *int64  `json:"id"`
-			Method string  `json:"method"`
-			Params []byte  `json:"params"`
+			ID     *int64   `json:"id"`
+			Method string   `json:"method"`
+			Params []byte   `json:"params"`
 			Unused struct{} `json:"-"`
 		}
 		_ = json.Unmarshal(body, &req)

@@ -6,7 +6,10 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,6 +121,145 @@ func TestNilToolsKeepsCLIPosture(t *testing.T) {
 			t.Errorf("CLI posture lost %q", want)
 		}
 	}
+}
+
+// writeWorkspaceSkill materializes one SKILL.md under the workdir's
+// workspace layer (workdir/.woca/skills/<name>/SKILL.md).
+func writeWorkspaceSkill(t *testing.T, workdir, name string) {
+	t.Helper()
+	dir := filepath.Join(workdir, ".woca", "skills", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := "---\nname: " + name + "\ndescription: Probe skill for the surface tests.\n---\nFollow the " + name + " procedure.\n"
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RED-GREEN TARGET (issue #3): Use("Skill") keeps the agent-built Skill
+// tool on an explicitly selected surface — the composition a
+// skills-driven session needs (SCV's shape: the host owns the workflow,
+// the agent discovers skills through the tool). Without the selection
+// the tool stays off; selecting it without loading skills is a no-op.
+func TestSkillToolSelectable(t *testing.T) {
+	t.Run("selected alongside Read", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		names := agentToolNames(t,
+			WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+			WithWorkdir(ws),
+			WithTools(Use("Read", "Skill")...),
+		)
+		if len(names) != 2 || !slices.Contains(names, "Read") || !slices.Contains(names, "Skill") {
+			t.Fatalf("skill-driven surface = %v, want exactly [Read Skill]", names)
+		}
+	})
+	t.Run("unselected stays off", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		names := agentToolNames(t,
+			WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+			WithWorkdir(ws),
+			WithTools(Use("Read")...),
+		)
+		if len(names) != 1 || names[0] != "Read" {
+			t.Fatalf("surface = %v, want exactly [Read]", names)
+		}
+	})
+	// The Skill tool is armed whenever the assembly wires its per-workspace
+	// loader (SkillsFor), so a selection without skills still binds the
+	// tool — same as the CLI posture on a fresh machine: nothing
+	// advertises it (the manifest gate), and a call errors "unknown
+	// skill". Inert weight, not a hole.
+	t.Run("selected without skills binds an unadvertised tool", func(t *testing.T) {
+		names := agentToolNames(t,
+			WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+			WithWorkdir(t.TempDir()),
+			WithTools(Use("Skill")...),
+		)
+		if len(names) != 1 || names[0] != "Skill" {
+			t.Fatalf("surface = %v, want exactly [Skill] (armed, unadvertised)", names)
+		}
+	})
+	t.Run("trim via UseBuiltin omit", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		names := agentToolNames(t,
+			WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
+			WithWorkdir(ws),
+			WithTools(UseBuiltin("Skill")),
+		)
+		if slices.Contains(names, "Skill") {
+			t.Fatalf("omitted Skill still on the surface: %v", names)
+		}
+		if !slices.Contains(names, "Read") {
+			t.Fatalf("default layer lost Read: %v", names)
+		}
+	})
+}
+
+// The available-skills manifest must advertise the Skill tool only when
+// the composed surface carries it — a manifest pointing at an unbound
+// tool sends the model into calls that cannot exist (issue #3).
+func TestSkillManifestTracksSkillTool(t *testing.T) {
+	systemFor := func(t *testing.T, opts ...Option) string {
+		t.Helper()
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		srv, requests := captureAnthropic(t, func(int64) string { return textReply("ok") })
+		opts = append([]Option{
+			WithProvider("anthropic"), WithModel("claude-sonnet-4-5"),
+			WithAPIKey("k"), WithBaseURL(srv.URL),
+		}, opts...)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		s, err := NewSession(ctx, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		evs, err := s.Ask(ctx, "hi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range evs {
+		}
+		reqs := requests()
+		if len(reqs) == 0 {
+			t.Fatal("no provider request captured")
+		}
+		return reqs[0].System
+	}
+
+	t.Run("selected Skill carries the manifest", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		if sys := systemFor(t, WithWorkdir(ws), WithTools(Use("Read", "Skill")...)); !strings.Contains(sys, "# Available skills") {
+			t.Fatalf("manifest missing with Skill selected:\n%s", sys)
+		}
+	})
+	t.Run("unselected Skill drops the manifest", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		if sys := systemFor(t, WithWorkdir(ws), WithTools(Use("Read")...)); strings.Contains(sys, "# Available skills") {
+			t.Fatalf("manifest advertised an unbound Skill tool:\n%s", sys)
+		}
+	})
+	t.Run("CLI posture keeps the manifest", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		if sys := systemFor(t, WithWorkdir(ws)); !strings.Contains(sys, "# Available skills") {
+			t.Fatalf("manifest missing in the CLI posture:\n%s", sys)
+		}
+	})
+	t.Run("trimmed Skill drops the manifest", func(t *testing.T) {
+		ws := t.TempDir()
+		writeWorkspaceSkill(t, ws, "kbdoc")
+		if sys := systemFor(t, WithWorkdir(ws), WithTools(UseBuiltin("Skill"))); strings.Contains(sys, "# Available skills") {
+			t.Fatalf("manifest advertised a trimmed Skill tool:\n%s", sys)
+		}
+	})
 }
 
 // countingTool is a host tool that counts invocations — the execute/not

@@ -144,13 +144,21 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// the directory they operate in, and swapping the model refreshes the
 	// name in the prompt. Live settings are re-read per build so cache
 	// invalidation (style change) picks them up.
+	// The available-skills manifest advertises the Skill tool, so it is
+	// emitted only when the composed surface actually carries it (an
+	// explicit selection without Skill, or a verbatim registry, drops the
+	// tool — a manifest pointing at an unbound tool sends the model into
+	// calls that cannot exist).
+	skillBound := skillToolBound(opts.ToolPlan, opts.ToolRegistry)
 	sysFor := func(ws, model string) string {
 		sys := prompt.BuildWithStyle(ws, cfg.ExtraSystemPrompt, model, st.Load().OutputStyle)
 		if c := contextx.Collect(ws); c != "" {
 			sys += "\n\n" + c
 		}
-		if list := LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log); len(list) > 0 {
-			sys += "\n\n# Available skills\n\nInvoke with the Skill tool; the list is scoped to this workspace.\n" + SkillManifest(list)
+		if skillBound {
+			if list := LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log); len(list) > 0 {
+				sys += "\n\n# Available skills\n\nInvoke with the Skill tool; the list is scoped to this workspace.\n" + SkillManifest(list)
+			}
 		}
 		return sys
 	}

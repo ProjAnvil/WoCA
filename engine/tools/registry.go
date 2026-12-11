@@ -52,6 +52,7 @@ var categoryByName = map[string]Category{
 	"AskUserQuestion": CatMeta,
 	"EnterPlanMode":   CatMeta,
 	"ExitPlanMode":    CatMeta,
+	"Skill":           CatMeta, // expands a loaded skill body into the conversation — no external state
 	"Task":            CatMeta,
 	"TaskOutput":      CatMeta,
 	"TaskStop":        CatMeta,

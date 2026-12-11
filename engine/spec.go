@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
@@ -23,10 +24,12 @@ import (
 // ErrInvalidToolDecl otherwise); list order is assembly order:
 //   - a whole-layer reference: only via UseBuiltin (BuiltinName "*"; hosts
 //     do not hand-write this form)
-//   - a named builtin: BuiltinName set — a registry default-layer name;
+//   - a named builtin or agent tool: BuiltinName set — a registry
+//     default-layer name, or "Skill" (the skills subsystem's agent-built
+//     entry point, present only when skills load — the name a host
+//     selects to compose a skills-driven session: Use("Read", "Skill"));
 //     the Task family and goal/cron tools are addressable through the
-//     Omit list of UseBuiltin instead (they are agent-built, not registry
-//     builtins)
+//     Omit list of UseBuiltin instead (trim-only)
 //   - a host tool: Tool set, Category required (the permission mode arms
 //     see the declared class, not the unknown-name fail-closed CatShell)
 type ToolDecl struct {
@@ -47,6 +50,14 @@ type ToolDecl struct {
 // builtinAll marks the whole-default-layer reference (UseBuiltin's form).
 const builtinAll = "*"
 
+// selectableAgentTools are the agent-built tools addressable by name in
+// Use (spec §1's select knob). Today that is Skill alone — the skills
+// subsystem's entry point and the one agent-built tool a host composing a
+// skills-driven session must be able to keep (issue #3). The remaining
+// agent-built families (Task, cron, teams, memory) stay trim-only via
+// UseBuiltin's Omit list.
+var selectableAgentTools = []string{agentbuild.SkillToolName}
+
 // UseBuiltin returns the whole default tool layer as one list entry, minus
 // the named exceptions — the trim knob. The exceptions also subtract from
 // the integration layer (MCP, plugin, extra tools).
@@ -55,7 +66,12 @@ func UseBuiltin(except ...string) ToolDecl {
 }
 
 // Use expands builtin names into list entries — the select knob (exactly
-// these builtins, nothing else unless paired with host tools).
+// these tools, nothing else unless paired with host tools). Besides the
+// registry builtins, the agent-built Skill tool is name-selectable
+// (issue #3): Use("Read", "Skill") composes the skills-driven session —
+// manifest in the system prompt, body via the Skill tool, references via
+// Read. Selecting Skill without loading skills binds an unadvertised,
+// inert tool (no manifest; a call errors "unknown skill").
 func Use(names ...string) []ToolDecl {
 	out := make([]ToolDecl, 0, len(names))
 	for _, n := range names {
@@ -79,9 +95,10 @@ var ErrInvalidToolDecl = errors.New("engine: invalid tool declaration")
 // forces a non-nil plan so a nil or empty list stays the empty host-only
 // registry instead of restoring the builtin set. Validation: one
 // whole-layer reference at most (none at all under NoBuiltinTools), named
-// builtins checked against the registry's default layer, host tools only
-// via HostTool (the host marker carries the declared category —
-// hand-written Tool+Category pairs are rejected).
+// builtins checked against the registry's default layer, agent tool names
+// (Skill) routed to AgentTools, host tools only via HostTool (the host
+// marker carries the declared category — hand-written Tool+Category pairs
+// are rejected).
 func toolPlanFor(noBuiltin bool, decls []ToolDecl) (*agentbuild.ToolPlan, error) {
 	if decls == nil && !noBuiltin {
 		return nil, nil
@@ -105,8 +122,13 @@ func toolPlanFor(noBuiltin bool, decls []ToolDecl) (*agentbuild.ToolPlan, error)
 			if d.Tool != nil {
 				return nil, fmt.Errorf("%w: %q sets both BuiltinName and Tool", ErrInvalidToolDecl, d.BuiltinName)
 			}
+			if slices.Contains(selectableAgentTools, d.BuiltinName) {
+				plan.AgentTools = append(plan.AgentTools, d.BuiltinName)
+				continue
+			}
 			if !slices.Contains(tools.BuiltinNames(), d.BuiltinName) {
-				return nil, fmt.Errorf("%w: unknown builtin %q (valid: registry defaults + UseBuiltin)", ErrInvalidToolDecl, d.BuiltinName)
+				return nil, fmt.Errorf("%w: unknown builtin %q (valid: registry defaults, agent tools (%s), + UseBuiltin)",
+					ErrInvalidToolDecl, d.BuiltinName, strings.Join(selectableAgentTools, ", "))
 			}
 			plan.RegistryNames = append(plan.RegistryNames, d.BuiltinName)
 		case d.Tool != nil:

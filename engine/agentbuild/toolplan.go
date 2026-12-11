@@ -5,8 +5,8 @@ import (
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 
-	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/permissions"
+	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/tools"
 )
 
@@ -22,7 +22,13 @@ type ToolPlan struct {
 	// the host-only registry).
 	All           bool
 	RegistryNames []string
-	HostTools     []HostTool
+	// AgentTools are agent-built tools selected by name (today: Skill, the
+	// skills subsystem's entry point). They are not registry members — the
+	// agent appends them when their subsystem is armed (Skill only when
+	// skills load) — so the registry construction ignores this list; the
+	// tool filter allows exactly the selected names.
+	AgentTools []string
+	HostTools  []HostTool
 	// Omit subtracts from the FINAL assembled set — registry builtins,
 	// host tools, and the integration layer (MCP, plugins, extras) alike.
 	Omit []string
@@ -94,9 +100,9 @@ func omitExtra(extra []coretools.Tool, plan *ToolPlan) []coretools.Tool {
 // agent's ToolFilter: nil for the CLI posture; a verbatim registry allows
 // exactly its own tools plus the integration layer; under a whole-layer
 // reference only the exclusions drop; under an explicit selection the
-// allowed set is the selected builtins, the host tools, and the
-// integration layer (MCP/plugin/extra tools stay governed by their own
-// options).
+// allowed set is the selected builtins, the selected agent-built tools,
+// the host tools, and the integration layer (MCP/plugin/extra tools stay
+// governed by their own options).
 func toolFilterFor(toolRegistry *tools.Registry, plan *ToolPlan, extra []coretools.Tool) func(name string) bool {
 	if toolRegistry != nil {
 		allow := make(map[string]bool, toolRegistry.Count()+len(extra))
@@ -117,8 +123,11 @@ func toolFilterFor(toolRegistry *tools.Registry, plan *ToolPlan, extra []coretoo
 		}
 		return func(name string) bool { return !slices.Contains(plan.Omit, name) }
 	}
-	allow := make(map[string]bool, len(plan.RegistryNames)+len(plan.HostTools)+len(extra))
+	allow := make(map[string]bool, len(plan.RegistryNames)+len(plan.AgentTools)+len(plan.HostTools)+len(extra))
 	for _, n := range plan.RegistryNames {
+		allow[n] = true
+	}
+	for _, n := range plan.AgentTools {
 		allow[n] = true
 	}
 	for _, h := range plan.HostTools {
@@ -128,6 +137,32 @@ func toolFilterFor(toolRegistry *tools.Registry, plan *ToolPlan, extra []coretoo
 		allow[t.Name()] = true
 	}
 	return func(name string) bool { return allow[name] }
+}
+
+// SkillToolName is the Skill tool's name — the one agent-built tool an
+// explicit selection can keep (skills' progressive-disclosure entry
+// point; the tool exists only when skills load).
+const SkillToolName = "Skill"
+
+// skillToolBound reports whether the assembled surface carries the Skill
+// tool under this plan: the CLI posture and an untrimmed whole-layer
+// reference keep every agent-built family; an explicit selection keeps it
+// only when selected; a verbatim registry never does (agent-built tools
+// are not registry members). The system prompt's available-skills
+// manifest must advertise the Skill tool only when this holds — a
+// manifest pointing at an unbound tool sends the model into calls that
+// cannot exist.
+func skillToolBound(plan *ToolPlan, toolRegistry *tools.Registry) bool {
+	if toolRegistry != nil {
+		return false
+	}
+	if plan == nil {
+		return true
+	}
+	if plan.All {
+		return !slices.Contains(plan.Omit, SkillToolName)
+	}
+	return slices.Contains(plan.AgentTools, SkillToolName)
 }
 
 // applyOmitToRegistry removes the plan's exclusions from the assembled
