@@ -69,6 +69,8 @@ github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9 h1:Z+CD
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
 github.com/projanvil/woca/engine v0.3.1 h1:kcpwbbL+pU/5sEFxU9/Qb+PBVetxwywnyMj1K+rNBe8=
 github.com/projanvil/woca/engine v0.3.1/go.mod h1:fjJLuOd/7O/Ff1787XtcsDqYrFB4HPeSabujHeG+Z00=
+github.com/projanvil/woca/engine v0.4.1 h1:UuaOPWy2Vt096h0gYJbFdMMS8zIU3LjQCQqfcYZ0FBA=
+github.com/projanvil/woca/engine v0.4.1/go.mod h1:fjJLuOd/7O/Ff1787XtcsDqYrFB4HPeSabujHeG+Z00=
 github.com/prometheus/client_golang v1.24.1 h1:JnJkREXzWxUdCuPFpIWZiPispT9xVV59uiuyR2bPlnU=
 github.com/prometheus/client_golang v1.24.1/go.mod h1:F+oSRECHg4sse5ucfYpYDeIv/hu68Zo0uoHKetWnzcE=
 github.com/prometheus/client_model v0.6.3 h1:O0jaTVAYNxTHYInEPFJt5I3+sN8zqBtVMPTB1qyxiEo=
