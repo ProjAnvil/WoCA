@@ -6,6 +6,28 @@ servers, permissions, memory, storage — and runs any number of conversations
 (`Session`) over that one assembly. Embedding `engine` in your own Go program is
 equivalent to running the `woca` CLI in-process, without the subprocess.
 
+## 中文说明 / Chinese overview
+
+`engine` 是 woca agent harness 的公开进程内嵌入引擎。一个 `Engine`
+从各部件（模型、工具、钩子、技能、MCP 服务、权限、记忆、存储）装配一次，
+随后在同一个装配上运行任意数量的会话（`Session`）。在自己的 Go 程序里嵌入
+`engine` 等价于在进程内运行 `woca` CLI，不启动子进程。
+
+- **模型契约是显式的**：不设默认厂商、不按模型名推断厂商。要么写全
+  `WithProvider` + `WithModel`，要么安装一个罐装姿态
+  （`WithModelSpec(engine.DefaultAnthropic)` / `engine.DefaultOpenAI`）再补
+  API key。厂商网关（GLM、DeepSeek 等）走标准 provider 加 `--base-url`
+  （例如 openai + `https://api.deepseek.com`）。
+- **事件流**：每轮 `Ask` 返回事件通道，以恰好一个 `EventResult` 收尾；工具
+  生命周期（`tool_start`/`tool_end`）、自定义事件（`EventSink`）、令牌增量
+  （`model_delta`/`reasoning_delta`，经 `WithStreamDeltas()`）都在同一条流上。
+- **会话面**：`CancelTurn`、稳定线程标识 `ID()`、`Transcript()` 往返、
+  无状态轮（`WithStatelessTurns`）、`RunWithMessages`，以及跨重启的延迟中
+  断应答（`WithDeferredInterrupts` → `PendingInterrupts` → `ResumeFromCheckpoint`）。
+- 官方电池在 `partners` 模块：SQLite/Postgres 检查点存储与 LadyM 记忆引擎
+  （见 `partners/README.md`）。
+
+
 ```go
 import "github.com/projanvil/woca/engine"
 ```
@@ -123,13 +145,20 @@ names and the distillation model are the implementation's own vocabulary
 
 ## Options
 
+The model choice is explicit — no default provider, no model-name
+inference. `WithModelSpec(engine.DefaultAnthropic)` (or `DefaultOpenAI`)
+installs the canned posture; naming `WithProvider` + `WithModel` is the
+fully explicit form. Zero-value options with only an API key fail
+assembly with a pointer at the presets.
+
 Assembly options map to the equivalent `woca` CLI flags (same semantics as
 `woca -p ...`):
 
 | Option | Options field | CLI flag |
 |---|---|---|
+| `WithModelSpec(ModelSpec)` | `Model` — a whole preset (`engine.DefaultAnthropic`, `engine.DefaultOpenAI`) or an explicit provider × model × base-url × key combination | — |
 | `WithModel(string)` | `Model.Name` | `--model` |
-| `WithProvider(string)` | `Model.Provider` (anthropic \| openai \| glm \| deepseek) | `--provider` |
+| `WithProvider(string)` | `Model.Provider` (anthropic \| openai) — explicit; vendor gateways ride a standard provider plus `WithBaseURL` | `--provider` |
 | `WithAPIKey(string)` | `Model.APIKey` | `--api-key` |
 | `WithBaseURL(string)` | `Model.BaseURL` | `--base-url` |
 | `WithChatModel(language.ChatModel)` | `Model.Model` (used verbatim; provider strings then only label prompts and build the fallback) | — |
