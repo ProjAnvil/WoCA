@@ -31,7 +31,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27"
 
       # The enterprise console SPAs are gitignored, so the embedded spa
       # dirs only contain a .gitkeep here; build the real consoles before
@@ -97,7 +97,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27"
 
       - uses: oven-sh/setup-bun@v2
 
@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27"
       # The whole module is pure Go for test purposes (wails build only needs
       # cgo/webkit at app build time); `go test ./...` passes on macOS as-is.
       - run: cd native-client && go test ./...
