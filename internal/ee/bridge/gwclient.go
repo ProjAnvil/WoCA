@@ -970,6 +970,16 @@ func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 			cfg.LangfuseEnabled = b
 		}
 	})
+	// Idle SCV code indexing: the console pins the driver on managed
+	// machines (the bool overlays only "on", like the Langfuse switch).
+	set("scv-idle-index", func(v string) {
+		if b, err := settings.ParseBool(v); err == nil && b {
+			cfg.ScvIdleIndex = true
+		}
+	})
+	set("scv-idle-delay", func(v string) { _, _ = fmt.Sscanf(v, "%d", &cfg.ScvIdleDelay) })
+	set("scv-bin", func(v string) { cfg.ScvBin = v })
+	set("scv-home", func(v string) { cfg.ScvHome = v })
 	set("langfuse-base-url", func(v string) { cfg.LangfuseBaseURL = v })
 	set("langfuse-public-key", func(v string) { cfg.LangfusePublicKey = v })
 	st.SetManaged(cfg)

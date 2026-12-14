@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, provide, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Box, Brain, Cpu, Database, MessageSquare, MessagesSquare, Search, ServerCog, Settings2, Sparkles } from 'lucide-vue-next'
+import { Activity, Box, Brain, Cpu, Database, FileCode, MessageSquare, MessagesSquare, Search, ServerCog, Settings2, Sparkles } from 'lucide-vue-next'
 import type { Settings } from './types'
 import type { CfgContext } from './inject'
 import ModelSection from './components/ModelSection.vue'
 import StorageSection from './components/StorageSection.vue'
 import MemorySection from './components/MemorySection.vue'
+import CodeIndexSection from './components/CodeIndexSection.vue'
 import MsgPlaneSection from './components/MsgPlaneSection.vue'
 import LangfuseSection from './components/LangfuseSection.vue'
 import OpsSection from './components/OpsSection.vue'
@@ -166,6 +167,13 @@ async function save(extra?: Record<string, unknown>) {
     str('langfuse_base_url', 'langfuse_base_url')
     str('langfuse_public_key', 'langfuse_public_key')
     if (d('langfuse_secret_key')) body['langfuse_secret_key'] = d('langfuse_secret_key')
+    // idle scv code indexing (pin-on; the delay and paths ride along)
+    if (drafts.value['scv_idle_index'] !== undefined)
+      body['scv_idle_index'] = drafts.value['scv_idle_index'] === 'true'
+    if (drafts.value['scv_idle_delay'] !== undefined)
+      body['scv_idle_delay'] = Number(drafts.value['scv_idle_delay']) || 15
+    str('scv_bin', 'scv_bin')
+    str('scv_home', 'scv_home')
 
     const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) })
     if (!resp.ok) {
@@ -185,6 +193,7 @@ const sections = computed(() => [
   { id: 'model', label: t('nav.model'), icon: Cpu },
   { id: 'storage', label: t('nav.storage'), icon: Database },
   { id: 'memory', label: t('nav.memory'), icon: Brain },
+  { id: 'codeindex', label: t('nav.codeindex'), icon: FileCode },
   { id: 'msgplane', label: t('nav.msgplane'), icon: MessagesSquare },
   { id: 'langfuse', label: t('nav.langfuse'), icon: Activity },
   { id: 'skills', label: t('nav.skills'), icon: Sparkles },
@@ -260,6 +269,7 @@ onMounted(() => {
         <ModelSection v-if="active === 'model'" />
         <StorageSection v-if="active === 'storage'" />
         <MemorySection v-if="active === 'memory'" />
+      <CodeIndexSection v-if="active === 'codeindex'" />
         <MsgPlaneSection v-if="active === 'msgplane'" />
         <LangfuseSection v-if="active === 'langfuse'" />
         <SkillsSection v-if="active === 'skills'" />

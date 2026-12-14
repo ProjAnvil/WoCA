@@ -9,7 +9,7 @@ export default {
     connect: 'Sign in',
     invalid: 'Wrong username or password',
   },
-  nav: { model: 'Model', storage: 'Storage', memory: 'Memory', msgplane: 'Message plane', langfuse: 'Observability', skills: 'Skills & MCP', sandbox: 'Sandboxes', websearch: 'Web search', ops: 'Ops' },
+  nav: { model: 'Model', storage: 'Storage', memory: 'Memory', codeindex: 'Code index', msgplane: 'Message plane', langfuse: 'Observability', skills: 'Skills & MCP', sandbox: 'Sandboxes', websearch: 'Web search', ops: 'Ops' },
   sandbox: {
     intro: 'Register sandbox execution backends; the enabled one runs remote tenants\' tasks. Verify probes the full chain (exec, files, processes, archives).',
     newBackend: '+ New backend',
@@ -113,6 +113,17 @@ export default {
     interval: 'Consolidation interval (s)',
     embedding: 'Embedding provider',
     llm: 'Consolidation LLM',
+  },
+  codeindex: {
+    title: 'Idle code indexing (SCV)',
+    intro:
+      'Pins the idle driver on managed machines: while a workspace stays quiet, SCV analyzes it and the generated documents land in memory. Pinning is one-way (on); unpinning returns control to each bridge\'s users.',
+    enabled: 'Pin enabled',
+    delay: 'Quiet window (minutes)',
+    bin: 'scv executable',
+    binPlaceholder: 'empty = autodetect on each bridge',
+    home: 'SCV home',
+    homePlaceholder: 'empty = ~/.woca/scv on each bridge',
   },
   msgplane: {
     title: 'Message plane (run dispatch)',

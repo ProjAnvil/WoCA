@@ -9,7 +9,7 @@ export default {
     connect: '登录',
     invalid: '用户名或密码错误',
   },
-  nav: { model: '模型', storage: '存储', memory: '记忆', msgplane: '消息面', langfuse: '可观测', skills: 'Skills & MCP', sandbox: '沙箱', websearch: '网络搜索', ops: '运维' },
+  nav: { model: '模型', storage: '存储', memory: '记忆', codeindex: '代码索引', msgplane: '消息面', langfuse: '可观测', skills: 'Skills & MCP', sandbox: '沙箱', websearch: '网络搜索', ops: '运维' },
   sandbox: {
     intro: '登记沙箱执行后端；启用的后端承接远端租户的任务执行。「测试连接」会对全链路探活（命令、文件、进程、归档）。',
     newBackend: '＋ 新建后端',
@@ -113,6 +113,17 @@ export default {
     interval: '整理间隔（秒）',
     embedding: 'Embedding 提供方',
     llm: '整理 LLM',
+  },
+  codeindex: {
+    title: '闲时代码索引（SCV）',
+    intro:
+      '在受管设备上钉住闲时索引驱动：工作区空闲时 SCV 分析代码库，生成的文档进入记忆。钉住是单向的（只能开）；取消钉住后交回各 bridge 用户自行控制。',
+    enabled: '钉住开启',
+    delay: '空闲窗口（分钟）',
+    bin: 'scv 可执行文件',
+    binPlaceholder: '留空 = 各 bridge 自动探测',
+    home: 'SCV home',
+    homePlaceholder: '留空 = 各 bridge ~/.woca/scv',
   },
   msgplane: {
     title: '消息面（运行分发）',

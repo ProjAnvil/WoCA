@@ -325,6 +325,12 @@ func (u *update) patches() []patch {
 		// Subagent concurrency cap (graph-native HITL D12): console-managed;
 		// settings.Apply enforces the [1,64] range here.
 		{settings.KeySubagentsMaxConcurrent, intPtr(u.SubagentsMaxConcurrent)},
+		// Idle SCV code indexing: console-managed on bridges; the Apply
+		// range check bounds the delay to [1,240].
+		{settings.KeyScvIdleIndex, u.boolPtr(u.ScvIdleIndex)},
+		{settings.KeyScvIdleDelay, intPtr(u.ScvIdleDelay)},
+		{settings.KeyScvBin, u.ScvBin},
+		{settings.KeyScvHome, u.ScvHome},
 	}
 	// The enterprise plugin set (a JSON array of enabled built-ins) rides
 	// as one settings key; present means "pin this set", absent leaves

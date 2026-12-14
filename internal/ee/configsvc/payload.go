@@ -75,6 +75,22 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 	if s.settings.HasKey("subagents_max_concurrent") { // the settings ROW spelling (Save writes snake_case)
 		kv["subagents.max-concurrent"] = strconv.Itoa(cfg.SubagentsMaxConcurrent)
 	}
+	// Idle SCV code indexing rides per key when the operator pinned one
+	// (same raw-row signal as the subagent cap): an absent value leaves
+	// the bridge's users in control. The bool only pins "on" — the
+	// overlay cannot force the feature off a bridge that enabled it.
+	if s.settings.HasKey("scv_idle_index") && cfg.ScvIdleIndex {
+		kv["scv-idle-index"] = "true"
+	}
+	if cfg.ScvIdleDelay != 0 && cfg.ScvIdleDelay != settings.DefaultScvIdleDelay {
+		kv["scv-idle-delay"] = strconv.Itoa(cfg.ScvIdleDelay)
+	}
+	if cfg.ScvBin != "" {
+		kv["scv-bin"] = cfg.ScvBin
+	}
+	if cfg.ScvHome != "" {
+		kv["scv-home"] = cfg.ScvHome
+	}
 	// The Langfuse observability plugin rides when the console enabled it
 	// (its secret travels via ManagedSecretKeys below).
 	if cfg.LangfuseEnabled {
@@ -244,6 +260,13 @@ type payload struct {
 	SearchCustomKeySet    bool     `json:"search_custom_key_set"`
 	SearchAllowedDomains  []string `json:"search_allowed_domains"`
 	SearchDeniedDomains   []string `json:"search_denied_domains"`
+
+	// Idle SCV code indexing — the console can pin the whole domain on
+	// managed machines (the overlay's bool can only pin "on").
+	ScvIdleIndex bool   `json:"scv_idle_index"`
+	ScvIdleDelay int    `json:"scv_idle_delay"`
+	ScvBin       string `json:"scv_bin"`
+	ScvHome      string `json:"scv_home"`
 }
 
 // update is the PUT body. Pointer fields distinguish "unchanged" (absent)
@@ -315,6 +338,11 @@ type update struct {
 	SearchDeniedDomains   *[]string `json:"search_denied_domains"`
 
 	SearchCustomKey *string `json:"search_custom_key"`
+
+	ScvIdleIndex *bool   `json:"scv_idle_index"`
+	ScvIdleDelay *int    `json:"scv_idle_delay"`
+	ScvBin       *string `json:"scv_bin"`
+	ScvHome      *string `json:"scv_home"`
 }
 
 type patch struct {

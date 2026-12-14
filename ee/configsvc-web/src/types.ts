@@ -49,6 +49,10 @@ export interface Settings {
   langfuse_base_url: string
   langfuse_public_key: string
   langfuse_secret_key_set: boolean
+  scv_idle_index: boolean
+  scv_idle_delay: number
+  scv_bin: string
+  scv_home: string
 }
 
 // The backend's execution options (design §17): image, runtime, network,
