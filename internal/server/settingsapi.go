@@ -74,6 +74,15 @@ type appSettings struct {
 	LangfusePublicKey      string `json:"langfuse_public_key"`
 	LangfuseSecretKeySet   bool   `json:"langfuse_secret_key_set"`
 	LangfuseConsoleManaged bool   `json:"langfuse_console_managed"`
+
+	// Idle SCV code indexing (scvidx.go): the driver's live keys plus a
+	// read-only per-workspace status block (nil when the driver never
+	// started — embedders without the settings API).
+	ScvIdleIndex bool        `json:"scv_idle_index"`
+	ScvIdleDelay int         `json:"scv_idle_delay"`
+	ScvBin       string      `json:"scv_bin"`
+	ScvHome      string      `json:"scv_home"`
+	ScvIndex     []scvRunSum `json:"scv_index,omitempty"`
 }
 
 // appSettingsUpdate is the PUT body. Pointer fields distinguish "unchanged"
@@ -117,6 +126,11 @@ type appSettingsUpdate struct {
 	LangfuseBaseURL   *string `json:"langfuse_base_url"`
 	LangfusePublicKey *string `json:"langfuse_public_key"`
 	LangfuseSecretKey *string `json:"langfuse_secret_key"`
+
+	ScvIdleIndex *bool   `json:"scv_idle_index"`
+	ScvIdleDelay *int    `json:"scv_idle_delay"`
+	ScvBin       *string `json:"scv_bin"`
+	ScvHome      *string `json:"scv_home"`
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
@@ -130,7 +144,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 	if s.agent != nil && s.agent.Obs() != nil {
 		logDir = s.agent.Obs().Root()
 	}
-	writeJSON(w, http.StatusOK, appSettings{
+	payload := appSettings{
 		Provider:           cfg.Provider,
 		Model:              cfg.Model,
 		MaxTokens:          cfg.MaxTokens,
@@ -169,7 +183,16 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		LangfusePublicKey:      cfg.LangfusePublicKey,
 		LangfuseSecretKeySet:   st.HasSecret(settings.SecretLangfuseSecretKey),
 		LangfuseConsoleManaged: s.obsManaged,
-	})
+
+		ScvIdleIndex: cfg.ScvIdleIndex,
+		ScvIdleDelay: cfg.ScvIdleDelay,
+		ScvBin:       cfg.ScvBin,
+		ScvHome:      cfg.ScvHome,
+	}
+	if s.scvIdle != nil {
+		payload.ScvIndex = s.scvIdle.scvIndexSnapshot()
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // Settings-update side effects, combined as bit flags per field.
@@ -256,6 +279,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		boolPatch(settings.KeyLadyMSystem2, req.LadyMSystem2, 0),
 		intPatch(settings.KeyLadyMSystem2Interval, req.LadyMSystem2Interval, 0),
 		boolPatch(settings.KeyDebugLog, req.DebugLog, effDebugLog),
+		// The idle code-index driver re-reads these every tick: no
+		// rebuild, no restart.
+		boolPatch(settings.KeyScvIdleIndex, req.ScvIdleIndex, 0),
+		intPatch(settings.KeyScvIdleDelay, req.ScvIdleDelay, 0),
+		strPatch(settings.KeyScvBin, req.ScvBin, 0),
+		strPatch(settings.KeyScvHome, req.ScvHome, 0),
 	}
 
 	// The message plane is an enterprise feature (design §5.4): it only

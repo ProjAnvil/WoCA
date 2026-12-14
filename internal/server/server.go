@@ -282,6 +282,10 @@ type Server struct {
 	wakeChain   map[string]int  // consecutive wake runs per session (reset by a user run)
 	wakeStalled map[string]bool // wake start failed; needs a user run to clear
 
+	// scvIdle is the idle code-index driver (scvidx.go): SCV analysis of
+	// quiet workspaces with document injection into the memory engine.
+	scvIdle *scvIdleDriver
+
 	// rootCtx is the server lifecycle context: contexts that must outlive
 	// their triggering request but die with the server (e.g. dispatched
 	// queue runs) derive from it. rootCancel fires in shutdown.
@@ -590,6 +594,9 @@ func (s *Server) ServeStarted(ctx context.Context, srv *http.Server, serveErr <-
 	// Durable scheduled tasks: claim due rows and deliver them (once per
 	// deployment; cross-replica claims make a second loop safe anyway).
 	s.startScheduledLoop(ctx)
+	// Idle code indexing: analyze quiet workspaces with SCV and inject
+	// the documents into memory (live-switched by the scv-idle-index key).
+	s.startScvIdleLoop(ctx)
 	// Periodic lease reconciliation: re-queue runs whose owning instance
 	// died, so another instance (or the Phase 3 worker) can take them over.
 	if s.ledger != nil {
