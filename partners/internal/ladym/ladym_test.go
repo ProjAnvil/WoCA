@@ -447,16 +447,18 @@ func TestEngineCRUDAndStats(t *testing.T) {
 		}
 	}
 
-	// Code search over a tiny tree.
+	// LadyM v0.11.0 removed the code indexer: the engine keeps the
+	// memory.Engine contract with an informational no-op and empty code
+	// search — code structure comes from SCV, not from LadyM.
 	root := t.TempDir()
 	if err := writeFile(root, "main.go", "package main\nfunc main() {}\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.IndexCode(ctx, root, "/ws", true); err != nil {
-		t.Fatal(err)
+	if rep, err := eng.IndexCode(ctx, root, "/ws", true); err != nil || rep == "" {
+		t.Fatalf("IndexCode = (%q, %v); want an informational report with no error", rep, err)
 	}
-	if _, err := eng.SearchCode(ctx, "func main", "/ws", 5); err != nil {
-		t.Fatal(err)
+	if hits, err := eng.SearchCode(ctx, "func main", "/ws", 5); err != nil || hits != nil {
+		t.Fatalf("SearchCode = (%v, %v); want no hits and no error", hits, err)
 	}
 
 	// Consolidation without an LLM is a no-op message, not an error.
@@ -607,8 +609,10 @@ func TestEngineErrorsAfterClose(t *testing.T) {
 	if _, err := eng.Recall(ctx, "q", "/ws/test", 5); err == nil {
 		t.Error("Recall after Close should fail")
 	}
-	if _, err := eng.SearchCode(ctx, "q", "/ws/test", 5); err == nil {
-		t.Error("SearchCode after Close should fail")
+	// SearchCode no longer touches the engine (the indexer is gone in
+	// LadyM v0.11.0), so it answers empty rather than failing.
+	if hits, err := eng.SearchCode(ctx, "q", "/ws/test", 5); err != nil || hits != nil {
+		t.Errorf("SearchCode after Close = (%v, %v); want no hits and no error", hits, err)
 	}
 	if _, err := eng.Remember(ctx, "/ws/test", "late fact", nil, "t"); err == nil {
 		t.Error("Remember after Close should fail")
@@ -629,8 +633,8 @@ func TestEngineErrorsAfterClose(t *testing.T) {
 	if err := writeFile(root, "main.go", "package main\nfunc main() {}\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.IndexCode(ctx, root, "/ws/test", true); err == nil {
-		t.Error("IndexCode after Close should fail")
+	if rep, err := eng.IndexCode(ctx, root, "/ws/test", true); err != nil || rep == "" {
+		t.Errorf("IndexCode after Close = (%q, %v); want the informational report", rep, err)
 	}
 	if _, err := eng.Consolidate(ctx, "/ws/test", 0); err == nil {
 		t.Error("Consolidate after Close should fail")
@@ -667,8 +671,6 @@ func TestLadyMEngineClosedSurfacesErrors(t *testing.T) {
 	}
 	_, err = eng.Recall(ctx, "q", "/w", 3)
 	check("recall", err)
-	_, err = eng.SearchCode(ctx, "q", "/w", 3)
-	check("searchcode", err)
 	_, err = eng.Remember(ctx, "/w", "x", nil, "s")
 	check("remember", err)
 	check("recordevent", eng.RecordEvent(ctx, "/w", "a", "b", "c", "d"))
@@ -677,9 +679,11 @@ func TestLadyMEngineClosedSurfacesErrors(t *testing.T) {
 	check("forget", eng.Forget(ctx, "id"))
 	_, err = eng.Stats(ctx, "/w")
 	check("stats", err)
-	// IndexCode walks the source root (filesystem-driven); a closed engine
-	// must not panic even where it may not error.
-	_, _ = eng.IndexCode(ctx, dir, "/w", false)
+	// IndexCode never touches the closed engine (the indexer is gone);
+	// it must still answer the informational report without panicking.
+	if rep, err := eng.IndexCode(ctx, dir, "/w", false); err != nil || rep == "" {
+		t.Errorf("IndexCode after close = (%q, %v); want the informational report", rep, err)
+	}
 	_, err = eng.Consolidate(ctx, "/w", 0)
 	check("consolidate", err)
 }

@@ -23,11 +23,10 @@ import (
 	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
-// ErrIndexRequiresSandbox reports that code indexing is not available over
-// the remote data-plane: per design §6.3.5 it runs inside the session
-// sandbox via the ladyM CLI against the Indexer service, which arrives with
-// the sandboxed executor (Phase 3).
-var ErrIndexRequiresSandbox = errors.New("memory: code indexing requires the sandbox executor (remote ladyM has no index endpoint)")
+// ErrIndexUnsupported reports that code indexing is not available: LadyM
+// v0.11.0 removed the code indexer from every edition — code structure
+// comes from SCV.
+var ErrIndexUnsupported = errors.New("memory: code indexing is unsupported (ladyM v0.11.0 removed the code indexer; code structure comes from SCV)")
 
 // RemoteConfig configures the remote engine.
 type RemoteConfig struct {
@@ -167,32 +166,11 @@ func (e *RemoteEngine) Recall(ctx context.Context, query, workspace string, topK
 	return merged, nil
 }
 
-// SearchCode is Recall restricted to code items; no user-level float-up
-// (code symbols are workspace-local).
-func (e *RemoteEngine) SearchCode(ctx context.Context, query, workspace string, topK int) ([]memory.Hit, error) {
-	if topK <= 0 {
-		topK = 8
-	}
-	if !e.allowRead() {
-		return nil, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, e.recallBudget)
-	defer cancel()
-	res, err := e.client.Recall(ctx, query, ladymclient.RecallOptions{
-		Workspace: workspaceKey(ctx, workspace), TopK: topK, CodeOnly: true,
-	})
-	e.recordCall(err)
-	if err != nil {
-		return nil, nil // degrade
-	}
-	out := make([]memory.Hit, 0, len(res.Results))
-	for _, r := range res.Results {
-		if r.Memory == nil {
-			continue
-		}
-		out = append(out, hitFromMemory(r.Memory, r.Score))
-	}
-	return out, nil
+// SearchCode is unsupported: LadyM v0.11.0 removed the code indexer (the
+// remote API's code_only field is ignored and search_code is gone) — code
+// structure comes from SCV. Mirrors the in-memory default's contract.
+func (e *RemoteEngine) SearchCode(_ context.Context, _, _ string, _ int) ([]memory.Hit, error) {
+	return nil, nil
 }
 
 // Remember stores a semantic fact through the remote attention gate. An
@@ -272,9 +250,10 @@ func (e *RemoteEngine) Stats(ctx context.Context, workspace string) (*memory.Sta
 	return &memory.Stats{Total: st.TotalMemories, Layers: st.ByLayer}, nil
 }
 
-// IndexCode is not available over the remote data-plane (design §6.3.5).
+// IndexCode is not available: LadyM v0.11.0 removed the code indexer from
+// every edition; code structure comes from SCV.
 func (e *RemoteEngine) IndexCode(context.Context, string, string, bool) (string, error) {
-	return "", ErrIndexRequiresSandbox
+	return "", ErrIndexUnsupported
 }
 
 // Consolidate triggers one System 2 cycle on the ladyM worker service,

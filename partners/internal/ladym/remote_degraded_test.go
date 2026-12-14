@@ -125,13 +125,16 @@ func TestRemoteRecallDefaultsAndFiltering(t *testing.T) {
 		}
 	})
 
-	t.Run("null memory in code search", func(t *testing.T) {
-		payload := map[string]any{"results": []any{map[string]any{"memory": nil, "score": 1}}}
-		srv := cannedLadyM(t, payload, false, false, false, false, false)
+	t.Run("code search answers empty without querying", func(t *testing.T) {
+		// LadyM v0.11.0 removed the code indexer: SearchCode never hits
+		// the data-plane, whatever it would answer.
+		srv := cannedLadyM(t, map[string]any{"results": []any{
+			map[string]any{"memory": map[string]any{"id": "x", "content": "c", "updated_at": 1}, "score": 1},
+		}}, false, false, false, false, false)
 		eng := remoteOver(t, srv.URL)
 		hits, err := eng.SearchCode(ctx, "q", "ws", 5)
-		if err != nil || len(hits) != 0 {
-			t.Fatalf("code search = %v %v", hits, err)
+		if err != nil || hits != nil {
+			t.Fatalf("code search = %v %v; want no hits without a query", hits, err)
 		}
 	})
 }
@@ -159,7 +162,9 @@ func TestRemoteBreakerShortCircuitsReads(t *testing.T) {
 func TestRemoteDegradedAndFailingPaths(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("search degrades to empty on failure", func(t *testing.T) {
+	t.Run("search stays empty under a failing data-plane", func(t *testing.T) {
+		// The indexer is gone, so a failing recall endpoint cannot leak
+		// into code search: it never queries.
 		srv := cannedLadyM(t, nil, true, false, false, false, false)
 		eng := remoteOver(t, srv.URL)
 		hits, err := eng.SearchCode(ctx, "q", "ws", 5)

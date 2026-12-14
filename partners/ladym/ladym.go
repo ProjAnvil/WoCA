@@ -53,8 +53,9 @@ type EngineConfig struct {
 
 // Engine builds the embedded LadyM engine: its database lives inside this
 // process. Single-process hosts get the full memory subsystem (semantic
-// recall, attention-gated facts, episodic events, System 2 consolidation,
-// code indexing) with no external service.
+// recall, attention-gated facts, episodic events, System 2 consolidation)
+// with no external service. LadyM v0.11.0 does memory only — code
+// structure comes from the SCV partner (partners/scv).
 func Engine(cfg EngineConfig) (memory.Engine, error) {
 	return intladym.Build(intladym.BuildInput{
 		EngineEnabled:    true,

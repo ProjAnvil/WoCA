@@ -213,16 +213,10 @@ func (l *LadyM) Recall(_ context.Context, query, workspace string, topK int) ([]
 	return hitsFromRecall(resp), nil
 }
 
-// SearchCode searches indexed code symbols.
-func (l *LadyM) SearchCode(_ context.Context, query, workspace string, topK int) ([]memory.Hit, error) {
-	if topK <= 0 {
-		topK = 8
-	}
-	resp, err := l.eng.SearchCode(query, topK, l.workspace(workspace))
-	if err != nil {
-		return nil, fmt.Errorf("memory: search code: %w", err)
-	}
-	return hitsFromRecall(resp), nil
+// SearchCode is unsupported: LadyM v0.11.0 removed the code indexer —
+// code structure comes from SCV. Mirrors the in-memory default's contract.
+func (l *LadyM) SearchCode(_ context.Context, _, _ string, _ int) ([]memory.Hit, error) {
+	return nil, nil
 }
 
 // Remember stores a semantic fact (subject to ladyM's attention gate).
@@ -294,15 +288,11 @@ func (l *LadyM) Stats(_ context.Context, workspace string) (*memory.Stats, error
 	return &memory.Stats{Total: st.TotalMemories, Layers: st.ByLayer}, nil
 }
 
-// IndexCode (re)indexes a source root into code memories; returns a report.
-func (l *LadyM) IndexCode(_ context.Context, root, workspace string, force bool) (string, error) {
-	rep, err := l.eng.IndexCode(root, force, l.workspace(workspace), nil)
-	if err != nil {
-		return "", fmt.Errorf("memory: index code: %w", err)
-	}
-	return fmt.Sprintf("indexed %d of %d files (%d symbols, %d refs, %d unchanged, %d errors)",
-		rep.FilesIndexed, rep.FilesSeen, rep.SymbolsWritten, rep.RefsWritten,
-		rep.FilesSkippedUnchanged, len(rep.Errors)), nil
+// IndexCode is unsupported: LadyM v0.11.0 removed the code indexer —
+// code structure comes from SCV. Mirrors the in-memory default's contract
+// (an informational string, not an error).
+func (l *LadyM) IndexCode(_ context.Context, _, _ string, _ bool) (string, error) {
+	return "ladyM v0.11.0 no longer indexes code; code structure comes from SCV", nil
 }
 
 // Consolidate runs one System 2 cycle: episodes created at or after since

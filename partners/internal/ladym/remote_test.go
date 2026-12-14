@@ -363,23 +363,30 @@ func TestRemoteListStatsForgetConsolidate(t *testing.T) {
 	}
 }
 
-func TestRemoteIndexCodeRequiresSandbox(t *testing.T) {
+func TestRemoteIndexCodeUnsupported(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
-	if _, err := eng.IndexCode(t.Context(), "/repo", "/repo", false); err == nil {
-		t.Fatal("IndexCode succeeded over the remote data-plane")
+	if _, err := eng.IndexCode(t.Context(), "/repo", "/repo", false); err == nil || !strings.Contains(err.Error(), "SCV") {
+		t.Fatalf("IndexCode error = %v; want the unsupported/SCV error", err)
 	}
 }
 
-func TestRemoteSearchCodeUsesCodeOnly(t *testing.T) {
+// LadyM v0.11.0 removed the code indexer, so the remote engine answers
+// code search empty without ever hitting the data-plane (code_only is
+// ignored server-side; presenting ordinary recall as code hits would lie).
+func TestRemoteSearchCodeNeverQueries(t *testing.T) {
 	f := newFakeLadyM(t)
+	f.setFail(true) // any recall attempt would surface as an error below
 	eng := newTestRemote(t, f)
 	hits, err := eng.SearchCode(tenantCtx(), "parse", "/repo", 5)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || hits != nil {
+		t.Fatalf("SearchCode = (%v, %v); want no hits and no error", hits, err)
 	}
-	if len(hits) != 1 || hits[0].Layer != "code" || hits[0].Type != "symbol" {
-		t.Fatalf("SearchCode hits = %+v", hits)
+	_, _, paths := f.snapshot()
+	for _, p := range paths {
+		if p == "/api/recall" {
+			t.Fatal("SearchCode hit /api/recall; the remote engine must not query for code")
+		}
 	}
 }
 

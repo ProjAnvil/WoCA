@@ -1,13 +1,14 @@
 module github.com/projanvil/woca/partners
 
-go 1.26.4
+go 1.27.2
 
 require (
-	github.com/ProjAnvil/LadyM v0.10.1
+	github.com/ProjAnvil/LadyM v0.11.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/projanvil/langchain-golang v0.16.2
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9
+	github.com/projanvil/vectra v0.14.4
 	github.com/projanvil/woca/engine v0.4.1
 	modernc.org/sqlite v1.64.0
 )
@@ -29,7 +30,6 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/odvcencio/gotreesitter v0.52.0 // indirect
 	github.com/pgvector/pgvector-go v0.4.1 // indirect
 	github.com/pgvector/pgvector-go/pgx v0.4.1 // indirect
 	github.com/prometheus/client_golang v1.24.1 // indirect
