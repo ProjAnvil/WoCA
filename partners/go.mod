@@ -9,7 +9,7 @@ require (
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9
 	github.com/projanvil/vectra v0.14.4
-	github.com/projanvil/woca/engine v0.4.1
+	github.com/projanvil/woca/engine v0.4.2
 	modernc.org/sqlite v1.64.0
 )
 
