@@ -8,6 +8,7 @@ import {
   CloudUpload,
   Cpu,
   Database,
+  FileCode2,
   Globe,
   Lock,
   LogOut,
@@ -44,6 +45,7 @@ import { getNativeBridge } from '../native/bridge'
 import ManagedSection from './settings/ManagedSection.vue'
 import { getEdgeBridges, type EdgeBridge } from '../api/client'
 import MessagePlaneSection from './settings/MessagePlaneSection.vue'
+import CodeIndexSection from './settings/CodeIndexSection.vue'
 import MemorySection from './settings/MemorySection.vue'
 import ModelSection from './settings/ModelSection.vue'
 import StatsSection from './settings/StatsSection.vue'
@@ -68,6 +70,7 @@ const baseSections = [
   { id: 'storage', label: 'settings.nav.storage', icon: Database },
   { id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio },
   { id: 'memory', label: 'settings.nav.memory', icon: Brain },
+  { id: 'codeindex', label: 'settings.nav.codeindex', icon: FileCode2 },
   { id: 'model', label: 'settings.nav.model', icon: Cpu },
   { id: 'stats', label: 'settings.nav.stats', icon: Activity },
 ]
@@ -290,6 +293,7 @@ onBeforeUnmount(() => {
                 v-if="active === 'msgplane' && server.server?.msg_plane_available && !server.managedFields.length"
               />
               <MemorySection v-if="active === 'memory'" />
+              <CodeIndexSection v-if="active === 'codeindex'" />
               <ModelSection v-if="active === 'model'" />
               <StatsSection v-if="active === 'stats'" />
               <CloudAccessSection v-if="active === 'cloudaccess'" />

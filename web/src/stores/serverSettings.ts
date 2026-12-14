@@ -36,6 +36,7 @@ export type SectionId =
   | 'provider'
   | 'storage'
   | 'memory'
+  | 'codeindex'
   | 'msgplane'
   | 'langfuse'
 
@@ -64,6 +65,7 @@ export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
     'ladym_system2',
     'ladym_system2_interval',
   ],
+  codeindex: ['scv_idle_index', 'scv_idle_delay', 'scv_bin', 'scv_home'],
   msgplane: ['msg_plane_mode', 'msg_plane_nats_url', 'msg_plane_subject'],
   langfuse: [
     'langfuse_enabled',
@@ -177,6 +179,13 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   const ladymSystem2 = ref(false)
   const ladymSystem2Interval = ref(300)
 
+  // Idle SCV code indexing (live-applied server-side on save; the
+  // read-only status block rides the same GET payload).
+  const scvIdleIndex = ref(false)
+  const scvIdleDelay = ref(15)
+  const scvBin = ref('')
+  const scvHome = ref('')
+
   // Unified credential fields: one Base URL + one API Key input that target
   // the selected provider's stored fields (the user picks a provider, not a
   // per-provider form). Drafts are kept per provider so switching back and
@@ -273,6 +282,10 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       ladymDBPath.value = s.ladym_db_path ?? ''
       ladymSystem2.value = Boolean(s.ladym_system2)
       ladymSystem2Interval.value = s.ladym_system2_interval || 300
+      scvIdleIndex.value = Boolean(s.scv_idle_index)
+      scvIdleDelay.value = s.scv_idle_delay || 15
+      scvBin.value = s.scv_bin ?? ''
+      scvHome.value = s.scv_home ?? ''
       ladymEmbeddingAPIKey.value = ''
       apiKeys.value = { anthropic: '', openai: '' }
       postgresURL.value = ''
@@ -357,6 +370,13 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       get: () => ladymSystem2Interval.value,
       set: (v) => (ladymSystem2Interval.value = Number(v)),
     },
+    scv_idle_index: {
+      get: () => scvIdleIndex.value,
+      set: (v) => (scvIdleIndex.value = Boolean(v)),
+    },
+    scv_idle_delay: { get: () => scvIdleDelay.value, set: (v) => (scvIdleDelay.value = Number(v)) },
+    scv_bin: { get: () => scvBin.value, set: (v) => (scvBin.value = String(v)) },
+    scv_home: { get: () => scvHome.value, set: (v) => (scvHome.value = String(v)) },
     msg_plane_mode: {
       get: () => msgPlaneMode.value,
       set: (v) => (msgPlaneMode.value = v as 'pg' | 'pg+nats'),
@@ -585,6 +605,11 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     ladymDBPath,
     ladymSystem2,
     ladymSystem2Interval,
+    scvIdleIndex,
+    scvIdleDelay,
+    scvBin,
+    scvHome,
+    scvIndexRuns: computed(() => server.value?.scv_index ?? []),
     logDir: computed(() => server.value?.log_dir ?? ''),
     toggleDebugLog,
     loadServer,

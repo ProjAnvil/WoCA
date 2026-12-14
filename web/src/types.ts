@@ -309,6 +309,26 @@ export interface AppSettings {
   msg_plane_subject: string
   model_whitelist: string
   managed_fields?: string[]
+  /** Idle SCV code indexing: driver keys (live-applied). */
+  scv_idle_index: boolean
+  scv_idle_delay: number
+  scv_bin: string
+  scv_home: string
+  /** Read-only per-workspace last-run summaries (absent without a driver). */
+  scv_index?: ScvIndexRun[]
+}
+
+/** One workspace's last idle code-index run (read-only status block). */
+export interface ScvIndexRun {
+  workspace: string
+  project: string
+  state: 'done' | 'skipped' | 'failed' | 'running'
+  started_at: string
+  finished_at: string
+  docs: number
+  forgotten: number
+  stored: number
+  error?: string
 }
 
 /** PUT /api/settings body — absent fields are unchanged; empty strings clear. */
@@ -344,6 +364,10 @@ export interface AppSettingsUpdate {
   langfuse_base_url?: string
   langfuse_public_key?: string
   langfuse_secret_key?: string
+  scv_idle_index?: boolean
+  scv_idle_delay?: number
+  scv_bin?: string
+  scv_home?: string
 }
 
 // --- memory (mirror /api/memory) ---
