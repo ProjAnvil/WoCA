@@ -79,6 +79,20 @@ const (
 	KeySearchCustomKey       = "search-custom-key"
 	KeySearchAllowedDomains  = "search-allowed-domains"
 	KeySearchDeniedDomains   = "search-denied-domains"
+	// Idle SCV code indexing (LadyM v0.11.0 dropped its code indexer; code
+	// structure comes from SCV): the driver indexes quiet workspaces and
+	// injects the generated documents into the memory engine.
+	KeyScvIdleIndex = "scv-idle-index"
+	KeyScvIdleDelay = "scv-idle-delay"
+	KeyScvBin       = "scv-bin"
+	KeyScvHome      = "scv-home"
+)
+
+// DefaultScvIdleDelay is the quiet window in minutes before the idle
+// driver indexes a workspace; MaxScvIdleDelay bounds it from above.
+const (
+	DefaultScvIdleDelay = 15
+	MaxScvIdleDelay     = 240
 )
 
 // DefaultSandboxArchiveMaxBytes is the default workspace-archive size cap
@@ -127,6 +141,7 @@ func KeyNames() []string {
 		KeySubagentsMaxConcurrent,
 		KeySearchProviders, KeySearchSearXNGEndpoint, KeySearchCustomEndpoint,
 		KeySearchCustomKey, KeySearchAllowedDomains, KeySearchDeniedDomains,
+		KeyScvIdleIndex, KeyScvIdleDelay, KeyScvBin, KeyScvHome,
 	}
 }
 
@@ -278,6 +293,14 @@ func KeyHelp(key string) string {
 		return "web-search results are limited to these hosts; empty means unrestricted"
 	case KeySearchDeniedDomains:
 		return "web-search results from these hosts are dropped; wins over search-allowed-domains"
+	case KeyScvIdleIndex:
+		return "index quiet workspaces with SCV and inject the documents into memory: true | false"
+	case KeyScvIdleDelay:
+		return "quiet minutes before a workspace is indexed (1-240, default 15)"
+	case KeyScvBin:
+		return "scv executable path override (empty = autodetect $SCV_HOME/bin/scv, ~/.scv-native/bin/scv, PATH)"
+	case KeyScvHome:
+		return "SCV home the idle driver manages (empty = ~/.woca/scv)"
 	}
 	return "unknown key"
 }
@@ -494,6 +517,22 @@ func Apply(cfg *Settings, key, value string) error {
 			return fmt.Errorf("auto-wake-limit must be an integer, got %q", value)
 		}
 		cfg.AutoWakeLimit = n
+	case KeyScvIdleIndex:
+		b, err := ParseBool(value)
+		if err != nil {
+			return err
+		}
+		cfg.ScvIdleIndex = b
+	case KeyScvIdleDelay:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > MaxScvIdleDelay {
+			return fmt.Errorf("scv-idle-delay must be an integer in [1,%d], got %q", MaxScvIdleDelay, value)
+		}
+		cfg.ScvIdleDelay = n
+	case KeyScvBin:
+		cfg.ScvBin = value
+	case KeyScvHome:
+		cfg.ScvHome = value
 	case KeySubagentsMaxConcurrent:
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 1 || n > MaxSubagentsConcurrent {
@@ -742,6 +781,14 @@ func KeyValue(cfg Settings, key string) string {
 		return strconv.FormatBool(cfg.AutoWake)
 	case KeyAutoWakeLimit:
 		return strconv.Itoa(cfg.AutoWakeLimit)
+	case KeyScvIdleIndex:
+		return strconv.FormatBool(cfg.ScvIdleIndex)
+	case KeyScvIdleDelay:
+		return strconv.Itoa(cfg.ScvIdleDelay)
+	case KeyScvBin:
+		return cfg.ScvBin
+	case KeyScvHome:
+		return cfg.ScvHome
 	case KeySubagentsMaxConcurrent:
 		return strconv.Itoa(cfg.SubagentsMaxConcurrent)
 	case KeySearchProviders:

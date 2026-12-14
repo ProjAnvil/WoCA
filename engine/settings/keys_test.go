@@ -135,6 +135,7 @@ func TestKeyValueAllKeys(t *testing.T) {
 		SearchProviders: []string{"ddg-html"}, SearchSearXNGEndpoint: "https://searx.example",
 		SearchCustomEndpoint: "https://search.example/api", SearchAllowedDomains: []string{"go.dev"},
 		SearchDeniedDomains: []string{"spam.example"},
+		ScvIdleIndex: true, ScvIdleDelay: 20, ScvBin: "/opt/scv/bin/scv", ScvHome: "/var/scv",
 	}
 	for _, k := range KeyNames() {
 		if _, ok := SecretFor(k); ok {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // Checkpoint backends selectable for graph checkpoint persistence.
@@ -178,6 +179,17 @@ type Settings struct {
 	// assembly (internal/agentbuild seeds the agent's runs registry with
 	// it); zero loads as DefaultSubagentsMaxConcurrent.
 	SubagentsMaxConcurrent int `json:"subagents_max_concurrent"`
+	// Idle SCV code indexing: when on, the server's idle driver runs the
+	// SCV analyzer over each workspace after it stays quiet for
+	// ScvIdleDelay minutes and injects the generated documents into the
+	// memory engine (source "woca:scv"). ScvBin/ScvHome override the scv
+	// executable and the SCV home the driver manages; empty autodetects
+	// the binary and defaults the home to ~/.woca/scv. Read live by the
+	// driver — no restart effect.
+	ScvIdleIndex bool   `json:"scv_idle_index"`
+	ScvIdleDelay int    `json:"scv_idle_delay"`
+	ScvBin       string `json:"scv_bin"`
+	ScvHome      string `json:"scv_home"`
 }
 
 // Default returns the default settings: sqlite storage under ~/.woca.
@@ -194,6 +206,7 @@ func Default() Settings {
 		AutoWake:               true,
 		AutoWakeLimit:          DefaultAutoWakeLimit,
 		SubagentsMaxConcurrent: DefaultSubagentsMaxConcurrent,
+		ScvIdleDelay:           DefaultScvIdleDelay,
 	}
 }
 
@@ -257,6 +270,14 @@ func (s Settings) Normalize() (Settings, error) {
 	if out.SubagentsMaxConcurrent > 64 {
 		out.SubagentsMaxConcurrent = 64 // Apply validates writes; direct DB loads clamp too
 	}
+	if out.ScvIdleDelay <= 0 {
+		out.ScvIdleDelay = DefaultScvIdleDelay
+	}
+	if out.ScvIdleDelay > MaxScvIdleDelay {
+		out.ScvIdleDelay = MaxScvIdleDelay
+	}
+	out.ScvBin = strings.TrimSpace(out.ScvBin)
+	out.ScvHome = strings.TrimSpace(out.ScvHome)
 	return out, nil
 }
 

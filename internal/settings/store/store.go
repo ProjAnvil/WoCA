@@ -325,6 +325,20 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 			out.SubagentsMaxConcurrent = n
 		}
 	}
+	if v, ok := pairs["scv_idle_index"]; ok {
+		out.ScvIdleIndex, _ = settings.ParseBool(v)
+	}
+	if v, ok := pairs["scv_idle_delay"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			out.ScvIdleDelay = n
+		}
+	}
+	if v, ok := pairs["scv_bin"]; ok {
+		out.ScvBin = v
+	}
+	if v, ok := pairs["scv_home"]; ok {
+		out.ScvHome = v
+	}
 }
 
 // Save persists non-empty settings fields (empty fields are left unchanged so
@@ -445,6 +459,20 @@ func (s *Store) Save(cfg settings.Settings) error {
 	fields = append(fields, field{"auto_wake", strconv.FormatBool(cfg.AutoWake)})
 	if cfg.AutoWakeLimit != 0 {
 		fields = append(fields, field{"auto_wake_limit", strconv.Itoa(cfg.AutoWakeLimit)})
+	}
+	// scv-idle-index is always written explicitly (false included) so
+	// turning the idle code-index driver off persists; the delay skips
+	// when zero (the default applies on load) and the empty-string
+	// overrides skip (empty means autodetect on load).
+	fields = append(fields, field{"scv_idle_index", strconv.FormatBool(cfg.ScvIdleIndex)})
+	if cfg.ScvIdleDelay != 0 {
+		fields = append(fields, field{"scv_idle_delay", strconv.Itoa(cfg.ScvIdleDelay)})
+	}
+	if cfg.ScvBin != "" {
+		fields = append(fields, field{"scv_bin", cfg.ScvBin})
+	}
+	if cfg.ScvHome != "" {
+		fields = append(fields, field{"scv_home", cfg.ScvHome})
 	}
 	// The subagent cap skips when zero so the default applies on load (the
 	// agent registry falls back to its built-in default for 0 regardless).
@@ -726,6 +754,21 @@ func (m *managedState) applyOverlay(out *settings.Settings) {
 	if o.LangfuseEnabled {
 		out.LangfuseEnabled = true
 	}
+	// Idle SCV code indexing: the bool pins only "on" (same zero-value
+	// constraint as LangfuseEnabled); the delay and the paths overlay
+	// when set.
+	if o.ScvIdleIndex {
+		out.ScvIdleIndex = true
+	}
+	if o.ScvIdleDelay != 0 {
+		out.ScvIdleDelay = o.ScvIdleDelay
+	}
+	if o.ScvBin != "" {
+		out.ScvBin = o.ScvBin
+	}
+	if o.ScvHome != "" {
+		out.ScvHome = o.ScvHome
+	}
 	if o.LangfuseBaseURL != "" {
 		out.LangfuseBaseURL = o.LangfuseBaseURL
 	}
@@ -812,6 +855,14 @@ func (m *managedState) lockedFields() []string {
 	if o.SubagentsMaxConcurrent != 0 {
 		out = append(out, settings.KeySubagentsMaxConcurrent)
 	}
+	if o.ScvIdleIndex {
+		out = append(out, settings.KeyScvIdleIndex)
+	}
+	if o.ScvIdleDelay != 0 {
+		out = append(out, settings.KeyScvIdleDelay)
+	}
+	add(settings.KeyScvBin, o.ScvBin)
+	add(settings.KeyScvHome, o.ScvHome)
 	return out
 }
 
@@ -849,6 +900,8 @@ func (m *managedState) checkWritable(cfg settings.Settings) error {
 		{settings.KeyLangfusePublicKey, o.LangfusePublicKey, cfg.LangfusePublicKey},
 		{settings.KeySearchSearXNGEndpoint, o.SearchSearXNGEndpoint, cfg.SearchSearXNGEndpoint},
 		{settings.KeySearchCustomEndpoint, o.SearchCustomEndpoint, cfg.SearchCustomEndpoint},
+		{settings.KeyScvBin, o.ScvBin, cfg.ScvBin},
+		{settings.KeyScvHome, o.ScvHome, cfg.ScvHome},
 	}
 	for _, c := range checks {
 		if c.managed == "" {
