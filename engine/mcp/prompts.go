@@ -39,7 +39,11 @@ func (c *Client) ListPrompts(ctx context.Context) ([]Prompt, error) {
 // GetPrompt resolves a prompt (prompts/get) and returns its text content
 // (concatenated from the response's messages[].content[].text).
 func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]any) (string, error) {
-	raw, err := c.request(ctx, "prompts/get", map[string]any{"name": name, "arguments": args})
+	return c.getPrompt(ctx, map[string]any{"name": name, "arguments": args}, name)
+}
+
+func (c *Client) getPrompt(ctx context.Context, params map[string]any, name string) (string, error) {
+	raw, err := c.requestOpts(ctx, "prompts/get", params, callOpts{name: name})
 	if err != nil {
 		return "", err
 	}

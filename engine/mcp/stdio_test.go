@@ -202,7 +202,7 @@ func TestStdioTransportDirect(t *testing.T) {
 			notified = "yes"
 		}
 	})
-	resp, err := tr.roundTrip(t.Context(), 7, []byte(`{"jsonrpc":"2.0","id":7,"method":"ping"}`))
+	resp, err := tr.roundTrip(t.Context(), 7, []byte(`{"jsonrpc":"2.0","id":7,"method":"ping"}`), roundTripOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestStdioTransportDirect(t *testing.T) {
 	// Cancelled context fails fast.
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := tr.roundTrip(cancelled, 8, []byte(`{"jsonrpc":"2.0","id":8,"method":"ping"}`)); err == nil {
+	if _, err := tr.roundTrip(cancelled, 8, []byte(`{"jsonrpc":"2.0","id":8,"method":"ping"}`), roundTripOpts{}); err == nil {
 		t.Fatal("expected ctx error")
 	}
 	// Garbage lines are skipped.
@@ -260,7 +260,7 @@ func TestTransportSkipGarbageAndWrongID(t *testing.T) {
 		}
 	}()
 	tr := newStdioTransportFromIO(clientW, clientR)
-	resp, err := tr.roundTrip(t.Context(), 3, []byte(`{"jsonrpc":"2.0","id":3,"method":"ping"}`))
+	resp, err := tr.roundTrip(t.Context(), 3, []byte(`{"jsonrpc":"2.0","id":3,"method":"ping"}`), roundTripOpts{})
 	if err != nil || resp.ID != 3 {
 		t.Fatalf("roundTrip = %+v %v", resp, err)
 	}

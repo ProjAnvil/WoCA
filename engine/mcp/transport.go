@@ -16,12 +16,34 @@ import (
 type transport interface {
 	// roundTrip sends a request (already serialized) and returns the response
 	// whose id matches. Notifications encountered along the way are dispatched
-	// through the notifier.
-	roundTrip(ctx context.Context, id int64, req []byte) (rpcResponse, error)
+	// through the notifier. The opts carry the modern-era request metadata
+	// (2026-07-28) that HTTP mirrors into headers; stdio and the legacy SSE
+	// binding ignore them.
+	roundTrip(ctx context.Context, id int64, req []byte, opts roundTripOpts) (rpcResponse, error)
 	// send delivers a one-way notification (no response expected).
 	send(req []byte) error
 	close() error
 	setNotifier(fn func(method string, params json.RawMessage))
+}
+
+// roundTripOpts describes one request for transports that mirror JSON-RPC
+// fields into HTTP headers (streamable HTTP, protocol 2026-07-28).
+type roundTripOpts struct {
+	// modern marks a stateless 2026-07-28 request: send the required
+	// MCP-Protocol-Version / Mcp-Method headers and never thread
+	// Mcp-Session-Id.
+	modern bool
+	// version is the MCP-Protocol-Version header value (must match the
+	// request body's _meta protocolVersion).
+	version string
+	// method is the JSON-RPC method, mirrored into Mcp-Method.
+	method string
+	// name is params.name or params.uri, mirrored into Mcp-Name
+	// (tools/call, resources/read, prompts/get only).
+	name string
+	// headers are extra Mcp-Param-* headers from x-mcp-header tool
+	// parameters, already encoded; key is the full header name.
+	headers map[string]string
 }
 
 // stdioTransport implements transport over a process's stdin/stdout using
@@ -65,7 +87,7 @@ func newStdioTransport(x executor.Executor, name, command string, args ...string
 
 func (t *stdioTransport) setNotifier(fn func(string, json.RawMessage)) { t.notifier = fn }
 
-func (t *stdioTransport) roundTrip(ctx context.Context, id int64, req []byte) (rpcResponse, error) {
+func (t *stdioTransport) roundTrip(ctx context.Context, id int64, req []byte, _ roundTripOpts) (rpcResponse, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := ctx.Err(); err != nil {

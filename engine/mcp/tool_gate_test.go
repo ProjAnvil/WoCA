@@ -17,7 +17,7 @@ import (
 // on the client without needing a live server.
 type errTransport struct{}
 
-func (errTransport) roundTrip(context.Context, int64, []byte) (rpcResponse, error) {
+func (errTransport) roundTrip(context.Context, int64, []byte, roundTripOpts) (rpcResponse, error) {
 	return rpcResponse{}, errors.New("no connection")
 }
 func (errTransport) send([]byte) error                         { return errors.New("no connection") }

@@ -33,7 +33,7 @@ func (c *Client) AsTool(serverName string, t Tool) coretools.Tool {
 			if err := sandboxGateErr(ctx); err != nil {
 				return coretools.Result{}, err
 			}
-			out, err := c.CallTool(ctx, t.Name, input)
+			out, err := c.callTool(ctx, t, input, nil, "")
 			if err != nil {
 				return coretools.Result{}, err
 			}
@@ -46,7 +46,7 @@ func (c *Client) AsTool(serverName string, t Tool) coretools.Tool {
 				if err := sandboxGateErr(ctx); err != nil {
 					return coretools.Result{}, err
 				}
-				out, err := c.CallTool(ctx, t.Name, input)
+				out, err := c.callTool(ctx, t, input, nil, "")
 				if err != nil {
 					return coretools.Result{}, err
 				}

@@ -48,11 +48,11 @@ type MCPServerSpec struct {
 	// item 5). Validate errors stay hard failures either way: a malformed
 	// spec is a config bug, not a flaky dependency.
 	Optional bool
-	// ConnectTimeout bounds this server's connect handshake (initialize +
-	// tools/list). Zero means the assembly context's deadline governs. It
-	// covers boot-time connection only, never tool calls at turn time — a
-	// hanging remote server fails fast instead of stalling every agent's
-	// assembly (issue #4).
+	// ConnectTimeout bounds this server's connect handshake (the era probe /
+	// initialize handshake + tools/list). Zero means the assembly context's
+	// deadline governs. It covers boot-time connection only, never tool calls
+	// at turn time — a hanging remote server fails fast instead of stalling
+	// every agent's assembly (issue #4).
 	ConnectTimeout time.Duration
 }
 

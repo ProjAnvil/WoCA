@@ -21,13 +21,13 @@ func badEndpointTransport() *httpTransport {
 // branches of roundTrip, send, and listen.
 func TestHTTPTransportInvalidEndpointURL(t *testing.T) {
 	tr := badEndpointTransport()
-	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`)); err == nil {
+	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`), roundTripOpts{}); err == nil {
 		t.Fatal("roundTrip should fail on invalid endpoint URL")
 	}
 	if err := tr.send([]byte(`{"method":"x"}`)); err == nil {
 		t.Fatal("send should fail on invalid endpoint URL")
 	}
-	if err := tr.listen(t.Context()); err == nil {
+	if err := tr.listen(t.Context(), nil, roundTripOpts{}); err == nil {
 		t.Fatal("listen should fail on invalid endpoint URL")
 	}
 }
@@ -47,7 +47,7 @@ func TestHTTPTransportReadBodyError(t *testing.T) {
 	if tr == nil {
 		t.Fatal("nil transport")
 	}
-	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`)); err == nil {
+	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`), roundTripOpts{}); err == nil {
 		t.Fatal("roundTrip should surface the truncated body")
 	}
 }
@@ -62,7 +62,7 @@ func TestHTTPTransportListenRefused(t *testing.T) {
 	if tr == nil {
 		t.Fatal("nil transport")
 	}
-	if err := tr.listen(t.Context()); err == nil || !strings.Contains(err.Error(), "listen") {
+	if err := tr.listen(t.Context(), nil, roundTripOpts{}); err == nil || !strings.Contains(err.Error(), "listen") {
 		t.Fatalf("listen on refused port = %v, want listen error", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestHTTPTransportListenScannerTooLong(t *testing.T) {
 	if tr == nil {
 		t.Fatal("nil transport")
 	}
-	if err := tr.listen(t.Context()); err == nil || !strings.Contains(err.Error(), "listen") {
+	if err := tr.listen(t.Context(), nil, roundTripOpts{}); err == nil || !strings.Contains(err.Error(), "listen") {
 		t.Fatalf("listen with oversized token = %v, want scanner error", err)
 	}
 }
@@ -96,7 +96,7 @@ func TestHTTPTransportListenCleanEnd(t *testing.T) {
 	if tr == nil {
 		t.Fatal("nil transport")
 	}
-	if err := tr.listen(t.Context()); err != nil {
+	if err := tr.listen(t.Context(), nil, roundTripOpts{}); err != nil {
 		t.Fatalf("clean listen end = %v, want nil", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestRunOAuthRegistrationBadURL(t *testing.T) {
 // the read-response error.
 func TestStdioTransportReadError(t *testing.T) {
 	tr := newStdioTransportFromIO(io.Discard, iotest.ErrReader(io.ErrUnexpectedEOF))
-	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`)); err == nil {
+	if _, err := tr.roundTrip(t.Context(), 1, []byte(`{"id":1}`), roundTripOpts{}); err == nil {
 		t.Fatal("roundTrip should surface reader failure")
 	}
 }

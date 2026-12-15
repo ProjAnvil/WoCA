@@ -3,17 +3,27 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
-// Subscribe registers interest in a resource (resources/subscribe).
+// Subscribe registers interest in a resource (resources/subscribe, the
+// legacy ≤2025-11-25 RPC; replaced by subscriptions/listen in 2026-07-28,
+// where Listen opts in to resource updates instead).
 func (c *Client) Subscribe(ctx context.Context, uri string) error {
+	if c.era == eraModern {
+		return errors.New("mcp: resources/subscribe was removed in 2026-07-28; use Listen (subscriptions/listen)")
+	}
 	_, err := c.request(ctx, "resources/subscribe", map[string]any{"uri": uri})
 	return err
 }
 
-// Unsubscribe removes interest in a resource (resources/unsubscribe).
+// Unsubscribe removes interest in a resource (resources/unsubscribe, the
+// legacy ≤2025-11-25 RPC).
 func (c *Client) Unsubscribe(ctx context.Context, uri string) error {
+	if c.era == eraModern {
+		return errors.New("mcp: resources/unsubscribe was removed in 2026-07-28")
+	}
 	_, err := c.request(ctx, "resources/unsubscribe", map[string]any{"uri": uri})
 	return err
 }

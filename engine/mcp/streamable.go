@@ -17,8 +17,12 @@ import (
 
 // httpTransport implements transport over the MCP "streamable HTTP" transport:
 // JSON-RPC requests are POSTed to an endpoint and the response may be a single
-// JSON object or an SSE stream. The server's session id is threaded via the
-// Mcp-Session-Id header.
+// JSON object or an SSE stream. Against stateless 2026-07-28 servers the
+// required request-metadata headers (MCP-Protocol-Version, Mcp-Method,
+// Mcp-Name, and any Mcp-Param-* from x-mcp-header tool parameters) are
+// mirrored from the JSON-RPC body and no session id is threaded; against
+// legacy servers the Mcp-Session-Id header still threads the server-assigned
+// session.
 type httpTransport struct {
 	client   *http.Client
 	endpoint string
@@ -124,17 +128,12 @@ func (t *httpTransport) setSession(s string) {
 	t.sessionMu.Unlock()
 }
 
-func (t *httpTransport) roundTrip(ctx context.Context, id int64, req []byte) (rpcResponse, error) {
+func (t *httpTransport) roundTrip(ctx context.Context, id int64, req []byte, opts roundTripOpts) (rpcResponse, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, t.endpoint, bytes.NewReader(req))
 	if err != nil {
 		return rpcResponse{}, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json, text/event-stream")
-	if sid := t.getSession(); sid != "" {
-		httpReq.Header.Set("Mcp-Session-Id", sid)
-	}
-	t.applyAuth(httpReq)
+	t.applyRequestHeaders(httpReq, opts)
 
 	resp, err := t.client.Do(httpReq)
 	if err != nil {
@@ -142,7 +141,7 @@ func (t *httpTransport) roundTrip(ctx context.Context, id int64, req []byte) (rp
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
+	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" && !opts.modern {
 		t.setSession(sid)
 	}
 	body, err := io.ReadAll(resp.Body)
@@ -150,6 +149,14 @@ func (t *httpTransport) roundTrip(ctx context.Context, id int64, req []byte) (rp
 		return rpcResponse{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		// A body that is a JSON-RPC error response is a legitimate in-band
+		// rejection (modern servers use 400/404 with JSON-RPC errors): pass
+		// it through so era detection can recognize modern error codes.
+		var erpc rpcResponse
+		if err := json.Unmarshal(body, &erpc); err == nil && erpc.Error != nil {
+			erpc.ID = id
+			return erpc, nil
+		}
 		return rpcResponse{}, fmt.Errorf("mcp: streamable http returned %d: %s", resp.StatusCode, body)
 	}
 
@@ -164,16 +171,39 @@ func (t *httpTransport) roundTrip(ctx context.Context, id int64, req []byte) (rp
 	return out, nil
 }
 
+// applyRequestHeaders sets the transport headers for one POST: content
+// negotiation, auth, the modern-era request-metadata headers (2026-07-28),
+// or the legacy session threading.
+func (t *httpTransport) applyRequestHeaders(httpReq *http.Request, opts roundTripOpts) {
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json, text/event-stream")
+	if opts.modern {
+		// Stateless 2026-07-28: the protocol version also rides in a header
+		// (it must match the body's _meta), the method and target name are
+		// mirrored for intermediaries, and sessions do not exist.
+		httpReq.Header.Set("MCP-Protocol-Version", opts.version)
+		if opts.method != "" {
+			httpReq.Header.Set("Mcp-Method", opts.method)
+		}
+		if opts.name != "" {
+			httpReq.Header.Set("Mcp-Name", encodeHeaderValue(opts.name))
+		}
+		for k, v := range opts.headers {
+			httpReq.Header.Set(k, v)
+		}
+		return
+	}
+	if sid := t.getSession(); sid != "" {
+		httpReq.Header.Set("Mcp-Session-Id", sid)
+	}
+}
+
 func (t *httpTransport) send(req []byte) error {
 	httpReq, err := http.NewRequest(http.MethodPost, t.endpoint, bytes.NewReader(req))
 	if err != nil {
 		return err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json, text/event-stream")
-	if sid := t.getSession(); sid != "" {
-		httpReq.Header.Set("Mcp-Session-Id", sid)
-	}
+	t.applyRequestHeaders(httpReq, roundTripOpts{})
 	t.applyAuth(httpReq)
 	resp, err := t.client.Do(httpReq)
 	if err != nil {
@@ -186,15 +216,27 @@ func (t *httpTransport) send(req []byte) error {
 
 func (t *httpTransport) close() error { return nil }
 
-// listen opens a long-lived GET SSE connection and dispatches server
-// notifications through the notifier until ctx is done or the response ends.
-func (t *httpTransport) listen(ctx context.Context) error {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, t.endpoint, nil)
+// listen opens the server's notification stream and dispatches server
+// notifications through the notifier until ctx is done or the stream ends.
+// A non-nil reqBody (modern era, 2026-07-28) is a serialized
+// subscriptions/listen request POSTed to the endpoint whose SSE response
+// carries the opted-in change notifications; a nil reqBody (legacy era)
+// opens the long-lived GET SSE connection the older revisions defined.
+func (t *httpTransport) listen(ctx context.Context, reqBody []byte, opts roundTripOpts) error {
+	var body io.Reader
+	method := http.MethodGet
+	if reqBody != nil {
+		method = http.MethodPost
+		body = bytes.NewReader(reqBody)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, method, t.endpoint, body)
 	if err != nil {
 		return err
 	}
 	httpReq.Header.Set("Accept", "text/event-stream")
-	if sid := t.getSession(); sid != "" {
+	if reqBody != nil {
+		t.applyRequestHeaders(httpReq, opts)
+	} else if sid := t.getSession(); sid != "" {
 		httpReq.Header.Set("Mcp-Session-Id", sid)
 	}
 	t.applyAuth(httpReq)

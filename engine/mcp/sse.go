@@ -1,11 +1,14 @@
-// The MCP "HTTP with SSE" transport (protocol 2024-11-05, deprecated by
-// streamable HTTP in 2025-03-26): one long-lived GET event stream carries
+// The MCP "HTTP with SSE" transport (protocol 2024-11-05; deprecated in
+// 2025-03-26 and classified Deprecated under the 2026-07-28 feature
+// lifecycle policy): one long-lived GET event stream carries
 // an initial `endpoint` event naming the URI to POST messages to, and every
 // server→client message as `message` events. Client→server messages are
 // plain JSON POSTs that the server acknowledges (202) without a body —
 // responses arrive on the stream. Deployed fleets still speak only this
 // transport, so the client keeps it; the transport choice is explicit
-// (no POST-then-GET sniffing on the streamable URL).
+// (no POST-then-GET sniffing on the streamable URL). Connections over this
+// transport are pinned to the legacy revision: there is no modern era to
+// probe.
 
 package mcp
 
@@ -314,7 +317,10 @@ func (t *sseTransport) dead() bool {
 	}
 }
 
-func (t *sseTransport) roundTrip(ctx context.Context, id int64, req []byte) (rpcResponse, error) {
+// fixedLegacy pins the transport to the 2024-11-05 revision (legacyFixed).
+func (t *sseTransport) fixedLegacy() bool { return true }
+
+func (t *sseTransport) roundTrip(ctx context.Context, id int64, req []byte, _ roundTripOpts) (rpcResponse, error) {
 	if err := t.ensureConnected(ctx); err != nil {
 		return rpcResponse{}, err
 	}

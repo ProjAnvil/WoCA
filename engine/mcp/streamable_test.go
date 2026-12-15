@@ -362,7 +362,7 @@ func TestHTTPTransportCancelledAndSendError(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := tr.roundTrip(ctx, 1, []byte(`{"id":1}`)); err == nil {
+	if _, err := tr.roundTrip(ctx, 1, []byte(`{"id":1}`), roundTripOpts{}); err == nil {
 		t.Fatal("expected request-build error on cancelled ctx")
 	}
 	if err := tr.send([]byte(`{"method":"x"}`)); err == nil {
