@@ -1,6 +1,6 @@
 module github.com/projanvil/woca
 
-go 1.26.4
+go 1.27.2
 
 require (
 	github.com/charmbracelet/bubbles v1.0.0
@@ -13,10 +13,10 @@ require (
 	github.com/muesli/termenv v0.16.0
 	github.com/nats-io/nats-server/v2 v2.15.2
 	github.com/nats-io/nats.go v1.56.0
-	github.com/projanvil/langchain-golang v0.16.2
-	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
-	github.com/projanvil/woca/engine v0.4.1
-	github.com/projanvil/woca/partners v0.1.0
+	github.com/projanvil/langchain-golang v0.17.0
+	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
+	github.com/projanvil/woca/engine v0.4.2
+	github.com/projanvil/woca/partners v0.2.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2
@@ -38,7 +38,7 @@ require (
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
-	github.com/ProjAnvil/LadyM v0.10.1 // indirect
+	github.com/ProjAnvil/LadyM v0.11.0 // indirect
 	github.com/PuerkitoBio/goquery v1.14.0 // indirect
 	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/antithesishq/antithesis-sdk-go v0.8.0-default-no-op // indirect
@@ -86,12 +86,11 @@ require (
 	github.com/nats-io/nkeys v0.4.16 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/odvcencio/gotreesitter v0.52.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pgvector/pgvector-go v0.4.1 // indirect
 	github.com/pgvector/pgvector-go/pgx v0.4.1 // indirect
-	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.9 // indirect
+	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/otlptranslator v1.0.0 // indirect
