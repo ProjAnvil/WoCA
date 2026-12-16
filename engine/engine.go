@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/projanvil/langchain-golang/core/lcerrors"
 	"github.com/projanvil/langchain-golang/core/messages"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
@@ -473,6 +474,11 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// GraphRecursionError posture), distinguishable by subtype (spec §6.4).
 	if _, isRecursion := errors.AsType[*lgtypes.GraphRecursionError](runErr); isRecursion {
 		final.Result.Subtype = "max_rounds_reached"
+	} else if _, incomplete := errors.AsType[*lcerrors.IncompleteStreamError](runErr); incomplete {
+		// A provider stream that ended without a finish signal (fork v0.17.0,
+		// #42321): the reply was cut mid-flight, so the turn errors instead
+		// of silently persisting a truncated answer.
+		final.Result.Subtype = "stream_interrupted"
 	} else if errors.Is(runErr, context.Canceled) {
 		// A cancelled turn (CancelTurn or the caller's ctx): its own
 		// subtype, still an error result — it did not complete.

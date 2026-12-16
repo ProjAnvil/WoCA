@@ -10,6 +10,7 @@ import (
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/modelconfig"
+	"github.com/projanvil/langchain-golang/modelprofiles"
 	"github.com/projanvil/langchain-golang/partners/anthropic"
 	"github.com/projanvil/langchain-golang/partners/openai"
 )
@@ -298,8 +299,10 @@ func isClaude3(model string) bool {
 
 // Adaptive-thinking model families (fork modelprofiles): these models run
 // adaptive thinking by default, take the thinking level as output_config
-// effort (WithEffort), and reject manual budget thinking per-request. Keep
-// the prefixes in sync with the fork's assertValidModelConfiguration.
+// effort (WithEffort), and reject manual budget thinking per-request. The
+// models.dev profiles drive the primary detection; these prefixes are the
+// fallback for names the registry does not carry. Keep them in sync with the
+// fork's assertValidModelConfiguration.
 var anthropicAdaptivePrefixes = []string{"claude-opus-5", "claude-fable-5", "claude-sonnet-5-5"}
 
 // samplingLockedPrefixes are the adaptive families that additionally reject
@@ -313,9 +316,36 @@ func matchesAnyPrefix(model string, prefixes []string) bool {
 }
 
 // isAdaptiveThinkingModel reports whether an anthropic model name belongs to
-// an adaptive-thinking family (effort-based levels, no manual budgets).
+// an adaptive-thinking family (effort-based levels, no manual budgets). The
+// fork's models.dev profiles are the source of truth: a model whose profile
+// declares reasoning_effort_levels is adaptive. Lookup is exact-match, so the
+// dated snapshot suffix is stripped first (claude-opus-5-20260205 →
+// claude-opus-5); names the registry does not carry (gateway aliases, not-yet
+// materialized models) fall back to the prefix table.
 func isAdaptiveThinkingModel(model string) bool {
-	return matchesAnyPrefix(strings.ToLower(strings.TrimSpace(model)), anthropicAdaptivePrefixes)
+	name := strings.ToLower(strings.TrimSpace(model))
+	if p, ok := modelprofiles.Lookup("anthropic", stripDateSuffix(name)); ok {
+		return len(p.ReasoningEffortLevels()) > 0
+	}
+	return matchesAnyPrefix(name, anthropicAdaptivePrefixes)
+}
+
+// stripDateSuffix removes a trailing -YYYYMMDD snapshot suffix from an
+// anthropic model name (modelprofiles keys are the base family names).
+func stripDateSuffix(model string) string {
+	if len(model) < 10 { // "-YYYYMMDD" must leave a non-empty name behind
+		return model
+	}
+	tail := model[len(model)-9:]
+	if tail[0] != '-' {
+		return model
+	}
+	for _, r := range tail[1:] {
+		if r < '0' || r > '9' {
+			return model
+		}
+	}
+	return model[:len(model)-9]
 }
 
 // rejectsSamplingParams reports whether an anthropic model name belongs to a
@@ -390,7 +420,11 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 		// Vendor gateways that mirror the Messages schema (GLM's
 		// open.bigmodel.cn/api/anthropic) reach this branch through
 		// --base-url; their thinking rides the same budget_tokens schema.
-		am := anthropic.NewChatModel(opts...)
+		// Finish-signal checking is pinned on: the fork enables it by
+		// default only against Anthropic's own API, and every model built
+		// here carries the shared HTTP client, so without pinning a stream
+		// cut mid-flight would silently pass as a complete reply.
+		am := anthropic.NewChatModel(append(slices.Clone(opts), anthropic.WithRequireFinishSignal(true))...)
 		if cfg.ThinkingBudget > 0 {
 			am = am.WithThinking(map[string]any{
 				"type":          "enabled",
@@ -409,8 +443,12 @@ func BuildModel(cfg Config) (language.ChatModel, error) {
 		// WithReasoningContentKwargs surfaces the deepseek/OpenRouter
 		// reasoning fields the generic ChatOpenAI path drops (fork #2,
 		// v0.16.1): read-side only — no outbound wire change, absent on
-		// gateways that never send them.
-		om := openai.NewChatModel(opts...).WithChatCompletions().WithReasoningContentKwargs()
+		// gateways that never send them. WithRequireFinishSignal pins the
+		// finish-signal check on: the fork defaults it to OpenAI's own API
+		// only, and these models always carry a base-url (gateway) and the
+		// shared HTTP client, so without pinning a truncated stream would
+		// silently pass as a complete reply (fork v0.17.0, #42351).
+		om := openai.NewChatModel(opts...).WithChatCompletions().WithReasoningContentKwargs().WithRequireFinishSignal(true)
 		if cfg.ThinkingBudget > 0 {
 			// The budget ladder is translated to reasoning_effort; the
 			// effort knob is what the Chat Completions API accepts.
