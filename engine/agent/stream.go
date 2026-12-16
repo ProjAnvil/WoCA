@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/projanvil/langchain-golang/core/language"
@@ -102,7 +104,8 @@ func MergeStreamChunks(full *messages.Message, chunk messages.Message) {
 		full.ID = chunk.ID
 	}
 	full.Content += TextDelta(chunk)
-	full.ContentBlocks = append(full.ContentBlocks, dropNonStandardToolUse(chunk.ContentBlocks)...)
+	mergeReasoningBlocks(full, chunk.ContentBlocks)
+	full.ContentBlocks = append(full.ContentBlocks, dropNonStandardToolUse(dropReasoning(chunk.ContentBlocks))...)
 	mergeToolCallSlices(full)
 	for _, tc := range chunk.ToolCalls {
 		mergeToolCall(&full.ToolCalls, tc)
@@ -112,6 +115,100 @@ func MergeStreamChunks(full *messages.Message, chunk messages.Message) {
 		full.ResponseMetadata = chunk.ResponseMetadata
 	}
 	mergeReasoningKwargs(full, &chunk)
+}
+
+// mergeReasoningBlocks folds the streamed thinking fragments into the
+// accumulated message: providers emit one ReasoningBlock per thinking_delta
+// (plus empty signature carriers), so a tool round easily carries a hundred
+// fragment blocks. The accumulated message keeps one complete block per wire
+// index — concatenated Reasoning text and the assembled signature — which is
+// the shape replay serialization round-trips; fragments would go back as a
+// broken multi-thinking chain that thinking-continuity endpoints reject.
+// Blocks without an index share one accumulation slot (a nil index never
+// appears on the wire; the fork always keys thinking by index).
+func mergeReasoningBlocks(full *messages.Message, blocks []messages.ContentBlock) {
+	if len(blocks) == 0 {
+		return
+	}
+	for _, block := range blocks {
+		rb, ok := block.(messages.ReasoningBlock)
+		if !ok {
+			continue
+		}
+		key := reasoningIndexKey(rb.Index)
+		if i := slices.IndexFunc(full.ContentBlocks, func(b messages.ContentBlock) bool {
+			existing, ok := b.(messages.ReasoningBlock)
+			return ok && reasoningIndexKey(existing.Index) == key
+		}); i >= 0 {
+			existing := full.ContentBlocks[i].(messages.ReasoningBlock)
+			existing.Reasoning += rb.Reasoning
+			existing.Extras = mergeBlockExtras(existing.Extras, rb.Extras)
+			full.ContentBlocks[i] = existing
+			continue
+		}
+		// First fragment for this index: the fragment itself seeds the
+		// accumulated block (it already carries the index and any extras).
+		full.ContentBlocks = append(full.ContentBlocks, rb)
+	}
+}
+
+// mergeBlockExtras merges src into dst: string values concatenate (the
+// signature arrives as slices), everything else overwrites.
+func mergeBlockExtras(dst, src map[string]any) map[string]any {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = map[string]any{}
+	}
+	for k, v := range src {
+		if prev, ok := dst[k].(string); ok {
+			if next, isStr := v.(string); isStr {
+				dst[k] = prev + next
+				continue
+			}
+		}
+		dst[k] = v
+	}
+	return dst
+}
+
+// dropReasoning filters ReasoningBlocks out of a chunk's block slice (they
+// are consumed by mergeReasoningBlocks, not appended as fragments).
+func dropReasoning(blocks []messages.ContentBlock) []messages.ContentBlock {
+	out := blocks
+	dropped := false
+	for i, block := range blocks {
+		if _, ok := block.(messages.ReasoningBlock); ok {
+			if !dropped {
+				out = slices.Clone(blocks[:i])
+				dropped = true
+			}
+			continue
+		}
+		if dropped {
+			out = append(out, block)
+		}
+	}
+	return out
+}
+
+// reasoningIndexKey normalizes a block index (in-process int, JSON-decoded
+// float64, json.Number, or nil) into a comparable key.
+func reasoningIndexKey(v any) string {
+	switch n := v.(type) {
+	case nil:
+		return ""
+	case int:
+		return strconv.Itoa(n)
+	case int64:
+		return strconv.FormatInt(n, 10)
+	case float64:
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	case json.Number:
+		return n.String()
+	}
+	return fmt.Sprint(v)
 }
 
 // mergeReasoningKwargs concatenates the streamed reasoning delta slices
@@ -138,19 +235,40 @@ func mergeReasoningKwargs(full, chunk *messages.Message) {
 }
 
 // FinishToolCallMerge strips the accumulating ToolCallChunkBlock fragments
-// from a finished stream merge. After this the message no longer carries
-// slice state; merging more chunks into it re-accumulates from scratch.
+// from a finished stream merge and compacts the tool-call array: placement
+// by the provider's ordinal (anthropic's is the content-block index, so a
+// thinking+text round leaves empty slots ahead of the real call) is an
+// in-flight accumulator detail — the finished message carries only real
+// calls, or the outbound serialization would replay empty tool_use blocks.
+// After this the message no longer carries slice state; merging more chunks
+// into it re-accumulates from scratch.
 func FinishToolCallMerge(full *messages.Message) {
 	full.ContentBlocks = dropToolCallFragments(full.ContentBlocks)
+	if !slices.ContainsFunc(full.ToolCalls, isEmptyToolCall) {
+		return
+	}
+	compacted := full.ToolCalls[:0]
+	for _, call := range full.ToolCalls {
+		if !isEmptyToolCall(call) {
+			compacted = append(compacted, call)
+		}
+	}
+	full.ToolCalls = compacted
+}
+
+// isEmptyToolCall reports a placeholder slot: no id, no name, no arguments.
+func isEmptyToolCall(call messages.ToolCall) bool {
+	return call.ID == "" && call.Name == "" && len(call.Args) == 0
 }
 
 // mergeToolCallSlices folds the ToolCallChunkBlock fragments in
 // full.ContentBlocks into full.ToolCalls: fragments sharing an Index are one
-// call (the Index is the provider's own call ordinal — openai's
-// tool_calls array position, anthropic's content-block index — so it is
-// stable across the slices of one call), each merge re-parses the
+// call (the Index is the provider's own ordinal — openai's tool_calls array
+// position, anthropic's content-block index — so it is stable across the
+// slices of one call and across merges), each merge re-parses the
 // concatenated args, and calls keep their ID/Name/Args once any slice sets
-// them.
+// them. anthropic's ordinal leaves empty placeholder calls ahead of the real
+// one; FinishToolCallMerge compacts them away at stream end.
 func mergeToolCallSlices(full *messages.Message) {
 	var blocks []messages.ToolCallChunkBlock
 	for _, block := range full.ContentBlocks {
