@@ -9,7 +9,7 @@ require (
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10
 	github.com/projanvil/vectra v0.14.4
-	github.com/projanvil/woca/engine v0.4.2
+	github.com/projanvil/woca/engine v0.4.4
 	modernc.org/sqlite v1.64.0
 )
 
@@ -22,6 +22,8 @@ require (
 	github.com/dlclark/regexp2/v2 v2.5.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-ego/gse v1.0.2 // indirect
+	github.com/go-logr/logr v1.4.4 // indirect
+	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -42,6 +44,11 @@ require (
 	github.com/tiktoken-go/tokenizer v0.8.1 // indirect
 	github.com/vcaesar/cedar v0.30.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
+	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
+	go.opentelemetry.io/otel/metric v1.47.0 // indirect
+	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
