@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	partnerLadyM "github.com/projanvil/woca/partners/ladym"
+	partnerLadyM "github.com/projanvil/woca/partners/memory/ladym"
 	"github.com/spf13/cobra"
 )
 

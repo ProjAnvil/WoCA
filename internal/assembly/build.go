@@ -13,7 +13,7 @@ import (
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	partnerLadyM "github.com/projanvil/woca/partners/ladym"
+	partnerLadyM "github.com/projanvil/woca/partners/memory/ladym"
 )
 
 // Options carries the woca binaries' agent configuration: the composition

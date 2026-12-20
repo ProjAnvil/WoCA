@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	partnerLadyM "github.com/projanvil/woca/partners/ladym"
+	partnerLadyM "github.com/projanvil/woca/partners/memory/ladym"
 )
 
 func TestMemoryMigrateCmdExportImport(t *testing.T) {

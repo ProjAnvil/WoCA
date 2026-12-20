@@ -12,8 +12,8 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
-	partnerPostgres "github.com/projanvil/woca/partners/postgres"
-	partnerSqlite "github.com/projanvil/woca/partners/sqlite"
+	partnerPostgres "github.com/projanvil/woca/partners/storage/postgres"
+	partnerSqlite "github.com/projanvil/woca/partners/storage/sqlite"
 )
 
 // openStorageBackends is BuildAgent's storage phase: checkpoint
