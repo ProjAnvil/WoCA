@@ -3,22 +3,22 @@ module github.com/projanvil/woca
 go 1.27.2
 
 require (
-	github.com/projanvil/woca/partners/memory v0.1.0
-	github.com/projanvil/woca/partners/sandbox v0.1.0
-	github.com/projanvil/woca/partners/storage v0.1.0
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/containerd/errdefs v1.0.0
-	github.com/jackc/pgx/v5 v5.12.0
+	github.com/jackc/pgx/v5 v5.13.0
 	github.com/moby/moby/api v1.56.1
 	github.com/moby/moby/client v0.6.2
 	github.com/muesli/termenv v0.16.0
 	github.com/nats-io/nats-server/v2 v2.15.2
 	github.com/nats-io/nats.go v1.56.0
-	github.com/projanvil/langchain-golang v0.17.0
+	github.com/projanvil/langchain-golang v0.18.0
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
-	github.com/projanvil/woca/engine v0.4.4
+	github.com/projanvil/woca/engine v0.4.5
+	github.com/projanvil/woca/partners/memory v0.1.0
+	github.com/projanvil/woca/partners/sandbox v0.1.0
+	github.com/projanvil/woca/partners/storage v0.1.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2
