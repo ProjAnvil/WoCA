@@ -3,6 +3,9 @@ module github.com/projanvil/woca
 go 1.27.2
 
 require (
+	github.com/projanvil/woca/partners/memory v0.1.0
+	github.com/projanvil/woca/partners/sandbox v0.1.0
+	github.com/projanvil/woca/partners/storage v0.1.0
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
