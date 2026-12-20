@@ -20,12 +20,12 @@ import (
 )
 
 // embedKeyEnv is the environment variable ladyM's built-in openai embedding
-// provider reads its API key from. woca owns the process, so Build sets it
+// provider reads its API key from. woca owns the process, so build sets it
 // from its own resolved secrets instead of ladyM's secret store.
 const embedKeyEnv = "WOCA_LADYM_EMBED_KEY"
 
-// BuildInput carries everything Build needs, resolved by the caller (main).
-type BuildInput struct {
+// buildInput carries everything build needs, resolved by the caller (main).
+type buildInput struct {
 	EngineEnabled    bool
 	DBPath           string // absolute; "~" already expanded
 	DefaultWorkspace string
@@ -38,7 +38,7 @@ type BuildInput struct {
 	OpenAIKey        string
 	OpenAIBaseURL    string
 	// DictDir overrides the CJK dictionary directory; empty resolves to
-	// DefaultDictDir() (~/.woca/dict). Tests point it at a temp dir so the
+	// defaultDictDir() (~/.woca/dict). Tests point it at a temp dir so the
 	// global tokenizer state stays deterministic.
 	DictDir string
 }
@@ -90,7 +90,7 @@ func officialOpenAI(baseURL string) bool {
 // OpenAI config pointing at the official api.openai.com. Chat-only
 // OpenAI-compatible providers (deepseek etc.) fall back to the offline
 // hashing provider instead of breaking engine startup with a 404 probe.
-func resolveEmbedding(in BuildInput) (provider, model, baseURL, key string) {
+func resolveEmbedding(in buildInput) (provider, model, baseURL, key string) {
 	switch in.Embedding {
 	case "hashing", "ollama", "http":
 		return in.Embedding, in.EmbeddingModel, in.EmbeddingBaseURL, in.EmbeddingAPIKey
@@ -111,10 +111,10 @@ func resolveEmbedding(in BuildInput) (provider, model, baseURL, key string) {
 	}
 }
 
-// Build constructs the in-process ladyM engine. The config is assembled in
+// build constructs the in-process ladyM engine. The config is assembled in
 // code (no TOML / LADYM_* env chain) so woca stays the single source of
 // truth for db path, workspace, and providers.
-func Build(in BuildInput) (*LadyM, error) {
+func build(in buildInput) (*ladyM, error) {
 	if !in.EngineEnabled {
 		return nil, fmt.Errorf("memory: engine disabled")
 	}
@@ -144,7 +144,7 @@ func Build(in BuildInput) (*LadyM, error) {
 		_ = os.Setenv(embedKeyEnv, key)
 	} else {
 		// A rebuild without a key must not inherit a stale key left in the
-		// process env by an earlier Build.
+		// process env by an earlier build.
 		_ = os.Unsetenv(embedKeyEnv)
 	}
 	// The LLM is injected per-op below (host model), never resolved by
@@ -152,7 +152,7 @@ func Build(in BuildInput) (*LadyM, error) {
 	cfg.LLMProvider = "none"
 	// The CJK dictionary lives under woca's home; engine open routes it via
 	// storage.SetCJKDictDir. Empty (home-dir failure) keeps LadyM's default.
-	dictDir := orDefault(in.DictDir, DefaultDictDir())
+	dictDir := orDefault(in.DictDir, defaultDictDir())
 	if dictDir != "" {
 		cfg.CJKDictDir = dictDir
 	}
@@ -171,7 +171,7 @@ func Build(in BuildInput) (*LadyM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("memory: build ladyM engine: %w", err)
 	}
-	return &LadyM{eng: eng, path: in.DBPath, defWs: in.DefaultWorkspace, dictDir: dictDir}, nil
+	return &ladyM{eng: eng, path: in.DBPath, defWs: in.DefaultWorkspace, dictDir: dictDir}, nil
 }
 
 // LadyM implements memory.Engine over an in-process ladyM engine.
@@ -183,7 +183,7 @@ func Build(in BuildInput) (*LadyM, error) {
 // retarget shared state. This wrapper therefore takes no lock on operation
 // paths and routes every write through a Scope; mu serializes Close against
 // itself only — Close is a teardown-time call, not interleaved with ops.
-type LadyM struct {
+type ladyM struct {
 	mu      sync.Mutex
 	eng     *ladymengine.Engine
 	path    string
@@ -191,10 +191,10 @@ type LadyM struct {
 	dictDir string
 }
 
-var _ memory.Engine = (*LadyM)(nil)
+var _ memory.Engine = (*ladyM)(nil)
 
 // workspace resolves an optional per-call workspace to the engine default.
-func (l *LadyM) workspace(ws string) string {
+func (l *ladyM) workspace(ws string) string {
 	if ws == "" {
 		return l.defWs
 	}
@@ -202,7 +202,7 @@ func (l *LadyM) workspace(ws string) string {
 }
 
 // Recall runs the two-tier semantic retrieval (heuristic, no LLM).
-func (l *LadyM) Recall(_ context.Context, query, workspace string, topK int) ([]memory.Hit, error) {
+func (l *ladyM) Recall(_ context.Context, query, workspace string, topK int) ([]memory.Hit, error) {
 	if topK <= 0 {
 		topK = 6
 	}
@@ -215,7 +215,7 @@ func (l *LadyM) Recall(_ context.Context, query, workspace string, topK int) ([]
 
 // SearchCode is unsupported: LadyM v0.11.0 removed the code indexer —
 // code structure comes from SCV. Mirrors the in-memory default's contract.
-func (l *LadyM) SearchCode(_ context.Context, _, _ string, _ int) ([]memory.Hit, error) {
+func (l *ladyM) SearchCode(_ context.Context, _, _ string, _ int) ([]memory.Hit, error) {
 	return nil, nil
 }
 
@@ -223,7 +223,7 @@ func (l *LadyM) SearchCode(_ context.Context, _, _ string, _ int) ([]memory.Hit,
 // It returns an empty id with a nil error when the gate drops the content:
 // ladyM hands back an unpersisted memory marked Metadata["gated"]=="dropped",
 // which this adapter never reports as stored.
-func (l *LadyM) Remember(_ context.Context, workspace, content string, tags []string, source string) (string, error) {
+func (l *ladyM) Remember(_ context.Context, workspace, content string, tags []string, source string) (string, error) {
 	scope := l.eng.Scope(l.workspace(workspace))
 	m, err := scope.Remember(content, schema.LayerSemantic, schema.TypeFact, tags, nil, source, "")
 	if err != nil {
@@ -239,7 +239,7 @@ func (l *LadyM) Remember(_ context.Context, workspace, content string, tags []st
 }
 
 // RecordEvent stores an L1 episodic tuple (food for consolidation).
-func (l *LadyM) RecordEvent(_ context.Context, workspace, agentName, action, observation, outcome string) error {
+func (l *ladyM) RecordEvent(_ context.Context, workspace, agentName, action, observation, outcome string) error {
 	scope := l.eng.Scope(l.workspace(workspace))
 	if _, err := scope.RecordEvent(agentName, action, observation, outcome, nil, nil); err != nil {
 		return fmt.Errorf("memory: record event: %w", err)
@@ -248,7 +248,7 @@ func (l *LadyM) RecordEvent(_ context.Context, workspace, agentName, action, obs
 }
 
 // List returns recent memories newest-first (layer may be "" for all).
-func (l *LadyM) List(_ context.Context, workspace, layer string, limit, offset int) ([]memory.Hit, error) {
+func (l *ladyM) List(_ context.Context, workspace, layer string, limit, offset int) ([]memory.Hit, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -272,7 +272,7 @@ func (l *LadyM) List(_ context.Context, workspace, layer string, limit, offset i
 }
 
 // Forget deletes one memory by id.
-func (l *LadyM) Forget(_ context.Context, id string) error {
+func (l *ladyM) Forget(_ context.Context, id string) error {
 	if err := l.eng.Forget(id); err != nil {
 		return fmt.Errorf("memory: forget: %w", err)
 	}
@@ -280,7 +280,7 @@ func (l *LadyM) Forget(_ context.Context, id string) error {
 }
 
 // memory.Stats counts memories per layer for one workspace.
-func (l *LadyM) Stats(_ context.Context, workspace string) (*memory.Stats, error) {
+func (l *ladyM) Stats(_ context.Context, workspace string) (*memory.Stats, error) {
 	st, err := l.eng.StatsFor(l.workspace(workspace))
 	if err != nil {
 		return nil, fmt.Errorf("memory: stats: %w", err)
@@ -291,7 +291,7 @@ func (l *LadyM) Stats(_ context.Context, workspace string) (*memory.Stats, error
 // IndexCode is unsupported: LadyM v0.11.0 removed the code indexer —
 // code structure comes from SCV. Mirrors the in-memory default's contract
 // (an informational string, not an error).
-func (l *LadyM) IndexCode(_ context.Context, _, _ string, _ bool) (string, error) {
+func (l *ladyM) IndexCode(_ context.Context, _, _ string, _ bool) (string, error) {
 	return "ladyM v0.11.0 no longer indexes code; code structure comes from SCV", nil
 }
 
@@ -303,7 +303,7 @@ func (l *LadyM) IndexCode(_ context.Context, _, _ string, _ bool) (string, error
 // cycles (since = the previous trigger) and that helper hardcodes a full
 // backfill — with an inherited classifier that would re-bill every stored
 // episode on every cycle.
-func (l *LadyM) Consolidate(_ context.Context, workspace string, since float64) (string, error) {
+func (l *ladyM) Consolidate(_ context.Context, workspace string, since float64) (string, error) {
 	ws := l.workspace(workspace)
 	cons, err := l.eng.Consolidate(ws, since)
 	if err != nil {
@@ -342,12 +342,12 @@ func (l *LadyM) Consolidate(_ context.Context, workspace string, since float64) 
 }
 
 // Description names the engine for /memory stats output.
-func (l *LadyM) Description() string {
+func (l *ladyM) Description() string {
 	return "ladym " + l.path
 }
 
 // Close releases the underlying store.
-func (l *LadyM) Close() error {
+func (l *ladyM) Close() error {
 	l.mu.Lock()
 	err := l.eng.Close()
 	l.mu.Unlock()

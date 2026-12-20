@@ -14,9 +14,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 )
 
-func testInput(t *testing.T) BuildInput {
+func testInput(t *testing.T) buildInput {
 	t.Helper()
-	return BuildInput{
+	return buildInput{
 		EngineEnabled:    true,
 		DBPath:           filepath.Join(t.TempDir(), "mem.db"),
 		DefaultWorkspace: "/ws/test",
@@ -28,13 +28,13 @@ func testInput(t *testing.T) BuildInput {
 func TestBuildDisabled(t *testing.T) {
 	in := testInput(t)
 	in.EngineEnabled = false
-	if _, err := Build(in); err == nil {
-		t.Fatal("Build should fail when disabled")
+	if _, err := build(in); err == nil {
+		t.Fatal("build should fail when disabled")
 	}
 }
 
 func TestRememberRecallListStatsForget(t *testing.T) {
-	eng, err := Build(testInput(t))
+	eng, err := build(testInput(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,38 +90,38 @@ func TestRememberRecallListStatsForget(t *testing.T) {
 
 func TestResolveEmbeddingInherit(t *testing.T) {
 	// inherit + official OpenAI base (or no base = official default) + key → openai
-	p, m, u, k := resolveEmbedding(BuildInput{
+	p, m, u, k := resolveEmbedding(buildInput{
 		Embedding: "inherit", OpenAIKey: "sk-1", OpenAIBaseURL: "https://api.openai.com/v1",
 	})
 	if p != "openai" || m != "text-embedding-3-small" || u != "https://api.openai.com/v1" || k != "sk-1" {
 		t.Fatalf("inherit/official = %q %q %q %q", p, m, u, k)
 	}
-	p, _, _, k = resolveEmbedding(BuildInput{Embedding: "inherit", OpenAIKey: "sk-1"})
+	p, _, _, k = resolveEmbedding(buildInput{Embedding: "inherit", OpenAIKey: "sk-1"})
 	if p != "openai" || k != "sk-1" {
 		t.Fatalf("inherit/default-base = %q %q, want openai sk-1", p, k)
 	}
 	// inherit + chat-only OpenAI-compatible endpoint (deepseek et al.) → hashing
 	// (their /embeddings 404s and would break engine startup)
-	p, _, _, _ = resolveEmbedding(BuildInput{
+	p, _, _, _ = resolveEmbedding(buildInput{
 		Embedding: "inherit", OpenAIKey: "sk-1", OpenAIBaseURL: "https://api.deepseek.com",
 	})
 	if p != "hashing" {
 		t.Fatalf("inherit/chat-only = %q, want hashing", p)
 	}
 	// explicit embedding key overrides the endpoint check (user knows best)
-	p, _, _, k = resolveEmbedding(BuildInput{
+	p, _, _, k = resolveEmbedding(buildInput{
 		Embedding: "inherit", OpenAIBaseURL: "https://api.deepseek.com", EmbeddingAPIKey: "sk-embed",
 	})
 	if p != "openai" || k != "sk-embed" {
 		t.Fatalf("inherit/explicit-key = %q %q, want openai sk-embed", p, k)
 	}
 	// inherit with nothing usable → hashing
-	p, _, _, _ = resolveEmbedding(BuildInput{Embedding: "inherit"})
+	p, _, _, _ = resolveEmbedding(buildInput{Embedding: "inherit"})
 	if p != "hashing" {
 		t.Fatalf("inherit/none = %q, want hashing", p)
 	}
 	// explicit openai keeps the key-precedence rule
-	_, _, _, k = resolveEmbedding(BuildInput{
+	_, _, _, k = resolveEmbedding(buildInput{
 		Embedding: "openai", OpenAIKey: "sk-old", EmbeddingAPIKey: "sk-new",
 	})
 	if k != "sk-new" {
@@ -133,7 +133,7 @@ func TestResolveEmbeddingInherit(t *testing.T) {
 // deepseek-style startup failure: inherit + a chat-completions-only base
 // used to probe the missing /embeddings endpoint and kill the whole engine.
 func TestBuildInheritChatOnlyEndpointFallsBackToHashing(t *testing.T) {
-	eng, err := Build(BuildInput{
+	eng, err := build(buildInput{
 		EngineEnabled:    true,
 		DBPath:           filepath.Join(t.TempDir(), "mem.db"),
 		DefaultWorkspace: "/ws",
@@ -143,7 +143,7 @@ func TestBuildInheritChatOnlyEndpointFallsBackToHashing(t *testing.T) {
 		OpenAIBaseURL:    "https://api.deepseek.com",
 	})
 	if err != nil {
-		t.Fatalf("Build should fall back to hashing, got: %v", err)
+		t.Fatalf("build should fall back to hashing, got: %v", err)
 	}
 	defer eng.Close()
 	if _, err := eng.Remember(t.Context(), "/ws", "auth uses JWT", nil, "t"); err != nil {
@@ -157,7 +157,7 @@ func TestBuildInheritChatOnlyEndpointFallsBackToHashing(t *testing.T) {
 
 func TestDescriptionMentionsDB(t *testing.T) {
 	in := testInput(t)
-	eng, err := Build(in)
+	eng, err := build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,15 +179,15 @@ func TestExpandHome(t *testing.T) {
 func TestBuildRejectsEmptyDefaultWorkspace(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = ""
-	if _, err := Build(in); err == nil {
-		t.Fatal("Build should reject an empty default workspace")
+	if _, err := build(in); err == nil {
+		t.Fatal("build should reject an empty default workspace")
 	}
 }
 
 func TestWorkspaceWriteIsolation(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = "/ws/A"
-	eng, err := Build(in)
+	eng, err := build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestWorkspaceWriteIsolation(t *testing.T) {
 }
 
 func TestRememberGateDropReturnsEmptyID(t *testing.T) {
-	eng, err := Build(testInput(t))
+	eng, err := build(testInput(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestRememberGateDropReturnsEmptyID(t *testing.T) {
 func TestConcurrentWorkspaces(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = "/ws/A"
-	eng, err := Build(in)
+	eng, err := build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +355,9 @@ func TestConcurrentWorkspaces(t *testing.T) {
 	}
 }
 
-func newEngine(t *testing.T) *LadyM {
+func newEngine(t *testing.T) *ladyM {
 	t.Helper()
-	eng, err := Build(BuildInput{
+	eng, err := build(buildInput{
 		EngineEnabled:    true,
 		DBPath:           filepath.Join(t.TempDir(), "mem.db"),
 		DefaultWorkspace: "/ws",
@@ -395,13 +395,13 @@ func TestDefaultDBPathAndExpandHome(t *testing.T) {
 }
 
 func TestBuildValidation(t *testing.T) {
-	if _, err := Build(BuildInput{}); err == nil {
+	if _, err := build(buildInput{}); err == nil {
 		t.Fatal("disabled engine errors")
 	}
-	if _, err := Build(BuildInput{EngineEnabled: true}); err == nil {
+	if _, err := build(buildInput{EngineEnabled: true}); err == nil {
 		t.Fatal("missing db path errors")
 	}
-	if _, err := Build(BuildInput{EngineEnabled: true, DBPath: "/tmp/x.db"}); err == nil {
+	if _, err := build(buildInput{EngineEnabled: true, DBPath: "/tmp/x.db"}); err == nil {
 		t.Fatal("missing workspace errors")
 	}
 }
@@ -548,7 +548,7 @@ func TestBuildSetsEmbedKeyEnv(t *testing.T) {
 	t.Setenv(embedKeyEnv, "stale-key")
 	in := testInput(t)
 	in.EmbeddingAPIKey = "fresh-key"
-	eng, err := Build(in)
+	eng, err := build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,15 +556,15 @@ func TestBuildSetsEmbedKeyEnv(t *testing.T) {
 	if got := os.Getenv(embedKeyEnv); got != "fresh-key" {
 		t.Fatalf("%s = %q, want fresh-key", embedKeyEnv, got)
 	}
-	// A later keyless Build must not inherit the stale value.
+	// A later keyless build must not inherit the stale value.
 	keyless := testInput(t)
-	eng2, err := Build(keyless)
+	eng2, err := build(keyless)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer eng2.Close()
 	if got := os.Getenv(embedKeyEnv); got != "" {
-		t.Fatalf("%s = %q after keyless Build, want unset", embedKeyEnv, got)
+		t.Fatalf("%s = %q after keyless build, want unset", embedKeyEnv, got)
 	}
 }
 
@@ -572,9 +572,9 @@ func TestBuildInheritChatModel(t *testing.T) {
 	in := testInput(t)
 	in.LLM = "inherit"
 	in.ChatModel = stubChatModel{}
-	eng, err := Build(in)
+	eng, err := build(in)
 	if err != nil {
-		t.Fatalf("Build with inherit chat model: %v", err)
+		t.Fatalf("build with inherit chat model: %v", err)
 	}
 	defer eng.Close()
 	if _, err := eng.Remember(t.Context(), "/ws/test", "a fact stored via the inherited-model engine", nil, "t"); err != nil {
@@ -589,15 +589,15 @@ func TestBuildEngineOpenFailure(t *testing.T) {
 	}
 	in := testInput(t)
 	in.DBPath = filepath.Join(blocker, "mem.db")
-	if _, err := Build(in); err == nil {
-		t.Fatal("Build should fail when the engine cannot open its database")
+	if _, err := build(in); err == nil {
+		t.Fatal("build should fail when the engine cannot open its database")
 	}
 }
 
 // TestEngineErrorsAfterClose: once the underlying store is closed every
 // surface returns a wrapped error instead of panicking.
 func TestEngineErrorsAfterClose(t *testing.T) {
-	eng, err := Build(testInput(t))
+	eng, err := build(testInput(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,7 +642,7 @@ func TestEngineErrorsAfterClose(t *testing.T) {
 	_ = eng.Close() // second Close stays safe
 }
 
-// stubChatModel satisfies language.ChatModel for Build(LLM=inherit); the
+// stubChatModel satisfies language.ChatModel for build(LLM=inherit); the
 // adapter only stores the model, so no method is ever invoked.
 type stubChatModel struct {
 	language.ChatModel
@@ -652,7 +652,7 @@ type stubChatModel struct {
 // panicking (deep error-injection sweep over the embedded adapter).
 func TestLadyMEngineClosedSurfacesErrors(t *testing.T) {
 	dir := t.TempDir()
-	eng, err := Build(BuildInput{
+	eng, err := build(buildInput{
 		EngineEnabled: true, DBPath: filepath.Join(dir, "l.db"),
 		DefaultWorkspace: "/w", Embedding: "hashing", LLM: "none",
 	})

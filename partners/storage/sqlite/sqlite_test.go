@@ -12,7 +12,7 @@ import (
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
 	"github.com/projanvil/woca/engine"
-	"github.com/projanvil/woca/partners/sqlite"
+	"github.com/projanvil/woca/partners/storage/sqlite"
 )
 
 // TestSaverBuildsDatabase pins the construction contract: one checkpoints.db

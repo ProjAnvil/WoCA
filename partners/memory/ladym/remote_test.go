@@ -207,7 +207,7 @@ func (f *fakeLadyM) snapshot() (workspaces, auths, paths []string) {
 
 func newTestRemote(t *testing.T, f *fakeLadyM) *RemoteEngine {
 	t.Helper()
-	eng, err := BuildRemote(RemoteConfig{
+	eng, err := buildRemote(remoteEngineConfig{
 		Endpoint: f.server.URL, Username: "woca-worker", Password: "s3cret",
 	})
 	if err != nil {
@@ -391,14 +391,14 @@ func TestRemoteSearchCodeNeverQueries(t *testing.T) {
 }
 
 func TestBuildRemoteValidation(t *testing.T) {
-	if _, err := BuildRemote(RemoteConfig{}); err == nil {
+	if _, err := buildRemote(remoteEngineConfig{}); err == nil {
 		t.Fatal("empty endpoint accepted")
 	}
-	if _, err := BuildRemote(RemoteConfig{Endpoint: "not a url"}); err == nil {
+	if _, err := buildRemote(remoteEngineConfig{Endpoint: "not a url"}); err == nil {
 		t.Fatal("malformed endpoint accepted")
 	}
 	// No-auth deployments are valid: empty credentials build fine.
-	if _, err := BuildRemote(RemoteConfig{Endpoint: "http://ladym:8080"}); err != nil {
+	if _, err := buildRemote(remoteEngineConfig{Endpoint: "http://ladym:8080"}); err != nil {
 		t.Fatalf("no-auth deployment rejected: %v", err)
 	}
 	_ = fmt.Sprintf
@@ -443,7 +443,7 @@ func TestRemoteDescriptionAndClosedEngineDegradation(t *testing.T) {
 		t.Fatalf("Description = %q", d)
 	}
 	// Description tolerates an endpoint that stops parsing.
-	weird, err := BuildRemote(RemoteConfig{Endpoint: "http://" + f.server.URL[len("http://"):], Username: ""})
+	weird, err := buildRemote(remoteEngineConfig{Endpoint: "http://" + f.server.URL[len("http://"):], Username: ""})
 	if err != nil {
 		t.Fatal(err)
 	}

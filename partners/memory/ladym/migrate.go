@@ -16,8 +16,8 @@ import (
 	"io"
 )
 
-// ExportRecord is one migrated memory on the wire.
-type ExportRecord struct {
+// exportRecord is one migrated memory on the wire.
+type exportRecord struct {
 	Workspace string   `json:"workspace"`
 	Content   string   `json:"content"`
 	Tags      []string `json:"tags"`
@@ -29,9 +29,9 @@ type ExportRecord struct {
 
 const exportPageSize = 200
 
-// ExportEngine writes every memory of the given workspaces as JSONL and
+// exportEngine writes every memory of the given workspaces as JSONL and
 // returns the record count.
-func ExportEngine(ctx context.Context, eng memory.Engine, workspaces []string, w io.Writer) (int, error) {
+func exportEngine(ctx context.Context, eng memory.Engine, workspaces []string, w io.Writer) (int, error) {
 	bw := bufio.NewWriter(w)
 	total := 0
 	for _, ws := range workspaces {
@@ -41,7 +41,7 @@ func ExportEngine(ctx context.Context, eng memory.Engine, workspaces []string, w
 				return total, fmt.Errorf("memory export: %w", err)
 			}
 			for _, h := range hits {
-				rec := ExportRecord{
+				rec := exportRecord{
 					Workspace: ws,
 					Content:   h.Content,
 					Tags:      h.Tags,
@@ -70,10 +70,10 @@ func ExportEngine(ctx context.Context, eng memory.Engine, workspaces []string, w
 	return total, nil
 }
 
-// ImportInto replays JSONL records into eng under targetWorkspace and
+// importInto replays JSONL records into eng under targetWorkspace and
 // returns (imported, gateDropped). Blank lines are skipped; malformed lines
 // abort the import with their line number.
-func ImportInto(ctx context.Context, eng memory.Engine, r io.Reader, targetWorkspace string) (imported, dropped int, err error) {
+func importInto(ctx context.Context, eng memory.Engine, r io.Reader, targetWorkspace string) (imported, dropped int, err error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	line := 0
@@ -83,7 +83,7 @@ func ImportInto(ctx context.Context, eng memory.Engine, r io.Reader, targetWorks
 		if len(raw) == 0 {
 			continue
 		}
-		var rec ExportRecord
+		var rec exportRecord
 		if err := json.Unmarshal(raw, &rec); err != nil {
 			return imported, dropped, fmt.Errorf("memory import: line %d: %w", line, err)
 		}

@@ -23,7 +23,7 @@ func TestExportImportRoundtrip(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	n, err := ExportEngine(ctx, src, []string{"/repo"}, &buf)
+	n, err := exportEngine(ctx, src, []string{"/repo"}, &buf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestExportImportRoundtrip(t *testing.T) {
 	}
 
 	exported := append([]byte(nil), buf.Bytes()...)
-	imported, dropped, err := ImportInto(ctx, dst, bytes.NewReader(exported), "woca:t_import:u_x:/imported")
+	imported, dropped, err := importInto(ctx, dst, bytes.NewReader(exported), "woca:t_import:u_x:/imported")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestImportPreservesContentAndTargetsWorkspace(t *testing.T) {
 	}))
 	defer server.Close()
 
-	dst, err := BuildRemote(RemoteConfig{Endpoint: server.URL})
+	dst, err := buildRemote(remoteEngineConfig{Endpoint: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestImportPreservesContentAndTargetsWorkspace(t *testing.T) {
 	in := strings.NewReader(
 		`{"workspace":"/old","content":"alpha","tags":["t"],"source":"woca:test","layer":"L2_semantic","type":"fact","updated_at":1}` + "\n" +
 			`{"workspace":"/old","content":"beta","tags":[],"source":"woca:test","layer":"L2_semantic","type":"fact","updated_at":2}` + "\n")
-	imported, dropped, err := ImportInto(t.Context(), dst, in, "woca:t:u:/target")
+	imported, dropped, err := importInto(t.Context(), dst, in, "woca:t:u:/target")
 	if err != nil || imported != 2 || dropped != 0 {
 		t.Fatalf("import = %d/%d err=%v", imported, dropped, err)
 	}
@@ -90,14 +90,14 @@ func TestImportCountsGateDrops(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"","gated":"dropped","reason":"duplicate"}`))
 	}))
 	defer server.Close()
-	dst, err := BuildRemote(RemoteConfig{Endpoint: server.URL})
+	dst, err := buildRemote(remoteEngineConfig{Endpoint: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer dst.Close()
 
 	in := strings.NewReader(`{"workspace":"/x","content":"dup","tags":[],"source":"s","layer":"L","type":"fact","updated_at":1}` + "\n")
-	imported, dropped, err := ImportInto(t.Context(), dst, in, "/x")
+	imported, dropped, err := importInto(t.Context(), dst, in, "/x")
 	if err != nil || imported != 0 || dropped != 1 {
 		t.Fatalf("drops = %d/%d err=%v", imported, dropped, err)
 	}
@@ -110,11 +110,11 @@ func TestImportRejectsBlankLines(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"m","gated":""}`))
 	}))
 	defer server.Close()
-	dst, _ := BuildRemote(RemoteConfig{Endpoint: server.URL})
+	dst, _ := buildRemote(remoteEngineConfig{Endpoint: server.URL})
 	defer dst.Close()
 
 	in := strings.NewReader("\n{\"workspace\":\"/x\",\"content\":\"ok\",\"tags\":[],\"source\":\"s\",\"layer\":\"L\",\"type\":\"fact\",\"updated_at\":1}\n\n")
-	if _, _, err := ImportInto(t.Context(), dst, in, "/x"); err != nil {
+	if _, _, err := importInto(t.Context(), dst, in, "/x"); err != nil {
 		t.Fatalf("blank lines rejected: %v", err)
 	}
 	if seen != 1 {
@@ -126,7 +126,7 @@ func TestImportRejectsBlankLines(t *testing.T) {
 // offline hashing embedding) as the export source.
 func newMigrationStores(t *testing.T) (memory.Engine, *RemoteEngine) {
 	t.Helper()
-	src, err := Build(BuildInput{
+	src, err := build(buildInput{
 		EngineEnabled:    true,
 		DBPath:           filepath.Join(t.TempDir(), "ladym.db"),
 		DefaultWorkspace: "/repo",
@@ -138,7 +138,7 @@ func newMigrationStores(t *testing.T) (memory.Engine, *RemoteEngine) {
 	}
 	t.Cleanup(func() { _ = src.Close() })
 	f := newFakeLadyM(t)
-	dst, err := BuildRemote(RemoteConfig{Endpoint: f.server.URL})
+	dst, err := buildRemote(remoteEngineConfig{Endpoint: f.server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

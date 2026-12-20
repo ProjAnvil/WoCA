@@ -21,7 +21,6 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 
 	"github.com/projanvil/woca/engine/memory"
-	intladym "github.com/projanvil/woca/partners/internal/ladym"
 )
 
 // EngineConfig carries everything the embedded LadyM engine needs. Zero
@@ -57,9 +56,9 @@ type EngineConfig struct {
 // with no external service. LadyM v0.11.0 does memory only — code
 // structure comes from the SCV partner (partners/scv).
 func Engine(cfg EngineConfig) (memory.Engine, error) {
-	return intladym.Build(intladym.BuildInput{
+	return build(buildInput{
 		EngineEnabled:    true,
-		DBPath:           intladym.ExpandHome(cfg.DBPath),
+		DBPath:           ExpandHome(cfg.DBPath),
 		DefaultWorkspace: cfg.DefaultWorkspace,
 		Embedding:        cfg.Embedding,
 		EmbeddingModel:   cfg.EmbeddingModel,
@@ -84,27 +83,21 @@ type RemoteConfig struct {
 // LadyM deployment (the multi-tenant posture — memory state shared across
 // processes, nothing embedded locally).
 func Remote(cfg RemoteConfig) (memory.Engine, error) {
-	return intladym.BuildRemote(intladym.RemoteConfig{
+	return buildRemote(remoteEngineConfig{
 		Endpoint: cfg.Endpoint,
 		Username: cfg.Username,
 		Password: cfg.Password,
 	})
 }
 
-// ExpandHome expands a leading "~" in a database path.
-func ExpandHome(p string) string { return intladym.ExpandHome(p) }
-
-// DefaultDBPath is the embedded engine's default database (~/.woca/ladym.db).
-func DefaultDBPath() string { return intladym.DefaultDBPath() }
-
 // Export writes a JSON export of the given workspaces' memories from eng
 // (used by the woca-tenant migrate command).
 func Export(ctx context.Context, eng memory.Engine, workspaces []string, w io.Writer) (int, error) {
-	return intladym.ExportEngine(ctx, eng, workspaces, w)
+	return exportEngine(ctx, eng, workspaces, w)
 }
 
 // Import reads a JSON export into eng's target workspace, returning the
 // imported and dropped counts.
 func Import(ctx context.Context, eng memory.Engine, r io.Reader, targetWorkspace string) (imported, dropped int, err error) {
-	return intladym.ImportInto(ctx, eng, r, targetWorkspace)
+	return importInto(ctx, eng, r, targetWorkspace)
 }

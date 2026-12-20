@@ -20,7 +20,7 @@ func TestRemoteEngineAgainstLiveLadyM(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("WOCA_LADYM_E2E_URL not set")
 	}
-	eng, err := BuildRemote(RemoteConfig{
+	eng, err := buildRemote(remoteEngineConfig{
 		Endpoint: endpoint,
 		Username: os.Getenv("WOCA_LADYM_E2E_USER"),
 		Password: os.Getenv("WOCA_LADYM_E2E_PASS"),

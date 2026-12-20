@@ -14,7 +14,7 @@ import (
 
 func TestDictStatusUninstalled(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "dict")
-	eng, err := Build(BuildInput{
+	eng, err := build(buildInput{
 		EngineEnabled:    true,
 		DBPath:           filepath.Join(t.TempDir(), "mem.db"),
 		DefaultWorkspace: "/ws",
@@ -36,7 +36,7 @@ func TestDictStatusUninstalled(t *testing.T) {
 		t.Fatalf("source = %q, want none", st.Source)
 	}
 	if st.Dir != dir {
-		t.Fatalf("dir = %q, want %q (Build must route DictDir)", st.Dir, dir)
+		t.Fatalf("dir = %q, want %q (build must route DictDir)", st.Dir, dir)
 	}
 	if st.Variant != "" {
 		t.Fatalf("variant = %q, want empty", st.Variant)

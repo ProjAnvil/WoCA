@@ -11,7 +11,7 @@ import (
 )
 
 // RecordOperation implements memory.OperationEngine over the embedded engine.
-func (l *LadyM) RecordOperation(_ context.Context, workspace string, op memory.Operation) (string, error) {
+func (l *ladyM) RecordOperation(_ context.Context, workspace string, op memory.Operation) (string, error) {
 	scope := l.eng.Scope(l.workspace(workspace))
 	m, err := scope.RecordOperation(ladymengine.OperationEvent{
 		Agent:       "woca",
@@ -33,7 +33,7 @@ func (l *LadyM) RecordOperation(_ context.Context, workspace string, op memory.O
 }
 
 // RecallOperations implements memory.OperationEngine over the embedded engine.
-func (l *LadyM) RecallOperations(_ context.Context, workspace, resource string, topK int) ([]memory.OperationHit, error) {
+func (l *ladyM) RecallOperations(_ context.Context, workspace, resource string, topK int) ([]memory.OperationHit, error) {
 	if resource == "" {
 		return nil, errors.New("memory: operations query requires a resource")
 	}

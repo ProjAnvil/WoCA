@@ -16,7 +16,6 @@ require (
 	github.com/projanvil/langchain-golang v0.17.0
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
 	github.com/projanvil/woca/engine v0.4.4
-	github.com/projanvil/woca/partners v0.2.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2

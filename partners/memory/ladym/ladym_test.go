@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/projanvil/woca/engine"
-	"github.com/projanvil/woca/partners/ladym"
+	"github.com/projanvil/woca/partners/memory/ladym"
 )
 
 // TestEngineBuildsFromConfig pins the embedded construction: a temp database,

@@ -23,13 +23,13 @@ import (
 	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
-// ErrIndexUnsupported reports that code indexing is not available: LadyM
+// errIndexUnsupported reports that code indexing is not available: LadyM
 // v0.11.0 removed the code indexer from every edition — code structure
 // comes from SCV.
-var ErrIndexUnsupported = errors.New("memory: code indexing is unsupported (ladyM v0.11.0 removed the code indexer; code structure comes from SCV)")
+var errIndexUnsupported = errors.New("memory: code indexing is unsupported (ladyM v0.11.0 removed the code indexer; code structure comes from SCV)")
 
-// RemoteConfig configures the remote engine.
-type RemoteConfig struct {
+// remoteEngineConfig configures the remote engine.
+type remoteEngineConfig struct {
 	// Endpoint is the ladyM API base URL (scheme://host:port).
 	Endpoint string
 	// Username/Password feed the data-plane's Basic auth (ladyM users
@@ -68,8 +68,8 @@ type RemoteEngine struct {
 	openUntil   time.Time
 }
 
-// BuildRemote validates cfg and returns the remote engine.
-func BuildRemote(cfg RemoteConfig) (*RemoteEngine, error) {
+// buildRemote validates cfg and returns the remote engine.
+func buildRemote(cfg remoteEngineConfig) (*RemoteEngine, error) {
 	if cfg.Endpoint == "" {
 		return nil, errors.New("memory: remote engine requires ladym_endpoint")
 	}
@@ -253,7 +253,7 @@ func (e *RemoteEngine) Stats(ctx context.Context, workspace string) (*memory.Sta
 // IndexCode is not available: LadyM v0.11.0 removed the code indexer from
 // every edition; code structure comes from SCV.
 func (e *RemoteEngine) IndexCode(context.Context, string, string, bool) (string, error) {
-	return "", ErrIndexUnsupported
+	return "", errIndexUnsupported
 }
 
 // Consolidate triggers one System 2 cycle on the ladyM worker service,

@@ -2,6 +2,14 @@ go 1.27.2
 
 use .
 
-replace github.com/projanvil/woca/engine => ./engine
+use ./engine
 
-replace github.com/projanvil/woca/partners => ./partners
+use ./partners
+
+use ./partners/storage
+
+use ./partners/memory
+
+use ./partners/perception
+
+use ./partners/sandbox

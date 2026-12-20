@@ -63,7 +63,7 @@ func cannedLadyM(t *testing.T, recall any, failRecall, failList, failForget, fai
 
 func remoteOver(t *testing.T, url string) *RemoteEngine {
 	t.Helper()
-	eng, err := BuildRemote(RemoteConfig{Endpoint: url})
+	eng, err := buildRemote(remoteEngineConfig{Endpoint: url})
 	if err != nil {
 		t.Fatal(err)
 	}
