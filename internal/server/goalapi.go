@@ -190,8 +190,13 @@ func (s *Server) startGoalRun(origin context.Context, sessionID, workspace strin
 	// (newRunContext): the ctx values feed RetainGoal (WithoutCancel
 	// preserves them) and the goal graph's prefetch, and tools/spans inside
 	// the loop correlate to the goal's session (N2).
-	ctx, cancel := s.newRunContext(origin, id, sessionID, workspace)
+	ctx, cancel, sandboxClose, ctxErr := s.newRunContext(origin, id, sessionID, workspace)
+	if ctxErr != nil {
+		// newRunContext already canceled its own context on the way out.
+		return nil, ctxErr
+	}
 	run := newRun(id, a, ctx, cancel)
+	run.sandboxClose = sandboxClose
 	s.registerRun(id, run)
 
 	s.log.Info().Str("run", id).Str("session", sessionID).Msg("goal run started")

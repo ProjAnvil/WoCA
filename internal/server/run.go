@@ -129,6 +129,11 @@ type Run struct {
 	// onFinish, when set, fires exactly once when the terminal event is
 	// emitted — on error and cancellation too, before onDone runs.
 	onFinish func()
+	// sandboxClose destroys the run's local VM sandbox (nil when the run
+	// executes without one). finish runs it exactly once with the terminal
+	// event — the sandbox must outlive the run's last tool call but never
+	// the run.
+	sandboxClose func()
 	// onPark / onResume notify the owner of interrupt transitions so the
 	// session run state can flip to awaiting and back. Nil on runs that
 	// never record state (command runs, bare tests).
@@ -1039,6 +1044,21 @@ func (r *Run) finish(evType string, data map[string]any) {
 		r.finishCancelled, _ = data["cancelled"].(bool)
 	}
 	hook := r.onFinish
+	if first {
+		// The run's sandbox teardown chains in front of the finish hook:
+		// first-event only, so an abandoned or queue-rejected run also
+		// destroys its container.
+		if sbx := r.sandboxClose; sbx != nil {
+			r.sandboxClose = nil
+			fin := hook
+			hook = func() {
+				sbx()
+				if fin != nil {
+					fin()
+				}
+			}
+		}
+	}
 	r.mu.Unlock()
 	r.emit(Event{Type: evType, Data: data})
 	if first && hook != nil {

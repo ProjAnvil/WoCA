@@ -121,7 +121,7 @@ describe('SettingsPanel', () => {
     const nav = q('.settings-nav')
     expect(nav).not.toBeNull()
     // The responsive chip-row restyle keys off this element + its items.
-    // Personal edition without the message plane: the ten base entries in
+    // Personal edition without the message plane: the base entries in
     // order — storage must be reachable and msgplane absent.
     const ids = [
       'appearance',
@@ -132,6 +132,8 @@ describe('SettingsPanel', () => {
       'websearch',
       'storage',
       'memory',
+      'codeindex',
+      'sandbox',
       'model',
       'stats',
     ]
@@ -161,6 +163,8 @@ describe('SettingsPanel', () => {
       'storage',
       'msgplane',
       'memory',
+      'codeindex',
+      'sandbox',
       'model',
       'stats',
     ]

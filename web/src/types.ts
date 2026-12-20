@@ -316,6 +316,13 @@ export interface AppSettings {
   scv_home: string
   /** Read-only per-workspace last-run summaries (absent without a driver). */
   scv_index?: ScvIndexRun[]
+  /** Local VM sandbox (personal edition): live keys (next-run effect). */
+  local_sandbox_enabled: boolean
+  local_sandbox_image: string
+  /** False with a reason when the platform/CLI cannot run the sandbox. */
+  local_sandbox_supported: boolean
+  local_sandbox_reason?: string
+  local_sandbox_version?: string
 }
 
 /** One workspace's last idle code-index run (read-only status block). */
@@ -368,6 +375,8 @@ export interface AppSettingsUpdate {
   scv_idle_delay?: number
   scv_bin?: string
   scv_home?: string
+  local_sandbox_enabled?: boolean
+  local_sandbox_image?: string
 }
 
 // --- memory (mirror /api/memory) ---

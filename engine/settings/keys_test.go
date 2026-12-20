@@ -135,7 +135,8 @@ func TestKeyValueAllKeys(t *testing.T) {
 		SearchProviders: []string{"ddg-html"}, SearchSearXNGEndpoint: "https://searx.example",
 		SearchCustomEndpoint: "https://search.example/api", SearchAllowedDomains: []string{"go.dev"},
 		SearchDeniedDomains: []string{"spam.example"},
-		ScvIdleIndex: true, ScvIdleDelay: 20, ScvBin: "/opt/scv/bin/scv", ScvHome: "/var/scv",
+		ScvIdleIndex:        true, ScvIdleDelay: 20, ScvBin: "/opt/scv/bin/scv", ScvHome: "/var/scv",
+		LocalSandboxEnabled: true, LocalSandboxImage: "docker.io/library/alpine:3.21",
 	}
 	for _, k := range KeyNames() {
 		if _, ok := SecretFor(k); ok {
@@ -221,5 +222,35 @@ func TestSandboxArchiveMaxBytes(t *testing.T) {
 	}
 	if norm.SandboxArchiveMaxBytes != DefaultSandboxArchiveMaxBytes {
 		t.Fatalf("default = %d, want %d", norm.SandboxArchiveMaxBytes, DefaultSandboxArchiveMaxBytes)
+	}
+}
+
+// Local VM sandbox keys: the enable flag round-trips as a bool, the image
+// rejects embedded whitespace (a single OCI reference only).
+func TestLocalSandboxKeys(t *testing.T) {
+	var cfg Settings
+	if err := Apply(&cfg, KeyLocalSandboxEnabled, "true"); err != nil {
+		t.Fatalf("Apply = %v", err)
+	}
+	if !cfg.LocalSandboxEnabled {
+		t.Fatal("value = false")
+	}
+	if err := Apply(&cfg, KeyLocalSandboxEnabled, "maybe"); err == nil {
+		t.Fatal("Apply(maybe) = nil error, want rejection")
+	}
+	if KeyValue(cfg, KeyLocalSandboxEnabled) != "true" {
+		t.Fatalf("KeyValue = %q", KeyValue(cfg, KeyLocalSandboxEnabled))
+	}
+	if err := Apply(&cfg, KeyLocalSandboxImage, "docker.io/library/alpine:3.21"); err != nil {
+		t.Fatalf("Apply(image) = %v", err)
+	}
+	if cfg.LocalSandboxImage != "docker.io/library/alpine:3.21" {
+		t.Fatalf("image = %q", cfg.LocalSandboxImage)
+	}
+	if err := Apply(&cfg, KeyLocalSandboxImage, "a b"); err == nil {
+		t.Fatal("Apply(two refs) = nil error, want rejection")
+	}
+	if KeyValue(cfg, KeyLocalSandboxImage) != "docker.io/library/alpine:3.21" {
+		t.Fatalf("KeyValue(image) = %q", KeyValue(cfg, KeyLocalSandboxImage))
 	}
 }

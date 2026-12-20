@@ -61,6 +61,17 @@ const LANGFUSE_KEYS = [
   'langfuse_secret_key',
 ] as const
 
+// Idle code-index keys (codeindex section): live-applied server-side.
+const SCV_KEYS = [
+  'scv_idle_index',
+  'scv_idle_delay',
+  'scv_bin',
+  'scv_home',
+] as const
+
+// Local sandbox keys (sandbox section): live-applied on the next run.
+const SANDBOX_KEYS = ['local_sandbox_enabled', 'local_sandbox_image'] as const
+
 // Secret keys: forwarded only when the user typed a non-empty draft.
 const SECRET_KEYS = [
   'anthropic_api_key',
@@ -74,6 +85,8 @@ const REGISTERED = [
   ...BASE_PATCH_KEYS,
   ...MSG_PLANE_KEYS,
   ...LANGFUSE_KEYS,
+  ...SCV_KEYS,
+  ...SANDBOX_KEYS,
   ...SECRET_KEYS,
 ]
 

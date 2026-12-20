@@ -39,6 +39,7 @@ export type SectionId =
   | 'codeindex'
   | 'msgplane'
   | 'langfuse'
+  | 'sandbox'
 
 export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
   appearance: [],
@@ -73,6 +74,7 @@ export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
     'langfuse_public_key',
     'langfuse_secret_key',
   ],
+  sandbox: ['local_sandbox_enabled', 'local_sandbox_image'],
 }
 
 // Secret keys ride the PUT only when the user typed a non-empty draft (an
@@ -186,6 +188,10 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   const scvBin = ref('')
   const scvHome = ref('')
 
+  // Local VM sandbox (next-run effect; capability block is read-only).
+  const localSandboxEnabled = ref(false)
+  const localSandboxImage = ref('')
+
   // Unified credential fields: one Base URL + one API Key input that target
   // the selected provider's stored fields (the user picks a provider, not a
   // per-provider form). Drafts are kept per provider so switching back and
@@ -286,6 +292,8 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       scvIdleDelay.value = s.scv_idle_delay || 15
       scvBin.value = s.scv_bin ?? ''
       scvHome.value = s.scv_home ?? ''
+      localSandboxEnabled.value = Boolean(s.local_sandbox_enabled)
+      localSandboxImage.value = s.local_sandbox_image ?? ''
       ladymEmbeddingAPIKey.value = ''
       apiKeys.value = { anthropic: '', openai: '' }
       postgresURL.value = ''
@@ -377,6 +385,14 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     scv_idle_delay: { get: () => scvIdleDelay.value, set: (v) => (scvIdleDelay.value = Number(v)) },
     scv_bin: { get: () => scvBin.value, set: (v) => (scvBin.value = String(v)) },
     scv_home: { get: () => scvHome.value, set: (v) => (scvHome.value = String(v)) },
+    local_sandbox_enabled: {
+      get: () => localSandboxEnabled.value,
+      set: (v) => (localSandboxEnabled.value = Boolean(v)),
+    },
+    local_sandbox_image: {
+      get: () => localSandboxImage.value,
+      set: (v) => (localSandboxImage.value = String(v)),
+    },
     msg_plane_mode: {
       get: () => msgPlaneMode.value,
       set: (v) => (msgPlaneMode.value = v as 'pg' | 'pg+nats'),
@@ -610,6 +626,11 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     scvBin,
     scvHome,
     scvIndexRuns: computed(() => server.value?.scv_index ?? []),
+    localSandboxEnabled,
+    localSandboxImage,
+    localSandboxSupported: computed(() => Boolean(server.value?.local_sandbox_supported)),
+    localSandboxReason: computed(() => server.value?.local_sandbox_reason ?? ''),
+    localSandboxVersion: computed(() => server.value?.local_sandbox_version ?? ''),
     logDir: computed(() => server.value?.log_dir ?? ''),
     toggleDebugLog,
     loadServer,

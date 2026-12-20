@@ -339,6 +339,12 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	if v, ok := pairs["scv_home"]; ok {
 		out.ScvHome = v
 	}
+	if v, ok := pairs["local_sandbox_enabled"]; ok {
+		out.LocalSandboxEnabled, _ = settings.ParseBool(v)
+	}
+	if v, ok := pairs["local_sandbox_image"]; ok {
+		out.LocalSandboxImage = v
+	}
 }
 
 // Save persists non-empty settings fields (empty fields are left unchanged so
@@ -411,6 +417,7 @@ func (s *Store) Save(cfg settings.Settings) error {
 	for _, f := range []field{
 		{"search_searxng_endpoint", cfg.SearchSearXNGEndpoint},
 		{"search_custom_endpoint", cfg.SearchCustomEndpoint},
+		{"local_sandbox_image", cfg.LocalSandboxImage},
 	} {
 		if f.val == "" {
 			if err := s.Clear(f.key); err != nil {
@@ -474,6 +481,10 @@ func (s *Store) Save(cfg settings.Settings) error {
 	if cfg.ScvHome != "" {
 		fields = append(fields, field{"scv_home", cfg.ScvHome})
 	}
+	// The local sandbox flag is always written explicitly (false included)
+	// so turning it off persists; the image rides the explicit Clear loop
+	// below so removing a custom image reverts to the default.
+	fields = append(fields, field{"local_sandbox_enabled", strconv.FormatBool(cfg.LocalSandboxEnabled)})
 	// The subagent cap skips when zero so the default applies on load (the
 	// agent registry falls back to its built-in default for 0 regardless).
 	if cfg.SubagentsMaxConcurrent != 0 {

@@ -361,7 +361,11 @@ func (s *Server) handleBtwRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditEvent(r, "run_btw", r.PathValue("id"))
 	human := messages.Human(req.Prompt)
-	run, sid, _, history := s.newRegisteredRun(r.Context(), r.PathValue("id"), req.Workspace)
+	run, sid, _, history, err := s.newRegisteredRun(r.Context(), r.PathValue("id"), req.Workspace)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	run.emit(Event{Type: EventRunStarted, Data: map[string]any{}})
 	run.start(append(history, human), func(final []messages.Message) {
 		// Deliberately not persisted: /btw never enters the transcript.
@@ -446,9 +450,12 @@ func (s *Server) registerRun(id string, run *Run) {
 // the session workspace while concurrent runs share the agent safely; see
 // agent.WithRunWorkspace and internal/runws), carrying the run's session
 // policy (permission mode/plan resolved per session — see
-// agent.WithSessionPolicy), and tagged with the final run/session identity
+// agent.WithSessionPolicy), tagged with the final run/session identity
 // so every span, tool call and background notification inside the run
-// correlates to the session that owns it (N2 invariant).
+// correlates to the session that owns it (N2 invariant), and — when the
+// local-sandbox setting enables it — scoped to a per-run local VM
+// sandbox executor (decorateRunSandbox; the returned teardown destroys
+// the container and must ride the Run's finish, never this context).
 // sid must be the FINAL session id — generate it first (see
 // newRegisteredRun), never pass an unresolved input id.
 //
@@ -462,7 +469,7 @@ func (s *Server) registerRun(id string, run *Run) {
 // originating tenant instead of the 'local' default. A tenantless origin
 // (personal edition, unauthenticated forms) injects nothing — unchanged
 // behavior.
-func (s *Server) newRunContext(origin context.Context, id, sid, workspace string) (context.Context, context.CancelFunc) {
+func (s *Server) newRunContext(origin context.Context, id, sid, workspace string) (context.Context, context.CancelFunc, func(), error) {
 	ctx, cancel := context.WithCancel(agent.WithRunWorkspace(context.Background(), workspace))
 	if tc, ok := tenancy.FromContext(origin); ok && !tc.IsZero() {
 		ctx = tenancy.NewContext(ctx, tc)
@@ -472,7 +479,13 @@ func (s *Server) newRunContext(origin context.Context, id, sid, workspace string
 	}
 	// Telemetry correlation: every span inside this run (tools, LLM calls,
 	// skill loads) carries the run/session identity.
-	return tracing.WithRun(ctx, id, sid), cancel
+	ctx = tracing.WithRun(ctx, id, sid)
+	ctx, sandboxClose, err := s.decorateRunSandbox(ctx, workspace)
+	if err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+	return ctx, cancel, sandboxClose, nil
 }
 
 // newRegisteredRun creates a Run, registers it on the server, and resolves
@@ -480,8 +493,10 @@ func (s *Server) newRunContext(origin context.Context, id, sid, workspace string
 // and command-run paths. The session id is resolved BEFORE the run context
 // is built so even a session-less run executes scoped to its generated
 // session id (N2: the ctx must carry the final identity, not the input).
-// origin supplies the run's tenant identity (see newRunContext).
-func (s *Server) newRegisteredRun(origin context.Context, sessionID, workspace string) (*Run, string, string, []messages.Message) {
+// origin supplies the run's tenant identity (see newRunContext). An error
+// means the run could not be scoped (local sandbox provisioning refuses
+// to fall back silently): no Run was created.
+func (s *Server) newRegisteredRun(origin context.Context, sessionID, workspace string) (*Run, string, string, []messages.Message, error) {
 	id := newRunID()
 	sid := sessionID
 	if sid == "" {
@@ -490,11 +505,15 @@ func (s *Server) newRegisteredRun(origin context.Context, sessionID, workspace s
 	if workspace == "" {
 		workspace = s.workdir
 	}
-	ctx, cancel := s.newRunContext(origin, id, sid, workspace)
+	ctx, cancel, sandboxClose, err := s.newRunContext(origin, id, sid, workspace)
+	if err != nil {
+		return nil, sid, workspace, nil, err
+	}
 	run := newRun(id, s.agent, ctx, cancel)
+	run.sandboxClose = sandboxClose
 	s.registerRun(id, run)
 	history := s.sessions.load(run.ctx, sid)
-	return run, sid, workspace, history
+	return run, sid, workspace, history, nil
 }
 
 // errQueueFull is returned by startRun (and surfaced as HTTP 409) when a
@@ -533,7 +552,10 @@ func (s *Server) startRunWith(ctx context.Context, sessionID string, human messa
 		}
 		return s.enqueueRun(ctx, sessionID, human, workspace, atts)
 	}
-	run, sid, workspace, _ := s.newRegisteredRun(ctx, sessionID, workspace) // preloaded history discarded: reloaded after acquiring the gate so the previous run's persisted reply is visible
+	run, sid, workspace, _, err := s.newRegisteredRun(ctx, sessionID, workspace) // preloaded history discarded: reloaded after acquiring the gate so the previous run's persisted reply is visible
+	if err != nil {
+		return nil, sid, -1, err
+	}
 	s.log.Info().Str("run", run.id).Str("session", sid).Msg("run queued")
 	s.refreshDebugLog()
 	if obs := s.agent.Obs(); obs != nil {
@@ -905,7 +927,10 @@ func (s *Server) cancelQueuedRunAtTerminal(ctx context.Context, cancel context.C
 // locality is inherent to the in-memory FileHistory design and unchanged
 // here — the row makes the turn visible and ordered, not the undo portable.
 func (s *Server) startCommandRun(origin context.Context, sessionID string, human messages.Message, workspace string, command func(context.Context, []messages.Message) ([]messages.Message, string)) (*Run, string, int, error) {
-	run, sid, workspace, _ := s.newRegisteredRun(origin, sessionID, workspace) // preloaded history discarded: reloaded after acquiring the gate so the holder's persisted reply is visible
+	run, sid, workspace, _, err := s.newRegisteredRun(origin, sessionID, workspace) // preloaded history discarded: reloaded after acquiring the gate so the holder's persisted reply is visible
+	if err != nil {
+		return nil, sid, -1, err
+	}
 	s.log.Info().Str("run", run.id).Str("session", sid).Str("command", human.Content).Msg("command run")
 	s.refreshDebugLog()
 	if obs := s.agent.Obs(); obs != nil {

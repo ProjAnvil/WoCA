@@ -143,6 +143,14 @@ type Settings struct {
 	// uploads to / downloads from a sandbox backend, in both directions
 	// (design §10.3 m-7). Zero means the DefaultSandboxArchiveMaxBytes.
 	SandboxArchiveMaxBytes int64 `json:"sandbox_archive_max_bytes"`
+	// Local VM sandbox (personal edition, Apple's container framework):
+	// when enabled, serve runs execute their agent-visible commands inside
+	// a per-run Linux micro-VM (workspace bind-mounted at /workspace, no
+	// network egress, file plane jailed to the workspace). Read live at
+	// run start — changes apply to the next run, no restart. The image is
+	// the sandbox's OCI image; empty means the executor default.
+	LocalSandboxEnabled bool   `json:"local_sandbox_enabled"`
+	LocalSandboxImage   string `json:"local_sandbox_image"`
 	// SearchProviders is the ordered list of enabled web-search backends
 	// (the provider id vocabulary in searchproviders.go, for example
 	// "ddg-html", "ddg-lite", "searxng", "tavily", "generic"). Order is

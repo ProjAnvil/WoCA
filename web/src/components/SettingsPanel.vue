@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Activity, ShieldCheck,
+  Box,
   Brain,
   CloudDownload,
   CloudUpload,
@@ -46,6 +47,7 @@ import ManagedSection from './settings/ManagedSection.vue'
 import { getEdgeBridges, type EdgeBridge } from '../api/client'
 import MessagePlaneSection from './settings/MessagePlaneSection.vue'
 import CodeIndexSection from './settings/CodeIndexSection.vue'
+import SandboxSection from './settings/SandboxSection.vue'
 import MemorySection from './settings/MemorySection.vue'
 import ModelSection from './settings/ModelSection.vue'
 import StatsSection from './settings/StatsSection.vue'
@@ -71,6 +73,7 @@ const baseSections = [
   { id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio },
   { id: 'memory', label: 'settings.nav.memory', icon: Brain },
   { id: 'codeindex', label: 'settings.nav.codeindex', icon: FileCode2 },
+  { id: 'sandbox', label: 'settings.nav.sandbox', icon: Box },
   { id: 'model', label: 'settings.nav.model', icon: Cpu },
   { id: 'stats', label: 'settings.nav.stats', icon: Activity },
 ]
@@ -87,7 +90,7 @@ const sections = computed(() => [
   ...(server.server?.msg_plane_available
     ? [{ id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio }]
     : []),
-  ...baseSections.slice(8), // memory, model, stats
+  ...baseSections.slice(8), // memory, codeindex, sandbox, model, stats
   // The bridge switcher (access point) appears only behind an edge access
   // point — the probe answers null on direct-bridge and personal
   // origins, so nothing else changes shape.
@@ -294,6 +297,7 @@ onBeforeUnmount(() => {
               />
               <MemorySection v-if="active === 'memory'" />
               <CodeIndexSection v-if="active === 'codeindex'" />
+              <SandboxSection v-if="active === 'sandbox'" />
               <ModelSection v-if="active === 'model'" />
               <StatsSection v-if="active === 'stats'" />
               <CloudAccessSection v-if="active === 'cloudaccess'" />

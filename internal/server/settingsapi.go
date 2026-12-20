@@ -83,6 +83,16 @@ type appSettings struct {
 	ScvBin       string      `json:"scv_bin"`
 	ScvHome      string      `json:"scv_home"`
 	ScvIndex     []scvRunSum `json:"scv_index,omitempty"`
+
+	// Local VM sandbox (sandboxlocal.go): the live keys plus the platform
+	// capability block. Supported/Reason/CLIVersion come from the probe
+	// (a build without one reports unsupported); enabling without support
+	// fails runs closed, so the UI disables the switch and shows Reason.
+	LocalSandboxEnabled   bool   `json:"local_sandbox_enabled"`
+	LocalSandboxImage     string `json:"local_sandbox_image"`
+	LocalSandboxSupported bool   `json:"local_sandbox_supported"`
+	LocalSandboxReason    string `json:"local_sandbox_reason,omitempty"`
+	LocalSandboxVersion   string `json:"local_sandbox_version,omitempty"`
 }
 
 // appSettingsUpdate is the PUT body. Pointer fields distinguish "unchanged"
@@ -131,6 +141,9 @@ type appSettingsUpdate struct {
 	ScvIdleDelay *int    `json:"scv_idle_delay"`
 	ScvBin       *string `json:"scv_bin"`
 	ScvHome      *string `json:"scv_home"`
+
+	LocalSandboxEnabled *bool   `json:"local_sandbox_enabled"`
+	LocalSandboxImage   *string `json:"local_sandbox_image"`
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
@@ -188,9 +201,22 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		ScvIdleDelay: cfg.ScvIdleDelay,
 		ScvBin:       cfg.ScvBin,
 		ScvHome:      cfg.ScvHome,
+
+		LocalSandboxEnabled: cfg.LocalSandboxEnabled,
+		LocalSandboxImage:   cfg.LocalSandboxImage,
 	}
 	if s.scvIdle != nil {
 		payload.ScvIndex = s.scvIdle.scvIndexSnapshot()
+	}
+	if s.localSandboxProbe != nil {
+		if st := s.localSandboxProbe(); st.Supported {
+			payload.LocalSandboxSupported = true
+			payload.LocalSandboxVersion = st.CLIVersion
+		} else {
+			payload.LocalSandboxReason = st.Reason
+		}
+	} else {
+		payload.LocalSandboxReason = "this build does not provide the local sandbox"
 	}
 	writeJSON(w, http.StatusOK, payload)
 }
@@ -285,6 +311,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		intPatch(settings.KeyScvIdleDelay, req.ScvIdleDelay, 0),
 		strPatch(settings.KeyScvBin, req.ScvBin, 0),
 		strPatch(settings.KeyScvHome, req.ScvHome, 0),
+		// The local sandbox is re-read at run start (decorateRunSandbox):
+		// changes apply to the next run, no rebuild, no restart.
+		boolPatch(settings.KeyLocalSandboxEnabled, req.LocalSandboxEnabled, 0),
+		strPatch(settings.KeyLocalSandboxImage, req.LocalSandboxImage, 0),
 	}
 
 	// The message plane is an enterprise feature (design §5.4): it only

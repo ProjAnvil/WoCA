@@ -41,6 +41,7 @@ export default {
     msgplane: 'Message plane',
     memory: 'Memory',
     codeindex: 'Code index',
+    sandbox: 'Sandbox',
     model: 'Model',
     stats: 'Status',
     admin: 'Admin',
@@ -217,6 +218,18 @@ export default {
       failed: 'Failed',
       running: 'Running',
     },
+  },
+  sandbox: {
+    title: 'Local sandbox',
+    intro:
+      "Runs execute their commands inside a per-run local Linux VM (Apple's container framework): the workspace is mounted read-write, the network is cut off, and everything is destroyed when the run ends. macOS binaries (Xcode, Homebrew) do not run inside — Linux toolchains do.",
+    enable: 'Run commands in the local VM sandbox',
+    enableHint: 'Takes effect on the next run; no restart needed',
+    image: 'Sandbox image',
+    imageHint: 'OCI image reference (empty = docker.io/library/debian:bookworm-slim); the first run pulls it',
+    imagePlaceholder: 'docker.io/library/debian:bookworm-slim',
+    unsupported: 'Not available on this machine',
+    version: 'container CLI {version}',
   },
   msgplane: {
     title: 'Message plane (run dispatch)',

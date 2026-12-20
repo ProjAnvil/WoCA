@@ -59,6 +59,12 @@ const (
 	KeyLangfusePublicKey      = "langfuse-public-key"
 	KeyLangfuseSecretKey      = "langfuse-secret-key"
 	KeySandboxArchiveMaxBytes = "sandbox-archive-max-bytes"
+	// Local VM sandbox (personal edition, Apple's container framework):
+	// when enabled, serve runs execute their agent-visible commands inside
+	// a per-run Linux micro-VM with the workspace bind-mounted and no
+	// network egress. The image key overrides the sandbox's OCI image.
+	KeyLocalSandboxEnabled = "local-sandbox-enabled"
+	KeyLocalSandboxImage   = "local-sandbox-image"
 	// Idle wake driver (background loop closure): auto-wake re-runs the
 	// agent on queued notifications while idle; auto-wake-limit caps the
 	// wake chain (a user-initiated run resets it).
@@ -137,6 +143,7 @@ func KeyNames() []string {
 		KeyCheckpointPGHost, KeyCheckpointPGPort, KeyCheckpointPGDB, KeyCheckpointPGUser,
 		KeyLangfuseEnabled, KeyLangfuseBaseURL, KeyLangfusePublicKey, KeyLangfuseSecretKey,
 		KeySandboxArchiveMaxBytes,
+		KeyLocalSandboxEnabled, KeyLocalSandboxImage,
 		KeyAutoWake, KeyAutoWakeLimit,
 		KeySubagentsMaxConcurrent,
 		KeySearchProviders, KeySearchSearXNGEndpoint, KeySearchCustomEndpoint,
@@ -275,6 +282,10 @@ func KeyHelp(key string) string {
 		return "langfuse secret API key (stored encrypted)"
 	case KeySandboxArchiveMaxBytes:
 		return "max bytes of the workspace tar.gz the worker uploads to / downloads from a sandbox (default 536870912 = 512 MiB)"
+	case KeyLocalSandboxEnabled:
+		return "run serve-session commands inside a per-run local Linux VM sandbox (Apple container; macOS on Apple Silicon): true | false"
+	case KeyLocalSandboxImage:
+		return "OCI image for the local VM sandbox (empty = docker.io/library/debian:bookworm-slim)"
 	case KeyAutoWake:
 		return "start a run automatically when notifications arrive while idle: true | false"
 	case KeyAutoWakeLimit:
@@ -503,6 +514,17 @@ func Apply(cfg *Settings, key, value string) error {
 			return fmt.Errorf("sandbox-archive-max-bytes must be a positive integer, got %q", value)
 		}
 		cfg.SandboxArchiveMaxBytes = n
+	case KeyLocalSandboxEnabled:
+		b, err := ParseBool(value)
+		if err != nil {
+			return err
+		}
+		cfg.LocalSandboxEnabled = b
+	case KeyLocalSandboxImage:
+		if strings.ContainsAny(value, " \t") {
+			return fmt.Errorf("local-sandbox-image must be a single image reference, got %q", value)
+		}
+		cfg.LocalSandboxImage = value
 	case KeyAutoWake:
 		b, err := ParseBool(value)
 		if err != nil {
@@ -777,6 +799,10 @@ func KeyValue(cfg Settings, key string) string {
 		return cfg.LangfusePublicKey
 	case KeySandboxArchiveMaxBytes:
 		return strconv.FormatInt(cfg.SandboxArchiveMaxBytes, 10)
+	case KeyLocalSandboxEnabled:
+		return strconv.FormatBool(cfg.LocalSandboxEnabled)
+	case KeyLocalSandboxImage:
+		return cfg.LocalSandboxImage
 	case KeyAutoWake:
 		return strconv.FormatBool(cfg.AutoWake)
 	case KeyAutoWakeLimit:

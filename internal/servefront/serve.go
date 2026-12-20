@@ -39,6 +39,7 @@ import (
 	"github.com/projanvil/woca/internal/webd"
 	"github.com/projanvil/woca/internal/webgui"
 	"github.com/projanvil/woca/internal/wocadb"
+	"github.com/projanvil/woca/partners/sandbox/applecontainer"
 )
 
 // Observability is the enterprise-edition observability seam (design §12.3):
@@ -438,6 +439,13 @@ func serveConfig(ap *agentbuild.App, st *settingsstore.Store, f serveForm) serve
 	}
 	cfg.SandboxEndpoint = f.ed.SandboxEndpoint
 	cfg.WorkspaceRoot = f.ed.WorkspaceRoot
+	// Local VM sandbox capability (personal posture): the probe is the
+	// engine's platform gate + container CLI check. It rides the config
+	// unconditionally — the executor itself no-ops wherever the setting
+	// is off, and non-darwin builds report unsupported through the gate.
+	cfg.LocalSandboxProbe = func() applecontainer.Status {
+		return applecontainer.Probe("")
+	}
 	cfg.MsgPlane = f.plane
 	cfg.Static = f.ed.Static
 	cfg.SessionDir = f.sessionDir

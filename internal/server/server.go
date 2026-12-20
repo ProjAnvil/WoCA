@@ -19,6 +19,7 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/pluginrt"
 	"github.com/projanvil/woca/engine/quota"
 	"github.com/projanvil/woca/internal/fsb"
@@ -31,6 +32,7 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/webfx"
 	"github.com/projanvil/woca/internal/wocadb"
+	"github.com/projanvil/woca/partners/sandbox/applecontainer"
 )
 
 // Config configures the web server.
@@ -75,6 +77,17 @@ type Config struct {
 	// require a live sandbox-capable executor (503 otherwise). Nil counts
 	// as no sandbox.
 	SandboxEnabled func() bool
+
+	// LocalSandboxProbe reports whether the per-run local VM sandbox can
+	// run on this machine (Apple's container framework; macOS on Apple
+	// Silicon plus the container CLI). The personal serve entry injects
+	// applecontainer.Probe; nil keeps the unsupported posture, where an
+	// enabled local-sandbox setting fails runs closed with that reason.
+	LocalSandboxProbe func() applecontainer.Status
+	// LocalSandboxNew builds one run's sandbox executor. The default
+	// wraps applecontainer.New; it is a seam so tests can provision
+	// fakes instead of a real VM.
+	LocalSandboxNew func(applecontainer.Config) (executor.Executor, error)
 	// SandboxEndpoint returns the enabled sandbox backend's endpoint live
 	// ("" = none; the enterprise entry reads the materialized
 	// sandbox_backends table). When the off-host posture is active, session
@@ -239,6 +252,11 @@ type Server struct {
 	sandboxEndpoint func() string
 	workspaceRoot   string
 	ackDB           *wocadb.DB // config_acks reads for executor-capability dispatch checks
+	// localSandboxProbe/localSandboxNew back the per-run local VM sandbox
+	// (see Config.LocalSandboxProbe). Both nil keeps the unsupported
+	// posture — an enabled setting then fails runs closed.
+	localSandboxProbe func() applecontainer.Status
+	localSandboxNew   func(applecontainer.Config) (executor.Executor, error)
 
 	mu            sync.Mutex
 	runs          map[string]*Run
@@ -367,6 +385,8 @@ func New(cfg Config) *Server {
 		runsOffHost:             cfg.RunsOffHost,
 		sandboxEnabled:          cfg.SandboxEnabled,
 		sandboxEndpoint:         cfg.SandboxEndpoint,
+		localSandboxProbe:       cfg.LocalSandboxProbe,
+		localSandboxNew:         cfg.LocalSandboxNew,
 		workspaceRoot:           cfg.WorkspaceRoot,
 		ackDB:                   stateDB,
 		runs:                    map[string]*Run{},

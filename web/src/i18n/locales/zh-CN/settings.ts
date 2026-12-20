@@ -41,6 +41,7 @@ export default {
     msgplane: '消息面',
     memory: '记忆',
     codeindex: '代码索引',
+    sandbox: '沙盒',
     model: '模型',
     stats: '运行状态',
   admin: '管理',
@@ -209,6 +210,18 @@ export default {
       failed: '失败',
       running: '运行中',
     },
+  },
+  sandbox: {
+    title: '本地沙盒',
+    intro:
+      '每次运行的命令在独立的本地 Linux 虚拟机（Apple container 框架）中执行：工作区以读写方式挂载、网络断开、运行结束即销毁。macOS 二进制（Xcode、Homebrew）无法在沙盒内运行——Linux 工具链可以。',
+    enable: '在本地虚拟机沙盒中运行命令',
+    enableHint: '下一次运行生效；无需重启',
+    image: '沙盒镜像',
+    imageHint: 'OCI 镜像引用（留空 = docker.io/library/debian:bookworm-slim）；首次运行会拉取',
+    imagePlaceholder: 'docker.io/library/debian:bookworm-slim',
+    unsupported: '当前机器不可用',
+    version: 'container CLI {version}',
   },
   msgplane: {
     title: '消息面（运行分发）',
