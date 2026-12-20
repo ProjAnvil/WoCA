@@ -14,9 +14,9 @@ go 1.27.2
 // workspace go.work use entries; go mod tidy would strip an empty
 // requirement list, so this file is maintained by hand on purpose.
 //
-// require (
-// 	github.com/projanvil/woca/partners/memory v0.1.0
-// 	github.com/projanvil/woca/partners/perception v0.1.0
-// 	github.com/projanvil/woca/partners/sandbox v0.1.0
-// 	github.com/projanvil/woca/partners/storage v0.1.0
-// )
+require (
+	github.com/projanvil/woca/partners/memory v0.1.0
+	github.com/projanvil/woca/partners/perception v0.1.0
+	github.com/projanvil/woca/partners/sandbox v0.1.0
+	github.com/projanvil/woca/partners/storage v0.1.0
+)
