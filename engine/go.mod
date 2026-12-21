@@ -4,7 +4,7 @@ go 1.26.4
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
-	github.com/projanvil/langchain-golang v0.18.1
+	github.com/projanvil/langchain-golang v0.19.0
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/pflag v1.1.0
@@ -31,6 +31,7 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
+	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
