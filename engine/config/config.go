@@ -35,6 +35,20 @@ func Providers() []Provider {
 	return []Provider{ProviderAnthropic, ProviderOpenAI}
 }
 
+// ValidProvider reports whether name is a provider BuildModel accepts,
+// returning the same error BuildModel would (the single refusal point,
+// config.go's BuildModel switch). Hosts validating stored configuration
+// or advertised capabilities call this instead of importing the switch;
+// the informational-provider contract (a host-injected ChatModel may
+// carry any label) is unaffected.
+func ValidProvider(name string) error {
+	switch Provider(name) {
+	case ProviderAnthropic, ProviderOpenAI:
+		return nil
+	}
+	return fmt.Errorf("config: unknown provider %q", name)
+}
+
 // ProviderDefaultBaseURL is the API base a provider uses when the user has
 // not configured one ("" = the adapter's own default).
 func ProviderDefaultBaseURL(p Provider) string {

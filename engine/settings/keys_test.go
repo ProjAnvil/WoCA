@@ -7,7 +7,7 @@ import (
 
 func TestApplyAllKeysAndErrors(t *testing.T) {
 	valid := [][2]string{
-		{KeyProvider, "glm"},
+		{KeyProvider, "anthropic"},
 		{KeyModel, "gpt-4o"},
 		{KeyMaxTokens, "4096"},
 		{KeyTemperature, "0.5"},
@@ -38,7 +38,7 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 			t.Fatalf("Apply(%s) = %v", kv[0], err)
 		}
 	}
-	if cfg.Provider != "glm" || cfg.Model != "gpt-4o" || cfg.MaxTokens != 4096 || cfg.Temperature != 0.5 {
+	if cfg.Provider != "anthropic" || cfg.Model != "gpt-4o" || cfg.MaxTokens != 4096 || cfg.Temperature != 0.5 {
 		t.Fatalf("cfg scalars = %+v", cfg)
 	}
 	if cfg.ThinkingBudget != 2048 || cfg.CheckpointBackend != "file" {
@@ -252,5 +252,17 @@ func TestLocalSandboxKeys(t *testing.T) {
 	}
 	if KeyValue(cfg, KeyLocalSandboxImage) != "docker.io/library/alpine:3.21" {
 		t.Fatalf("KeyValue(image) = %q", KeyValue(cfg, KeyLocalSandboxImage))
+	}
+}
+
+// The provider key accepts exactly the two wire standards (issue WoCA#6
+// cleanup): the glm/deepseek leftovers from the vendor-gateway era are
+// gone — a gateway is a standard provider plus base-url.
+func TestProviderKeyRejectsGatewayNames(t *testing.T) {
+	for _, v := range []string{"glm", "deepseek"} {
+		var cfg Settings
+		if err := Apply(&cfg, KeyProvider, v); err == nil {
+			t.Fatalf("Apply(provider=%q) = nil error, want rejection", v)
+		}
 	}
 }

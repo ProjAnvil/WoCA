@@ -104,12 +104,8 @@ type appSettingsUpdate struct {
 	Temperature       *float64 `json:"temperature"`
 	AnthropicBaseURL  *string  `json:"anthropic_base_url"`
 	OpenAIBaseURL     *string  `json:"openai_base_url"`
-	GLMBaseURL        *string  `json:"glm_base_url"`
-	DeepSeekBaseURL   *string  `json:"deepseek_base_url"`
 	AnthropicAPIKey   *string  `json:"anthropic_api_key"`
 	OpenAIAPIKey      *string  `json:"openai_api_key"`
-	GLMAPIKey         *string  `json:"glm_api_key"`
-	DeepSeekAPIKey    *string  `json:"deepseek_api_key"`
 	CheckpointBackend *string  `json:"checkpoint_backend"`
 	MemoryBackend     *string  `json:"memory_backend"`
 	CheckpointDir     *string  `json:"checkpoint_dir"`

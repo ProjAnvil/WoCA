@@ -193,7 +193,7 @@ var ManagedSecretKeys = map[string]string{
 func KeyHelp(key string) string {
 	switch key {
 	case KeyProvider:
-		return "provider: anthropic | openai | glm | deepseek"
+		return "provider: anthropic | openai (vendor gateways ride a standard provider plus base-url)"
 	case KeyModel:
 		return "default model name (e.g. claude-sonnet-4-5, gpt-4o, glm-4.6, deepseek-chat)"
 	case KeyMaxTokens:
@@ -322,9 +322,9 @@ func Apply(cfg *Settings, key, value string) error {
 	switch key {
 	case KeyProvider:
 		switch value {
-		case "anthropic", "openai", "glm", "deepseek":
+		case "anthropic", "openai":
 		default:
-			return fmt.Errorf("provider must be anthropic, openai, glm, or deepseek, got %q", value)
+			return fmt.Errorf("provider must be anthropic or openai (vendor gateways ride a standard provider plus base-url), got %q", value)
 		}
 		cfg.Provider = value
 	case KeyModel:
