@@ -276,7 +276,7 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 		{NS: "approval:se1", ID: "i1", Value: agent.ApprovalRequest{Asks: []agent.Ask{
 			{CallID: "b1", ToolName: "Bash", Origin: agent.OriginMain},
 		}}},
-		{NS: "subagent:researcher-ad33:se2", ID: "i2", Value: agent.ApprovalRequest{Asks: []agent.Ask{
+		{NS: "subagent-researcher-ad33:se2", ID: "i2", Value: agent.ApprovalRequest{Asks: []agent.Ask{
 			{CallID: "w1", ToolName: "Write", Origin: "researcher"},
 		}}},
 	}
@@ -290,7 +290,7 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 			{Key: "approval:se1", Value: ApprovalAnswer{Decisions: map[string]AskDecisionView{
 				"b1": {Outcome: agent.OutcomeAllow, Grant: agent.GrantSession},
 			}}},
-			{Key: "subagent:researcher-ad33:se2", Value: ApprovalAnswer{Decisions: map[string]AskDecisionView{
+			{Key: "subagent-researcher-ad33:se2", Value: ApprovalAnswer{Decisions: map[string]AskDecisionView{
 				"w1": {Outcome: agent.OutcomeDeny},
 			}}},
 		}, nil
@@ -305,7 +305,7 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 	if seen.Interrupts[0].NS != "approval:se1" || seen.Interrupts[0].Approvals == nil {
 		t.Fatalf("card 1 view = %+v", seen.Interrupts[0])
 	}
-	if seen.Interrupts[1].NS != "subagent:researcher-ad33:se2" {
+	if seen.Interrupts[1].NS != "subagent-researcher-ad33:se2" {
 		t.Fatalf("card 2 view = %+v", seen.Interrupts[1])
 	}
 	// The ListAnswer translated into the NS-keyed map.
@@ -317,9 +317,9 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 	if !ok || first.Decisions["b1"].Outcome != agent.OutcomeAllow || first.Decisions["b1"].Grant != agent.GrantSession {
 		t.Fatalf("card 1 answer = %#v", mp["approval:se1"])
 	}
-	second, ok := mp["subagent:researcher-ad33:se2"].(agent.ApprovalAnswer)
+	second, ok := mp["subagent-researcher-ad33:se2"].(agent.ApprovalAnswer)
 	if !ok || second.Decisions["w1"].Outcome != agent.OutcomeDeny {
-		t.Fatalf("card 2 answer = %#v", mp["subagent:researcher-ad33:se2"])
+		t.Fatalf("card 2 answer = %#v", mp["subagent-researcher-ad33:se2"])
 	}
 
 	// A single card keeps the plain single-kind view, now with its NS.
@@ -338,7 +338,7 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 	if !ok || len(mp) != 2 {
 		t.Fatalf("headless resume = %#v", v)
 	}
-	for _, key := range []string{"approval:se1", "subagent:researcher-ad33:se2"} {
+	for _, key := range []string{"approval:se1", "subagent-researcher-ad33:se2"} {
 		ans, ok := mp[key].(agent.ApprovalAnswer)
 		if !ok {
 			t.Fatalf("headless %s = %#v, want ApprovalAnswer", key, mp[key])

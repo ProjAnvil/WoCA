@@ -57,8 +57,8 @@ github.com/pgvector/pgvector-go v0.4.1/go.mod h1:4fSXyjl1TYAIdByAql6JazKWRr2s7J0
 github.com/pgvector/pgvector-go/pgx v0.4.1 h1:4ASHKHkHKon+x3TlKCVoH0znhFWTWRvAF4z3vnY6bKc=
 github.com/pgvector/pgvector-go/pgx v0.4.1/go.mod h1:uGpIdPvyX/FxvOljT15nW/NY166HSDCC05JIcJBAzK0=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/projanvil/langchain-golang v0.19.0 h1:6u/FS8Njkp8u/JvlbH6SDrXdUCWZ8PX40bVcbFIdtLA=
-github.com/projanvil/langchain-golang v0.19.0/go.mod h1:EhzM+jpqIGMPqW/QmgXwd5uy7eOh+9ysoOy1eg/FWmc=
+github.com/projanvil/langchain-golang v0.19.2 h1:NNoZB1r3QJZTeCxe/hQliIIg9/HoRKk24BfK0JwTRhg=
+github.com/projanvil/langchain-golang v0.19.2/go.mod h1:EhzM+jpqIGMPqW/QmgXwd5uy7eOh+9ysoOy1eg/FWmc=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10 h1:AM316h5ukgpVbSWnl00xl6GgvETx6SIfoZWT8yTz9lg=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
 github.com/projanvil/woca/engine v0.4.4 h1:q+8cWvrVaGxHAETNg8pEo3KWoIiWb4rl+0TAv2QwBGA=

@@ -4,7 +4,7 @@ package agent
 // design §3.2). Every custom subagent definition visible to the agent —
 // the per-workspace wsAgents cache plus the startup set — is built into a
 // child *Agent once and registered in the parent graph as a subgraph node
-// named `subagent:<sanitized-def-name>-<fp4>`, where fp4 is a 4-hex-char
+// named `subagent-<sanitized-def-name>-<fp4>`, where fp4 is a 4-hex-char
 // FNV-1a fingerprint of the def's content. Content addressing makes
 // cross-workspace same-name defs with different content distinct nodes and
 // makes def edits change the node name; identical content dedupes to one
@@ -43,7 +43,7 @@ import (
 // subagentNodePrefix marks parent-graph nodes backed by subagent child
 // graphs. Persisted in checkpoints (planned task node names), so stable
 // across releases.
-const subagentNodePrefix = "subagent:"
+const subagentNodePrefix = "subagent-"
 
 // subagentChannelName is the child graph state channel carrying the fan-out
 // meta (design §3.2): {"def", "parent_call_id", "session", "origin"} — the
@@ -130,7 +130,7 @@ func sanitizeNodeToken(s string) string {
 }
 
 // subagentNodeName returns the parent-graph node name for one definition:
-// "subagent:<sanitized-name>-<fp4>". Identical content maps to one node;
+// "subagent-<sanitized-name>-<fp4>". Identical content maps to one node;
 // any content edit mints a new one.
 func subagentNodeName(def agents.Definition) string {
 	return subagentNodePrefix + sanitizeNodeToken(def.Name) + "-" + defFingerprint(def)

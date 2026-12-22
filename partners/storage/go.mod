@@ -4,7 +4,7 @@ go 1.27.2
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/projanvil/langchain-golang v0.19.0
+	github.com/projanvil/langchain-golang v0.19.2
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10
 	github.com/projanvil/woca/engine v0.4.4
