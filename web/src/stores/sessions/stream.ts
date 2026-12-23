@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue'
 import type { Goal, InterruptCardData, RunStatus, Session } from '../../types'
 import { hitlCardKey } from '../../lib/hitl'
 import { toErrorMessage } from '../../lib/errors'
+import i18n from '../../i18n'
 import * as api from '../../api/client'
 import type { CompactionPayload, RunStartedPayload } from '../../api/events'
 import { compactedNotice, nid } from '../../lib/transcript'
@@ -141,6 +142,29 @@ export function createRunStreams(deps: StreamDeps) {
           serverRunState.value = next
         }
       },
+      // A session created outside this tab (A2A side-agent delegation):
+      // insert it into the drawer list live — the event carries the full
+      // summary, so no refetch. Deduped: a reconnect after the insert never
+      // arrives for an id the list already holds (created sessions don't
+      // rebroadcast), but a same-tab fallback listing may race the event.
+      onSessionCreated: (ev) =>
+        dispatch(ev.id, () => {
+          if (sessions.value.some((s) => s.id === ev.id)) return
+          sessions.value = [
+            {
+              id: ev.id,
+              title: ev.title || i18n.global.t('sessions.newSession'),
+              updatedAt: ev.updated_at,
+              loaded: false,
+              workspace: ev.workspace ?? '',
+              workspaceName:
+                ev.workspace_name ??
+                (ev.workspace ? ev.workspace.split('/').pop()! : i18n.global.t('sessions.defaultWorkspace')),
+              origin: ev.origin,
+            },
+            ...sessions.value,
+          ]
+        }),
       onWakeCapped: (ev) => dispatch(ev.session, () => activity.onWakeCapped(ev, activeId.value)),
       onActivityChanged: (ev) =>
         dispatch(ev.session_id, () => activity.onActivityChanged(ev, activeId.value)),

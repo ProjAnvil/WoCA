@@ -16,7 +16,13 @@ export const nid = () => `i${Date.now().toString(36)}${(seq++).toString(36)}`
 // (runQuestion) applies to these tags.
 // Canonical producer of the <tag> wrappers: Format in internal/agent/queue (Go).
 const RUN_STOPPED_TAG = '<run-stopped'
-const NOTICE_TAGS = ['<background-task-completed', '<scheduled-task', '<queued-user-input', RUN_STOPPED_TAG]
+const NOTICE_TAGS = [
+  '<background-task-completed',
+  '<scheduled-task',
+  '<a2a-task',
+  '<queued-user-input',
+  RUN_STOPPED_TAG,
+]
 
 // isNoticeContent reports whether a Human message's content is one of the
 // harness-injected notification wrappers (raw content, tags included).

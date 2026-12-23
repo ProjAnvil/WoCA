@@ -10,6 +10,9 @@ export interface Session {
   workspace: string
   /** Display name of the workspace (project dir basename). */
   workspaceName: string
+  /** Creation origin: 'a2a' marks a side-agent delegated session (drawer
+   * badge); empty = user-created. */
+  origin?: string
 }
 
 /** A named group of sessions sharing one workspace. */
@@ -242,6 +245,8 @@ export interface SessionSummary {
   message_count: number
   workspace?: string
   workspace_name?: string
+  /** Creation origin: 'a2a' marks a side-agent delegated session. */
+  origin?: string
   /** Durable run state: 'running' | 'awaiting' (absent = idle). */
   run_status?: 'running' | 'awaiting' | ''
   /** The run behind run_status (the reattach target after a page refresh). */

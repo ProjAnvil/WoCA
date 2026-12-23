@@ -2,7 +2,13 @@ import { toErrorMessage } from '../lib/errors'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { WorkspaceFile } from '../types'
-import { getWorkspace, getWorkspaceFile, getWorkspaceChanges, undoWorkspace, type WorkspaceChange } from '../api/client'
+import {
+  getWorkspaceChildren,
+  getWorkspaceFile,
+  getWorkspaceChanges,
+  undoWorkspace,
+  type WorkspaceChange,
+} from '../api/client'
 import i18n from '../i18n'
 
 // Split-layout constants (px). The chat column keeps a usable minimum —
@@ -36,6 +42,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // Populated from GET /api/workspace; the standalone demo app sets it
   // directly with mock data instead.
   const tree = ref<WorkspaceFile | null>(null)
+  // The root the loaded tree belongs to. The fetch is on demand (opening
+  // the panel): a root change while the panel is closed only moves `root`
+  // — the next open compares against this and loads. null = never loaded.
+  const loadedRoot = ref<string | null>(null)
   // The workspace path the tree was loaded for ('' = the server's startup
   // directory). Session switches reload the tree for the new workspace and
   // file previews resolve against the same root.
@@ -65,12 +75,51 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (workspace !== undefined) root.value = workspace
     treeLoading.value = true
     try {
-      tree.value = await getWorkspace(root.value || undefined)
+      // The lazy contract: only the root listing arrives here. Directories
+      // fetch their children on first expand (loadChildren) — a workspace
+      // of any size costs one small bounded request per view, never the
+      // full recursive tree.
+      tree.value = await getWorkspaceChildren(root.value || undefined, '')
+      loadedRoot.value = root.value
     } catch {
       tree.value = null
     } finally {
       treeLoading.value = false
     }
+  }
+
+  /* --------------------------- lazy drill-down ---------------------------- */
+
+  // Directories whose listing is in flight, by path. Vue tracks the Set by
+  // replacement (new Set on every change) — TreeNode reads it for the
+  // expand spinner.
+  const loadingPaths = ref(new Set<string>())
+
+  // loadChildren fetches one directory's children on first expand. The
+  // children key is the state machine: undefined = not loaded (fetch),
+  // [] = loaded and empty, array = loaded. A failure leaves it undefined,
+  // so collapsing and expanding again retries.
+  async function loadChildren(node: WorkspaceFile) {
+    if (node.kind !== 'dir' || node.children !== undefined) return
+    if (loadingPaths.value.has(node.path)) return
+    loadingPaths.value = new Set(loadingPaths.value).add(node.path)
+    try {
+      const listing = await getWorkspaceChildren(root.value || undefined, node.path)
+      node.children = listing.children ?? []
+    } catch {
+      // Leave children undefined: the next expand retries. The chevron is
+      // the retry surface — an error toast per failed directory in a
+      // large tree would spam.
+    } finally {
+      const next = new Set(loadingPaths.value)
+      next.delete(node.path)
+      loadingPaths.value = next
+    }
+  }
+
+  /** Whether a directory's listing is in flight (the expand spinner). */
+  function childLoading(node: WorkspaceFile): boolean {
+    return loadingPaths.value.has(node.path)
   }
 
   function togglePanel() {
@@ -83,6 +132,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function openPanel() {
     resizeTo(Infinity)
     panelOpen.value = true
+    // The tree fetches on demand — opening the panel is the trigger. A
+    // root change while the panel was closed reloads here; re-opening the
+    // same root keeps the tree it has. Demo mode's injected mock stays.
+    if (!demo.value && loadedRoot.value !== root.value) void load()
   }
 
   // Clamp a candidate panel width into [min, max]. The lower bound also
@@ -205,6 +258,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     previewLoading,
     previewError,
     load,
+    loadChildren,
+    childLoading,
     togglePanel,
     openPanel,
     closePanel,

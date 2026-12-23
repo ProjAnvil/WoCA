@@ -103,7 +103,10 @@ watch(
 onMounted(() => {
   void auth.probe()
   void sessions.init()
-  void workspace.load()
+  // The workspace tree is NOT fetched here: it loads on demand when the
+  // file panel opens (store.openPanel). Fetching at mount froze the page
+  // whenever the active session's workspace was a huge directory (the
+  // whole tree arrived in one response and rendered in one pass).
   // Server-backed settings must load at startup too: chat features gated on
   // them (the bubble debug-copy button needs debug_log) would otherwise stay
   // hidden until the settings panel is opened — a reload regressed the debug
@@ -113,12 +116,15 @@ onMounted(() => {
 
 // The file sidebar and the "/" "@" autocomplete follow the active session's
 // workspace: switching to a session in another project reloads them from
-// that directory instead of the server's startup one.
+// that directory instead of the server's startup one. The completions list
+// is cheap and always follows; the tree only refetches while the panel is
+// open — closed, only the root moves and openPanel loads it on demand.
 watch(
   () => sessions.activeWorkspace.path,
   (path, prev) => {
     if (path !== prev) {
-      void workspace.load(path || undefined)
+      workspace.root = path ?? ''
+      if (workspace.panelOpen) void workspace.load()
       void completions.load(path ?? '')
     }
   },

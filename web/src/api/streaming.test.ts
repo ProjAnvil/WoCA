@@ -277,6 +277,7 @@ describe('global event dispatch', () => {
   function globalHandlers() {
     return {
       onSessionState: vi.fn(),
+      onSessionCreated: vi.fn(),
       onWakeCapped: vi.fn(),
       onActivityChanged: vi.fn(),
       onOpen: vi.fn(),
@@ -289,13 +290,35 @@ describe('global event dispatch', () => {
     streamEvents(h)
     const es = FakeEventSource.instances.at(-1)!
     expect(es.url).toBe('/api/events')
-    expect(Object.keys(es.listeners).sort()).toEqual(['activity_changed', 'open', 'session_state', 'wake_capped'])
+    expect(Object.keys(es.listeners).sort()).toEqual([
+      'activity_changed',
+      'open',
+      'session_created',
+      'session_state',
+      'wake_capped',
+    ])
 
     emit(es, 'session_state', JSON.stringify({ session_id: 's1', status: 'running', run_id: 'r1' }))
+    emit(
+      es,
+      'session_created',
+      JSON.stringify({
+        id: 's9',
+        title: 'peer: do the thing',
+        updated_at: '2026-12-22T10:00:00Z',
+        message_count: 0,
+        workspace: '/srv/app',
+        workspace_name: 'app',
+        origin: 'a2a',
+      }),
+    )
     emit(es, 'wake_capped', JSON.stringify({ session: 's1', queued: 2 }))
     emit(es, 'activity_changed', JSON.stringify({ kind: 'shells', session_id: 's1' }))
 
     expect(h.onSessionState).toHaveBeenCalledWith({ session_id: 's1', status: 'running', run_id: 'r1' })
+    expect(h.onSessionCreated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 's9', origin: 'a2a', workspace_name: 'app' }),
+    )
     expect(h.onWakeCapped).toHaveBeenCalledWith({ session: 's1', queued: 2 })
     expect(h.onActivityChanged).toHaveBeenCalledWith({ kind: 'shells', session_id: 's1' })
   })

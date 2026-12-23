@@ -17,6 +17,7 @@ import type {
   ResyncPayload,
   RunStartedPayload,
   SSEEventType,
+  SessionCreatedPayload,
   SessionStatePayload,
   TextPayload,
   TimeoutPayload,
@@ -276,6 +277,9 @@ export interface EventStream {
  * to the activity/wake signals, onOpen re-pulls the current session. */
 export interface GlobalEventHandlers {
   onSessionState: (ev: SessionStatePayload) => void
+  /** A session was created outside this tab (A2A side-agent delegation) —
+   * the full summary arrives with the event; the drawer inserts it live. */
+  onSessionCreated?: (ev: SessionCreatedPayload) => void
   /** Auto-wake chain budget hit — queued items wait for the next user run. */
   onWakeCapped?: (ev: WakeCappedPayload) => void
   /** A session's activity changed (todos | shells | tasks | crons | wake). */
@@ -309,6 +313,9 @@ function dispatchGlobalEvent(handlers: GlobalEventHandlers, name: string, data: 
     case 'session_state':
       handlers.onSessionState(payload as SessionStatePayload)
       break
+    case 'session_created':
+      handlers.onSessionCreated?.(payload as SessionCreatedPayload)
+      break
     case 'wake_capped':
       handlers.onWakeCapped?.(payload as WakeCappedPayload)
       break
@@ -321,7 +328,7 @@ function dispatchGlobalEvent(handlers: GlobalEventHandlers, name: string, data: 
   }
 }
 
-const GLOBAL_EVENT_NAMES = ['session_state', 'wake_capped', 'activity_changed'] as const
+const GLOBAL_EVENT_NAMES = ['session_state', 'session_created', 'wake_capped', 'activity_changed'] as const
 
 export function streamEvents(handlers: GlobalEventHandlers): EventStream {
   const onFrame = (name: string, data: string) => dispatchGlobalEvent(handlers, name, data)

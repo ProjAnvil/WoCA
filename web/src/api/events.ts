@@ -23,6 +23,7 @@ export const SSE_EVENT_TYPES = [
   'done',
   'error',
   'session_state',
+  'session_created',
   'wake_capped',
   'activity_changed',
 ] as const
@@ -129,6 +130,21 @@ export interface WakeCappedPayload {
   queued: number
 }
 
+/** session_created — a session appeared outside this tab (A2A side-agent
+ * delegation): the full summary, so the drawer inserts it without a
+ * refetch. origin "a2a" marks the badge. */
+export interface SessionCreatedPayload {
+  id: string
+  title: string
+  updated_at: string
+  message_count: number
+  workspace: string
+  workspace_name: string
+  origin?: string
+  run_status?: string
+  run_id?: string
+}
+
 /** Global stream: signal-only — which session's activity changed and which
  * slice (ActivityKind). Carries no content: clients refetch the snapshot
  * through the authorized REST route. The kind union lives in ../types so
@@ -157,6 +173,7 @@ export interface SSEEventPayloadMap {
   done: DonePayload
   error: ErrorPayload
   session_state: SessionStatePayload
+  session_created: SessionCreatedPayload
   wake_capped: WakeCappedPayload
   activity_changed: ActivityChangedPayload
 }

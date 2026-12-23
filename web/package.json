@@ -20,6 +20,7 @@
     "dompurify": "^3.4.17",
     "lucide-vue-next": "^1.0.0",
     "marked": "^18.1.2",
+    "monaco-editor": "^0.58.0",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",
     "shiki": "^4.6.0",

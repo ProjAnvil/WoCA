@@ -34,6 +34,7 @@ interface SeedSession {
   updatedAt?: string
   workspace?: string
   workspaceName?: string
+  origin?: string
 }
 
 // Mount first, THEN seed: mounting installs its own pinia, and the store
@@ -151,6 +152,30 @@ describe('session rows', () => {
     await w.findAll('.session-item')[0].trigger('click')
     expect(setActive).toHaveBeenCalledWith('a')
     expect(ui.sidebarOpen).toBe(false)
+  })
+})
+
+describe('a2a origin badge', () => {
+  it('marks a delegated session with the A2A pill', async () => {
+    const { w } = await mountSeeded([
+      { id: 'a', workspace: '/w1', workspaceName: 'one' },
+      { id: 'b', workspace: '/w1', workspaceName: 'one', origin: 'a2a' },
+    ])
+    const badges = w.findAll('.session-a2a-badge')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].text()).toBe('A2A')
+    // The badge rides the delegated row only.
+    const rows = w.findAll('.session-row')
+    expect(rows[0].find('.session-a2a-badge').exists()).toBe(false)
+    expect(rows[1].find('.session-a2a-badge').exists()).toBe(true)
+  })
+
+  it('renders no badge for user-created sessions', async () => {
+    const { w } = await mountSeeded([
+      { id: 'a', workspace: '/w1', workspaceName: 'one' },
+      { id: 'c', workspace: '/w2', workspaceName: 'two', origin: '' },
+    ])
+    expect(w.findAll('.session-a2a-badge')).toHaveLength(0)
   })
 })
 

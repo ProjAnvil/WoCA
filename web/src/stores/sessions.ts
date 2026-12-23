@@ -260,6 +260,7 @@ export const useSessionStore = defineStore('sessions', () => {
         loaded: false,
         workspace: s.workspace ?? '',
         workspaceName: s.workspace_name ?? (s.workspace ? baseName(s.workspace) : i18n.global.t('sessions.defaultWorkspace')),
+        origin: s.origin,
       }))
       activeId.value = sessions.value[0].id
       seedRunState(list)

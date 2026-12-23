@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { FileText } from 'lucide-vue-next'
-import { fileIconBody, fileIconName, loadFileIcons, resolveViewBox } from '../lib/fileicons'
+import { FileText, Folder, FolderOpen } from 'lucide-vue-next'
+import { fileIconBody, fileIconName, folderIconBody, loadFileIcons, resolveViewBox } from '../lib/fileicons'
 
 // Colorful per-extension file icon (VS Code icon theme). The collection is
 // lazy-loaded as its own chunk; until it arrives (and for unknown types)
@@ -11,9 +11,19 @@ import { fileIconBody, fileIconName, loadFileIcons, resolveViewBox } from '../li
 // one), so the real content bounds are measured with getBBox() right after
 // the body renders — before the browser paints, so nothing flickers — and
 // cached per icon name in the fileicons module.
-const props = withDefaults(defineProps<{ name: string; size?: number }>(), {
-  size: 14,
-})
+const props = withDefaults(
+  defineProps<{
+    name: string
+    size?: number
+    /** Row kind: 'file' (default) resolves the file-type icon, 'dir' the folder icon. */
+    kind?: 'file' | 'dir'
+    /** Folder state: picks the opened variant of the folder icon. */
+    open?: boolean
+    /** The workspace root's folder gets its own root icon. */
+    root?: boolean
+  }>(),
+  { size: 14, kind: 'file', open: false, root: false },
+)
 
 const ready = ref(false)
 onMounted(() => {
@@ -27,6 +37,7 @@ onMounted(() => {
 // computed would cache the null it sees before the icon chunk loads.
 const icon = computed(() => {
   if (!ready.value) return null
+  if (props.kind === 'dir') return folderIconBody(props.name, props.open, props.root)
   const name = fileIconName(props.name)
   return name ? fileIconBody(name) : null
 })
@@ -60,9 +71,11 @@ watch(
     class="file-icon"
     :width="size"
     :height="size"
-    :viewBox="viewBox"
+    :viewBox="viewBox || undefined"
     aria-hidden="true"
     v-html="icon.body"
   ></svg>
-  <FileText v-else :size="size" />
+  <FileText v-else-if="kind === 'file'" :size="size" />
+  <FolderOpen v-else-if="open" :size="size" />
+  <Folder v-else :size="size" />
 </template>

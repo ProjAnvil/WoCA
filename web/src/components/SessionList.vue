@@ -165,6 +165,9 @@ async function removeSession(s: Session) {
               :title="t('sidebar.awaitingDecision')"
             />
             <MessageSquare v-else :size="15" class="session-icon" />
+            <span v-if="s.origin === 'a2a'" class="session-a2a-badge" :title="t('sidebar.a2aBadgeTitle')">{{
+              t('sidebar.a2aBadge')
+            }}</span>
             <span class="session-title">{{ s.title }}</span>
             <span class="session-time">{{ shortTime(s.updatedAt) }}</span>
           </button>

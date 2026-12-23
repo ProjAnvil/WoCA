@@ -38,6 +38,23 @@ export function getWorkspace(workspace?: string): Promise<WorkspaceFile | null> 
   return request(`/api/workspace${qs}`, undefined, i18n.global.t('api.loadWorkspaceFailed'))
 }
 
+/**
+ * Lazy file tree: one directory's listing (immediate children only).
+ * path is the workspace-relative slash path ('' = the workspace root).
+ * The response always carries children (an empty directory lists []),
+ * so an absent children key on a node means "not loaded yet".
+ */
+export function getWorkspaceChildren(
+  workspace: string | undefined,
+  path: string,
+): Promise<WorkspaceFile> {
+  const params = new URLSearchParams()
+  if (workspace) params.set('workspace', workspace)
+  if (path) params.set('path', path)
+  const qs = params.toString()
+  return request(`/api/workspace/children${qs ? `?${qs}` : ''}`, undefined, i18n.global.t('api.loadWorkspaceFailed'))
+}
+
 /** Fetches one workspace file's content for the right-sidebar preview. */
 export function getWorkspaceFile(path: string, workspace?: string): Promise<WorkspaceFile> {
   const ws = workspace ? `&workspace=${encodeURIComponent(workspace)}` : ''

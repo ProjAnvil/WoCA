@@ -514,6 +514,18 @@ body.ws-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A2A-origin badge: this session was created by a delegated task from
+   another workspace's agent, not by the user. */
+.session-item .session-a2a-badge {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0.4px;
+  color: var(--faint);
+  background: var(--surface-hover);
+}
 .session-item .session-time {
   flex: 0 0 auto;
   font-size: 11px;
@@ -548,6 +560,13 @@ body.ws-resizing {
 }
 .tree-row .chevron.open {
   transform: rotate(90deg);
+}
+/* Lazy drill-down: the one-row skeleton shown while a directory's
+   listing is in flight (store.loadChildren). */
+.tree-row-loading {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
 }
 .tree-row .tree-icon {
   flex: 0 0 auto;

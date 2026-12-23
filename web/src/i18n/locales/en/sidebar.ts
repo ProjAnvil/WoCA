@@ -11,6 +11,8 @@ export default {
   create: 'Create',
   newSession: 'New session',
   newSessionHere: 'New session in this workspace',
+  a2aBadge: 'A2A',
+  a2aBadgeTitle: 'Delegated task from another workspace agent (A2A)',
   running: 'Running',
   awaitingDecision: 'Waiting for your decision',
   deleteSession: 'Delete session',

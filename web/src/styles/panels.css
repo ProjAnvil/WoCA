@@ -425,6 +425,13 @@
   padding: 14px 16px;
 }
 
+/* The Monaco branch (any non-markdown file): the editor owns scrolling and
+   padding, so the container must not clip or pad it. */
+.fp-body-code {
+  padding: 0;
+  overflow: hidden;
+}
+
 .fp-plain {
   margin: 0;
   font-family: var(--font-mono);

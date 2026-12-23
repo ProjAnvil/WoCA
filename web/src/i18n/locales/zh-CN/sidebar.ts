@@ -10,6 +10,8 @@ export default {
   create: '创建',
   newSession: '新会话',
   newSessionHere: '在此工作区新建会话',
+  a2aBadge: 'A2A',
+  a2aBadgeTitle: '来自其他工作区代理委派的任务（A2A）',
   running: '运行中',
   awaitingDecision: '等待你的决策',
   deleteSession: '删除会话',

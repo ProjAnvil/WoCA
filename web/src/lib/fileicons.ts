@@ -28,6 +28,65 @@ export function fileIconName(fileName: string): string | null {
   return EXACT_NAMES[lower] ?? EXT_ICONS[extensionOf(lower)]
 }
 
+// Folder rows: the collection's folder half. Typed directories (src, docs,
+// test…) map to folder-type-<x>; everything else falls back to the default
+// folder. Open/closed are separate keys (`-opened` suffix). Keys verified
+// against the installed collection — unlisted names must not land here.
+const FOLDER_TYPES: Record<string, string> = {
+  src: 'src',
+  lib: 'library',
+  docs: 'docs',
+  doc: 'docs',
+  test: 'test',
+  tests: 'test',
+  __tests__: 'test',
+  spec: 'test',
+  e2e: 'test',
+  coverage: 'coverage',
+  node_modules: 'node',
+  '.git': 'git',
+  '.github': 'github',
+  config: 'config',
+  configs: 'config',
+  conf: 'config',
+  dist: 'dist',
+  out: 'dist',
+  assets: 'asset',
+  static: 'asset',
+  public: 'public',
+  client: 'client',
+  server: 'server',
+  shared: 'shared',
+  app: 'app',
+  api: 'api',
+  cli: 'cli',
+  tools: 'tools',
+  plugins: 'plugin',
+  model: 'model',
+  middleware: 'middleware',
+  python: 'python',
+  docker: 'docker',
+}
+
+/**
+ * SVG data for a directory row's folder icon, or null until loaded. The
+ * workspace root gets its own icon (root=true). `open` picks the opened
+ * variant of the same folder.
+ */
+export function folderIconBody(dirName: string, open: boolean, root: boolean): FileIconData | null {
+  if (!collection) return null
+  let key: string
+  if (root) {
+    key = open ? 'default-root-folder-opened' : 'default-root-folder'
+  } else {
+    const t = FOLDER_TYPES[dirName.toLowerCase()]
+    key = t ? `folder-type-${t}${open ? '-opened' : ''}` : open ? 'default-folder-opened' : 'default-folder'
+  }
+  const icon = collection[key]
+  if (!icon) return null
+  return { name: key, body: icon.body, width: icon.width ?? 16, height: icon.height ?? 16 }
+}
+
 /**
  * Kick off (once) loading the icon collection; resolves when icons are
  * renderable. Safe to call from every component instance.

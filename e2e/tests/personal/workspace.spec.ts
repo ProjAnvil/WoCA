@@ -57,6 +57,14 @@ test('panel toggle, tree, preview, folder browser, memory panel', async ({ page 
   await expect(sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'README.md' })).toBeVisible();
   await expect(sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'src' })).toBeVisible();
 
+  // The tree is lazy: expanding a directory fetches its listing and renders
+  // the children (src/main.go) — the drill-down contract of
+  // GET /api/workspace/children. Collapsing unmounts them again.
+  await sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'src' }).click();
+  await expect(sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'main.go' })).toBeVisible();
+  await sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'src' }).click();
+  await expect(sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'main.go' })).toHaveCount(0);
+
   // Clicking a file opens the preview with its name and body.
   await sidebar.locator('button.tree-row .tree-label').filter({ hasText: 'README.md' }).click();
   const preview = page.locator('.file-preview');
