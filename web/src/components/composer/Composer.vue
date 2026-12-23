@@ -100,6 +100,19 @@ const { ac, acItems, updateAc, closeAc, onBlurCloseAc, acceptAc, onKeydown } = u
 const acPopEl = ref<HTMLElement | null>(null)
 const acShift = ref(0)
 
+// Keyboard navigation keeps the highlighted row inside the scrollable list:
+// arrows (and the index the mouse set) can otherwise move the highlight
+// below the fold, where the selection the user is confirming is invisible.
+const acListEl = ref<HTMLElement | null>(null)
+watch(
+  () => ac.value.index,
+  async () => {
+    await nextTick()
+    const active = acListEl.value?.querySelector('.ac-item.active')
+    active?.scrollIntoView({ block: 'nearest' })
+  },
+)
+
 function measureAcShift() {
   const el = acPopEl.value
   if (!el) return
@@ -229,7 +242,7 @@ defineExpose({ fillPrompt, focus })
       <div class="ac-header">
         {{ ac.kind === 'skill' ? t('chat.acSkills') : t('chat.acAgents') }}
       </div>
-      <div class="ac-list">
+      <div ref="acListEl" class="ac-list">
         <button
           v-for="(item, i) in acItems"
           :key="item.name"
