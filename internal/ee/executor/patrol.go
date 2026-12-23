@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/projanvil/woca/engine/logging"
 )
 
 // patrolInterval is the patrol cadence.
@@ -60,6 +62,7 @@ type PatrolConfig struct {
 // logs, never panics: the patrol degrades to silence on errors, it does
 // not take the executor down.
 func PatrolLoop(ctx context.Context, cfg PatrolConfig) {
+	cfg.Logger = logging.Component(cfg.Logger, "executor")
 	if cfg.Interval <= 0 {
 		cfg.Interval = patrolInterval
 	}

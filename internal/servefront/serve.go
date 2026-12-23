@@ -23,13 +23,16 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
+	enginea2a "github.com/projanvil/woca/engine/a2a"
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/agentbuild"
 	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/tracing"
+	hosta2a "github.com/projanvil/woca/internal/a2a"
 	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/platform/authn"
+	"github.com/projanvil/woca/internal/relayclient"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/scheduled"
 	"github.com/projanvil/woca/internal/server"
@@ -362,11 +365,13 @@ func NewWebCmd() *cobra.Command {
 	return cmd
 }
 
-// serveSessionDir resolves the serve form's session persistence directory:
+// ServeSessionDir resolves the serve form's session persistence directory:
 // WOCA_SESSION_DIR first (shared-session deployments — queue dispatch with
 // workers persisting transcripts — point every role at one volume), then the
 // personal default (<session.DefaultDir>/sessions, same as the shared base).
-func serveSessionDir() string {
+// The TUI's session sidebar points at the same directory so both frontends
+// list and persist one store.
+func ServeSessionDir() string {
 	if d := os.Getenv("WOCA_SESSION_DIR"); d != "" {
 		return d
 	}
@@ -399,6 +404,10 @@ type serveForm struct {
 	// no settings database). Built by ServeWithEdition once the settings are
 	// open, after the agent build consumed the tool slot.
 	scheduled *scheduled.Service
+	// a2aLoopback mounts the A2A wire face (the fleet endpoint + agent
+	// card) on the API mux. The closure runs inside Config.Extras — after
+	// Server construction, when the A2A slot's runtime halves are stored.
+	a2aLoopback func(mux *http.ServeMux)
 }
 
 // serveConfig layers the serve form's specifics over the shared base config
@@ -455,6 +464,9 @@ func serveConfig(ap *agentbuild.App, st *settingsstore.Store, f serveForm) serve
 	cfg.Extras = func(mux *http.ServeMux) {
 		if f.ed.Routes != nil {
 			f.ed.Routes(mux, f.authProv)
+		}
+		if f.a2aLoopback != nil {
+			f.a2aLoopback(mux)
 		}
 	}
 	return cfg
@@ -547,6 +559,13 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	// settings are available.
 	scheduledSlot := &scheduled.Slot{}
 	opts.ExtraTools = append(opts.ExtraTools, scheduled.TaskTools(scheduledSlot)...)
+	// A2A side agents (design spec 2026-12-22-a2a-side-agents): the
+	// delegation capability attaches as an empty shell here — the toolset
+	// joins through agentbuild's A2A slot — and the runtime halves
+	// (in-process executor over the Server, registry over the session
+	// index) Store below, once the Server exists.
+	a2aCap := &enginea2a.Capability{}
+	opts.A2A = a2aCap
 	ap, st, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		_ = hs.Close()
@@ -574,7 +593,7 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		}
 	}
 
-	sessionDir := serveSessionDir()
+	sessionDir := ServeSessionDir()
 	// Message plane (design §5.4): the enterprise edition injects the
 	// plane through Edition.Plane — its resolver reads the settings store
 	// live, so console edits (mode / NATS URL / subject) apply to the very
@@ -614,7 +633,58 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		grafanaURL:     os.Getenv("WOCA_GRAFANA_URL"),
 		sandboxFlagged: opts.Sandbox != nil,
 		scheduled:      scheduledSvc,
+		a2aLoopback: func(mux *http.ServeMux) {
+			// The A2A wire face mounts on the MAIN mux — no extra port.
+			// The card advertises the fleet endpoint below this server's
+			// own URL; discovery rides the standard well-known path. v1
+			// mounts without its own auth scope: the personal posture's
+			// local bind plus the deployment's transport security carry it
+			// (a scoped A2A token lands with the EE assembly).
+			h, err := hosta2a.LoopbackHandler(a2aCap, scheme+"://"+addr+"/a2a", log)
+			if err != nil {
+				a2aLog := logging.Component(log, "a2a")
+				a2aLog.Warn().Err(err).Msg("a2a loopback face disabled")
+				return
+			}
+			mux.Handle("/.well-known/agent-card.json", h)
+			mux.Handle("/a2a", http.StripPrefix("/a2a", h))
+			mux.Handle("/a2a/", http.StripPrefix("/a2a", h))
+		},
 	}))
+	// The A2A runtime halves install after the Server exists: the registry
+	// derives discovery from the session index, the in-process executor
+	// drives side sessions through the Server's queue and wake driver.
+	a2aReg := hosta2a.NewRegistry(srv)
+	inprocExec := hosta2a.NewInproc(srv, log)
+	a2aCap.Store(inprocExec, a2aReg.List())
+	// Relay upgrade (personal posture, the relay-as-registry shape): when
+	// this serve is fronted by a woca-relay, the executor wraps into
+	// local-first routing — a workspace miss consults the relay's peer
+	// directory and dials the named machine through the same relay — and
+	// a ticker keeps the discovery cards current with peer liveness.
+	if relayURL, relayKey := relayclient.ResolveConfig(st); relayURL != "" && relayKey != "" {
+		dir := hosta2a.NewRelayDirectory(relayURL, relayKey, log)
+		routing := hosta2a.NewRouting(inprocExec, dir, log)
+		a2aCap.SetExecutor(routing)
+		go func() {
+			refresh := func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				a2aCap.SetCards(routing.RefreshCards(ctx, a2aReg.List()))
+			}
+			refresh()
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					refresh()
+				}
+			}
+		}()
+	}
 	real := http.Handler(srv.Handler())
 	// HTTP span plane (obs): one telemetry span per request, attributed to
 	// the service's registry identity — the counterpart of the chat/tool
@@ -675,11 +745,12 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	}
 
 	rebuild := func() {
+		feLog := logging.Component(log, "servefront")
 		if err := ap.RebuildModel(); err != nil {
-			log.Warn().Err(err).Msg("model hot-swap after config change failed")
+			feLog.Warn().Err(err).Msg("model hot-swap after config change failed")
 		}
 		if err := ap.RebuildMemory(); err != nil {
-			log.Warn().Err(err).Msg("memory hot-swap after config change failed")
+			feLog.Warn().Err(err).Msg("memory hot-swap after config change failed")
 		}
 		if ap.Agent != nil && ap.Agent.Obs() != nil {
 			ap.Agent.Obs().SetEnabled(ap.Settings.Load().DebugLog)

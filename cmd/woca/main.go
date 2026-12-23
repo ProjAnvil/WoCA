@@ -109,7 +109,7 @@ func newRootCmd() *cobra.Command {
 			defer ap.PluginMgr.Close()
 			defer ap.Agent.Close()
 			cons := newConsole(ap, st)
-			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
+			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st), tui.WithSessionDir(servefront.ServeSessionDir()))
 			_ = ap.Agent.RunSessionEnd(cmd.Context(), "exit")
 			return runErr
 		},
@@ -615,7 +615,8 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 		return nil
 	}
 	if fb, err := a.RunSessionStart(ctx); err == nil && fb != "" {
-		log.Info().Str("feedback", fb).Msg("session-start hook feedback")
+		mainLog := logging.Component(log, "main")
+		mainLog.Info().Str("feedback", fb).Msg("session-start hook feedback")
 	}
 
 	in := bufio.NewReader(stdin)
@@ -704,7 +705,7 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 	// Interactive: launch the TUI on a terminal, else fall back to the plain
 	// line-based REPL (piped input / tests).
 	if isTerminal(stdin) {
-		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st))
+		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st), tui.WithSessionDir(servefront.ServeSessionDir()))
 		_ = a.RunSessionEnd(context.Background(), "exit")
 		return err
 	}

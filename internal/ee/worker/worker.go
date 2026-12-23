@@ -10,6 +10,7 @@ import (
 
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/compact"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/eventbus"
@@ -118,6 +119,7 @@ type Worker struct {
 
 // New returns a Worker over cfg.
 func New(cfg Config) *Worker {
+	cfg.Logger = logging.Component(cfg.Logger, "worker")
 	if cfg.ID == "" {
 		cfg.ID = fmt.Sprintf("worker-%d", time.Now().UnixNano())
 	}

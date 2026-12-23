@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -29,7 +28,7 @@ func (m *Model) refreshContext() {
 	if m.agent == nil {
 		return
 	}
-	info := m.agent.ContextBreakdown(context.Background(), m.history)
+	info := m.agent.ContextBreakdown(m.runCtx(), m.history)
 	if info.ContextWindow == 0 {
 		info.ContextWindow = config.ContextWindowFor(info.Model)
 	}

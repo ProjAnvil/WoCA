@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"strings"
 
 	"github.com/projanvil/woca/internal/promptref"
@@ -24,12 +23,14 @@ const (
 
 // refreshCompletions reloads the skill and subagent inventories (cheap
 // directory reads; refreshed after every submitted turn so edits to
-// .woca/skills or agent definitions show up without a restart).
+// .woca/skills or agent definitions show up without a restart). The
+// workspace-scoped context keeps the inventories following the active
+// session's workspace.
 func (m *Model) refreshCompletions() {
 	if m.agent == nil {
 		return
 	}
-	ctx := context.Background()
+	ctx := m.runCtx()
 	m.skillList = m.agent.SkillsIn(ctx)
 	m.agentList = m.agent.AgentDefinitionsIn(ctx)
 }
@@ -70,7 +71,7 @@ func (m *Model) allSuggestions(input string) []command {
 				out = append(out, command{name: name, desc: d.Description, group: groupAgents})
 			}
 		}
-		for _, candidate := range promptref.Candidates(input[i+1:], m.cfg.WorkDir) {
+		for _, candidate := range promptref.Candidates(input[i+1:], m.activeWorkspace()) {
 			description := "file context"
 			if candidate.IsDir {
 				description = "directory context"

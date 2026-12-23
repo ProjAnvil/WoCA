@@ -1,6 +1,6 @@
 module github.com/projanvil/woca
 
-go 1.27.2
+go 1.27.4
 
 require (
 	github.com/charmbracelet/bubbles v1.0.0
@@ -15,7 +15,8 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/projanvil/langchain-golang v0.19.2
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
-	github.com/projanvil/woca/engine v0.4.8
+	github.com/ProjAnvil/coffer/sdks/go v0.2.0
+	github.com/projanvil/woca/engine v0.4.6
 	github.com/projanvil/woca/partners/memory v0.1.0
 	github.com/projanvil/woca/partners/sandbox v0.1.0
 	github.com/projanvil/woca/partners/storage v0.1.0
@@ -38,6 +39,8 @@ require (
 )
 
 require (
+	filippo.io/age v1.4.0 // indirect
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProjAnvil/LadyM v0.11.0 // indirect
@@ -118,6 +121,7 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

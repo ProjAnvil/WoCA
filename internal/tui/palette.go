@@ -19,7 +19,7 @@ type paletteAction struct{ name, desc string }
 // else is a console command).
 var paletteActions = []paletteAction{
 	{name: "review transcript", desc: "ctrl+o — fold/unfold the full transcript"},
-	{name: "resume session", desc: "ctrl+r — pick a saved session snapshot"},
+	{name: "session sidebar", desc: "ctrl+b — workspaces, sessions, new chat"},
 	{name: "switch model", desc: "pick from the model catalog"},
 }
 
@@ -102,8 +102,10 @@ func (m *Model) paletteKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		case "review transcript":
 			m.openReview()
 			return true, nil
-		case "resume session":
-			m.openSessions()
+		case "session sidebar":
+			if !m.sideFocus {
+				m.toggleSidebar()
+			}
 			return true, nil
 		case "switch model":
 			m.openModels()

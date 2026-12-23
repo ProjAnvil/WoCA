@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/settingswatch"
 	"github.com/projanvil/woca/internal/wocadb"
@@ -68,7 +69,7 @@ func New(cfg Config, log zerolog.Logger) (*Runtime, error) {
 	if cfg.Server == "" || cfg.Service == "" || cfg.Advertise == "" {
 		return nil, fmt.Errorf("nacosrt: Server, Service and Advertise are all required (service %q)", cfg.Service)
 	}
-	cfg.log = log
+	cfg.log = logging.Component(log, "nacosrt")
 	return &Runtime{cfg: cfg, cli: NewClient(cfg.Server)}, nil
 }
 

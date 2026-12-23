@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/projanvil/woca/engine/agentbuild"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
@@ -56,7 +57,11 @@ func RegisterFlags(fl *pflag.FlagSet, o *Options) {
 // (managed overlay, pre-build hook), build the storage backends and the
 // LadyM memory engine, and run the composition root fully injected. The
 // returned store is the concrete settings handle server forms reuse.
-func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*agentbuild.App, *settingsstore.Store, error) {
+func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*agentbuild.App, *settingsstore.Store, error) {
+	// Component attribution: the assembly's own lines (settings open,
+	// storage backends, memory builder) carry component=assembly; the
+	// composition root below stamps its own on the base it receives.
+	log := logging.Component(base, "assembly")
 	st := openSettings(ctx, opts, log)
 	dbSettings := settings.Default()
 	if st != nil {
@@ -71,7 +76,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*agentbu
 	opts.Options.CheckpointSaver = openStorageBackends(ctx, opts.Options, dbSettings, st, log)
 	opts.Options.MemoryBuilder = ladyMBuilder(opts, log)
 
-	ap, err := agentbuild.BuildAgent(ctx, opts.Options, log)
+	ap, err := agentbuild.BuildAgent(ctx, opts.Options, base)
 	if err != nil {
 		return nil, st, err
 	}

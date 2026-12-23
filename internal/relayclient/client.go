@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/projanvil/woca/engine/logging"
 )
 
 // Tunnel cadences (design §3.2/§6.5).
@@ -91,7 +93,7 @@ func New(cfg Config, log zerolog.Logger) *Client {
 		transport.ResponseHeaderTimeout = 0 // streams answer late by design
 		hc = &http.Client{Timeout: 0, Transport: transport}
 	}
-	c := &Client{cfg: cfg, log: log, hc: hc}
+	c := &Client{cfg: cfg, log: logging.Component(log, "relayclient"), hc: hc}
 	// Mint the first generation at construction (design §6.2/§6.5: one
 	// generation per connect cycle, a fresh one per transport-level
 	// reconnect). Synchronous minting keeps the token observable and

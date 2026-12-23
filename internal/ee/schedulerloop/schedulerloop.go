@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/ee/edition"
 	"github.com/projanvil/woca/internal/ee/obs"
 	"github.com/projanvil/woca/internal/ee/worker"
@@ -41,7 +42,9 @@ const ackHeartbeatEvery = 10 * time.Second
 // deps.Ledger nil) or without an agent there is nothing to claim or execute
 // with — the loop declines to start instead of spinning on nil.
 func RunLoop(ctx context.Context, deps servefront.RunLoopDeps) {
-	log := deps.Log
+	// The loop's own lines attribute to the schedulerloop component; the
+	// worker constructors below stamp theirs on the base logger.
+	log := logging.Component(deps.Log, "schedulerloop")
 	if deps.Ledger == nil || deps.Agent == nil {
 		log.Info().Msg("schedulerloop: no run ledger or agent; embedded run loop stays off")
 		return
@@ -60,7 +63,7 @@ func RunLoop(ctx context.Context, deps servefront.RunLoopDeps) {
 		}
 	}
 
-	sessions := worker.NewFileSessions(deps.SessionDir, log)
+	sessions := worker.NewFileSessions(deps.SessionDir, deps.Log)
 	var states worker.SessionStates
 	if db != nil {
 		states = worker.NewDBSessionStates(db)
@@ -72,7 +75,7 @@ func RunLoop(ctx context.Context, deps servefront.RunLoopDeps) {
 		// The loop's own event fanout (SSE tail reads from run_events via
 		// the ledger mirror; the bus serves in-process subscribers).
 		Bus:     eventbus.NewLocalWithRetention(1024),
-		Logger:  log,
+		Logger:  deps.Log,
 		ID:      schedulerID(),
 		Metrics: metricsFrom(deps.Obs),
 		// Session transcript persistence follows the shared session dir

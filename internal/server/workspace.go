@@ -130,6 +130,84 @@ func nodePath(root, p string) string {
 	return filepath.ToSlash(rel)
 }
 
+// --- lazy listing (GET /api/workspace/children) ---
+//
+// The full-tree contract above assumes a project-sized workspace; a
+// workspace rooted at a huge directory (a home, say) makes it unusable.
+// The lazy contract serves one directory per request: the panel fetches
+// the root listing on open and a directory's listing on expand, so any
+// workspace costs one small bounded request per view.
+
+// workspaceListingDepth pins the walkers to one visible level: the target
+// directory lists its immediate children, and each child comes back as a
+// leaf (the walker refuses to recurse at workspaceMaxDepth).
+const workspaceListingDepth = workspaceMaxDepth - 1
+
+// workspaceListing is the children endpoint's body: the target directory's
+// node with its immediate children ALWAYS present (an empty directory
+// marshals children: [], never an absent key — the lazy tree tells
+// loaded-empty from not-yet-loaded by the children key's absence). The
+// shallow child directories themselves carry no children key until the
+// frontend expands them and fetches their listing.
+type workspaceListing struct {
+	Name     string           `json:"name"`
+	Path     string           `json:"path"`
+	Kind     string           `json:"kind"`
+	Children []*workspaceNode `json:"children"`
+}
+
+// listWorkspaceListing lists one directory lexically (personal edition,
+// loopback trust). rel is the workspace-relative slash path ("" = root);
+// traversal and file targets answer not-found. The per-directory filters,
+// sort, entry cap and markdown inline content follow walkWorkspace
+// exactly.
+func listWorkspaceListing(dir, rel string) (*workspaceListing, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, errNotFound
+	}
+	target := abs
+	if rel != "" {
+		target = filepath.Join(abs, filepath.FromSlash(rel))
+		if !pathWithinRoot(abs, target) {
+			return nil, errNotFound
+		}
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return nil, errNotFound
+	}
+	node := walkWorkspace(abs, target, workspaceListingDepth)
+	if node == nil {
+		return nil, errNotFound
+	}
+	return listingFromNode(node), nil
+}
+
+// listVolumeListing lists one directory through the os.Root jail (the EE
+// volume plane). rel is the workspace-relative slash path ("" = root);
+// escaping traversals and file targets fail as not-found inside the walk.
+func listVolumeListing(root *os.Root, rootName, rel string) (*workspaceListing, error) {
+	d := "."
+	if rel != "" {
+		d = filepath.FromSlash(rel)
+	}
+	node := walkVolumeTree(root, d, rootName, workspaceListingDepth)
+	if node == nil {
+		return nil, errNotFound
+	}
+	return listingFromNode(node), nil
+}
+
+// listingFromNode projects a walked directory node into the listing shape.
+func listingFromNode(node *workspaceNode) *workspaceListing {
+	children := node.Children
+	if children == nil {
+		children = []*workspaceNode{}
+	}
+	return &workspaceListing{Name: node.Name, Path: node.Path, Kind: node.Kind, Children: children}
+}
+
 // --- EE volume tree/preview (os.Root jail) ---
 //
 // The personal-edition walk above trusts the local user's filesystem:

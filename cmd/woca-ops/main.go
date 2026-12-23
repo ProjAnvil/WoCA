@@ -58,6 +58,7 @@ func main() {
 		level = zerolog.InfoLevel
 	}
 	log := logging.NewConsole(os.Stderr, level)
+	mainLog := logging.Component(log, "main")
 	addr := os.Getenv("WOCA_OPS_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:9091"
@@ -67,36 +68,37 @@ func main() {
 	// healthz/metrics plane on this internal listener.
 	obsInst, err := obs.Setup(context.Background(), obs.FromEnv())
 	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: observability setup failed")
+		mainLog.Fatal().Err(err).Msg("woca-ops: observability setup failed")
 	}
 	defer func() { _ = obsInst.Shutdown(context.WithoutCancel(context.Background())) }()
 	_ = obsInst.Install(context.Background())
 
-	router := webfx.New(webfx.Options{Logger: log, Addr: addr, Grace: 3 * time.Second})
+	router := webfx.New(webfx.Options{Logger: logging.Component(log, "opsconsole"), Addr: addr, Grace: 3 * time.Second})
 	router.UseDefaults()
 	router.Use(obsInst.HTTPMiddleware())
 	router.SetWrap(obsInst.Wrap)
 	switch db, upstream := os.Getenv("WOCA_DB"), os.Getenv("WOCA_OPS_UPSTREAM"); {
 	case db != "" && upstream != "":
-		log.Fatal().Msg("woca-ops: WOCA_DB (direct) and WOCA_OPS_UPSTREAM (proxy) are mutually exclusive — pick one assembly")
+		mainLog.Fatal().Msg("woca-ops: WOCA_DB (direct) and WOCA_OPS_UPSTREAM (proxy) are mutually exclusive — pick one assembly")
 	case upstream != "":
 		router.Handle("/", proxyAssembly(log, upstream))
 	case db != "":
 		router.Handle("/", directAssembly(log, db))
 	default:
-		log.Fatal().Msg("woca-ops: set WOCA_OPS_UPSTREAM (proxy onto woca-scheduler) or WOCA_DB (direct) — refusing to guess an assembly")
+		mainLog.Fatal().Msg("woca-ops: set WOCA_OPS_UPSTREAM (proxy onto woca-scheduler) or WOCA_DB (direct) — refusing to guess an assembly")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := router.Run(ctx); err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: listener stopped")
+		mainLog.Fatal().Err(err).Msg("woca-ops: listener stopped")
 	}
 }
 
 // proxyAssembly is the full/prod form: the SPA plus a stateless proxy
 // onto woca-scheduler's management API.
 func proxyAssembly(log zerolog.Logger, raw string) http.Handler {
+	log = logging.Component(log, "main")
 	resolved, err := discovery.Resolve(context.Background(), raw)
 	if err != nil {
 		log.Fatal().Err(err).Str("upstream", raw).Msg("woca-ops: upstream discovery failed")
@@ -138,18 +140,19 @@ func skillsSPA() http.Handler {
 // same chain woca-scheduler's management listener builds; this assembly
 // only adds the facade's own mounts (console API subtree + the two SPAs).
 func directAssembly(log zerolog.Logger, dsn string) http.Handler {
+	mainLog := logging.Component(log, "main")
 	st, err := settingsstore.Open(dsn)
 	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: settings store open failed")
+		mainLog.Fatal().Err(err).Msg("woca-ops: settings store open failed")
 	}
 	asm, err := opsconsole.Assemble(st, log)
 	if err != nil {
-		log.Fatal().Err(err).Msg("woca-ops: console assembly failed")
+		mainLog.Fatal().Err(err).Msg("woca-ops: console assembly failed")
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", asm.Console.Handler())
 	mux.Handle("/skillsvc/", skillsSPA())
 	mux.Handle("/", opsui.Handler())
-	log.Info().Msg("woca-ops: console up (direct over the shared database; no woca-scheduler hop)")
+	mainLog.Info().Msg("woca-ops: console up (direct over the shared database; no woca-scheduler hop)")
 	return mux
 }

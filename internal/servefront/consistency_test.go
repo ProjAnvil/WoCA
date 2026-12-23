@@ -42,7 +42,7 @@ func TestServeConfigPersonalMatchesTUIBase(t *testing.T) {
 	// local trust), no auth plane, no dispatch, default FS and session dir.
 	got := serveConfig(ap, st, serveForm{
 		ed:             Edition{Static: webdist.DistFS()},
-		sessionDir:     serveSessionDir(),
+		sessionDir:     ServeSessionDir(),
 		fsSvc:          defaultFS("127.0.0.1:3484"),
 		grafanaURL:     "",
 		sandboxFlagged: false,

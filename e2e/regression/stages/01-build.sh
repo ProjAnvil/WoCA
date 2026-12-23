@@ -17,6 +17,7 @@ section "regression binaries"
 go build -o "$BIN/woca" ./cmd/woca || die "building woca failed"
 go build -o "$BIN/reg-fakemodel" ./e2e/regression/fakemodel || die "building reg-fakemodel failed"
 go build -o "$BIN/reg-mcpstub" ./e2e/regression/mcpstub || die "building reg-mcpstub failed"
+go build -o "$BIN/woca-cofferenv" ./cmd/woca-cofferenv || die "building woca-cofferenv failed"
 ok "woca + reg-fakemodel + reg-mcpstub -> $BIN"
 
 if [ "${REG_SKIP_UNIT:-0}" != "1" ]; then

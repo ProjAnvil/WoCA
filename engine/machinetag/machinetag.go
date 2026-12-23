@@ -29,6 +29,11 @@ const (
 	// scheduled prompt is the run's actual request, so consumers extracting
 	// "what did the user ask" must return it, not skip it.
 	ScheduledTask = "<scheduled-task"
+	// A2ATask wraps delegated prompts arriving through the A2A side-agent
+	// channel (another workspace's agent delegating work). Same
+	// classification as ScheduledTask: the delegation IS the run's request,
+	// so it stays out of NoticePrefixes; the web renders it as a notice.
+	A2ATask = "<a2a-task"
 	// QueuedUserInput wraps text typed while a run was in flight.
 	QueuedUserInput = "<queued-user-input"
 	// StopHook wraps stop-hook feedback injected between continuations.

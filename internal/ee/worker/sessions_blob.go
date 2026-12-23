@@ -6,6 +6,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/platform/blobstore"
 	"github.com/projanvil/woca/internal/session"
 )
@@ -19,6 +20,7 @@ import (
 // transcripts only, so a gateway's session title/message-count refresh on
 // its next own save.
 func NewFileSessions(dir string, log zerolog.Logger) Sessions {
+	log = logging.Component(log, "worker")
 	if dir == "" {
 		return nil
 	}

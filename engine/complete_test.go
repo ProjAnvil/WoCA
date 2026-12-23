@@ -120,6 +120,7 @@ func TestCompleteCoversAllOptionsFields(t *testing.T) {
 		"NoBuiltinTools":           "WithoutBuiltinTools",
 		"MCPServers":               "WithMCPServers",
 		"MCPServerSpecs":           "WithMCPServerSpecs",
+		"A2A":                      "WithAgent2Agent",
 		"Permission.Mode":          "WithPermissionMode",
 		"Permission.Rules":         "WithPermissionRules",
 		"Permission.AllowCommands": "WithAllowCommands",

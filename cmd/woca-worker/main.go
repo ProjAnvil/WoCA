@@ -184,11 +184,12 @@ func newWorkerRoot() *cobra.Command {
 					Capabilities: workerCapabilities(db),
 				},
 				OnChange: func() {
+					mainLog := logging.Component(log, "main")
 					if err := ap.RebuildModel(); err != nil {
-						log.Warn().Err(err).Msg("model hot-swap after config change failed")
+						mainLog.Warn().Err(err).Msg("model hot-swap after config change failed")
 					}
 					if err := ap.RebuildMemory(); err != nil {
-						log.Warn().Err(err).Msg("memory hot-swap after config change failed")
+						mainLog.Warn().Err(err).Msg("memory hot-swap after config change failed")
 					}
 					if ap.Agent != nil && ap.Agent.Obs() != nil {
 						ap.Agent.Obs().SetEnabled(ap.Settings.Load().DebugLog)
@@ -267,7 +268,7 @@ func serveProbes(ctx context.Context, addr string, log zerolog.Logger, o *obs.Ob
 	if err != nil {
 		return nil, fmt.Errorf("obs listener %s: %w", addr, err)
 	}
-	r := webfx.New(webfx.Options{Logger: log})
+	r := webfx.New(webfx.Options{Logger: logging.Component(log, "worker")})
 	r.UseDefaults()
 	r.Handle("/", o.Handler())
 	done := make(chan struct{})

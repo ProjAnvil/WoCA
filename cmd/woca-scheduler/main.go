@@ -24,6 +24,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/ee/authcore"
 	"github.com/projanvil/woca/internal/ee/discovery"
@@ -156,7 +157,8 @@ func main() {
 			// listener only adds its own machine channel and publisher.
 			asm, err := opsconsole.Assemble(st, log)
 			if err != nil {
-				log.Error().Err(err).Msg("woca-scheduler: console assembly failed")
+				mainLog := logging.Component(log, "main")
+				mainLog.Error().Err(err).Msg("woca-scheduler: console assembly failed")
 				return
 			}
 			// The user-identity authority (v1.8 §2.1): woca_ key login,
@@ -184,7 +186,7 @@ func main() {
 			if base := nacosrt.ServerFromEnv(); base != "" {
 				asm.Console.AttachPublisher(nacosrt.NewClient(base))
 			}
-			router := webfx.New(webfx.Options{Logger: log, Grace: 3 * time.Second})
+			router := webfx.New(webfx.Options{Logger: logging.Component(log, "opsconsole"), Grace: 3 * time.Second})
 			router.UseDefaults()
 			// The same observability identity as the business listener:
 			// request spans attributed to the service's registry name,
@@ -199,17 +201,18 @@ func main() {
 			}
 			router.Handle("/gw/", gwMux)
 			router.Handle("/", asm.Console.Handler())
+			mainLog := logging.Component(log, "main")
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
-				log.Error().Err(err).Str("addr", addr).Msg("woca-scheduler: gateway listener failed")
+				mainLog.Error().Err(err).Str("addr", addr).Msg("woca-scheduler: gateway listener failed")
 				return
 			}
 			go func() {
 				if err := router.Serve(ctx, ln); err != nil {
-					log.Error().Err(err).Msg("woca-scheduler: gateway listener stopped")
+					mainLog.Error().Err(err).Msg("woca-scheduler: gateway listener stopped")
 				}
 			}()
-			log.Info().Str("addr", addr).Msg("woca-scheduler: service-plane gateway listener up (/gw/* + console management API; UI on woca-ops)")
+			mainLog.Info().Str("addr", addr).Msg("woca-scheduler: service-plane gateway listener up (/gw/* + console management API; UI on woca-ops)")
 		},
 	}))
 	if err := root.Execute(); err != nil {

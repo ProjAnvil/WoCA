@@ -36,6 +36,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/wocadb"
 )
@@ -115,6 +116,7 @@ type Proxy struct {
 
 // New validates and defaults the configuration and assembles the proxy.
 func New(cfg Config) *Proxy {
+	cfg.Logger = logging.Component(cfg.Logger, "proxy")
 	if cfg.Limits.PerExecutor <= 0 {
 		cfg.Limits.PerExecutor = defaultPerExecutor
 	}

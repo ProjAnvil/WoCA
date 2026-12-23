@@ -582,6 +582,7 @@ func (d *DB) migrate() error {
 func (d *DB) migrateSQLiteAdditive() error {
 	for _, c := range []struct{ table, column, ddl string }{
 		{"runs", "workspace_id", `ALTER TABLE runs ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''`},
+		{"config_acks", "capabilities", `ALTER TABLE config_acks ADD COLUMN capabilities TEXT NOT NULL DEFAULT ''`},
 		{"config_acks", "load", `ALTER TABLE config_acks ADD COLUMN load INTEGER NOT NULL DEFAULT 0`},
 	} {
 		exists, err := d.sqliteHasColumn(c.table, c.column)

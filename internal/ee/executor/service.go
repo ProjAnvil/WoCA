@@ -42,6 +42,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	nacosrt "github.com/projanvil/woca/internal/ee/nacosrt"
 )
 
@@ -137,7 +138,9 @@ type Service struct {
 // and returns it as an http.Handler. The concrete *Service also exposes
 // ActiveRuns and Close for the executor entrypoint.
 func NewService(cfg ServiceConfig) http.Handler {
-	log := cfg.Logger // zerolog's zero value is a valid no-op logger
+	// zerolog's zero value is a valid no-op logger; stamped lines attribute
+	// to the executor component.
+	log := logging.Component(cfg.Logger, "executor")
 	if cfg.APIKey == "" {
 		log.Warn().Msg("sandbox service authentication is disabled (empty API key); relying on network isolation")
 	}

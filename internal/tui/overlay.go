@@ -7,8 +7,9 @@ import (
 // The overlay layer: one full-screen surface above the base view. The base
 // (transcript + composer + status) keeps rendering underneath and runs keep
 // streaming into it while an overlay is open; esc always pops back to base.
-// Overlays never nest in this build — ctrl+k/ctrl+r/ctrl+o are base-level
-// keys, so at most one is open at a time.
+// Overlays never nest in this build — ctrl+k/ctrl+o are base-level keys, so
+// at most one is open at a time. (ctrl+b is not an overlay: it toggles the
+// persistent sidebar pane's focus.)
 
 type overlayKind int
 
@@ -16,7 +17,6 @@ const (
 	overlayNone overlayKind = iota
 	overlayReview
 	overlayPalette
-	overlaySessions
 	overlayModels
 )
 
@@ -26,8 +26,6 @@ func (k overlayKind) String() string {
 		return "review"
 	case overlayPalette:
 		return "palette"
-	case overlaySessions:
-		return "sessions"
 	case overlayModels:
 		return "models"
 	}
@@ -56,8 +54,6 @@ func (m *Model) overlayKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		return m.reviewKey(msg), nil
 	case overlayPalette:
 		return m.paletteKey(msg)
-	case overlaySessions:
-		return m.sessionsKey(msg)
 	case overlayModels:
 		return m.modelsKey(msg)
 	}
@@ -144,8 +140,6 @@ func (m *Model) overlayView() string {
 		return m.reviewView()
 	case overlayPalette:
 		return m.paletteView()
-	case overlaySessions:
-		return m.sessionsView()
 	case overlayModels:
 		return m.modelsView()
 	}

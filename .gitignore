@@ -69,4 +69,8 @@ deploy/terraform/aws/terraform.tfvars
 # live smoke credentials — never commit real keys
 engine/test/smoke/.env
 .env
->>>>>>> main
+# Coffer migration: plaintext originals kept during the placeholder switch
+*.env.plain
+**/.env.plain
+# local build artifacts of the coffer env resolver
+/woca-cofferenv

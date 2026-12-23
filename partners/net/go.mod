@@ -1,0 +1,35 @@
+module github.com/projanvil/woca/partners/net
+
+go 1.27.2
+
+require (
+	github.com/a2aproject/a2a-go/v2 v2.9.0
+	github.com/projanvil/woca/engine v0.4.6
+	google.golang.org/grpc v1.83.2
+)
+
+require (
+	github.com/PuerkitoBio/goquery v1.14.0 // indirect
+	github.com/andybalholm/cascadia v1.3.5 // indirect
+	github.com/google/uuid v1.6.0 // indirect
+	github.com/mattn/go-colorable v0.1.14 // indirect
+	github.com/mattn/go-isatty v0.0.24 // indirect
+	github.com/projanvil/langchain-golang v0.19.2 // indirect
+	github.com/rs/zerolog v1.35.1 // indirect
+	golang.org/x/crypto v0.58.0 // indirect
+	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
+)
+
+// Local development bridge: engine/a2a is not in any published engine tag
+// yet. Drop this replace at release time, after the engine tag carrying
+// engine/a2a exists (release order: engine tag first, then this domain).
+replace github.com/projanvil/woca/engine => ../../engine

@@ -15,7 +15,7 @@ EDGE="http://127.0.0.1:8453"
 FAKE="http://127.0.0.1:$REG_PORT_FAKEMODEL"
 FAKE_DOCKER="http://host.docker.internal:$REG_PORT_FAKEMODEL"
 
-ent_compose() { docker compose -f "$ENT_COMPOSE_FILE" --env-file "$ENT_ENV_FILE" "$@"; }
+# lib.sh owns ent_compose (placeholder-aware env injection)
 
 # ── the scripted model (host) serves both editions ────────────────────
 section "start fake model (host)"

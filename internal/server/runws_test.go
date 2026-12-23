@@ -181,3 +181,85 @@ func TestWorkspaceEndpointsScopeToQueryWorkspace(t *testing.T) {
 		t.Fatalf("scoped file content = %q, want from-ws", file.Content)
 	}
 }
+
+func TestWorkspaceChildrenEndpoint(t *testing.T) {
+	base := t.TempDir()
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "sub", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "base.md"), []byte("base"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "sub", "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), WorkDir: base})
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	type node struct {
+		Name     string `json:"name"`
+		Path     string `json:"path"`
+		Kind     string `json:"kind"`
+		Children []any  `json:"children"`
+	}
+	get := func(url string) (*node, int) {
+		resp, err := http.Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, resp.StatusCode
+		}
+		var n node
+		if err := json.NewDecoder(resp.Body).Decode(&n); err != nil {
+			t.Fatal(err)
+		}
+		return &n, resp.StatusCode
+	}
+
+	// Root listing, default workspace: one level, markdown inline.
+	root, code := get(ts.URL + "/api/workspace/children")
+	if code != http.StatusOK {
+		t.Fatalf("children status = %d", code)
+	}
+	if len(root.Children) != 1 || root.Children == nil {
+		t.Fatalf("root children = %+v, want [base.md]", root.Children)
+	}
+
+	// Scoped workspace + drill-down: the sub listing, leaf shape.
+	sub, code := get(ts.URL + "/api/workspace/children?workspace=" + ws + "&path=sub")
+	if code != http.StatusOK {
+		t.Fatalf("sub listing status = %d", code)
+	}
+	if len(sub.Children) != 2 {
+		t.Fatalf("sub children = %+v, want [a.txt, deep]", sub.Children)
+	}
+	// The JSON always carries children: [] — decode through a map to pin
+	// the key's presence for an empty directory.
+	empty := filepath.Join(ws, "empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(ts.URL + "/api/workspace/children?workspace=" + ws + "&path=empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	_ = json.NewDecoder(resp.Body).Decode(&raw)
+	resp.Body.Close()
+	if string(raw["children"]) != "[]" {
+		t.Fatalf("empty dir children = %s, want []", raw["children"])
+	}
+
+	// Traversal and file targets answer 404.
+	if _, code := get(ts.URL + "/api/workspace/children?workspace=" + ws + "&path=../x"); code != http.StatusNotFound {
+		t.Fatalf("traversal status = %d, want 404", code)
+	}
+	if _, code := get(ts.URL + "/api/workspace/children?workspace=" + ws + "&path=sub/a.txt"); code != http.StatusNotFound {
+		t.Fatalf("file target status = %d, want 404", code)
+	}
+}

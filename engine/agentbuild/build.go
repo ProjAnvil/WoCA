@@ -25,6 +25,7 @@ import (
 	"github.com/projanvil/woca/engine/config"
 	contextx "github.com/projanvil/woca/engine/contextx"
 	"github.com/projanvil/woca/engine/hooks"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/mcp"
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/obslog"
@@ -47,7 +48,12 @@ var searchEventHookOnce sync.Once
 // TUI, and the web server. Provider credentials resolve in order: CLI flag →
 // environment variable → settings database (API keys encrypted at rest) →
 // OAuth token.
-func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, error) {
+func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, error) {
+	// Component attribution: the build's own lines carry component=agentbuild.
+	// Child subsystems (hooks, pluginrt, websearch's sink) stamp their own
+	// names on the base they receive — one field per line, stamped by its
+	// owner (see logging.Component).
+	log := logging.Component(base, "agentbuild")
 	workdir := opts.Workdir
 	if workdir == "" {
 		wd, err := os.Getwd()
@@ -180,7 +186,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	sysPrompt := sysFor(cfg.WorkDir, cfg.Model)
 
 	hookRunner := hooks.NewRunner(loadHooksConfigFrom(env.home, workdir, pluginList), workdir, "woca",
-		hooks.WithLogger(log), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
+		hooks.WithLogger(base), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
 	// Claude environment import (settings claude-skills / claude-mcp):
 	// selected ~/.claude skills are symlinked into ~/.woca/skills (loadSkills
 	// picks them up from there) and the selected global MCP servers are
@@ -261,9 +267,14 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	if e := os.Getenv("WOCA_PLUGIN_ROOT"); e != "" {
 		pluginHome = e
 	}
-	pluginMgr := pluginrt.NewManagerWithExecutor(pluginHome, cfg.WorkDir, log, x)
+	pluginMgr := pluginrt.NewManagerWithExecutor(pluginHome, cfg.WorkDir, base, x)
 	extraTools = append(extraTools, pluginMgr.Tools(dbSettings.BuiltinPlugins)...)
 	extraTools = append(extraTools, opts.ExtraTools...)
+	if opts.A2A != nil {
+		// The delegation family is one more integration toolset: the
+		// capability's stored executor decides the transport.
+		extraTools = append(extraTools, opts.A2A.Toolset()...)
+	}
 	// The plan's exclusions apply to the integration layer too (spec §1.1:
 	// Omit subtracts from the final assembled set).
 	extraTools = omitExtra(extraTools, opts.ToolPlan)
@@ -279,15 +290,18 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 	// wants its own sink calls websearch.SetEventHook itself — woca never
 	// rewrites it afterwards.
 	searchEventHookOnce.Do(func() {
+		// Runtime search lines attribute to websearch, not to the assembly
+		// that installed the once-per-process sink.
+		wsLog := logging.Component(base, "websearch")
 		websearch.SetEventHook(func(e websearch.Event) {
-			ev := log.Debug().
+			ev := wsLog.Debug().
 				Str("provider", e.Provider).
 				Str("kind", string(e.Kind)).
 				Dur("latency", e.Latency).
 				Int("results", e.Results)
 			switch e.Kind {
 			case websearch.EventRateLimited, websearch.EventFailure, websearch.EventNoBackend:
-				ev = log.Warn()
+				ev = wsLog.Warn()
 				if e.Err != nil {
 					ev = ev.Err(e.Err)
 				}
@@ -428,7 +442,7 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		ModelWrappers:    opts.ModelWrappers,
 		HooksFor: func(ws string) *hooks.Runner {
 			return hooks.NewRunner(LoadHooksConfig(ws, pluginList), ws, "woca",
-				hooks.WithLogger(log), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
+				hooks.WithLogger(base), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))
 		},
 		Skills: skillList,
 		SkillsFor: func(ws string) []skills.Skill {
@@ -502,7 +516,9 @@ func BuildAgent(ctx context.Context, opts Options, log zerolog.Logger) (*App, er
 		return fail(err)
 	}
 	a.SetMemoryWorkspace(cfg.WorkDir)
-	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: log, Teardown: teardown}, nil
+	// App.Log stays the base logger: its holders (the assembly's server
+	// base, the engine host) stamp their own components on it.
+	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: base, Teardown: teardown}, nil
 }
 
 // wocaRoot returns ~/.woca (best-effort; ".woca" relative when the home

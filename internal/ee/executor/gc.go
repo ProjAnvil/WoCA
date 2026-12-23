@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/projanvil/woca/engine/logging"
 )
 
 // Defaults for CollectorConfig's zero values.
@@ -67,7 +69,7 @@ func NewCollector(cfg CollectorConfig) *Collector {
 	if cfg.SweepTimeout <= 0 {
 		cfg.SweepTimeout = gcSweepTimeout
 	}
-	return &Collector{cfg: cfg, log: cfg.Logger}
+	return &Collector{cfg: cfg, log: logging.Component(cfg.Logger, "executor")}
 }
 
 // StartupSweep runs the sweep once, synchronously. A failure is returned:

@@ -84,6 +84,7 @@ func newExecutorRoot() *cobra.Command {
 				return err
 			}
 			log := logging.NewConsole(os.Stderr, level)
+			mainLog := logging.Component(log, "main")
 			obsAddr, _ := cmd.Flags().GetString("obs-addr")
 
 			obsInst, err := obs.Setup(cmd.Context(), obs.FromEnv())
@@ -115,7 +116,7 @@ func newExecutorRoot() *cobra.Command {
 			// the authority; OnChange (the pack hook below) refreshes.
 			params := executor.NewParamsSource(db)
 			if err := params.LastError(); err != nil {
-				log.Warn().Err(err).Msg("executor: initial params load failed (disabled until the first pack applies)")
+				mainLog.Warn().Err(err).Msg("executor: initial params load failed (disabled until the first pack applies)")
 			}
 
 			// The container backend (build matrix in backend_factory.go).
@@ -223,7 +224,7 @@ func newExecutorRoot() *cobra.Command {
 			}
 
 			<-ctx.Done()
-			log.Info().Msg("executor: shutting down")
+			mainLog.Info().Msg("executor: shutting down")
 			shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			_ = contractSrv.Shutdown(shutCtx) // svc.Close (deferred) force-removes live containers
@@ -246,6 +247,7 @@ func newExecutorRoot() *cobra.Command {
 // dockerlab-registered docker factory, or a fail-closed error in plain
 // builds without the development switch.
 func newBackend(dockerHost string, log zerolog.Logger) (executor.Backend, error) {
+	log = logging.Component(log, "main")
 	if os.Getenv(fakeBackendEnv) == "1" {
 		log.Warn().
 			Str("backend", "fake").
@@ -318,6 +320,7 @@ func labelsFor(executorID string) func(workspaceID string) map[string]string {
 // A key landed or rotated later applies on restart (the pack OnChange
 // refresh re-arms the params half live).
 func apiKeyFor(db *wocadb.DB, st *settingsstore.Store, params *executor.ParamsSource, log zerolog.Logger) string {
+	log = logging.Component(log, "main")
 	if !params.Snapshot().Enabled {
 		log.Warn().Msg("executor: no enabled sandbox backend — serving unauthenticated (empty API key); enabling a backend and restarting arms the key")
 		return ""
@@ -335,6 +338,7 @@ func apiKeyFor(db *wocadb.DB, st *settingsstore.Store, params *executor.ParamsSo
 // malformed value falls back to the default with a WARN — the patrol is
 // an alarm plane, and a bad knob must not take the executor down.
 func patrolDiskPct(log zerolog.Logger) float64 {
+	log = logging.Component(log, "main")
 	v := strings.TrimSpace(os.Getenv(patrolDiskPctEnv))
 	if v == "" {
 		return 85
@@ -409,7 +413,7 @@ func serveProbes(ctx context.Context, addr string, log zerolog.Logger, o *obs.Ob
 	if err != nil {
 		return nil, fmt.Errorf("obs listener %s: %w", addr, err)
 	}
-	r := webfx.New(webfx.Options{Logger: log})
+	r := webfx.New(webfx.Options{Logger: logging.Component(log, "executor")})
 	r.UseDefaults()
 	r.Handle("/", o.Handler())
 	done := make(chan struct{})

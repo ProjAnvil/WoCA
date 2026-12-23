@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/platform/tenancy"
 	"github.com/rs/zerolog"
 )
@@ -199,9 +200,10 @@ type LocalSink struct {
 	log zerolog.Logger
 }
 
-// NewLocalSink returns the structured-log sink.
+// NewLocalSink returns the structured-log sink. Span lines attribute to the
+// tracing component.
 func NewLocalSink(log zerolog.Logger) *LocalSink {
-	return &LocalSink{log: log}
+	return &LocalSink{log: logging.Component(log, "tracing")}
 }
 
 // Record implements Sink.

@@ -88,7 +88,7 @@ func main() {
 			// probe plane (healthz/metrics) at the outermost edge when
 			// enabled. Shutdown rides the router's 3s grace.
 			router := webfx.New(webfx.Options{
-				Logger: log,
+				Logger: logging.Component(log, "configsvc"),
 				Addr:   addr,
 				Grace:  3 * time.Second,
 			})

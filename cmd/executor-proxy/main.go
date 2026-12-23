@@ -86,7 +86,8 @@ func newProxyRoot() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "executor-proxy: %s\n", listen)
 
 			<-ctx.Done()
-			log.Info().Msg("executor-proxy: shutting down")
+			mainLog := logging.Component(log, "main")
+			mainLog.Info().Msg("executor-proxy: shutting down")
 			shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			return srv.Shutdown(shutCtx)

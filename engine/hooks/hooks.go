@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/engine/platform/executor"
@@ -255,9 +256,9 @@ func WithCommandRunner(r CommandRunner) RunnerOption {
 	return func(x *Runner) { x.run = r }
 }
 
-// WithLogger sets the logger.
+// WithLogger sets the logger; its lines attribute to the hooks component.
 func WithLogger(l zerolog.Logger) RunnerOption {
-	return func(x *Runner) { x.logger = l }
+	return func(x *Runner) { x.logger = logging.Component(l, "hooks") }
 }
 
 // NewRunner builds a hook runner.

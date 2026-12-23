@@ -1,8 +1,7 @@
-// Package keybindings loads a user-overridable action map for the TUI
-// composer. Bindings resolve a normalized key string (as reported by
-// bubbletea's tea.KeyMsg.String()) to a named action; unknown or malformed
-// overrides are rejected as a whole so a bad config file never makes the
-// TUI unusable.
+// Package keybindings loads a user-overridable action map for the TUI.
+// Bindings resolve a normalized key string (as reported by bubbletea's
+// tea.KeyMsg.String()) to a named action; unknown or malformed overrides are
+// rejected as a whole so a bad config file never makes the TUI unusable.
 package keybindings
 
 import (
@@ -15,16 +14,17 @@ import (
 	"strings"
 )
 
-// Known composer actions. Load and Apply reject overrides to any other
-// action name.
+// Known actions. Load and Apply reject overrides to any other action name.
 const (
 	ActionComposerNewline = "composer:newline"
 	ActionComposerEditor  = "composer:editor"
+	ActionFocusSidebar    = "focus:sidebar"
 )
 
 var knownActions = map[string]bool{
 	ActionComposerNewline: true,
 	ActionComposerEditor:  true,
+	ActionFocusSidebar:    true,
 }
 
 // Map resolves a normalized key string to its bound action.
@@ -32,12 +32,16 @@ type Map struct {
 	bindings map[string]string
 }
 
-// Default returns woca's built-in bindings: ctrl+j inserts a newline and
-// ctrl+g opens the draft in $VISUAL/$EDITOR.
+// Default returns woca's built-in bindings: ctrl+j inserts a newline,
+// ctrl+g opens the draft in $VISUAL/$EDITOR, and ctrl+b toggles the keyboard
+// between the session sidebar and the composer (ctrl+r is a legacy alias of
+// the same action).
 func Default() Map {
 	return Map{bindings: map[string]string{
 		"ctrl+j": ActionComposerNewline,
 		"ctrl+g": ActionComposerEditor,
+		"ctrl+b": ActionFocusSidebar,
+		"ctrl+r": ActionFocusSidebar,
 	}}
 }
 

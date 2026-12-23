@@ -23,6 +23,7 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/runstate"
+	"github.com/projanvil/woca/internal/session"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -1026,9 +1027,10 @@ func (s *Server) logObsRunEnd(sid, runID, workspace string, final []messages.Mes
 	})
 }
 
-// newSessionID returns a unique, restart-safe session identifier.
+// newSessionID returns a unique, restart-safe session identifier (the shared
+// mint in internal/session — the TUI sidebar mints the same shape).
 func newSessionID() string {
-	return fmt.Sprintf("sess-%x-%d", time.Now().UnixNano(), sessionSeq.Add(1))
+	return session.NewID()
 }
 
 // newRunID mints a run id unique across processes: the shared run ledger

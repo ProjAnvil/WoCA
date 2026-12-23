@@ -38,6 +38,8 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
+
+	"github.com/projanvil/woca/engine/logging"
 )
 
 // Service wires the ops console over the shared database: the gateway
@@ -70,7 +72,7 @@ func (s *Service) AttachPublisher(p nacosrt.Publisher) { s.publisher = p }
 // startup environment — the certificate-less bridge switch is a
 // deployment decision made at process start, never a page toggle, R6).
 func New(st *settingsstore.Store, gw *entrygw.Store, auth *authcore.Service, keys *tenant.Store, log zerolog.Logger) *Service {
-	s := &Service{gw: gw, auth: auth, keys: keys, st: st, db: st.DB(), log: log, console: consoleauth.New()}
+	s := &Service{gw: gw, auth: auth, keys: keys, st: st, db: st.DB(), log: logging.Component(log, "opsconsole"), console: consoleauth.New()}
 	s.seedGatewayPosture()
 	return s
 }

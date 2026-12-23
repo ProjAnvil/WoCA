@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/ee/bridge"
 	"github.com/spf13/cobra"
 )
@@ -91,5 +92,5 @@ func newGatewayCmd() *cobra.Command {
 
 // consoleLogger prints channel progress to stderr.
 func consoleLogger() zerolog.Logger {
-	return zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).With().Timestamp().Logger()
+	return logging.Component(zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).With().Timestamp().Logger(), "bridge")
 }

@@ -127,7 +127,7 @@ func main() {
 			// tunnel pickup and SSE relays stream as long as the bridge
 			// answers; a short grace would sever both mid-flight.
 			router := webfx.New(webfx.Options{
-				Logger:            log,
+				Logger:            logging.Component(log, "edge"),
 				Grace:             40 * time.Second,
 				ReadHeaderTimeout: 15 * time.Second,
 			})

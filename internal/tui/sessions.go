@@ -1,134 +1,193 @@
 package tui
 
 import (
-	"strings"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/projanvil/woca/internal/console"
+	"github.com/projanvil/woca/engine/compact"
+	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/internal/session"
 )
 
-// ctrl+r session picker: a fuzzy list over the console's resumable session
-// snapshots (ListSessions is the same seam the /resume command and
-// --resume read). Enter loads the snapshot through dispatch("/resume
-// <name>") so the console owns the actual state restore.
+// Session lifecycle against the shared session store — the same store the
+// web UI reads (<session.DefaultDir>/sessions: index.json plus one .jsonl
+// transcript per session). The sidebar (sidebar.go) is the listing surface;
+// this file owns what switching means for the live conversation: save the
+// current session, load the target's transcript and todos, reset the display
+// (the /resume semantics).
 
-// openSessions opens the session picker with an empty filter.
-func (m *Model) openSessions() {
-	m.overlay = overlaySessions
-	m.sessionsFilter = ""
-	m.sessionsSel = 0
-	m.sessionsEntries = m.sessionsList()
+// sessionMgr tracks the active conversation against the shared session
+// store. dir == "" disables persistence entirely (tests, embedders without a
+// data directory): switching and new-chat still work, nothing hits disk.
+type sessionMgr struct {
+	dir string
+	// id is the active session's identifier. The session materializes on
+	// disk at the first save; until then the sidebar shows it as a virtual
+	// row so the current chat is always visible in its workspace group.
+	id string
+	// workspace is the active session's workspace (absolute path).
+	workspace string
 }
 
-// sessionsList resolves the snapshot list through the console (nil console
-// leaves the picker empty).
-func (m *Model) sessionsList() []console.SessionEntry {
-	if m.console == nil {
-		return nil
-	}
-	entries, err := m.console.ListSessions()
-	if err != nil {
-		return nil
-	}
-	return entries
+// enabled reports whether the manager persists to disk.
+func (s *sessionMgr) enabled() bool { return s != nil && s.dir != "" }
+
+// transcriptPath is one session's transcript file in the store.
+func (s *sessionMgr) transcriptPath(id string) string {
+	return filepath.Join(s.dir, id+".jsonl")
 }
 
-// sessionsFiltered applies the fuzzy filter to the loaded entries.
-func (m *Model) sessionsFiltered() []console.SessionEntry {
-	filter := strings.ToLower(m.sessionsFilter)
-	if filter == "" {
-		return m.sessionsEntries
+// activeWorkspace returns the workspace the active session (and thus the
+// next run) belongs to, falling back to the startup workdir.
+func (m *Model) activeWorkspace() string {
+	if m.sess != nil && m.sess.workspace != "" {
+		return m.sess.workspace
 	}
-	var out []console.SessionEntry
-	for _, e := range m.sessionsEntries {
-		if fuzzyMatch(strings.ToLower(e.Name), filter) {
-			out = append(out, e)
+	return m.cfg.WorkDir
+}
+
+// sidebarBusy reports whether a sidebar action must wait: a running turn
+// keeps writing into the live history, so swapping conversations under it
+// would corrupt the run. Sets the explanatory hint when busy.
+func (m *Model) sidebarBusy() bool {
+	if !m.running {
+		return false
+	}
+	m.hint = "finish or interrupt the running turn first (esc-esc)"
+	return true
+}
+
+// startNewChat saves the current session, then resets the conversation as a
+// fresh session in the given workspace. The keyboard returns to the composer
+// — a new chat means the user types next.
+func (m *Model) startNewChat(ws string) tea.Cmd {
+	if m.sidebarBusy() {
+		return nil
+	}
+	m.sideFocus = false
+	m.saveActiveSession()
+	if m.sess.enabled() {
+		m.sess.id = session.NewID()
+		if ws != "" {
+			m.sess.workspace = ws
 		}
+	}
+	m.resetConversation()
+	m.refreshSidebar()
+	return nil
+}
+
+// switchSession saves the current session, then loads the target's
+// transcript and todos into the live conversation (plan mode off, tasks
+// cleared — neither crosses a session boundary).
+func (m *Model) switchSession(id string) tea.Cmd {
+	if m.sidebarBusy() {
+		return nil
+	}
+	if !m.sess.enabled() || id == "" || id == m.sess.id {
+		return nil
+	}
+	msgs, err := session.Load(m.sess.transcriptPath(id))
+	if err != nil {
+		if !os.IsNotExist(err) {
+			m.hint = "load session: " + err.Error()
+			return nil
+		}
+		msgs = nil // an empty transcript is a valid fresh session
+	}
+	m.saveActiveSession()
+	if ws := session.ReadIndex(m.sess.dir)[id].Workspace; ws != "" {
+		m.sess.workspace = ws
+	}
+	m.sess.id = id
+	m.resetConversation()
+	if m.agent != nil {
+		m.agent.SetPlanMode(false)
+		if todos, _, ok := session.ReadTodos(m.sess.dir, id); ok {
+			m.agent.SetTodos(todosFromSidecar(todos))
+		} else {
+			m.agent.SetTodos(nil)
+		}
+		m.agent.SetTasks(nil)
+	}
+	m.history = msgs
+	m.refreshSidebar()
+	m.refreshCompletions()
+	m.refreshContext()
+	if len(msgs) > 0 {
+		m.systemLine(dimStyle.Render(fmt.Sprintf("⏵ resumed session (%d messages)", len(msgs))) + "\n")
+	}
+	return nil
+}
+
+// resetConversation clears the transcript display, review blocks, and
+// conversation state (the /clear display path plus history).
+func (m *Model) resetConversation() {
+	m.history = nil
+	m.lines = nil
+	m.cur = ""
+	m.blocks = nil
+	m.reviewFolded = map[int]bool{}
+	m.viewport.SetLines(nil)
+	m.pendingSteers = nil
+	m.ctxInfo = nil
+	m.input = ""
+	m.cursor = 0
+	m.sel = 0
+}
+
+// saveActiveSession persists the active conversation (transcript + index
+// entry + todo sidecar) to the shared store, in the serve path's format
+// (system prompts stripped, title from the first prompt). Disabled managers
+// and empty conversations save nothing — an untouched chat leaves no empty
+// session behind, unlike the web's create-then-persist flow. Failures
+// surface as the composer hint (they repeat every save until the disk
+// heals, which is the right nag).
+func (m *Model) saveActiveSession() {
+	if !m.sess.enabled() || m.sess.id == "" || len(m.history) == 0 {
+		return
+	}
+	msgs := compact.StripSystemPrompts(m.history)
+	if err := session.Save(m.sess.transcriptPath(m.sess.id), msgs); err != nil {
+		m.hint = "save session: " + err.Error()
+		return
+	}
+	ws := m.activeWorkspace()
+	if err := session.UpsertIndexEntry(m.sess.dir, session.Meta{
+		ID:            m.sess.id,
+		Workspace:     ws,
+		WorkspaceName: session.DisplayName(ws),
+		UpdatedAt:     time.Now().Format(time.RFC3339),
+		Title:         session.TitleAfterSave(msgs),
+		MessageCount:  len(msgs),
+	}); err != nil {
+		m.hint = "save session index: " + err.Error()
+	}
+	if m.agent != nil {
+		if err := session.WriteTodos(m.sess.dir, m.sess.id, todosToSidecar(m.agent.Todos()), time.Now()); err != nil {
+			m.hint = "save todos: " + err.Error()
+		}
+	}
+}
+
+// todosToSidecar maps agent todos to the persisted sidecar representation.
+func todosToSidecar(todos []tools.Todo) []session.Todo {
+	out := make([]session.Todo, 0, len(todos))
+	for _, t := range todos {
+		out = append(out, session.Todo{Content: t.Content, Status: t.Status, ActiveForm: t.ActiveForm})
 	}
 	return out
 }
 
-// sessionsKey handles one keypress inside the session picker.
-func (m *Model) sessionsKey(msg tea.KeyMsg) (bool, tea.Cmd) {
-	switch msg.String() {
-	case "up":
-		if m.sessionsSel > 0 {
-			m.sessionsSel--
-		}
-		return true, nil
-	case "down":
-		if m.sessionsSel < len(m.sessionsFiltered())-1 {
-			m.sessionsSel++
-		}
-		return true, nil
-	case "backspace":
-		if n := len(m.sessionsFilter); n > 0 {
-			m.sessionsFilter = m.sessionsFilter[:n-1]
-			m.sessionsSel = 0
-		}
-		return true, nil
-	case "enter":
-		entries := m.sessionsFiltered()
-		if m.sessionsSel >= len(entries) {
-			return true, nil
-		}
-		choice := entries[m.sessionsSel]
-		m.overlay = overlayNone
-		if m.console == nil {
-			return true, nil
-		}
-		// The console owns the state restore; the previous conversation
-		// stays on disk under its own name (last-session tracks the newest
-		// exit), so switching never loses it.
-		m.remember("/resume " + choice.Name)
-		return true, m.dispatch("/resume " + choice.Name)
+// todosFromSidecar maps persisted todos back to agent todos.
+func todosFromSidecar(todos []session.Todo) []tools.Todo {
+	out := make([]tools.Todo, 0, len(todos))
+	for _, t := range todos {
+		out = append(out, tools.Todo{Content: t.Content, Status: t.Status, ActiveForm: t.ActiveForm})
 	}
-	if len(msg.Runes) > 0 {
-		m.sessionsFilter += string(msg.Runes)
-		m.sessionsSel = 0
-		return true, nil
-	}
-	return false, nil
-}
-
-// sessionsView renders the picker: filter line, snapshot list with the
-// selection highlighted, and the key legend.
-func (m *Model) sessionsView() string {
-	entries := m.sessionsFiltered()
-	if m.sessionsSel >= len(entries) {
-		m.sessionsSel = len(entries) - 1
-	}
-	if m.sessionsSel < 0 {
-		m.sessionsSel = 0
-	}
-	var b strings.Builder
-	b.WriteString(boldDimStyle.Render("resume session"))
-	b.WriteString("\n")
-	b.WriteString(promptStyle.Render("❯ ") + m.sessionsFilter + cursorStyle.Render(" "))
-	b.WriteString("\n\n")
-	max := m.height - 6
-	if max < 1 {
-		max = 1
-	}
-	start := 0
-	if m.sessionsSel >= max {
-		start = m.sessionsSel - max + 1
-	}
-	end := min(start+max, len(entries))
-	for i := start; i < end; i++ {
-		e := entries[i]
-		row := padRight(e.Name, 24) + "  " + e.ModTime.Format("2006-01-02 15:04")
-		if i == m.sessionsSel {
-			b.WriteString(selStyle.Render("  "+row) + "\n")
-		} else {
-			b.WriteString(dimStyle.Render("  "+row) + "\n")
-		}
-	}
-	if len(entries) == 0 {
-		b.WriteString(dimStyle.Render("  (no saved sessions — name one with /rename <name>)") + "\n")
-	}
-	b.WriteString("\n")
-	b.WriteString(dimStyle.Render("type to filter · ↑↓ select · enter resume · esc close"))
-	return boxStyle.Render(b.String())
+	return out
 }

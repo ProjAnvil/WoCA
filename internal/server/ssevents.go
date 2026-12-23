@@ -24,6 +24,7 @@ const (
 	EventDone              = "done"
 	EventError             = "error"
 	EventSessionState      = "session_state"
+	EventSessionCreated    = "session_created"
 	EventWakeCapped        = "wake_capped"
 	EventActivityChanged   = "activity_changed"
 	EventCompaction        = "compaction"

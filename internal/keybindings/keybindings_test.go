@@ -20,6 +20,16 @@ func TestDefaultBindsComposerKeys(t *testing.T) {
 	}
 }
 
+func TestDefaultBindsPaneToggle(t *testing.T) {
+	m := Default()
+	if got := m.Action("ctrl+b"); got != ActionFocusSidebar {
+		t.Fatalf("ctrl+b = %q", got)
+	}
+	if got := m.Action("ctrl+r"); got != ActionFocusSidebar {
+		t.Fatalf("ctrl+r alias = %q", got)
+	}
+}
+
 func TestOverrideReplacesDefaultAction(t *testing.T) {
 	m := Default()
 	m.Apply(map[string]string{"ctrl+p": ActionComposerNewline})

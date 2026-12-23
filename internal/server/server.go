@@ -18,6 +18,7 @@ import (
 
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/pluginrt"
@@ -321,12 +322,15 @@ type Server struct {
 }
 
 var (
-	runSeq     atomic.Int64
-	sessionSeq atomic.Int64
+	runSeq atomic.Int64
 )
 
 // New creates a Server.
 func New(cfg Config) *Server {
+	// The whole server package — the HTTP face and every sub-area it owns
+	// (session store, runs, SSE, workspace, admission) — attributes to one
+	// component. The base logger stays untouched for holders of cfg outside.
+	cfg.Logger = logging.Component(cfg.Logger, "server")
 	defaultWorkspace := ""
 	if cfg.WorkDir != "" {
 		if abs, err := filepath.Abs(cfg.WorkDir); err == nil {
@@ -517,6 +521,10 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "PATCH /api/scheduled/{id}", authz.ScopeScheduledWrite, s.handleUpdateScheduledTask)
 	s.route(mux, "DELETE /api/scheduled/{id}", authz.ScopeScheduledWrite, s.handleDeleteScheduledTask)
 	s.route(mux, "GET /api/workspace", authz.ScopeWorkspaceRead, s.handleWorkspace)
+	// Lazy file tree: one directory's listing per request (the panel opens
+	// with the root listing and fetches each expansion), so huge
+	// workspaces never arrive as one full-tree response.
+	s.route(mux, "GET /api/workspace/children", authz.ScopeWorkspaceRead, s.handleWorkspaceChildren)
 	// Checkpoint/changes plane (web review tab): pending-change diffs,
 	// workspace rollback, conversation truncation and /btw side runs.
 	s.route(mux, "GET /api/workspace/changes", authz.ScopeWorkspaceRead, s.handleWorkspaceChanges)

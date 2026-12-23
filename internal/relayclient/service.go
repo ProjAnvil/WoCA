@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
@@ -72,7 +73,8 @@ func (s *Service) Run(ctx context.Context, st *settingsstore.Store, log zerolog.
 	s.cancel = cancel
 	s.mu.Unlock()
 
-	log.Info().Str("url", url).Msg("relay: connecting bridge tunnel")
+	srvLog := logging.Component(log, "relayclient")
+	srvLog.Info().Str("url", url).Msg("relay: connecting bridge tunnel")
 	client.Run(runCtx)
 
 	final := client.Status()

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/rs/zerolog"
 
 	coretools "github.com/projanvil/langchain-golang/core/tools"
@@ -82,6 +83,9 @@ func NewManager(home, workdir string, log zerolog.Logger) *Manager {
 // every plugin process (pinchtab server, uv, venv scripts); a nil executor
 // falls back to the local machine.
 func NewManagerWithExecutor(home, workdir string, log zerolog.Logger, x executor.Executor) *Manager {
+	// One stamp at the package boundary: the manager and the python/browser
+	// runtimes it owns all attribute to pluginrt.
+	log = logging.Component(log, "pluginrt")
 	return &Manager{
 		home:    home,
 		workdir: workdir,

@@ -97,3 +97,26 @@ func TestNewLoggerRespectsLevel(t *testing.T) {
 		t.Errorf("warn should be emitted: %s", out)
 	}
 }
+
+func TestComponent(t *testing.T) {
+	var buf bytes.Buffer
+	base := New(&buf, zerolog.InfoLevel)
+	member := Component(base, "relay")
+	member.Warn().Msg("component line")
+	if !strings.Contains(buf.String(), `"component":"relay"`) {
+		t.Fatalf("member line = %q", buf.String())
+	}
+	// The base logger stays unattributed: Component derives, never mutates.
+	buf.Reset()
+	base.Warn().Msg("base line")
+	if strings.Contains(buf.String(), "component") {
+		t.Fatalf("base line should carry no component: %q", buf.String())
+	}
+	// Console output renders the field as a filterable key=value pair.
+	var cbuf bytes.Buffer
+	cmember := Component(NewConsole(&cbuf, zerolog.InfoLevel), "server")
+	cmember.Info().Msg("console line")
+	if !strings.Contains(cbuf.String(), "component=server") {
+		t.Fatalf("console line = %q", cbuf.String())
+	}
+}

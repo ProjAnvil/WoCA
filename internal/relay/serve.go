@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/webfx"
 )
 
@@ -30,8 +31,10 @@ type Relay struct {
 }
 
 // NewRelay builds the full surface: auth + SPA + health + the tunnel
-// plane (parking queue, generation registry, tunnel endpoints).
+// plane (parking queue, generation registry, tunnel endpoints). Every
+// line the relay family emits attributes to the relay component.
 func NewRelay(keys *KeyStore, spaFS fs.FS, behindProxy bool, log zerolog.Logger) *Relay {
+	log = logging.Component(log, "relay")
 	park := NewParkingQueue(ParkCapacity)
 	gens := NewGenerationRegistry()
 	return &Relay{
@@ -59,17 +62,61 @@ func (rl *Relay) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", rl.auth.HandleLogin)
 	mux.HandleFunc("POST /api/auth/logout", rl.auth.HandleLogout)
 	mux.HandleFunc("GET /api/auth/me", rl.auth.HandleMe)
+	mux.HandleFunc("GET /api/a2a/agents", rl.handlePeerDirectory)
 	mux.HandleFunc("GET /tunnel/poll", rl.tunnel.HandlePoll)
 	mux.HandleFunc("POST /tunnel/respond/{id}", rl.tunnel.HandleRespond)
 	mux.HandleFunc("/", rl.route)
 	return mux
 }
 
-// route: authenticated /api/ traffic forwards through the tunnel; the SPA
-// gets everything else (and 404s unknown /api/ paths itself — but with
-// the tunnel attached, every /api/ path requires a session first).
+// handlePeerDirectory serves the A2A peer directory (design: the relay as
+// registry — membership + presence only; cards stay on each member's own
+// /.well-known, reached through the forwarding plane). A session sees its
+// group's members and their bridge liveness; an ungrouped key sees itself.
+func (rl *Relay) handlePeerDirectory(w http.ResponseWriter, r *http.Request) {
+	sess, err := rl.auth.SessionFromRequest(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	group, err := rl.keys.GroupOf(r.Context(), sess.KeyID)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, CodeUnauthorized, "directory unavailable")
+		return
+	}
+	members := []map[string]any{}
+	if group != "" {
+		keys, err := rl.keys.GroupMembers(r.Context(), group)
+		if err != nil {
+			WriteError(w, http.StatusInternalServerError, CodeUnauthorized, "directory unavailable")
+			return
+		}
+		for _, k := range keys {
+			members = append(members, map[string]any{
+				"user_id": k.UserID(),
+				"name":    k.Name,
+				"online":  rl.gens.Online(k.ID),
+				"self":    k.ID == sess.KeyID,
+			})
+		}
+	} else if self, err := rl.keys.KeyByID(r.Context(), sess.KeyID); err == nil {
+		members = append(members, map[string]any{
+			"user_id": self.UserID(),
+			"name":    self.Name,
+			"online":  rl.gens.Online(self.ID),
+			"self":    true,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": members})
+}
+
+// route: authenticated /api/ traffic (plus the A2A wire face — /a2a and
+// the well-known card path — so peers reach each other's side agents
+// through the forwarding plane) goes through the tunnel; the SPA gets
+// everything else (and 404s unknown /api/ paths itself — but with the
+// tunnel attached, every forwarded path requires a session first).
 func (rl *Relay) route(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") && rl.tunnel != nil {
+	if rl.tunnel != nil && isForwardedPath(r.URL.Path) {
 		sess, err := rl.auth.SessionFromRequest(r)
 		if err != nil {
 			writeAuthError(w, err)
@@ -79,6 +126,13 @@ func (rl *Relay) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rl.spa.ServeHTTP(w, r)
+}
+
+// isForwardedPath reports whether a path rides the forwarding plane.
+func isForwardedPath(path string) bool {
+	return strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/a2a") ||
+		strings.HasPrefix(path, "/.well-known/agent-card.json")
 }
 
 // AttachRevocation wires the revocation cascade + audit trail (design
@@ -110,6 +164,7 @@ func (rl *Relay) AttachRevocation(audit *AuditLog) *Revoker {
 // behind-proxy bind logs a warning instead of failing, because some
 // fronts legitimately reach the relay over a private-looking address.
 func CheckBind(addr string, tlsOn, insecure, behindProxy bool, log zerolog.Logger) error {
+	log = logging.Component(log, "relay")
 	if tlsOn || !isPublicBind(addr) {
 		return nil
 	}

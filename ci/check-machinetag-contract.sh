@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # Fails when the web's machine-tag prefix literals (web/src/lib/transcript.ts
 # — RUN_STOPPED_TAG and the NOTICE_TAGS family) drift from the Go single
-# source (internal/machinetag/machinetag.go). Only the prefixes both sides
-# own are compared: the web additionally renders <background-task-completed
-# (internal/agent/queue), while Go's <stop-hook>/<task-fork>/
-# <relevant-memory> are model-input the web renders differently or skips, so
-# they carry no exact-literal twin. Mirrors check-sse-contract.sh: the Go
-# side tolerates gofmt's const-block alignment around "=".
+# source (engine/machinetag/machinetag.go since the module reversal). Only
+# the prefixes both sides own are compared: the web additionally renders
+# <background-task-completed (engine/agent/queue), while Go's <stop-hook>/
+# <task-fork>/<relevant-memory> are model-input the web renders differently
+# or skips, so they carry no exact-literal twin. Mirrors
+# check-sse-contract.sh: the Go side tolerates gofmt's const-block alignment
+# around "=".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+go_src=engine/machinetag/machinetag.go
 ts=web/src/lib/transcript.ts
 status=0
 while IFS= read -r name; do
   # `|| true`: a constant renamed out of the Go source empties the pipeline,
   # and set -e would exit before the friendly message below could print.
-  value=$(grep -oE "${name}[[:space:]]+=[[:space:]]*\"[^\"]+\"" internal/machinetag/machinetag.go | grep -oE '"[^"]+"' | tr -d '"') || true
+  value=$(grep -oE "${name}[[:space:]]+=[[:space:]]*\"[^\"]+\"" "$go_src" | grep -oE '"[^"]+"' | tr -d '"') || true
   if [ -z "$value" ]; then
-    echo "machinetag contract: constant $name missing from internal/machinetag/machinetag.go" >&2
+    echo "machinetag contract: constant $name missing from $go_src" >&2
     status=1
     continue
   fi
@@ -28,6 +30,7 @@ while IFS= read -r name; do
 done <<'EOF'
 RunStopped
 ScheduledTask
+A2ATask
 QueuedUserInput
 EOF
 
@@ -47,9 +50,9 @@ if [ -z "$prefixes_line" ]; then
   exit 1
 fi
 while IFS= read -r name; do
-  value=$(grep -oE "${name}[[:space:]]+=[[:space:]]*\"[^\"]+\"" internal/machinetag/machinetag.go | grep -oE '"[^"]+"' | tr -d '"') || true
+  value=$(grep -oE "${name}[[:space:]]+=[[:space:]]*\"[^\"]+\"" "$go_src" | grep -oE '"[^"]+"' | tr -d '"') || true
   if [ -z "$value" ]; then
-    echo "machinetag contract: constant $name missing from internal/machinetag/machinetag.go" >&2
+    echo "machinetag contract: constant $name missing from $go_src" >&2
     status=1
     continue
   fi

@@ -23,6 +23,39 @@ REG_PORT_FAKEMODEL7=13886      # stage 07's own fake (its request log is asserte
 ENT_COMPOSE_FILE="$REPO_ROOT/deploy/selfhosted/docker-compose.dev.yml"
 ENT_ENV_FILE="$REG_ROOT/ent.env"
 
+# Coffer placeholders: ent.env carries coffer://<profile>/<field> values;
+# ent_env loads them in memory (fetch+decrypt via the SDK, plaintext never
+# written to disk) and exports them for compose interpolation. With an
+# explicit --env-file, docker compose (v5) lets the FILE win over the
+# process environment — so in placeholder mode ent_compose drops the flag
+# and rides the injected environment instead.
+ENT_PLACEHOLDER=0
+[ -f "$ENT_ENV_FILE" ] && grep -q '^coffer://' "$ENT_ENV_FILE" 2>/dev/null && ENT_PLACEHOLDER=1
+
+ent_env() {
+  if [ "$ENT_PLACEHOLDER" = 1 ]; then
+    eval "$("$BIN/woca-cofferenv" "$ENT_ENV_FILE")"
+  fi
+}
+
+# Compose v5 interpolates ONLY from the env-file system (process env is
+# ignored, stdin unsupported), so placeholder mode materializes the
+# resolved values as a 0600 temp env-file, runs compose, and deletes it
+# in the same call — plaintext lives on disk for the duration of one
+# compose invocation and nowhere else.
+ent_compose() {
+  if [ "$ENT_PLACEHOLDER" = 1 ]; then
+    local resolved
+    resolved=$(mktemp "${TMPDIR:-/tmp}/woca-entenv.XXXXXX")
+    chmod 600 "$resolved"
+    trap 'rm -f "$resolved"' RETURN
+    "$BIN/woca-cofferenv" "$ENT_ENV_FILE" >"$resolved"
+    docker compose -f "$ENT_COMPOSE_FILE" --env-file "$resolved" "$@"
+  else
+    docker compose -f "$ENT_COMPOSE_FILE" --env-file "$ENT_ENV_FILE" "$@"
+  fi
+}
+
 # The runtime tree must exist before the first ok()/fail() writes the audit
 # log — stages and the orchestrator both source this file.
 mkdir -p "$BIN" "$HOME_DIR" "$WS" "$LOGS" "$RUN/pids"

@@ -23,6 +23,7 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
+	"github.com/projanvil/woca/engine/a2a"
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/permissions"
@@ -92,6 +93,10 @@ type Options struct {
 	// and plugin tools (the same slot agent.Config.ExtraTools fills). The
 	// servefront form passes the durable scheduled-task tool here.
 	ExtraTools []coretools.Tool
+	// A2A is the delegation capability: when set, its tool family
+	// (delegate/list_agents/get_agent_card, a2a.Capability.Toolset) joins
+	// the toolset alongside ExtraTools. Usually a late-bound shell.
+	A2A *a2a.Capability
 	// ToolPlan, when set, overrides the default toolset assembly (spec
 	// 2026-12-09 §1): the registry's builtin selection, host tools with
 	// declared permission categories, and post-assembly exclusions. Nil is

@@ -73,7 +73,7 @@ func newServeCmd(dbPath *string) *cobra.Command {
 			// The 40s grace matches the edge posture: parked polls wait up
 			// to 25s and SSE relays stream as long as the bridge answers.
 			router := webfx.New(webfx.Options{
-				Logger:            log,
+				Logger:            logging.Component(log, "relay"),
 				Grace:             40 * time.Second,
 				ReadHeaderTimeout: 15 * time.Second,
 			})

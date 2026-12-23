@@ -98,6 +98,9 @@ func completeInertOptions(o Options) []string {
 	if len(o.MCPServerSpecs) > 0 {
 		inert = append(inert, "WithMCPServerSpecs")
 	}
+	if o.A2A != nil {
+		inert = append(inert, "WithAgent2Agent")
+	}
 	if o.Permission.Mode != "" {
 		inert = append(inert, "WithPermissionMode")
 	}

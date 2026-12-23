@@ -20,10 +20,27 @@ const MaxClientBody = 4 << 20
 // generation is online (design §9 error matrix).
 const bridgeOfflineRetryAfter = 5
 
+// peerHeader routes a tunneled request to a specific group member (the
+// A2A peer directory's user id). Empty = the session's own bridge.
+const peerHeader = "X-Woca-Peer"
+
 // forward relays one authenticated client request through the parking
 // plane to the bridge and streams its answer back (design §6.2/§6.3).
+// An X-Woca-Peer header retargets the request at another member of the
+// session's peer group (the A2A directory shape): the parked request
+// lands in THAT member's queue. Same-group only — a key never reaches
+// outside its trust domain.
 func (rl *Relay) forward(w http.ResponseWriter, r *http.Request, sess Session) {
-	if !rl.gens.Online(sess.KeyID) {
+	targetKeyID := sess.KeyID
+	if peer := r.Header.Get(peerHeader); peer != "" {
+		t, err := rl.resolvePeer(r.Context(), sess, peer)
+		if err != nil {
+			WriteError(w, http.StatusForbidden, CodeUnauthorized, err.Error())
+			return
+		}
+		targetKeyID = t
+	}
+	if !rl.gens.Online(targetKeyID) {
 		w.Header().Set("Retry-After", strconv.Itoa(bridgeOfflineRetryAfter))
 		WriteError(w, http.StatusServiceUnavailable, CodeBridgeOffline, "bridge offline")
 		return
@@ -35,10 +52,12 @@ func (rl *Relay) forward(w http.ResponseWriter, r *http.Request, sess Session) {
 	}
 	headers := r.Header.Clone()
 	// The relay's own session credentials mean nothing to the bridge and
-	// must never cross the tunnel (design §6.4).
+	// must never cross the tunnel (design §6.4). The routing header served
+	// its purpose here and dies with it.
 	headers.Del("Cookie")
 	headers.Del("Authorization")
-	resp, done, failed, err := rl.park.Park(r.Context(), sess.KeyID, ParkedRequest{
+	headers.Del(peerHeader)
+	resp, done, failed, err := rl.park.Park(r.Context(), targetKeyID, ParkedRequest{
 		ID:       newRequestID(),
 		Method:   r.Method,
 		Path:     r.URL.Path,
@@ -136,6 +155,27 @@ func readCappedBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 }
 
 // newRequestID mints a parked-request id (128-bit CSPRNG, base64url).
+// resolvePeer maps a directory user id to a parkable key id, enforcing
+// the same-group trust boundary. Self-targeting is always allowed.
+func (rl *Relay) resolvePeer(ctx context.Context, sess Session, userID string) (int64, error) {
+	target, err := rl.keys.KeyByUserID(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("unknown peer %q", userID)
+	}
+	if target.ID == sess.KeyID {
+		return target.ID, nil
+	}
+	ownGroup, err := rl.keys.GroupOf(ctx, sess.KeyID)
+	if err != nil || ownGroup == "" {
+		return 0, fmt.Errorf("peer routing requires a group")
+	}
+	targetGroup, err := rl.keys.GroupOf(ctx, target.ID)
+	if err != nil || targetGroup != ownGroup {
+		return 0, fmt.Errorf("peer %q is not in your group", userID)
+	}
+	return target.ID, nil
+}
+
 func newRequestID() string {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {

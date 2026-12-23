@@ -47,3 +47,17 @@ func NewConsole(out io.Writer, level zerolog.Level) zerolog.Logger {
 	return zerolog.New(zerolog.ConsoleWriter{Out: out, NoColor: true}).
 		Level(level).With().Timestamp().Logger()
 }
+
+// Component derives a component-attributed logger: every line it emits
+// carries component=<name>, so the one process log stays filterable by
+// subsystem (grep component=relay / jq 'select(.component=="relay")').
+//
+// The discipline that keeps the field unambiguous: a component stamps only
+// the member it logs through, and hands other components the BASE logger it
+// received — never its own stamped member — so the field is stamped exactly
+// once, by the component that owns the lines. Assemblers follow the same
+// rule when they wire a subsystem's sink (e.g. the websearch event hook)
+// and may stamp that member with the subsystem's name.
+func Component(log zerolog.Logger, name string) zerolog.Logger {
+	return log.With().Str("component", name).Logger()
+}

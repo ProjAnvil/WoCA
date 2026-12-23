@@ -366,6 +366,39 @@ func pathWithinRoot(root, p string) bool {
 	return absP == absRoot || strings.HasPrefix(absP, absRoot+string(filepath.Separator))
 }
 
+// handleWorkspaceChildren serves GET /api/workspace/children: one
+// directory's immediate children for the lazy file tree. path is the
+// workspace-relative slash path ("" = the workspace root).
+func (s *Server) handleWorkspaceChildren(w http.ResponseWriter, r *http.Request) {
+	dir, err := s.workspaceForRequest(r)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	listing, err := s.workspaceListing(dir, r.URL.Query().Get("path"))
+	if err != nil || listing == nil {
+		writeError(w, http.StatusNotFound, errNotFound.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, listing)
+}
+
+// workspaceListing lists one directory in a request-resolved workspace:
+// the personal edition walks lexically (loopback trust); the EE volume
+// walks through an os.Root jail — the same split as workspaceTree and
+// workspaceFile above.
+func (s *Server) workspaceListing(dir, rel string) (*workspaceListing, error) {
+	if s.workspaceRoot == "" {
+		return listWorkspaceListing(dir, rel)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errNotFound
+	}
+	defer func() { _ = root.Close() }()
+	return listVolumeListing(root, filepath.Base(dir), rel)
+}
+
 // handleWorkspaceFile returns a single workspace file's content for the
 // right-sidebar preview (bounded, text files only).
 func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {

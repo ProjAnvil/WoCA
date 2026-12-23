@@ -34,6 +34,7 @@ import (
 	"github.com/projanvil/woca/internal/notify"
 	"github.com/projanvil/woca/internal/promptref"
 	"github.com/projanvil/woca/internal/repl"
+	"github.com/projanvil/woca/internal/session"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
@@ -101,7 +102,7 @@ func (m *Model) bannerLines() []string {
 		logo,
 		welcome,
 		dimStyle.Render("  /help for help · /settings to configure · /permissions <mode> to change permissions"),
-		dimStyle.Render("  ! for bash mode · esc-esc to interrupt · enter queues the next message while running"),
+		dimStyle.Render("  ! for bash mode · ctrl+b for sessions · esc-esc to interrupt"),
 	}
 }
 
@@ -198,8 +199,8 @@ type Model struct {
 	// (ctrl+o): full tool args/results, reasoning, prompts, and command
 	// output, untruncated.
 	blocks []block
-	// overlay is the open full-screen layer (review, palette, sessions);
-	// esc pops back to the base view, which keeps updating underneath.
+	// overlay is the open full-screen layer (review, palette); esc pops
+	// back to the base view, which keeps updating underneath.
 	overlay overlayKind
 	// review state: selected block, fold flags (absent = default folded),
 	// and the scroll offset.
@@ -209,11 +210,16 @@ type Model struct {
 	// palette state (ctrl+k): filter text and highlighted entry.
 	paletteFilter string
 	paletteSel    int
-	// sessions state (ctrl+r): filter text, highlighted entry, and the
-	// snapshot list loaded when the picker opened.
-	sessionsFilter  string
-	sessionsSel     int
-	sessionsEntries []console.SessionEntry
+	// sess tracks the active conversation against the shared session
+	// store; sideRows/sideSel/sideCollapsed/sideFocus drive the sidebar
+	// pane (sessions.go owns the lifecycle, sidebar.go the listing UI).
+	sess          *sessionMgr
+	sideRows      []sideRow
+	sideSel       int
+	sideCollapsed map[string]bool
+	sideFocus     bool
+	// width is the terminal width (0 until the first WindowSizeMsg).
+	width int
 	// models state (bare /model): filter text, highlighted entry, and the
 	// catalog list loaded when the picker opened.
 	modelsFilter  string
@@ -237,16 +243,18 @@ func New(a *agent.Agent, history []messages.Message, cfg config.Config) *Model {
 		keys, _ = keybindings.Load(path)
 	}
 	m := &Model{
-		agent:        a,
-		history:      history,
-		cfg:          cfg,
-		version:      "0.2.0",
-		viewport:     NewViewport(),
-		height:       24,
-		spinner:      spinner.New(spinner.WithSpinner(spinner.MiniDot)),
-		reviewFolded: map[int]bool{},
-		keys:         keys,
-		notifyCh:     make(chan agent.QueuedInput, notifyBufferSize),
+		agent:         a,
+		history:       history,
+		cfg:           cfg,
+		version:       "0.2.0",
+		viewport:      NewViewport(),
+		height:        24,
+		spinner:       spinner.New(spinner.WithSpinner(spinner.MiniDot)),
+		reviewFolded:  map[int]bool{},
+		keys:          keys,
+		notifyCh:      make(chan agent.QueuedInput, notifyBufferSize),
+		sess:          &sessionMgr{},
+		sideCollapsed: map[string]bool{},
 	}
 	if a != nil {
 		// The observer runs synchronously on producer goroutines (background
@@ -276,6 +284,7 @@ func (m *Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, m.armNotificat
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.width = msg.Width
 		m.height = max(msg.Height-2, 1)
 		m.viewport.SetHeight(m.height)
 	case tea.KeyMsg:
@@ -290,6 +299,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if consumed, cmd := m.overlayKey(msg); consumed {
 			return m, cmd
 		}
+		// A focused sidebar owns the keyboard after that; printable typing
+		// releases the focus and re-delivers to the composer.
+		if m.sideFocus {
+			if consumed, cmd := m.sidebarKey(msg); consumed {
+				return m, cmd
+			}
+		}
 		// Vim modal input (/vim): in normal mode keys edit,
 		// enter still submits. Interception happens before the standard
 		// handling; enter falls through to it.
@@ -298,8 +314,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
-		// Composer actions resolve through the (possibly user-overridden)
-		// keybinding map before the default, fixed key handling below.
+		// Bound actions resolve through the (possibly user-overridden)
+		// keybinding map before the default, fixed key handling below. The
+		// sidebar focus toggle lives here so users can rebind the pane
+		// chord (defaults: ctrl+b, and ctrl+r as a legacy alias).
 		switch m.keys.Action(msg.String()) {
 		case keybindings.ActionComposerNewline:
 			m.input = m.input[:m.cursor] + "\n" + m.input[m.cursor:]
@@ -310,6 +328,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if cmd := m.openEditorCmd(); cmd != nil {
 				return m, cmd
 			}
+			return m, nil
+		case keybindings.ActionFocusSidebar:
+			m.toggleSidebar()
 			return m, nil
 		}
 		switch msg.String() {
@@ -364,9 +385,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "ctrl+k":
 			m.openPalette()
-			return m, nil
-		case "ctrl+r":
-			m.openSessions()
 			return m, nil
 		case "up":
 			if cmds := m.allSuggestions(m.input); len(cmds) > 0 {
@@ -568,6 +586,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.refreshCompletions()
 		m.refreshContext()
+		// Persist the turn into the shared session store (the same
+		// transcript the web UI would list) and refresh the sidebar so the
+		// title and ordering reflect it.
+		m.saveActiveSession()
+		m.refreshSidebar()
 		// A run canceled with steers still pending resubmits them as a fresh
 		// turn immediately (Codex parity) instead of losing them.
 		if resubmit {
@@ -648,11 +671,15 @@ func (m *Model) runGoal() tea.Cmd {
 
 // startStreamGoroutine wires a cancelable agent run (obs begin/end, output
 // channel, runDone) around runFn; used by both plain runs and the goal loop.
+// Every run executes scoped to the active session's workspace — the same
+// ctx decoration the serve path applies (agent.WithRunWorkspace): the system
+// prompt environment, file/shell tools, and memory resolve it identically,
+// so a session switched onto another workspace runs there.
 func (m *Model) startStreamGoroutine(obsLabel string, runFn func(r *runner.Runner, ctx context.Context) ([]messages.Message, error)) tea.Cmd {
 	ch := make(chan tea.Msg, 512)
 	m.ch = ch
 	obsRun := m.obsBegin(obsLabel)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(m.runCtx())
 	m.cancelRun = cancel
 	go func() {
 		r := runner.New(m.agent, interruptHandler(ch), m.renderer(ch))
@@ -662,6 +689,14 @@ func (m *Model) startStreamGoroutine(obsLabel string, runFn func(r *runner.Runne
 		close(ch)
 	}()
 	return readCmd(ch)
+}
+
+// runCtx returns the base context for agent work in the TUI: scoped to the
+// active session's workspace (a no-op decoration when it matches the startup
+// workdir). Workspace-sensitive agent calls (completions, context
+// breakdowns) pass this through so they follow session switches.
+func (m *Model) runCtx() context.Context {
+	return agent.WithRunWorkspace(context.Background(), m.activeWorkspace())
 }
 
 // maybeKickGoal starts the goal loop when a goal is active and the session is
@@ -965,14 +1000,51 @@ func (m *Model) append(line string) {
 	m.viewport.SetLines(m.lines)
 }
 
-// View renders the transcript (through the viewport), a todo panel, the
-// prompt box, and a footer status line. An open overlay replaces the whole
-// screen; the base view keeps updating underneath through Update.
+// View renders the two-pane layout: the session sidebar on the left
+// (workspaces with their sessions, plus the new-chat entry) and the main
+// pane (transcript, composer, status) on the right. An open overlay replaces
+// the whole screen; the base view keeps updating underneath through Update.
 func (m *Model) View() string {
 	if m.overlay != overlayNone {
 		return m.overlayView()
 	}
+	main := m.mainView(m.mainWidth())
+	if m.width < sideMinWindow {
+		return main
+	}
+	side := m.sidebarView()
+	sep := lipgloss.NewStyle().Foreground(lipgloss.Color("8")).
+		Render(strings.TrimSuffix(strings.Repeat("│\n", lipgloss.Height(side)), "\n"))
+	return lipgloss.JoinHorizontal(lipgloss.Top, side, sep, main)
+}
+
+// mainWidth is the main pane's wrapping width (full width without the
+// sidebar, sidebar + separator subtracted otherwise).
+func (m *Model) mainWidth() int {
+	if m.width < sideMinWindow {
+		return 0 // no wrapping; the terminal clips
+	}
+	return max(m.width-sideWidth-1, 20)
+}
+
+// mainView renders the conversation pane: banner, todo panel, transcript,
+// spinner tree, decision box, composer, completion menu, and status line —
+// hard-wrapped to the pane width when the sidebar is visible (width 0 = full
+// width, no wrapping).
+func (m *Model) mainView(width int) string {
 	var b strings.Builder
+	// wrap hard-wraps one styled fragment (lipgloss wrapping is ANSI-aware);
+	// boxw is the inner width of a bordered box inside the pane.
+	boxw := 0
+	if width > 0 {
+		boxw = max(width-2, 10)
+	}
+	wrap := func(s string, w int) string {
+		if w <= 0 {
+			return s
+		}
+		return lipgloss.NewStyle().Width(w).Render(s)
+	}
 
 	if len(m.lines) == 0 {
 		for _, line := range m.bannerLines() {
@@ -998,13 +1070,13 @@ func (m *Model) View() string {
 			if t.ActiveForm != "" {
 				text = t.ActiveForm
 			}
-			b.WriteString(dimStyle.Render("  ["+mark+"] "+text) + "\n")
+			b.WriteString(wrap(dimStyle.Render("  ["+mark+"] "+text), width) + "\n")
 		}
 		b.WriteString("\n")
 	}
 
 	for _, line := range m.viewport.Visible() {
-		b.WriteString(line)
+		b.WriteString(wrap(line, width))
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
@@ -1038,7 +1110,7 @@ func (m *Model) View() string {
 		if m.draftHeld {
 			body += dimStyle.Render("draft (restored after): "+m.draft) + "\n"
 		}
-		b.WriteString(boxStyle.Render(title + "\n" + body + hint))
+		b.WriteString(boxStyle.Render(wrap(title+"\n"+body+hint, boxw)))
 		b.WriteString("\n")
 	}
 	if n := len(m.pendingSteers); n > 0 {
@@ -1046,14 +1118,14 @@ func (m *Model) View() string {
 		b.WriteString(dimStyle.Render(label) + dimStyle.Render(" · esc-esc sends now") + "\n")
 	}
 	content := promptStyle.Render("❯ ") + m.renderInput()
-	hints := "! bash · / commands & skills · @ agents · pgup/pgdn scroll"
+	hints := "! bash · / commands & skills · @ agents · ctrl+b sidebar · pgup/pgdn scroll"
 	if m.running {
 		hints = "esc-esc interrupt & send now · enter steers this turn · pgup/pgdn scroll"
 	}
 	if m.hint != "" {
 		hints = m.hint
 	}
-	b.WriteString(boxStyle.Render(content + "\n" + dimStyle.Render(hints)))
+	b.WriteString(boxStyle.Render(wrap(content+"\n"+dimStyle.Render(hints), boxw)))
 	b.WriteString("\n")
 	const col = 18 // entry-name column width
 	menu := m.allSuggestions(m.input)
@@ -1095,7 +1167,7 @@ func (m *Model) View() string {
 	} else {
 		status = dimStyle.Render(status)
 	}
-	b.WriteString(status)
+	b.WriteString(wrap(status, width))
 	b.WriteString("\n")
 	return b.String()
 }
@@ -1366,7 +1438,7 @@ func (m *Model) historyForPrompt(text string) ([]messages.Message, error) {
 }
 
 func (m *Model) historyForPromptWithBase(base []messages.Message, text string) ([]messages.Message, error) {
-	expanded, err := promptref.Expand(text, m.cfg.WorkDir)
+	expanded, err := promptref.Expand(text, m.activeWorkspace())
 	if err != nil {
 		return nil, err
 	}
@@ -1498,7 +1570,22 @@ func WithSettingsStore(st *settingsstore.Store) Option {
 	return func(m *Model) { m.settings = st }
 }
 
-// Run starts the TUI program and blocks until it exits.
+// WithSessionDir points the session sidebar at the shared session store
+// (<session.DefaultDir>/sessions by default in cmd/woca): the sidebar lists
+// and persists the same sessions the web UI serves. Without it persistence
+// is disabled and the sidebar shows only the new-chat entry. The active
+// session id is minted here (it materializes on disk at the first save).
+func WithSessionDir(dir string) Option {
+	return func(m *Model) {
+		m.sess = &sessionMgr{dir: dir, id: session.NewID(), workspace: m.cfg.WorkDir}
+		m.refreshSidebar()
+	}
+}
+
+// Run starts the TUI program and blocks until it exits. On exit the active
+// session persists to the shared store one last time (runs already saved
+// incrementally; this catches commands like /rename that mutate history
+// without a run).
 func Run(a *agent.Agent, history []messages.Message, cfg config.Config, version string, opts ...Option) error {
 	m := New(a, history, cfg)
 	if version != "" {
@@ -1509,5 +1596,6 @@ func Run(a *agent.Agent, history []messages.Message, cfg config.Config, version 
 	}
 	p := tea.NewProgram(m)
 	_, err := p.Run()
+	m.saveActiveSession()
 	return err
 }

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/projanvil/langchain-golang/core/messages"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/config"
-	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/session"
 )
 
@@ -199,47 +199,79 @@ func TestPaletteFiltersAndRuns(t *testing.T) {
 	}
 }
 
-// TestSessionsPickerListsAndLoads saves two snapshots, opens the picker,
-// filters, and resumes one through the console.
-func TestSessionsPickerListsAndLoads(t *testing.T) {
+// TestSidebarListsAndSwitches saves two sessions into the shared store,
+// focuses the sidebar with ctrl+r, and switches the live conversation to a
+// picked session (transcript restored, active row moved).
+func TestSidebarListsAndSwitches(t *testing.T) {
 	dir := t.TempDir()
-	// A console with an isolated session directory.
 	a := newFakeAgent(t, messages.AI("ok"))
-	cfg := config.Config{}
-	c := console.New(console.Deps{Agent: a, Cfg: &cfg, SessionDir: dir})
+	cfg := config.Config{WorkDir: "/tmp/woca-side"}
 	m := New(a, nil, cfg)
-	m.SetConsole(c)
+	WithSessionDir(dir)(m)
 
-	// Two named snapshots with different content.
-	for _, name := range []string{"alpha", "beta"} {
-		path := filepath.Join(dir, name+".json")
-		if err := session.SaveState(path, session.State{Messages: []messages.Message{
-			messages.Human("prompt for " + name),
-			messages.AI("answer for " + name),
-		}}); err != nil {
+	// Two persisted sessions in two workspaces, one being the active one.
+	writeSession := func(id, ws, prompt string) {
+		msgs := []messages.Message{messages.Human(prompt), messages.AI("answer")}
+		if err := session.Save(filepath.Join(dir, id+".jsonl"), msgs); err != nil {
+			t.Fatal(err)
+		}
+		if err := session.UpsertIndexEntry(dir, session.Meta{
+			ID: id, Workspace: ws, WorkspaceName: session.DisplayName(ws),
+			UpdatedAt: time.Now().Format(time.RFC3339), Title: prompt,
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	writeSession("sess-a", cfg.WorkDir, "alpha prompt")
+	writeSession("sess-b", "/tmp/woca-other", "beta prompt")
 
 	m = press(m, ctrlKey("ctrl+r"))
-	if m.overlay != overlaySessions {
-		t.Fatal("ctrl+r must open the session picker")
+	if !m.sideFocus {
+		t.Fatal("ctrl+r must focus the sidebar")
 	}
-	if len(m.sessionsEntries) != 2 {
-		t.Fatalf("picker entries = %+v", m.sessionsEntries)
+	if len(m.sideRows) != 6 { // new-chat + 2 workspace headers + 3 sessions (incl. the active virtual row)
+		t.Fatalf("sidebar rows = %+v", m.sideRows)
 	}
-	for _, r := range "alp" {
-		m = press(m, key(string(r)))
+	// The two-pane layout renders once the terminal size is known: sidebar
+	// on the left (new-chat entry, workspace groups), main pane on the right.
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = mm.(*Model)
+	view := m.View()
+	if !strings.Contains(view, "new chat") || !strings.Contains(view, "woca-side") || !strings.Contains(view, "alpha prompt") {
+		t.Fatalf("sidebar pane missing entries:\n%s", view)
 	}
+	if !strings.Contains(view, "❯") {
+		t.Fatalf("main pane missing the composer:\n%s", view)
+	}
+	// The active (virtual) session row must exist in the startup workspace.
+	found := false
+	for _, r := range m.sideRows {
+		if r.kind == sideSession && r.active {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("sidebar missing the active session row: %+v", m.sideRows)
+	}
+	// ctrl+r again releases the sidebar (toggle), then re-focus and select.
+	m = press(m, ctrlKey("ctrl+r"))
+	if m.sideFocus {
+		t.Fatal("ctrl+r must release the sidebar")
+	}
+	m = press(m, ctrlKey("ctrl+r"))
+	m.sideSel = 2 // sess-a row (new-chat, header, session)
 	m = press(m, key("enter"))
-	if m.overlay != overlayNone {
-		t.Fatal("enter must close the picker")
+	if m.sideFocus {
+		t.Fatal("enter on a session must keep focus on the composer")
 	}
-	if len(m.history) != 2 || m.history[0].Content != "prompt for alpha" {
-		t.Fatalf("resume did not load alpha: %+v", m.history)
+	if len(m.history) != 2 || m.history[0].Content != "alpha prompt" {
+		t.Fatalf("switch did not load sess-a: %+v", m.history)
+	}
+	if m.sess.id != "sess-a" {
+		t.Fatalf("active session = %q, want sess-a", m.sess.id)
 	}
 	m.flush()
-	if !strings.Contains(strings.Join(m.lines, "\n"), `resumed "alpha"`) {
+	if !strings.Contains(strings.Join(m.lines, "\n"), "resumed session") {
 		t.Fatalf("transcript missing the resume notice:\n%s", strings.Join(m.lines, "\n"))
 	}
 }

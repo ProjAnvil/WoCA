@@ -16,7 +16,7 @@ user_key=$(state_get user_key)
 enroll=$(state_get enroll_token)
 [ -n "$user_key" ] && [ -n "$enroll" ] || die "stage 04 facts missing (user_key/enroll_token) — run stage 04 first"
 
-ent_compose() { docker compose -f "$ENT_COMPOSE_FILE" --env-file "$ENT_ENV_FILE" "$@"; }
+# lib.sh owns ent_compose (placeholder-aware env injection)
 
 # ── enroll the bridge ─────────────────────────────────────────────────
 section "compose up bridge (enrolled via one-time token)"

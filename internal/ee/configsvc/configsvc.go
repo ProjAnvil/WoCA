@@ -27,6 +27,7 @@ import (
 
 	"github.com/projanvil/woca/internal/platform/httpx"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/ee/consoleauth"
 	"github.com/projanvil/woca/internal/ee/entrygw"
@@ -154,7 +155,7 @@ func New(st *settingsstore.Store, ts *tenant.Store, db *wocadb.DB, log zerolog.L
 	if err != nil {
 		return nil, fmt.Errorf("configsvc: entry gateway: %w", err)
 	}
-	svc := &Service{settings: st, tenants: ts, db: db, log: log}
+	svc := &Service{settings: st, tenants: ts, db: db, log: logging.Component(log, "configsvc")}
 	svc.entrygw = entrygw.NewConfigHandler(gwStore, svc.bridgeConfig)
 	svc.entrygw.Wake = svc.Wake
 	svc.console = consoleauth.New()

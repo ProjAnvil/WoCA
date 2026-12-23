@@ -24,6 +24,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/internal/platform/authz"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
@@ -178,7 +179,7 @@ func NewCloudAccess(st *settingsstore.Store, log zerolog.Logger) *CloudAccess {
 	return &CloudAccess{
 		kv:         NewLocalKV(st.DB()),
 		st:         st,
-		log:        log,
+		log:        logging.Component(log, "bridge"),
 		envURL:     url,
 		envToken:   os.Getenv("WOCA_ENROLL_TOKEN"),
 		insecure:   insecure,
@@ -357,7 +358,7 @@ func (ci channelIntrospector) CoreLogout(ctx context.Context, token string) erro
 
 // WithLogger swaps in the structured logger once the serve path provides
 // one (construction happens before logging is wired).
-func (c *CloudAccess) WithLogger(log zerolog.Logger) { c.log = log }
+func (c *CloudAccess) WithLogger(log zerolog.Logger) { c.log = logging.Component(log, "bridge") }
 
 // start (re)builds the channel under a context derived from the run
 // context, so reconfigure/reset can tear the loops down without ending

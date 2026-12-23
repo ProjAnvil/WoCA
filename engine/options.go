@@ -10,6 +10,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	lgcheckpoint "github.com/projanvil/langchain-golang/langgraph/checkpoint"
 
+	"github.com/projanvil/woca/engine/a2a"
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/agentbuild"
 	"github.com/projanvil/woca/engine/config"
@@ -99,6 +100,11 @@ type Options struct {
 	// MCPServerSpecs is the structured MCP server list (transport,
 	// command/args/env, url/headers) — superset of the MCPServers strings.
 	MCPServerSpecs []agentbuild.MCPServerSpec
+	// A2A is the agent's delegation capability: the executor and discovery
+	// cards behind the delegate/list_agents/get_agent_card tool family.
+	// Usually a late-bound shell at build time (WithAgent2Agent) that the
+	// host fills once its runtime halves exist. Nil = no A2A face.
+	A2A *a2a.Capability
 	// StreamDeltas installs the delta tap: streamed text/thinking
 	// increments surface as EventModelDelta/EventReasoningDelta (refinement
 	// — the full assistant message event still follows). Off by default.
@@ -310,6 +316,14 @@ func WithMCPServerSpecs(specs ...agentbuild.MCPServerSpec) Option {
 // accumulates no transcript (Corpit's per-request shape).
 func WithStatelessTurns() Option { return func(o *Options) { o.Stateless = true } }
 
+// WithAgent2Agent attaches the A2A delegation capability: the
+// delegate/list_agents/get_agent_card tool family bound to the capability's
+// executor and discovery cards. The capability is usually an empty shell at
+// build time; the host Stores the runtime halves (an in-process executor,
+// or a wire one from the partners battery) once they exist. The transport
+// is a fact of what gets stored, not a mode declared here.
+func WithAgent2Agent(cap *a2a.Capability) Option { return func(o *Options) { o.A2A = cap } }
+
 // WithStreamDeltas installs the delta tap: token-level text and thinking
 // increments stream as model_delta/reasoning_delta events (spec §4.2).
 func WithStreamDeltas() Option { return func(o *Options) { o.StreamDeltas = true } }
@@ -368,6 +382,7 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 	opts.ToolPlan, opts.ToolRegistry, opts.Rules = plan, o.ToolRegistry, o.Permission.Rules
 	opts.ConfigRoot, opts.NoHostImports = o.ConfigRoot, o.NoHostImports
 	opts.MCPServerSpecs = o.MCPServerSpecs
+	opts.A2A = o.A2A
 	opts.ChatModel, opts.DisableMemory = o.Model.Model, o.Memory.Disabled
 	opts.MemoryEngine = o.Memory.Engine
 	opts.CheckpointSaver = o.Storage.Saver

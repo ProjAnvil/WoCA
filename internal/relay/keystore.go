@@ -88,7 +88,7 @@ type KeyStore struct {
 	db *sql.DB
 }
 
-const currentSchemaVersion = 1
+const currentSchemaVersion = 2
 
 // Versioned schema_migrations pattern (template: native-client/
 // configstore/store.go:36-41 — copied as a pattern only; that package is
@@ -159,7 +159,7 @@ func (s *KeyStore) migrate(ctx context.Context) error {
 	err = tx.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version)
 	if err != nil {
 		// schema_migrations itself is absent: fresh database.
-		for _, stmt := range []string{schemaMigrationsDDL, keysDDL, sessionsDDL} {
+		for _, stmt := range []string{schemaMigrationsDDL, keysDDL, sessionsDDL, keyGroupsDDL, keyGroupsIndexDDL} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				return fmt.Errorf("relay: apply schema: %w", err)
 			}
@@ -171,11 +171,18 @@ func (s *KeyStore) migrate(ctx context.Context) error {
 		}
 		return tx.Commit()
 	}
-	if int(version.Int64) != currentSchemaVersion {
-		return fmt.Errorf("relay: unsupported schema version %d (binary supports %d)",
-			version.Int64, currentSchemaVersion)
+	switch int(version.Int64) {
+	case currentSchemaVersion:
+		return tx.Commit()
+	case 1:
+		// v1 -> v2: peer groups (X-Woca-Peer routing + the A2A directory).
+		if err := applySchemaV2(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	return tx.Commit()
+	return fmt.Errorf("relay: unsupported schema version %d (binary supports %d)",
+		version.Int64, currentSchemaVersion)
 }
 
 // CreateKey mints and stores a new key, returning the row and the full

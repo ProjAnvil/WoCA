@@ -37,6 +37,10 @@ var (
 type Engine struct {
 	opts Options
 	ap   *agentbuild.App
+	// log carries the engine component's attribution: the host-form's own
+	// emissions (session hook feedback/failures). BuildAgent gets the base
+	// logger, so its lines stamp agentbuild, not a second field here.
+	log zerolog.Logger
 
 	closeOnce func()
 }
@@ -74,7 +78,7 @@ func New(ctx context.Context, opts ...Option) (*Engine, error) {
 		return nil, err
 	}
 
-	e := &Engine{opts: o, ap: ap}
+	e := &Engine{opts: o, ap: ap, log: logging.Component(log, "engine")}
 	e.closeOnce = sync.OnceFunc(func() {
 		ap.PluginMgr.Close()
 		ap.Agent.Close()
@@ -145,7 +149,7 @@ func (e *Engine) Session(ctx context.Context) (*Session, error) {
 		}
 	})
 	if fb, err := e.ap.Agent.RunSessionStart(ctx); err == nil && fb != "" {
-		e.ap.Log.Info().Str("feedback", fb).Msg("session-start hook feedback")
+		e.log.Info().Str("feedback", fb).Msg("session-start hook feedback")
 	}
 	return s, nil
 }
@@ -525,7 +529,7 @@ func (s *Session) endSession() {
 			reason = "oneshot"
 		}
 		if err := s.ap.Agent.RunSessionEnd(context.WithoutCancel(context.Background()), reason); err != nil {
-			s.ap.Log.Error().Err(err).Msg("session-end hook failed")
+			s.eng.log.Error().Err(err).Msg("session-end hook failed")
 		}
 	})
 }

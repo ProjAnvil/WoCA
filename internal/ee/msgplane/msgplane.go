@@ -26,6 +26,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/rs/zerolog"
+
+	"github.com/projanvil/woca/engine/logging"
 )
 
 // Config is one resolved message-plane configuration.
@@ -89,7 +91,7 @@ type Plane struct {
 
 // New creates a plane. A nil resolver keeps pg-mode semantics.
 func New(resolve Resolver, log zerolog.Logger) *Plane {
-	return &Plane{resolve: resolve, log: log}
+	return &Plane{resolve: resolve, log: logging.Component(log, "msgplane")}
 }
 
 func (c Config) subj() string {

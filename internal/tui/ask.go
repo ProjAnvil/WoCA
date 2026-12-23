@@ -151,6 +151,9 @@ func (m *Model) resolvePendingKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			} else {
 				m.apprAdvance(agent.AskDecision{Outcome: agent.OutcomeDeny})
 			}
+		case "ctrl+c", "ctrl+d":
+			m.apprAbort()
+			return m, tea.Quit
 		}
 		return m, nil
 	case agent.PermissionRequest, agent.SubagentInterrupt, agent.PlanApprovalRequest:
@@ -169,6 +172,9 @@ func (m *Model) resolvePendingKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			} else {
 				m.resolvePending("n")
 			}
+		case "ctrl+c", "ctrl+d":
+			m.resolvePending("n")
+			return m, tea.Quit
 		}
 		return m, nil
 	case agent.AskUserRequest:

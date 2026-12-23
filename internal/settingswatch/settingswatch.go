@@ -17,6 +17,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/projanvil/woca/engine/logging"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/wocadb"
 	"github.com/rs/zerolog"
@@ -46,6 +47,7 @@ func Watch(ctx context.Context, st *settingsstore.Store, db *wocadb.DB, id Ident
 	if st == nil {
 		return
 	}
+	log = logging.Component(log, "settingswatch")
 	ack := func(gen string) {
 		if db == nil || id.ServiceID == "" {
 			return

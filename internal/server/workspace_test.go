@@ -1,10 +1,12 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -88,6 +90,128 @@ func TestNodePathRelError(t *testing.T) {
 	}
 	if got := nodePath("/root", "/root/a/b.txt"); got != "a/b.txt" {
 		t.Fatalf("nodePath nested = %q, want a/b.txt", got)
+	}
+}
+
+func TestListWorkspaceListing(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "sub", "deeper"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "readme.md"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "nested.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Root listing: exactly one visible level — child directories are
+	// leaf nodes (no children key), markdown content rides inline.
+	listing, err := listWorkspaceListing(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listing.Name == "" || listing.Kind != "dir" {
+		t.Fatalf("root listing node = %+v", listing)
+	}
+	if len(listing.Children) != 2 {
+		t.Fatalf("root children = %d, want 2 (readme.md, sub)", len(listing.Children))
+	}
+	for _, c := range listing.Children {
+		if c.Name == "sub" {
+			if c.Children != nil {
+				t.Fatalf("sub listing must be a leaf node, got children %d", len(c.Children))
+			}
+			continue
+		}
+		if c.Name == "readme.md" && c.Content != "hello" {
+			t.Fatalf("readme content = %q, want hello", c.Content)
+		}
+	}
+
+	// Subdirectory listing: the drill-down path, same one-level shape.
+	sub, err := listWorkspaceListing(root, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sub.Children) != 2 {
+		t.Fatalf("sub children = %d, want 2 (deeper, nested.txt)", len(sub.Children))
+	}
+	for _, c := range sub.Children {
+		if c.Name == "deeper" && c.Children != nil {
+			t.Fatalf("deeper must be a leaf node in the listing")
+		}
+	}
+
+	// An empty directory's listing carries children: [] (never an absent
+	// key — the lazy tree distinguishes loaded-empty from not-loaded).
+	if err := os.MkdirAll(filepath.Join(root, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := listWorkspaceListing(root, "empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Children == nil || len(empty.Children) != 0 {
+		t.Fatalf("empty listing children = %+v, want non-nil empty slice", empty.Children)
+	}
+	b, err := json.Marshal(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"children":[]`) {
+		t.Fatalf("empty listing must marshal children: [], got %s", b)
+	}
+
+	// Traversal and file targets answer not-found.
+	if _, err := listWorkspaceListing(root, "../sibling"); err != errNotFound {
+		t.Fatalf("traversal listing err = %v, want errNotFound", err)
+	}
+	if _, err := listWorkspaceListing(root, "readme.md"); err != errNotFound {
+		t.Fatalf("file target listing err = %v, want errNotFound", err)
+	}
+	if _, err := listWorkspaceListing(root, "missing"); err != errNotFound {
+		t.Fatalf("missing target listing err = %v, want errNotFound", err)
+	}
+}
+
+func TestListVolumeListing(t *testing.T) {
+	vol := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(vol, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vol, "sub", "a.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vol, "outside.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(vol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	listing, err := listVolumeListing(root, "vol", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Children) != 2 {
+		t.Fatalf("volume root children = %d, want 2", len(listing.Children))
+	}
+	sub, err := listVolumeListing(root, "vol", "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sub.Children) != 1 || sub.Children[0].Name != "a.txt" {
+		t.Fatalf("volume sub children = %+v", sub.Children)
+	}
+	// The jail refuses escapes; a file target is not a directory.
+	if _, err := listVolumeListing(root, "vol", "../vol/sub"); err != errNotFound {
+		t.Fatalf("volume traversal err = %v, want errNotFound", err)
+	}
+	if _, err := listVolumeListing(root, "vol", "outside.txt"); err != errNotFound {
+		t.Fatalf("volume file target err = %v, want errNotFound", err)
 	}
 }
 
