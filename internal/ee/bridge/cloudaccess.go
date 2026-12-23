@@ -15,7 +15,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,92 +24,10 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/engine/logging"
-	"github.com/projanvil/woca/internal/platform/authz"
-	"github.com/projanvil/woca/internal/platform/httpx"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/wocadb"
 )
 
 // Bridge-local settings keys (design §3.3 storage table).
-const (
-	KeyEdgeURL         = "edge.url"
-	KeyEdgeToken       = "edge.enroll_token"
-	KeyEdgeBridgeID    = "edge.bridge_id"
-	KeyEdgeAccess      = "edge.access_token"
-	KeyEdgeAccessExp   = "edge.access_expires_at"
-	KeyEdgeSPKIPin     = "edge.spki_pin"
-	SecretEdgeIdentity = "bridge.edge.private_key"
-)
-
-// LocalKV reads and writes the bridge-local edge.* keys on the shared
-// settings table.
-type LocalKV struct{ db *wocadb.DB }
-
-// NewLocalKV builds the local-settings accessor.
-func NewLocalKV(db *wocadb.DB) *LocalKV { return &LocalKV{db: db} }
-
-func (kv *LocalKV) ph(i int) string { return kv.db.Dialect.Placeholder(i) }
-
-// Get returns one local setting ("" when unset).
-func (kv *LocalKV) Get(key string) string {
-	var v string
-	_ = kv.db.QueryRow(`SELECT value FROM settings WHERE key = `+kv.ph(0), key).Scan(&v)
-	return v
-}
-
-// Set upserts one local setting.
-func (kv *LocalKV) Set(key, value string) error {
-	_, err := kv.db.Exec(
-		`INSERT INTO settings (key, value, updated_at) VALUES (`+kv.ph(0)+`, `+kv.ph(1)+`, `+kv.ph(2)+`)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-		key, value, wocadb.Now())
-	return err
-}
-
-// Delete removes one local setting.
-func (kv *LocalKV) Delete(key string) error {
-	_, err := kv.db.Exec(`DELETE FROM settings WHERE key = `+kv.ph(0), key)
-	return err
-}
-
-// settingsPersist adapts the settings database to the gateway client's
-// StatePersist: identity + token in the settings table, private key in
-// the encrypted secrets store.
-type settingsPersist struct {
-	kv *LocalKV
-	st *settingsstore.Store
-}
-
-// Load reads the persisted machine identity.
-func (p *settingsPersist) Load() (stateFile, error) {
-	var st stateFile
-	st.BridgeID = p.kv.Get(KeyEdgeBridgeID)
-	if key := p.st.GetSecret(SecretEdgeIdentity); key != "" {
-		st.PrivateKey = []byte(key)
-		if len(st.PrivateKey) != ed25519PrivateKeySize {
-			return stateFile{}, fmt.Errorf("bridge: gateway state: bad key size")
-		}
-	}
-	st.AccessToken = p.kv.Get(KeyEdgeAccess)
-	if v := p.kv.Get(KeyEdgeAccessExp); v != "" {
-		_, _ = fmt.Sscanf(v, "%d", &st.AccessExpiry)
-	}
-	return st, nil
-}
-
-// Save persists the machine identity.
-func (p *settingsPersist) Save(st stateFile) error {
-	if err := p.kv.Set(KeyEdgeBridgeID, st.BridgeID); err != nil {
-		return err
-	}
-	if err := p.st.SetSecret(SecretEdgeIdentity, string(st.PrivateKey)); err != nil {
-		return err
-	}
-	if err := p.kv.Set(KeyEdgeAccess, st.AccessToken); err != nil {
-		return err
-	}
-	return p.kv.Set(KeyEdgeAccessExp, fmt.Sprintf("%d", st.AccessExpiry))
-}
 
 const ed25519PrivateKeySize = 64
 
@@ -543,56 +460,6 @@ func (c *CloudAccess) Reset() error {
 	}
 	c.restart()
 	return nil
-}
-
-// CloudAccessRoutes mounts the settings-page API. Cloud access is the
-// owner's governance surface: with members holding settings:read for the
-// interactive surfaces, the whole section — reads included — sits behind
-// settings:write, the admin authority.
-func CloudAccessRoutes(mux *http.ServeMux, ca *CloudAccess, admin func(scope string) func(http.HandlerFunc) http.Handler) {
-	mux.Handle("GET /api/cloud-access", admin(authz.ScopeSettingsWrite)(ca.handleGet))
-	mux.Handle("PUT /api/cloud-access", admin(authz.ScopeSettingsWrite)(ca.handlePut))
-	mux.Handle("POST /api/cloud-access/reset", admin(authz.ScopeSettingsWrite)(ca.handleReset))
-}
-
-func (c *CloudAccess) handleGet(w http.ResponseWriter, _ *http.Request) {
-	writeJSONBridge(w, http.StatusOK, c.Snapshot())
-}
-
-func (c *CloudAccess) handlePut(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		URL             string `json:"url"`
-		EnrollmentToken string `json:"enrollment_token"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
-		writeJSONBridge(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
-		return
-	}
-	if req.URL != "" && !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
-		writeJSONBridge(w, http.StatusBadRequest, map[string]string{"error": "url must start with http:// or https://"})
-		return
-	}
-	if err := c.Configure(req.URL, req.EnrollmentToken); err != nil {
-		if errors.Is(err, ErrEnvPinsURL) {
-			writeJSONBridge(w, http.StatusConflict, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSONBridge(w, http.StatusInternalServerError, map[string]string{"error": "unavailable"})
-		return
-	}
-	writeJSONBridge(w, http.StatusOK, c.Snapshot())
-}
-
-func (c *CloudAccess) handleReset(w http.ResponseWriter, _ *http.Request) {
-	if err := c.Reset(); err != nil {
-		writeJSONBridge(w, http.StatusInternalServerError, map[string]string{"error": "unavailable"})
-		return
-	}
-	writeJSONBridge(w, http.StatusOK, c.Snapshot())
-}
-
-func writeJSONBridge(w http.ResponseWriter, code int, v any) {
-	httpx.WriteJSON(w, code, v)
 }
 
 // MachineToken returns the live gateway client's current machine token

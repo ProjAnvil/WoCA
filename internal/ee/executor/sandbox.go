@@ -1,7 +1,7 @@
 package executor
 
-// In-memory session state for the sandbox HTTP service: started processes
-// (contract v2 §3.3-3.6) live as procSession entries inside their sandbox.
+// Live sandbox and session state for the sandbox HTTP service: each
+// sandbox (the central type here) holds its container, workspace lock and
 // Each session runs a pump goroutine that drains its Process into a bounded
 // replay buffer — a flooding process cannot OOM the executor — and a
 // service-wide reaper reclaims sessions nobody has touched for the idle

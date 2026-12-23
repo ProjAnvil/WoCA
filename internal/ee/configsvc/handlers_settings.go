@@ -1,17 +1,5 @@
-// Package configsvc is the standalone settings management plane (design
-// §16): a dedicated role that owns configuration read/write, validation,
-// export/import, and its console SPA. Business roles (woca-scheduler,
-// woca-worker) keep reading the shared settings tables directly — the
-// config service is the sole management entry, deployed independently
-// behind the gateway's admin port.
-//
-// Product design v1.8: this console is focused on woca's own settings
-// domains (models, storage, memory, dispatch). Tenant and bridge
-// governance — credentials, sessions, enrollments, the registration
-// inventory, the governance audit — lives on the service plane (the
-// tenant ops console and the core identity service). The config package
-// carries NO user-identity material: bridges hold zero user credentials
-// and validate against the core online.
+// handlers_settings.go serves the settings generation plane: the
+// authoritative settings the config service publishes to roles.
 package configsvc
 
 import (
