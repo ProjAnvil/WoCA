@@ -30,6 +30,7 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 	hosta2a "github.com/projanvil/woca/internal/a2a"
 	"github.com/projanvil/woca/internal/assembly"
+	"github.com/projanvil/woca/internal/boot"
 	"github.com/projanvil/woca/internal/fsb"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/relayclient"
@@ -493,6 +494,11 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		return err
 	}
 	log := logging.NewConsole(os.Stderr, level)
+	// CLI boot choreography (internal/boot): the banner plus one aligned
+	// line per component lifecycle, and the mirrored stop sequence on
+	// shutdown. stderr keeps stdout machine-consumable.
+	report := boot.New(os.Stderr)
+	boot.Banner(os.Stderr)
 	// Observability seam (Phase 2 §6.5): one structured line per tool/LLM/
 	// skill span, correlated by tenant/run/session. The enterprise edition
 	// chains the OTel sink behind it (design §6.5.3).
@@ -566,14 +572,29 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	// index) Store below, once the Server exists.
 	a2aCap := &enginea2a.Capability{}
 	opts.A2A = a2aCap
-	ap, st, err := assembly.BuildAgent(ctx, opts, log)
-	if err != nil {
+	var (
+		ap *agentbuild.App
+		st *settingsstore.Store
+	)
+	if err := report.Start("agent assembly", func() (string, error) {
+		var err error
+		ap, st, err = assembly.BuildAgent(ctx, opts, log)
+		if err != nil {
+			return "", err // ap stays nil; the model field would panic
+		}
+		return ap.Cfg.Model, nil
+	}); err != nil {
 		_ = hs.Close()
 		return err
 	}
 	var scheduledSvc *scheduled.Service
 	if st != nil && st.DB() != nil {
-		scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st.DB()), scheduled.OwnerID(), nil)
+		if err := report.Start("scheduled tasks", func() (string, error) {
+			scheduledSvc = scheduled.NewService(scheduled.NewWocadbBackend(st.DB()), scheduled.OwnerID(), nil)
+			return "durable due-task delivery", nil
+		}); err != nil {
+			return err
+		}
 		scheduledSlot.Store(scheduledSvc)
 	}
 	defer ap.PluginMgr.Close()
@@ -602,16 +623,23 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	// poll-only PG queue.
 	var plane server.MsgPlane
 	if ed.Plane != nil && st != nil {
-		plane = ed.Plane(st, log)
-		defer plane.Close()
+		if err := report.Start("message plane", func() (string, error) {
+			plane = ed.Plane(st, log)
+			return "NATS overlay on the PG queue", nil
+		}); err != nil {
+			return err
+		}
+		report.StoppedWith("message plane", plane.Close)
 	}
 	if ed.OnSettings != nil {
 		ed.OnSettings(st)
 	}
 	var runLedger *runstate.Ledger
-	if st := st.DB(); st != nil {
-		runLedger, err = runstate.New(st)
-		if err != nil {
+	if db := st.DB(); db != nil {
+		if err := report.Start("run ledger", func() (string, error) {
+			runLedger, err = runstate.New(db)
+			return "durable run state", err
+		}); err != nil {
 			_ = hs.Close()
 			return fmt.Errorf("run ledger: %w", err)
 		}
@@ -657,6 +685,9 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	a2aReg := hosta2a.NewRegistry(srv)
 	inprocExec := hosta2a.NewInproc(srv, log)
 	a2aCap.Store(inprocExec, a2aReg.List())
+	if cards := a2aReg.List(); len(cards) > 0 {
+		report.Note("a2a side agents", fmt.Sprintf("fleet card with %d workspace skill(s)", len(cards)))
+	}
 	// Relay upgrade (personal posture, the relay-as-registry shape): when
 	// this serve is fronted by a woca-relay, the executor wraps into
 	// local-first routing — a workspace miss consults the relay's peer
@@ -666,6 +697,7 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		dir := hosta2a.NewRelayDirectory(relayURL, relayKey, log)
 		routing := hosta2a.NewRouting(inprocExec, dir, log)
 		a2aCap.SetExecutor(routing)
+		report.Note("a2a relay", relayURL)
 		go func() {
 			refresh := func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -705,10 +737,10 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 	}
 
 	url := scheme + "://" + addr
+	report.Start("http server", func() (string, error) { return url, nil })
 	if !noBrowser && ed.Static != nil {
 		agentbuild.OpenBrowser(url)
 	}
-	fmt.Fprintf(os.Stderr, "woca web: %s\n", url)
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -806,7 +838,9 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		})
 	}
 
-	return srv.ServeStarted(ctx, hs, serveErr)
+	err = srv.ServeStarted(ctx, hs, serveErr)
+	report.Shutdown()
+	return err
 }
 
 // defaultFS wires the folder-browser service for a serve bind: loopback

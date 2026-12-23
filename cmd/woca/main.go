@@ -48,6 +48,7 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/assembly"
+	"github.com/projanvil/woca/internal/boot"
 	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/oauth"
 	"github.com/projanvil/woca/internal/platform/authn"
@@ -705,8 +706,14 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 	// Interactive: launch the TUI on a terminal, else fall back to the plain
 	// line-based REPL (piped input / tests).
 	if isTerminal(stdin) {
+		// Terminal REPL: banner + one ready line, mirroring serve's boot
+		// choreography (internal/boot). The line REPL below skips the
+		// banner — piped consumers read stdout.
+		boot.Banner(stderr)
+		fmt.Fprintln(stderr, " · agent ready  —  model "+cfg.Model+", workspace "+cfg.WorkDir)
 		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st), tui.WithSessionDir(servefront.ServeSessionDir()))
 		_ = a.RunSessionEnd(context.Background(), "exit")
+		fmt.Fprintln(stderr, " · woca exited cleanly")
 		return err
 	}
 	// Auto-wake policy for the line REPL's idle-notification continuation.
