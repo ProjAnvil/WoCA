@@ -20,6 +20,9 @@ func echoTenants(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(tc.UserID))
 }
 
+// Given no console credentials configured, When a request passes the
+// gate, Then the gate reports unconfigured and the handler sees the
+// injected console-admin tenancy.
 func TestOpenConsoleInjectsAdminContext(t *testing.T) {
 	g := New()
 	if g.Configured() {
@@ -42,6 +45,9 @@ func TestOpenConsoleInjectsAdminContext(t *testing.T) {
 	}
 }
 
+// Given console credentials configured via env, When a request arrives
+// without a session cookie, Then the gate reports configured and the
+// request is rejected with 401.
 func TestConfiguredGateRequiresSession(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")
@@ -64,6 +70,10 @@ func TestConfiguredGateRequiresSession(t *testing.T) {
 	}
 }
 
+// Given console credentials configured, When login is attempted with
+// wrong and then correct credentials, Then wrong gets 401 and correct
+// mints a session cookie that opens the gated API; and When logout is
+// called with the cookie, Then the same cookie bounces with 401.
 func TestLoginLogoutFlow(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")
@@ -146,7 +156,10 @@ func TestLoginLogoutFlow(t *testing.T) {
 
 // TestAnonymousSurfaceStaysReachable: in configured mode the SPA shell
 // and the health probe must stay anonymous — otherwise the login form
-// itself is gated away and healthchecks break (R2's allowlist).
+// itself is gated away and healthchecks break (R2's allowlist). Given
+// the gate in configured mode, When /, /index.html, and /api/health
+// are fetched without a session, Then each gets 200 while the data
+// plane (/api/tenant/users) still gets 401.
 func TestAnonymousSurfaceStaysReachable(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")
@@ -186,8 +199,11 @@ func TestAnonymousSurfaceStaysReachable(t *testing.T) {
 	}
 }
 
-// TestHalfConfiguredFailsClosed: exactly one credential env set must not
-// degrade to an open console (and the empty half would be matchable).
+// TestHalfConfiguredFailsClosed: exactly one credential env set must
+// not degrade to an open console (and the empty half would be
+// matchable). Given only WOCA_CONSOLE_USER set, When the data plane
+// and the login endpoint are hit, Then the gate reports
+// unconfigured, the data plane answers 503, and login gets 503.
 func TestHalfConfiguredFailsClosed(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	g := New()

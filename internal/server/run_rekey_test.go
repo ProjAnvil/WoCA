@@ -30,12 +30,14 @@ func rekeyAsks(callID string) []agent.Ask {
 	}}
 }
 
-// TestBufferedAnswerReKeysOntoReParkedCard: park two cards, answer ONE
-// (partial resume), buffer the sibling's deny keyed by its ORIGINAL NS
-// while the run is between parks, then re-park the sibling under a
-// REGENERATED NS carrying the SAME approval ask — the buffered deny must
-// apply to the re-parked card (this is the orphan the e2e "two parallel
-// child approvals" deny step raced into).
+// Given two parked cards with one answered (partial resume) and the
+// sibling's deny buffered keyed by its ORIGINAL NS in the resume window
+// (T5 Part A),
+// When the sibling re-parks under a REGENERATED NS carrying the same
+// approval ask,
+// Then the buffered deny re-keys onto it via the ask's stable call-id
+// identity and resumes the park — never orphaned while its approval is
+// live.
 func TestBufferedAnswerReKeysOntoReParkedCard(t *testing.T) {
 	r, cancel, _ := parkCardsForTest(t, []agent.PauseCard{
 		{NS: "child-a:t1/approval:s1", ID: "ia", Value: agent.ApprovalRequest{Asks: rekeyAsks("ca1")}},
@@ -83,12 +85,11 @@ func TestBufferedAnswerReKeysOntoReParkedCard(t *testing.T) {
 	}
 }
 
-// TestBufferedAnswerForGoneApprovalIsDropped: the re-keying must not make
-// buffered decisions immortal — a buffered entry whose approval ask never
-// re-parks (the sibling's ask was collapsed away by a session grant, or the
-// child finished) dies at the next park even when that park carries OTHER
-// asks, and a park carrying a DIFFERENT ask under the same shape must not
-// consume it either.
+// Given a buffered deny whose approval ask never re-parks (the re-keying
+// must not make buffered decisions immortal),
+// When an unrelated approval parks under a different key and ask,
+// Then the stale entry is not consumed by identity or key and dies with
+// that park — the buffer ends empty.
 func TestBufferedAnswerForGoneApprovalIsDropped(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}, ctx: t.Context()}
 	// Buffer a deny for ask cb1 (no pending park).
@@ -124,14 +125,13 @@ func TestBufferedAnswerForGoneApprovalIsDropped(t *testing.T) {
 	r.cancelRun(StopReasonUser)
 }
 
-// TestBufferedIdentityStampedEntryForGoneApprovalIsDropped: the same
-// no-immortality guarantee for entries buffered through the REAL resume
-// window — these carry a stamped approval identity (answer() resolved the
-// key against the last park's cards), so the drop must terminate them on an
-// IDENTITY miss too, not only on a key miss. Without this rung, an
-// identity-carrying entry whose approval never re-parks (the sibling's ask
-// was collapsed away by a session grant, or the child finished) could ride
-// the buffer forever, matching any later park that happens to reuse the ask.
+// Given a deny buffered through the real resume window — stamped with the
+// approval identity from the last park's cards — whose approval never
+// re-parks (the no-immortality guarantee must terminate on an IDENTITY
+// miss too, not only a key miss),
+// When an unrelated approval parks,
+// Then the identity-stamped entry does not leak onto it, dies with the park
+// that could not address it, and the buffer ends empty.
 func TestBufferedIdentityStampedEntryForGoneApprovalIsDropped(t *testing.T) {
 	r, cancel, _ := parkCardsForTest(t, []agent.PauseCard{
 		{NS: "child-a:t1/approval:s1", ID: "ia", Value: agent.ApprovalRequest{Asks: rekeyAsks("ca1")}},

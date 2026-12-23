@@ -9,6 +9,10 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
+// Given a DB-backed session states store, When MarkRunning, a
+// mismatched Clear, and the matching Clear run, Then the running row
+// is upserted with the pid@worker owner, the wrong-run clear leaves
+// the row, and the matching clear removes it.
 func TestDBSessionStatesMarkClear(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "states.db"))
 	if err != nil {

@@ -79,6 +79,10 @@ func gitServer(t *testing.T) string {
 	return srv.URL
 }
 
+// Given a git URL to a repo with a manifest and one without, When
+// Install clones each, Then the good repo installs under its name with
+// .git metadata stripped and loads with its skills, while the
+// manifest-less repo clones but fails validation and is cleaned up.
 func TestInstallFromGitURL(t *testing.T) {
 	base := gitServer(t)
 	dstRoot := filepath.Join(t.TempDir(), "plugins")
@@ -108,7 +112,8 @@ func TestInstallFromGitURL(t *testing.T) {
 	}
 }
 
-// Removing a previous installation requires write access to the root.
+// Given an install root with no write permission, When Install tries
+// to remove a previous installation, Then the removal error surfaces.
 func TestInstallGitRemoveAllError(t *testing.T) {
 	skipIfRoot(t)
 	root := t.TempDir()
@@ -125,6 +130,8 @@ func TestInstallGitRemoveAllError(t *testing.T) {
 	}
 }
 
+// Given HOME unset, When DefaultRoot resolves,
+// Then it returns empty instead of a bogus path.
 func TestDefaultRootWithoutHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	if got := DefaultRoot(); got != "" {
@@ -132,6 +139,9 @@ func TestDefaultRootWithoutHome(t *testing.T) {
 	}
 }
 
+// Given a dir without plugin.json and a manifest without a name, When
+// LoadPlugin loads each, Then the missing manifest errors and the
+// nameless manifest defaults to the directory base.
 func TestLoadPluginMissingManifestAndDefaultName(t *testing.T) {
 	if _, err := LoadPlugin(t.TempDir()); err == nil {
 		t.Fatal("LoadPlugin accepted a directory without plugin.json")
@@ -153,6 +163,8 @@ func TestLoadPluginMissingManifestAndDefaultName(t *testing.T) {
 	}
 }
 
+// Given a regular file as the plugin root, When Load walks it,
+// Then it yields nil plugins and one error.
 func TestLoadRootIsFile(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "notadir")
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
@@ -164,6 +176,9 @@ func TestLoadRootIsFile(t *testing.T) {
 	}
 }
 
+// Given a source dir that is searchable but unreadable (manifest stat
+// passes, walk fails), When Install copies it, Then the walk error
+// surfaces.
 func TestInstallCopyTreeUnwalkableSource(t *testing.T) {
 	skipIfRoot(t)
 	src := t.TempDir()
@@ -181,6 +196,8 @@ func TestInstallCopyTreeUnwalkableSource(t *testing.T) {
 	}
 }
 
+// Given a missing source and a plain file as the source, When copyTree
+// copies, Then both error.
 func TestCopyTreeDirectErrors(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "dst")
 	if err := copyTree(filepath.Join(t.TempDir(), "missing"), dst); err == nil {
@@ -195,6 +212,8 @@ func TestCopyTreeDirectErrors(t *testing.T) {
 	}
 }
 
+// Given a source tree holding a file with no read permission, When
+// copyTree copies, Then the read error surfaces.
 func TestCopyTreeUnreadableFile(t *testing.T) {
 	skipIfRoot(t)
 	src := t.TempDir()

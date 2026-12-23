@@ -24,9 +24,9 @@ func driveRun(t *testing.T, m *Model, text string) *Model {
 	return drainUntilDone(t, m, m.ch)
 }
 
-// TestRunRecordsStructuredBlocks drives a full run with a tool call and
-// checks the structured transcript: prompt, tool block with full args and
-// untruncated result, and the answer.
+// Given a full run whose model makes a tool call, When the structured
+// transcript is built, Then it records the prompt, a tool block carrying
+// the full args and result, and the answer.
 func TestRunRecordsStructuredBlocks(t *testing.T) {
 	m := newConsoleModel(t,
 		messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{
@@ -59,8 +59,9 @@ func TestRunRecordsStructuredBlocks(t *testing.T) {
 	}
 }
 
-// TestReasoningStreamsDimmedAndRecordsBlock feeds a ReasoningDelta through
-// the renderer and checks both the live dim render and the reasoning block.
+// Given two ReasoningDelta chunks through the renderer, When the live
+// view flushes, Then the chunks join into one dim reasoning block and the
+// transcript shows the streamed text.
 func TestReasoningStreamsDimmedAndRecordsBlock(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	ch := make(chan tea.Msg, 4)
@@ -82,8 +83,10 @@ func TestReasoningStreamsDimmedAndRecordsBlock(t *testing.T) {
 	}
 }
 
-// TestReviewOverlayLifecycle opens the review overlay, walks blocks, folds
-// and unfolds a tool block, jumps between prompts, and closes with esc.
+// Given two completed turns, When ctrl+o opens the review overlay, { and }
+// jump between prompts, and esc closes, Then the overlay renders
+// full-screen over the composer, prompt jumps land on the user blocks,
+// and esc returns to the base view.
 func TestReviewOverlayLifecycle(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m = driveRun(t, m, "first prompt")
@@ -122,8 +125,9 @@ func TestReviewOverlayLifecycle(t *testing.T) {
 	}
 }
 
-// TestReviewToolBlockUnfolds checks the fold interaction: collapsed shows a
-// truncated summary, expanded shows the full result untruncated.
+// Given a tool block with a 500-char result in the review overlay, When
+// enter unfolds it, Then the collapsed view truncates the result and the
+// expanded view shows it untruncated.
 func TestReviewToolBlockUnfolds(t *testing.T) {
 	long := strings.Repeat("x", 500)
 	m := New(nil, nil, config.Config{})
@@ -156,8 +160,8 @@ func TestReviewToolBlockUnfolds(t *testing.T) {
 	}
 }
 
-// TestOverlayKeysWhileRunningKeepsBaseUpdating checks that an open overlay
-// does not stall the base transcript: stream messages keep appending.
+// Given an open review overlay, When stream messages arrive, Then the
+// base transcript keeps appending (the overlay does not stall updates).
 func TestOverlayKeysWhileRunningKeepsBaseUpdating(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.openReview()
@@ -169,8 +173,9 @@ func TestOverlayKeysWhileRunningKeepsBaseUpdating(t *testing.T) {
 	}
 }
 
-// TestPaletteFiltersAndRuns types a fuzzy filter, moves the selection, and
-// executes the highlighted command through the console layer.
+// Given an open palette, When a fuzzy filter is typed and enter executes
+// the highlight, Then slash filters match only commands, the palette
+// closes, and the command runs through the console layer.
 func TestPaletteFiltersAndRuns(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m = press(m, ctrlKey("ctrl+k"))
@@ -199,9 +204,11 @@ func TestPaletteFiltersAndRuns(t *testing.T) {
 	}
 }
 
-// TestSidebarListsAndSwitches saves two sessions into the shared store,
-// focuses the sidebar with ctrl+r, and switches the live conversation to a
-// picked session (transcript restored, active row moved).
+// Given two persisted sessions in two workspaces, When ctrl+r focuses the
+// sidebar and enter picks a session, Then the rows list new-chat, group
+// headers, and sessions (with an active row), the two-pane layout renders,
+// ctrl+r toggles focus off, and the pick restores the transcript and moves
+// the active session.
 func TestSidebarListsAndSwitches(t *testing.T) {
 	dir := t.TempDir()
 	a := newFakeAgent(t, messages.AI("ok"))

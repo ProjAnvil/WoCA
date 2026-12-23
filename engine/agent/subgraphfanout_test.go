@@ -130,13 +130,15 @@ func (m *n1ParentModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestReproN1ParallelChildApprovalsRouteByNS: two foreground Tasks in one
-// batch fan out as two Send tasks; both children pause on their Write ask in
-// ONE superstep, so the pause carries both interrupts and the answer is a
-// map keyed by each interrupt's NS. Each child must receive ITS OWN answer:
-// the allowed child's file lands, the denied child's file never does (and its
-// report still backfills). Alternates the allow/deny roles per iteration;
-// 40 iterations with 0 misroutes (the archived relay defect misrouted 35/40).
+// TestReproN1ParallelChildApprovalsRouteByNS: given two foreground Tasks in
+// one batch fanning out as two Send tasks, both children pausing on their
+// Write ask in ONE superstep (the pause carries both interrupts, NSes
+// present and distinct) and the answer being a map keyed by each NS,
+// When the map answer applies with allow/deny roles alternated over 40
+// iterations,
+// Then each child receives ITS OWN answer — the allowed child's file lands,
+// the denied child's never does (both reports still backfill to their own
+// call ids) — with 0 misroutes (the archived relay defect misrouted 35/40).
 func TestReproN1ParallelChildApprovalsRouteByNS(t *testing.T) {
 	const iterations = 40
 	misrouted := 0
@@ -218,9 +220,11 @@ func TestReproN1ParallelChildApprovalsRouteByNS(t *testing.T) {
 	}
 }
 
-// TestSubgraphCapRejects: nine foreground Task calls in one batch — the
-// first defaultMaxSubagents fan out, the ninth is rejected with a tool-result
-// error naming the cap, never queued (design §3.2, D12).
+// TestSubgraphCapRejects: given nine foreground Task calls in one batch
+// (design §3.2, D12),
+// When the batch fans out,
+// Then the first defaultMaxSubagents fan out and the ninth is rejected with
+// a tool-result error naming the cap, never queued.
 func TestSubgraphCapRejects(t *testing.T) {
 	workdir := t.TempDir()
 	parent := &manyTaskModel{n: defaultMaxSubagents + 1}
@@ -303,9 +307,11 @@ func (m *manyTaskModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestSubagentShellOwnerAttribution: a background Bash started inside a
-// fanned-out child lands in the session-shared shell registry with the
-// child's origin as Owner (design §3.7).
+// TestSubagentShellOwnerAttribution: given a background Bash started inside
+// a fanned-out child (design §3.7),
+// When the child runs,
+// Then the shell lands in the session-shared shell registry with the
+// child's origin as Owner.
 func TestSubagentShellOwnerAttribution(t *testing.T) {
 	workdir := t.TempDir()
 	child := &bgBashChildModel{}
@@ -379,11 +385,12 @@ func (m *bgBashChildModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestStaleFanoutErrorsLoudly (white-box): a Fanout decision naming a node
-// that no longer resolves must convert into a loud tool-result error — the
-// Send never dispatched, so no result would ever arrive (design §3.2, the
-// dropped-Send path; snapshot lookup so a mid-round re-add cannot silently
-// drop the call).
+// TestStaleFanoutErrorsLoudly (white-box): given a Fanout decision naming a
+// node that no longer resolves (design §3.2, the dropped-Send path; snapshot
+// lookup so a mid-round re-add cannot silently drop the call),
+// When the fanout dispatches,
+// Then it converts into a loud tool-result error naming the node — the Send
+// never dispatched, so no result would ever arrive.
 func TestStaleFanoutErrorsLoudly(t *testing.T) {
 	a, err := New(Config{
 		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("x"))),
@@ -413,10 +420,12 @@ func TestStaleFanoutErrorsLoudly(t *testing.T) {
 }
 
 // TestReproR1RelayChildSpeculatedSiblingRunsOnce: the archived relay defect
-// R1, revived on the fan-out topology — a child batch [speculated read-only
-// Bash probe, gated Write] must execute the probe EXACTLY once across the
-// approval pause (the relay rebuilt the child and re-ran it; the subgraph
-// child persists across its own pause).
+// R1, revived on the fan-out topology — given a child batch of [speculated
+// read-only Bash probe, gated Write],
+// When the approval pause crosses the batch,
+// Then the probe executes EXACTLY once across the pause (the relay rebuilt
+// the child and re-ran it; the subgraph child persists across its own
+// pause).
 func TestReproR1RelayChildSpeculatedSiblingRunsOnce(t *testing.T) {
 	workdir := t.TempDir()
 	exec := &relayProbeExec{Executor: executor.NewLocal()}
@@ -523,12 +532,14 @@ func (m *dualRoleModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestSetModelRefreshesSubagentChildren: SetModel (the settings hot-swap
-// entry) must refresh the subagent children too — the registry captures
-// cfg.Model at child build when SubagentModel is unset, and a live provider
-// switch that only rebinds the parent leaves every fan-out child on the
-// dead old provider (the e2e debug run caught exactly that: parent on the
-// scripted stand-in, children 401ing against the default provider).
+// TestSetModelRefreshesSubagentChildren: given an agent without
+// SubagentModel (the registry captures cfg.Model at child build) and a
+// SetModel hot-swap — the settings hot-swap entry,
+// When the swap lands and children fan out,
+// Then the subagent children are refreshed too: a live provider switch that
+// only rebinds the parent leaves every fan-out child on the dead old
+// provider (the e2e debug run caught exactly that: parent on the scripted
+// stand-in, children 401ing against the default provider).
 func TestSetModelRefreshesSubagentChildren(t *testing.T) {
 	a, err := New(Config{
 		Model:          &dualRoleModel{tag: "old"},

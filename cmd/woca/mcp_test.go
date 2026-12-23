@@ -13,6 +13,11 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
+// Given an isolated home, a stub server whose OAuth discovery and
+// registration succeed, and a 3s context deadline, When mcp auth srv
+// runs with the no-op browser opener (no browser visit ever happens, so
+// the callback wait hits the deadline), Then the command fails with the
+// cancelled-flow error.
 func TestMcpAuthFlowCancelled(t *testing.T) {
 	home := isolateEnv(t)
 	db := filepath.Join(home, "woca.db")
@@ -32,6 +37,8 @@ func TestMcpAuthFlowCancelled(t *testing.T) {
 	}
 }
 
+// Given HOME pointed at a regular file so the settings DB cannot open,
+// When mcp auth srv runs, Then it fails with the settings open error.
 func TestMcpAuthSettingsOpenError(t *testing.T) {
 	home := t.TempDir()
 	blocker := filepath.Join(home, "blocker")
@@ -44,6 +51,10 @@ func TestMcpAuthSettingsOpenError(t *testing.T) {
 	}
 }
 
+// Given an isolated home, a stubbed browser that fetches visited URLs,
+// and a fake OAuth server (discovery, registration, authorize redirect,
+// token exchange), When mcp auth srv runs the full flow, Then it
+// succeeds and the access token is stored as the mcp_srv_token secret.
 func TestMcpAuthCmdFullFlow(t *testing.T) {
 	home := isolateEnv(t)
 	db := filepath.Join(home, "woca.db")

@@ -38,6 +38,10 @@ You are the probe.
 	}
 }
 
+// Given a plugin contributing an agent and a workspace-local same-name
+// definition, the plugin agent surfaces in the per-workspace set (the
+// serve-mode AgentsFor discovery path) with Source plugin/<name>, and in
+// the startup workspace the local definition shadows the plugin's.
 func TestPluginAgentsSurfaceInWorkspaceAgentSet(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

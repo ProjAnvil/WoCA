@@ -9,6 +9,10 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
+// Given a nil settings store, the runner reports the store as unavailable;
+// given no --mcp spec for the requested server, it reports a configuration
+// error; given a spec pointing at an unreachable endpoint, the OAuth flow
+// fails.
 func TestNewMcpAuthRunner(t *testing.T) {
 	// nil store: helpful error.
 	runner := agentbuild.McpAuthRunner(nil)

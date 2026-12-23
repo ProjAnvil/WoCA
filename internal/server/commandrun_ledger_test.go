@@ -18,6 +18,12 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given a /undo command run on a server with a run ledger (F3 item 1: the
+// command never calls the model),
+// When the run finishes and its ledger row is replayed,
+// Then the row reaches terminal done with a thread id recorded exactly like
+// a locally executed model run, and the mirrored events are densely
+// sequenced and include run_started, delta and done.
 func TestCommandRunMirrorsLedgerEvents(t *testing.T) {
 	a := newScriptedAgent(t, "unused") // the command run never calls the model
 	ledger := openRunLedger(t)
@@ -71,10 +77,12 @@ func TestCommandRunMirrorsLedgerEvents(t *testing.T) {
 	}
 }
 
-// The multi-instance serving shape: the command run executes on server A
-// (locally — commands never dispatch), and a client attached to server B
-// (same database, no in-memory run) follows the stream from the ledger, the
-// same acceptance shape TestCrossInstanceSSEResume pins for model runs.
+// Given a /undo command run executing on server A (locally — commands
+// never dispatch) and a client attached to server B (same database, no
+// in-memory run),
+// When B follows the run's stream from the ledger (the same acceptance
+// shape TestCrossInstanceSSEResume pins for model runs),
+// Then B receives delta frames and a terminal done frame.
 func TestCommandRunSSEFromAnotherInstance(t *testing.T) {
 	a := newScriptedAgent(t, "unused")
 	ledger := openRunLedger(t)

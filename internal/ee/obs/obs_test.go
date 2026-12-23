@@ -15,6 +15,11 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
+// Given a wrapped handler, When probes, business traffic, and metrics
+// are served, Then /healthz and /metrics answer before business
+// routes, the inner handler's status passes through, and the metrics
+// endpoint exposes the RED counters with the route and status labels
+// and a back-to-zero active gauge.
 func TestWrapServesHealthzAndMetrics(t *testing.T) {
 	o, err := Setup(t.Context(), Config{ServiceName: "test-svc"})
 	if err != nil {
@@ -70,6 +75,9 @@ func TestWrapServesHealthzAndMetrics(t *testing.T) {
 	}
 }
 
+// Given raw paths including deep routes, hashed assets, and doubled
+// slashes, When routeLabel normalizes them, Then each collapses to at
+// most two segments so label cardinality stays bounded.
 func TestRouteLabelCollapsesToTwoSegments(t *testing.T) {
 	cases := map[string]string{
 		"/":                       "/",
@@ -88,6 +96,10 @@ func TestRouteLabelCollapsesToTwoSegments(t *testing.T) {
 	}
 }
 
+// Given OTLP endpoints as bare host:port, http, https, and an edge
+// path prefix, When splitEndpoint splits them for the signal path,
+// Then host, scheme-driven insecurity, port defaults, and the prefix
+// riding ahead of /v1/traces are all derived correctly.
 func TestSplitEndpoint(t *testing.T) {
 	cases := []struct {
 		cfg      Config
@@ -111,6 +123,9 @@ func TestSplitEndpoint(t *testing.T) {
 	}
 }
 
+// Given the env variables unset and then set, When FromEnv reads
+// them, Then unset yields an empty endpoint, insecure-by-default, and
+// a binary-name service; set values override all three.
 func TestFromEnvDefaults(t *testing.T) {
 	t.Setenv(envServiceName, "")
 	t.Setenv(envOTLPEndpoint, "")
@@ -135,8 +150,10 @@ func TestFromEnvDefaults(t *testing.T) {
 	}
 }
 
-// The sink test drives otelSink directly with an in-memory exporter so the
-// recorded spans are inspectable without a collector.
+// The sink test drives otelSink directly with an in-memory exporter
+// so the recorded spans are inspectable without a collector. Given a
+// recorded GenAI span with model, usage, and tag attributes, When the
+// sink exports it, Then one OTel span lands carrying all of them.
 func TestSinkRecordsGenAISpans(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
@@ -176,6 +193,10 @@ func TestSinkRecordsGenAISpans(t *testing.T) {
 	}
 }
 
+// Given a set-up obs instance, When the worker instruments are used
+// and /metrics is served, Then the claimed, runs, and duration
+// metrics appear while the dedicated probe handler exposes no
+// business surface.
 func TestWorkerInstrumentsAvailable(t *testing.T) {
 	o, err := Setup(t.Context(), Config{ServiceName: "worker-test"})
 	if err != nil {
@@ -211,7 +232,8 @@ func TestWorkerInstrumentsAvailable(t *testing.T) {
 // compile-time check that the sink implements the telemetry interface.
 var _ tracing.Sink = (*otelSink)(nil)
 
-// tracer presence guard for Sink() nil path.
+// Tracer presence guard for Sink() nil path. Given a zero Obs, When
+// Sink is called, Then it returns nil.
 func TestSinkNilTracer(t *testing.T) {
 	o := &Obs{}
 	if s := o.Sink(); s != nil {
@@ -220,9 +242,12 @@ func TestSinkNilTracer(t *testing.T) {
 	var _ trace.Tracer // package used by the Obs struct
 }
 
-// TestDefaultAddr (arch-cleanup F7): every role binary resolves its probe
-// listener default through this one helper — override wins, else the role's
-// port slot, and "off" passes through for the caller to disable the listener.
+// TestDefaultAddr (arch-cleanup F7): every role binary resolves its
+// probe listener default through this one helper — override wins,
+// else the role's port slot, and "off" passes through for the caller
+// to disable the listener. Given WOCA_OBS_ADDR unset, set to an
+// address, and set to "off", When DefaultAddr runs, Then the port
+// default, the override, and "off" come back respectively.
 func TestDefaultAddr(t *testing.T) {
 	cases := []struct {
 		name string

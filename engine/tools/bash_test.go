@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// Given relative and absolute workdirs plus a failing and a silent command,
+// When the Bash tool runs each,
+// Then workdirs resolve as specified, stderr appends after stdout with the
+// exit code reported, and silence yields "(no output)".
 func TestBashToolWorkdirAndStreams(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
@@ -56,6 +60,9 @@ func TestBashToolWorkdirAndStreams(t *testing.T) {
 	}
 }
 
+// Given a command exceeding its timeout_ms,
+// When the Bash tool runs it,
+// Then the "timed out after" message appears promptly.
 func TestBashToolTimeout(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	tool, _ := reg.Get("Bash")
@@ -72,6 +79,9 @@ func TestBashToolTimeout(t *testing.T) {
 	}
 }
 
+// Given a background start whose workdir does not exist,
+// When the Bash tool invokes,
+// Then the start failure surfaces as error content.
 func TestBashBackgroundStartFailure(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	tool, _ := reg.Get("Bash")
@@ -87,6 +97,11 @@ func TestBashBackgroundStartFailure(t *testing.T) {
 	}
 }
 
+// Given a manager with no shells and then a shell emitting a partial line,
+// When BashOutput and KillShell run against known and unknown ids,
+// Then the empty shell list renders "none", the newline is appended to the
+// partial output, the done status appears, and kills of unknown/finished
+// shells behave as documented.
 func TestBashOutputWithOutputAndKillShellEdges(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	poll, _ := reg.Get("BashOutput")
@@ -130,8 +145,10 @@ func TestBashOutputWithOutputAndKillShellEdges(t *testing.T) {
 	}
 }
 
-// BashOutput wait_ms blocks inside the call until the shell finishes (or the
-// wait elapses), so the agent gets the final result without a poll loop.
+// Given a finishing shell and a long-running shell,
+// When BashOutput is called with a generous and then a short wait_ms,
+// Then the first blocks inside the call until the final result and the
+// second returns the running state promptly — no poll loop needed.
 func TestBashOutputWaitMS(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()

@@ -29,6 +29,12 @@ exit %[4]d
 	return bin, argvFile
 }
 
+// Given a fake scv binary emitting JSONL events (plus human noise) that
+// ends in a done job_result with an output_dir and one doc, When Run
+// executes it, Then the result is StateDone carrying the output dir, docs,
+// and the parsed event count, and the argv carries the workspace, project,
+// scv-home, quiet, skip-unchanged, provider/model/lang flags and the
+// API-key env var name — never the key itself.
 func TestRunParsesDoneContract(t *testing.T) {
 	home := t.TempDir()
 	outDir := filepath.Join(home, "analysis", "demo")
@@ -83,6 +89,11 @@ human noise on stdout is skipped
 	}
 }
 
+// Given a fake scv binary, When it reports a skipped job_result with exit
+// 0, Then Run returns StateSkipped; when it reports a failed job_result
+// with exit 5, Then Run returns StateFailed with the typed error payload;
+// when a done job_result arrives without credentials, Then the run is
+// structure-only and the argv carries no model flags.
 func TestRunSkippedAndFailed(t *testing.T) {
 	ws := t.TempDir()
 	// Skipped: exit 0, job_result state skipped — nothing to inject.
@@ -111,6 +122,8 @@ func TestRunSkippedAndFailed(t *testing.T) {
 	}
 }
 
+// Given an scv binary that sleeps past the configured timeout, When Run
+// executes it, Then the run fails with an error instead of hanging.
 func TestRunTimeoutKills(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "scv")
@@ -126,6 +139,11 @@ func TestRunTimeoutKills(t *testing.T) {
 	}
 }
 
+// Given an explicit binary path, SCV_HOME, and workspace names, When
+// Locate and Slug run, Then an existing override wins and an absent one
+// is rejected, $SCV_HOME resolves the default location, slugging maps a
+// directory name to a lowercase hyphenated id and the root to
+// "workspace".
 func TestLocateAndSlug(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {

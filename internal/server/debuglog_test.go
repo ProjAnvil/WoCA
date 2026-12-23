@@ -46,6 +46,11 @@ func newObsTestServer(t *testing.T) (*agent.Agent, *obslog.Store, *httptest.Serv
 	return a, obs, ts, dbPath
 }
 
+// Given a server whose obs store defaults to off,
+// When GET /api/settings is fetched and debug_log is PUT on then off,
+// Then the GET reflects the default-off state with a non-empty log_dir, the
+// first PUT enables the store live (no restart), and the second PUT
+// disables it again.
 func TestSettingsAPITogglesDebugLogLive(t *testing.T) {
 	a, obs, ts, _ := newObsTestServer(t)
 
@@ -98,6 +103,12 @@ func TestSettingsAPITogglesDebugLogLive(t *testing.T) {
 	}
 }
 
+// Given a disabled obs store and an out-of-band write (a second settings
+// handle on the same database, the way another process would) setting
+// debug_log=true,
+// When a run starts — refreshing from the DB before the first model call,
+// Then the cross-process toggle applies dynamically and the obs store
+// becomes enabled.
 func TestDebugLogDynamicReloadPerRun(t *testing.T) {
 	_, obs, ts, dbPath := newObsTestServer(t)
 	if obs.Enabled() {

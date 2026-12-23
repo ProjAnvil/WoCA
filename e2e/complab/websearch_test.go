@@ -23,6 +23,8 @@ const searchQuery = "golang programming language"
 // It does not care which path served the query — free backends come and go with
 // the network, so pinning a provider would make this test misfire on every
 // backend switch.
+// Given the completed-agent assembly with the WebSearch tool, When a live
+// query runs, Then the tool returns parsed search results.
 func TestWebSearchReturnsResults(t *testing.T) {
 	requireNetwork(t)
 	log := installEventLog(t)
@@ -62,6 +64,9 @@ func (p *blockedProvider) Search(context.Context, string, int) ([]websearch.Resu
 	return nil, &websearch.RateLimitError{Provider: p.ID(), Reason: "complab: deliberately blocked"}
 }
 
+// Given a search chain led by a deliberately rate-limited backend, When a
+// live query runs, Then the router fails over to a later backend and still
+// returns results.
 func TestWebSearchSurvivesABlockedProvider(t *testing.T) {
 	requireNetwork(t)
 	log := installEventLog(t)
@@ -94,6 +99,8 @@ func TestWebSearchSurvivesABlockedProvider(t *testing.T) {
 }
 
 // TestWebFetchReturnsText verifies the fetch component really returns body text.
+// Given the completed-agent assembly with the WebFetch tool, When a page
+// is fetched, Then the tool returns the page's readable text.
 func TestWebFetchReturnsText(t *testing.T) {
 	requireNetwork(t)
 

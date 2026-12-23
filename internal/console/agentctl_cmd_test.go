@@ -9,6 +9,12 @@ import (
 	"github.com/projanvil/woca/engine/quota"
 )
 
+// Given a console whose config view and thinking-budget setter are stubbed,
+// When /thinking runs bare and with named levels, raw budgets, invalid
+// input, and thinking-less vs reasoning models, Then the bare view reports
+// the current budget, valid args round-trip through the setter, invalid
+// input and non-thinking models are rejected, and a nil setter blocks
+// switching but not viewing.
 func TestThinkingCommand(t *testing.T) {
 	set := 0
 	c, _, _ := newTestConsole(t, nil)
@@ -83,6 +89,9 @@ func TestThinkingCommand(t *testing.T) {
 	}
 }
 
+// Given a console whose quota callback is unset and then stubbed to return
+// a pro-level 5h window, When /quota runs, Then it first reports quota as
+// unavailable and later renders the level and remaining percentage.
 func TestQuotaCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 

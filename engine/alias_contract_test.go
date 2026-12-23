@@ -145,6 +145,13 @@ func typeOf[T any]() reflect.Type { return reflect.TypeOf((*T)(nil)).Elem() }
 // any of them breaks the build of this guard, pointing here.
 var _ = []any{ToolAllow, ToolDeny, ToolAsk, AllowTool, DenyTool, AskTool, ToolFeedback}
 
+// TestAgentAliasContract: Given the engine package's `X = agent.X`
+// re-exports (the F5 public contract) and the one language.ChatModel
+// alias, When the test parses the aliased packages' sources against the
+// pinned lists and checks the typeAliasIdentities at runtime, Then any
+// removed/renamed, newly added, repointed, or re-kinded binding fails the
+// diff, and a type alias that is not the identical runtime type fails —
+// the external contract cannot drift silently.
 func TestAgentAliasContract(t *testing.T) {
 	t.Run("pinned list matches sdk source", func(t *testing.T) {
 		contracts := []struct {

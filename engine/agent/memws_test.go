@@ -9,6 +9,13 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// TestMemoryWorkspaceCtxTiering: given a bare agent, a field override (TUI
+// startup pin / fork inheritance), a ctx value, a bare agent with only the
+// ctx, and a cancelled ctx,
+// When memoryWorkspaceCtx resolves each,
+// Then the tiers apply in order — workdir bottom, field middle, ctx top
+// (beating both), ctx resolving even bare, and values surviving
+// cancellation for the runner's post-cancel defer.
 func TestMemoryWorkspaceCtxTiering(t *testing.T) {
 	// Bottom tier: workdir on a bare agent.
 	a := &Agent{workdir: "/ws/workdir"}
@@ -37,8 +44,12 @@ func TestMemoryWorkspaceCtxTiering(t *testing.T) {
 	}
 }
 
+// Given an empty workspace value and a nil context,
+// When WithRunWorkspace and RunWorkspaceFromContext handle them,
+// Then the empty value returns the ctx unchanged without storing, and the
+// nil ctx reports no value.
 func TestWithRunWorkspaceEmptyNoop(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	if out := WithRunWorkspace(ctx, ""); out != ctx {
 		t.Fatal("empty workspace must return the ctx unchanged")
 	}
@@ -51,6 +62,11 @@ func TestWithRunWorkspaceEmptyNoop(t *testing.T) {
 	}
 }
 
+// Given RetainRun under a ctx workspace override (field and workdir set
+// beneath),
+// When the run is retained,
+// Then the ctx value wins — the event records /ws/ctx and no facts are
+// written directly.
 func TestRetainRunUsesCtxWorkspace(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws/workdir"}
@@ -67,6 +83,10 @@ func TestRetainRunUsesCtxWorkspace(t *testing.T) {
 	}
 }
 
+// TestRetainRunCtxWorkspaceSurvivesCancellation: given a fully cancelled
+// run ctx (worst case for the runner's context.WithoutCancel defer),
+// When RetainRun runs,
+// Then the ctx workspace value is preserved.
 func TestRetainRunCtxWorkspaceSurvivesCancellation(t *testing.T) {
 	// The runner defer calls RetainRun on context.WithoutCancel(ctx); values
 	// are preserved. Simulate the worst case: a fully cancelled run ctx.
@@ -81,6 +101,10 @@ func TestRetainRunCtxWorkspaceSurvivesCancellation(t *testing.T) {
 	}
 }
 
+// Given RetainGoal under a ctx workspace override,
+// When the goal is retained,
+// Then the ctx value wins — the event records the ctx workspace and no
+// facts are written directly.
 func TestRetainGoalUsesCtxWorkspace(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws/workdir"}
@@ -95,6 +119,9 @@ func TestRetainGoalUsesCtxWorkspace(t *testing.T) {
 	}
 }
 
+// Given beginMemoryPrefetch under a ctx workspace override,
+// When the prefetch recalls,
+// Then the engine sees the ctx workspace with the query.
 func TestPrefetchUsesCtxWorkspace(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws/workdir"}
@@ -110,6 +137,9 @@ func TestPrefetchUsesCtxWorkspace(t *testing.T) {
 	}
 }
 
+// Given recordTaskEvent under a ctx workspace override,
+// When the event records,
+// Then it lands in the ctx workspace.
 func TestRecordTaskEventUsesCtxWorkspace(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws/workdir"}
@@ -121,6 +151,9 @@ func TestRecordTaskEventUsesCtxWorkspace(t *testing.T) {
 	}
 }
 
+// Given memory tools invoked under a ctx workspace override,
+// When remember_fact stores and recall_memory queries,
+// Then both thread the ctx workspace.
 func TestMemoryToolUsesCtxWorkspace(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws/workdir"}

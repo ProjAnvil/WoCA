@@ -22,6 +22,10 @@ func spanLog(t *testing.T) (*bytes.Buffer, func()) {
 	return buf, func() { tracing.SetDefault(prev) }
 }
 
+// Given a webfx router with the obs middleware, When a request with an
+// X-Request-Id is served, Then the span line carries the server kind,
+// the route pattern (never the raw resource path), method, status,
+// service name, and request id.
 func TestHTTPMiddlewareSpanAttributes(t *testing.T) {
 	buf, restore := spanLog(t)
 	defer restore()
@@ -59,6 +63,9 @@ func TestHTTPMiddlewareSpanAttributes(t *testing.T) {
 	}
 }
 
+// Given a request carrying a tenant context answered with a 503, When
+// the middleware records it, Then the span carries the tenant id and
+// the error status.
 func TestHTTPMiddlewareTenantAndErrorStatus(t *testing.T) {
 	buf, restore := spanLog(t)
 	defer restore()
@@ -84,6 +91,10 @@ func TestHTTPMiddlewareTenantAndErrorStatus(t *testing.T) {
 	}
 }
 
+// Servefront mounts the span middleware OUTSIDE the server core's
+// RequestID; the id is then only on the echoed response header. Given
+// such a chain, When a request passes through, Then the span still
+// captures the request id from the echoed header.
 func TestHTTPMiddlewareRequestIDFromResponseHeader(t *testing.T) {
 	// Servefront mounts the span middleware OUTSIDE the server core's
 	// RequestID; the id is then only on the echoed response header.
@@ -107,6 +118,10 @@ func TestHTTPMiddlewareRequestIDFromResponseHeader(t *testing.T) {
 	}
 }
 
+// Given an OTLP token transport with token providers, When exports
+// round-trip, Then each request carries the provider's current token
+// as Bearer (consulted per export, never cached) and an empty token
+// sends no Authorization header.
 func TestOTLPTokenTransport(t *testing.T) {
 	var got string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

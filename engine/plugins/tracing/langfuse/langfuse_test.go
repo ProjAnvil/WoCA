@@ -1,7 +1,6 @@
 package langfuse
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -111,6 +110,12 @@ func attrOf(t *testing.T, sp map[string]any, key string) map[string]any {
 	return nil
 }
 
+// Given a sink pointed at a capture server, When spans of one run and
+// another run are recorded and exported, Then they POST to the Langfuse
+// OTLP path with basic auth and ingestion version 4, same-run spans share
+// a traceId (different runs do not), session/user/model/usage attributes
+// map to langfuse/gen_ai keys, llm/tool kinds set observation types, and
+// unix-nano timings are present.
 func TestSinkExportsOTLPWithLangfuseConventions(t *testing.T) {
 	cap, srv := newCaptureServer(t)
 
@@ -119,7 +124,7 @@ func TestSinkExportsOTLPWithLangfuseConventions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 	s.Record(ctx, spanAt("chat", "llm", "r1",
 		map[string]any{"gen_ai.request.model": "claude-sonnet-4-5", "gen_ai.usage.input_tokens": 10},
 		map[string]string{"run_id": "r1", "session_id": "sess1", "user_id": "u1"}))
@@ -174,13 +179,15 @@ func TestSinkExportsOTLPWithLangfuseConventions(t *testing.T) {
 	}
 }
 
+// Given an error-status span with a message, When it is exported,
+// Then the OTel status code is 2 (ERROR) carrying the message.
 func TestSinkMarksErrorStatus(t *testing.T) {
 	cap, srv := newCaptureServer(t)
 	s, err := New(Config{Host: srv.URL, PublicKey: "pk", SecretKey: "sk", FlushInterval: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Record(context.Background(), tracing.Span{Name: "chat", Kind: "llm", Status: "error",
+	s.Record(t.Context(), tracing.Span{Name: "chat", Kind: "llm", Status: "error",
 		Error: "boom", Start: time.Unix(1700000000, 0), DurationMS: 1})
 	s.Close()
 	cap.wait(t)
@@ -196,6 +203,9 @@ func TestSinkMarksErrorStatus(t *testing.T) {
 	}
 }
 
+// Given a queue of MaxQueue 2 receiving five spans, When Close flushes,
+// Then at least one span is dropped and sent+dropped still accounts for
+// all five.
 func TestSinkDropsOverflowAndAccountingHolds(t *testing.T) {
 	cap, srv := newCaptureServer(t)
 	s, err := New(Config{Host: srv.URL, PublicKey: "pk", SecretKey: "sk",
@@ -204,7 +214,7 @@ func TestSinkDropsOverflowAndAccountingHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range 5 {
-		s.Record(context.Background(), spanAt(fmt.Sprintf("s%d", i), "llm", "r1", nil, nil))
+		s.Record(t.Context(), spanAt(fmt.Sprintf("s%d", i), "llm", "r1", nil, nil))
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -219,6 +229,8 @@ func TestSinkDropsOverflowAndAccountingHolds(t *testing.T) {
 	}
 }
 
+// Given an export endpoint returning 500, When a span is recorded and
+// flushed once, Then the failed export is counted as dropped, not sent.
 func TestSinkCountsFailedExportAsDropped(t *testing.T) {
 	var reqs int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +243,7 @@ func TestSinkCountsFailedExportAsDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Record(context.Background(), spanAt("chat", "llm", "r1", nil, nil))
+	s.Record(t.Context(), spanAt("chat", "llm", "r1", nil, nil))
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -244,17 +256,19 @@ func TestSinkCountsFailedExportAsDropped(t *testing.T) {
 	}
 }
 
+// Given a closed sink, When a late span is recorded, Then it is counted
+// as dropped and never exported.
 func TestRecordAfterCloseIsNoop(t *testing.T) {
 	cap, srv := newCaptureServer(t)
 	s, err := New(Config{Host: srv.URL, PublicKey: "pk", SecretKey: "sk", FlushInterval: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Record(context.Background(), spanAt("chat", "llm", "r1", nil, nil))
+	s.Record(t.Context(), spanAt("chat", "llm", "r1", nil, nil))
 	s.Close()
 	cap.wait(t)
 	// Post-close records are counted as dropped, never exported.
-	s.Record(context.Background(), spanAt("late", "llm", "r1", nil, nil))
+	s.Record(t.Context(), spanAt("late", "llm", "r1", nil, nil))
 	if sent, dropped := s.Stats(); dropped != 1 {
 		t.Fatalf("stats = sent %d / dropped %d, want 1 dropped", sent, dropped)
 	}
@@ -265,6 +279,8 @@ func TestRecordAfterCloseIsNoop(t *testing.T) {
 	}
 }
 
+// Given configs missing the host or keys, When New runs, Then the
+// incomplete ones fail and a fully populated one succeeds.
 func TestNewValidatesConfig(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Fatal("empty config must fail")

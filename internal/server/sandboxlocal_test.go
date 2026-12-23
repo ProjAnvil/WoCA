@@ -41,6 +41,13 @@ func newSandboxTestServer(t *testing.T, cfg Config) *Server {
 	return New(cfg)
 }
 
+// Given a settings store with the local sandbox off, then enabled without a
+// probe, then enabled with an unsupported probe,
+// When decorateRunSandbox decorates each run ctx,
+// Then the off setting injects nothing (no executor, no teardown), the
+// missing probe fails closed with an actionable "does not support" error
+// and no teardown, and the unsupported probe fails closed carrying its
+// reason.
 func TestDecorateRunSandboxDisabledAndGated(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
@@ -82,6 +89,12 @@ func TestDecorateRunSandboxDisabledAndGated(t *testing.T) {
 	}
 }
 
+// Given a supported probe and a fake provisioner with the enabled store
+// carrying an image,
+// When decorateRunSandbox decorates a run,
+// Then the sandbox is built with the configured image and the run's host
+// root, the run executor is injected into the ctx, the sandbox lives until
+// teardown, and teardown closes it.
 func TestDecorateRunSandboxProvisions(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
@@ -130,8 +143,11 @@ func TestDecorateRunSandboxProvisions(t *testing.T) {
 	}
 }
 
-// The dispatch posture owns sandboxing elsewhere (workers execute the
-// runs), so the local VM never stacks on top of it.
+// Given the dispatch posture (workers own sandboxing elsewhere — the local
+// VM must never stack on top of it) with the local sandbox enabled and
+// supported,
+// When decorateRunSandbox decorates a run,
+// Then nothing is provisioned and no teardown is returned.
 func TestDecorateRunSandboxSkipsOffHostPostures(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
@@ -160,6 +176,11 @@ func TestDecorateRunSandboxSkipsOffHostPostures(t *testing.T) {
 	}
 }
 
+// Given a supported sandbox probe behind the settings API,
+// When settings are GET and the local-sandbox keys are PUT,
+// Then GET carries the keys with the capability block (supported, CLI
+// version, no reason), the PUT flips the switch and stores the image with
+// ok and no restart requirement (changes apply on the next run).
 func TestSettingsAPILocalSandbox(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
@@ -217,8 +238,10 @@ func TestSettingsAPILocalSandbox(t *testing.T) {
 	}
 }
 
-// The unsupported posture surfaces its reason through the settings API so
-// the UI can explain the disabled switch.
+// Given an unsupported sandbox probe,
+// When settings are GET,
+// Then the API surfaces the unsupported posture's reason so the UI can
+// explain the disabled switch.
 func TestSettingsAPILocalSandboxUnsupportedReason(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {

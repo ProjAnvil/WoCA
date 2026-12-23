@@ -39,11 +39,12 @@ func tuiWebConfig(ap *agentbuild.App, st *settingsstore.Store) server.Config {
 	return cfg
 }
 
-// TestTUIWebActivityAPI regression-tests the TUI /web drift (arch-cleanup
-// 2026-11-08 F2): the embedded web UI the console's /web command starts must
-// serve the session-activity surface — an in-process personal form — so an
-// activity snapshot answers 200, never the 501 "not available in this
-// deployment form" the hand-built config produced before the shared base.
+// Given a fully assembled app and the TUI /web config (the shared base plus
+// the embedded frontend, exactly as cmd/woca's newConsole builds it), When
+// the web GUI starts and an unknown session's activity snapshot is
+// requested, Then it answers 200 with the empty snapshot — never the 501
+// "not available in this deployment form" the hand-built config produced
+// before the shared base (arch-cleanup 2026-11-08 F2 drift guard).
 func TestTUIWebActivityAPI(t *testing.T) {
 	ap, st := buildTestApp(t)
 	cfg := tuiWebConfig(ap, st)
@@ -70,12 +71,11 @@ func TestTUIWebActivityAPI(t *testing.T) {
 	}
 }
 
-// TestBaseServerConfigFieldCoverage pins the base's field set from both
-// directions: every field it sets belongs to the shared set, and every shared
-// field (except the documented may-be-zero ones) is actually set — so a new
-// field cannot silently join or leave the base. It consumes the canonical
-// exported list (SharedBaseConfigFields), guarding that list itself against
-// the base literal; Static is asserted absent separately below.
+// Given the base config built from a fully assembled app and the canonical
+// SharedBaseConfigFields list, every non-zero field the base sets belongs to
+// the shared set and every shared field (except the documented may-be-zero
+// ones) is actually set — so a field cannot silently join or leave the base;
+// Static must stay absent (per-form override).
 func TestBaseServerConfigFieldCoverage(t *testing.T) {
 	ap, st := buildTestApp(t)
 	cfg := BaseServerConfig(ap, st)

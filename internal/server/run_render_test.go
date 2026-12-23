@@ -10,9 +10,12 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 )
 
-// TestRenderReasoningDelta locks the SSE vocabulary: a ReasoningDelta custom
-// payload becomes a "reasoning" event, text payloads stay "delta", and
-// update chunks keep producing tool_call / tool_result events.
+// Given custom text and ReasoningDelta payloads plus model and tools update
+// chunks,
+// When each is rendered,
+// Then the SSE vocabulary is locked: text stays "delta", a ReasoningDelta
+// becomes a "reasoning" event, and update chunks produce tool_call /
+// tool_result events with their fields.
 func TestRenderReasoningDelta(t *testing.T) {
 	run := &Run{id: "test", subs: map[*subscriber]struct{}{}}
 

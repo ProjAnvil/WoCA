@@ -38,6 +38,10 @@ type scriptError struct{}
 
 func (*scriptError) Error() string { return "no scripted response" }
 
+// Given a fake transport scripting one diagnostic,
+// When lspDiagnostics runs against a file,
+// Then the diagnostic renders as a formatted error line and the per-file
+// sequence notifies only didOpen and didClose.
 func TestLSPDiagnosticsViaFakeTransport(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.go")
@@ -73,6 +77,8 @@ func TestLSPDiagnosticsViaFakeTransport(t *testing.T) {
 	}
 }
 
+// Given a scripted empty diagnostic list, When lspDiagnostics runs, Then
+// the output is "(no diagnostics)".
 func TestLSPDiagnosticsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
@@ -89,9 +95,9 @@ func TestLSPDiagnosticsEmpty(t *testing.T) {
 	}
 }
 
-// fakeServerOverPipe serves LSP over a real framed stdio stream (a net.Pipe
-// wrapped as files would be overkill; instead we drive startLSP with a real
-// subprocess: a tiny LSP server implemented as a shell of Go run inline).
+// Given a compiled fake LSP server subprocess speaking framed stdio,
+// When startLSP connects and lspDiagnostics runs against it,
+// Then the canned warning comes back end to end.
 func TestLSPStdioTransportEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain unavailable")
@@ -162,6 +168,9 @@ func main() {
 	}
 }
 
+// Given WOCA_LSP_SERVER unset,
+// When the LSP tool invokes,
+// Then the result says no LSP server is configured.
 func TestLSPToolUnconfigured(t *testing.T) {
 	t.Setenv("WOCA_LSP_SERVER", "")
 	reg := NewRegistry(t.TempDir())

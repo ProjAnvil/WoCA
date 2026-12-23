@@ -13,9 +13,10 @@ func fakeStaticModel() language.ChatModel {
 	return language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 }
 
-// A host-owned ChatModel cannot be rebuilt from provider strings: the
-// output-token escalator must stay unwired for it (swapping in the
-// DefaultAnthropic posture on truncation would change vendors mid-run).
+// Given a host-owned ChatModel (which cannot be rebuilt from provider
+// strings), When the agent is built and BeginOutputEscalation runs,
+// Then the escalator stays unwired — swapping in the DefaultAnthropic
+// posture on truncation would change vendors mid-run.
 func TestEscalatorUnwiredForHostChatModel(t *testing.T) {
 	ap, err := BuildAgent(t.Context(), Options{
 		Workdir:   t.TempDir(),
@@ -31,8 +32,9 @@ func TestEscalatorUnwiredForHostChatModel(t *testing.T) {
 	}
 }
 
-// The fallback model builds through the same provider validation: an
-// unknown provider fails at ASSEMBLY, not mid-run on the retry router.
+// Given an unknown provider with a fallback model, When BuildAgent
+// assembles, Then it fails at assembly through the same provider
+// validation — not mid-run on the retry router.
 func TestFallbackUnknownProviderFailsAtAssembly(t *testing.T) {
 	_, err := BuildAgent(t.Context(), Options{
 		Workdir:       t.TempDir(),

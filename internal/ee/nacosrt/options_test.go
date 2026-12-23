@@ -13,6 +13,10 @@ import (
 	"testing"
 )
 
+// Given empty, fully-specified, and invalid option sets (case-variant
+// or host network, kata runtime, negative cpu or memory), When
+// Normalize runs, Then defaults fill in, explicit values are kept,
+// every invalid input errors, and a nil options set is a no-op.
 func TestBackendOptionsNormalize(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -56,9 +60,12 @@ func TestBackendOptionsNormalize(t *testing.T) {
 	}
 }
 
-// TestPackCarriesOptions: options stored as JSON text ride the pack as a
-// decoded struct; a row without options carries no options key at all
-// (the pack bytes of a pre-options row are unchanged).
+// TestPackCarriesOptions: options stored as JSON text ride the pack
+// as a decoded struct; a row without options carries no options key
+// at all (the pack bytes of a pre-options row are unchanged). Given
+// one row with options and one without, When the pack is exported
+// and encoded, Then only the options row carries the decoded struct
+// and the encoded JSON carries the options key just there.
 func TestPackCarriesOptions(t *testing.T) {
 	db := openPackDB(t)
 	createV1Tables(t, db)
@@ -107,9 +114,11 @@ func TestPackCarriesOptions(t *testing.T) {
 	}
 }
 
-// TestMaterializeSandboxOptions: the materialize INSERT carries options
-// into the worker-side table, and EnabledSandbox reads them back — the
-// executor's read path.
+// TestMaterializeSandboxOptions: the materialize INSERT carries
+// options into the worker-side table, and EnabledSandbox reads them
+// back — the executor's read path. Given a pack row with options,
+// When it is applied and EnabledSandbox runs, Then the stored JSON
+// and the read-back struct carry the same normalized options.
 func TestMaterializeSandboxOptions(t *testing.T) {
 	rt := newTestRuntime(t)
 	pack := &Pack{Version: packVersion, Generation: "g1", Sandboxes: []SandboxRow{
@@ -137,9 +146,12 @@ func TestMaterializeSandboxOptions(t *testing.T) {
 	}
 }
 
-// TestEnsureSandboxBackendsUpgradesLegacyTable: a table from an earlier
-// build (no options column) gains the column in place, keeping its rows;
-// re-running is idempotent.
+// TestEnsureSandboxBackendsUpgradesLegacyTable: a table from an
+// earlier build (no options column) gains the column in place,
+// keeping its rows; re-running is idempotent. Given a legacy table
+// with one row, When ensureSandboxBackends runs twice, Then the
+// column appears with the legacy row at empty options and the second
+// run is a no-op.
 func TestEnsureSandboxBackendsUpgradesLegacyTable(t *testing.T) {
 	db := openPackDB(t)
 	if _, err := db.Exec(`CREATE TABLE sandbox_backends (

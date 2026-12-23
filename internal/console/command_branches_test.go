@@ -60,6 +60,10 @@ func newGapConsole(t *testing.T, mutate func(*Deps)) (*Console, *settingsstore.S
 	return New(deps), st
 }
 
+// Given a console over a controllable settings store, When /settings set
+// runs with missing args, against a closed store, and with failing and
+// succeeding rebuild hooks, Then usage, secret-write, save, and rebuild
+// failures surface inline and RebuildModel is invoked on success.
 func TestSettingsUsageAndPersistenceErrors(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -129,6 +133,11 @@ func (e *emptyRecallEngine) Recall(ctx context.Context, q, ws string, k int) ([]
 	return nil, nil
 }
 
+// Given consoles with no memory wiring, a full engine, and an
+// empty-recall engine, When /memory runs bare, with index flags, and as
+// recall, Then it errors when disabled, defaults to its engine
+// subcommand and honors index flags, and reports "no hits" on empty
+// results.
 func TestMemoryCommandBranches(t *testing.T) {
 	ctx := t.Context()
 
@@ -169,6 +178,11 @@ func TestMemoryCommandBranches(t *testing.T) {
 	})
 }
 
+// Given consoles with and without an AgentsDir under varying HOME values,
+// When /agents show, new, list, and rm hit fallback paths and bad inputs,
+// Then creation falls back to ~/.woca/agents or the session dir, usage and
+// blocked-path failures error, listings show description/tool variants,
+// and rm rejects missing or source-less definitions.
 func TestAgentsCommandBranches(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -237,6 +251,11 @@ func TestAgentsCommandBranches(t *testing.T) {
 	})
 }
 
+// Given a session history with system, AI, tool-call, and tool messages,
+// When export, branch, and rename write to normal and unwritable paths,
+// Then the markdown transcript renders the tool call and result but skips
+// the system prompt, blocked write paths fail, branch sanitizes its name,
+// and rename renames the saved session by default.
 func TestExportAndBranchFailures(t *testing.T) {
 	ctx := t.Context()
 	hist := []messages.Message{
@@ -327,6 +346,9 @@ func TestExportAndBranchFailures(t *testing.T) {
 	})
 }
 
+// Given multiline, over-long, and blank preview inputs, When preview
+// truncates to a width, Then it keeps the first line, clips with an
+// ellipsis, and renders "(empty)".
 func TestPreviewRendering(t *testing.T) {
 	if got := preview("first\nsecond", 20); got != "first" {
 		t.Fatalf("multiline = %q", got)
@@ -339,6 +361,8 @@ func TestPreviewRendering(t *testing.T) {
 	}
 }
 
+// Given a console with no team support, When /team runs, Then it reports
+// that no team was spawned.
 func TestTeamNoTeamOutput(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	res, err := c.Execute(t.Context(), "team", nil, &Session{})
@@ -350,6 +374,8 @@ func TestTeamNoTeamOutput(t *testing.T) {
 	}
 }
 
+// Given a ModelFactory that always fails, When /model switches to a model,
+// Then the factory error surfaces.
 func TestModelSwitchFactoryError(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	c.deps.ModelFactory = func(name string) (language.ChatModel, error) {
@@ -360,6 +386,10 @@ func TestModelSwitchFactoryError(t *testing.T) {
 	}
 }
 
+// Given a console wired to a real web GUI, When /web starts on an
+// ephemeral port, restarts, reports status, and stops twice, Then start
+// and restart both report started, status names the running URL, and a
+// second stop reports not running.
 func TestWebCommandLifecycle(t *testing.T) {
 	ctx := t.Context()
 	c, _ := newAgentConsole(t, nil)
@@ -397,6 +427,10 @@ func TestWebCommandLifecycle(t *testing.T) {
 	}
 }
 
+// Given an agent with an empty observability root and a console over a
+// closed settings store, When /debug-log reports status and enables
+// logging, Then the rootless status renders "(disabled)" and the persist
+// failure surfaces.
 func TestDebugLogRootlessAndPersistFailure(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -447,6 +481,8 @@ func TestDebugLogRootlessAndPersistFailure(t *testing.T) {
 	})
 }
 
+// Given a console over a closed settings store, When /output-style sets a
+// style, Then the command succeeds but reports the persist failure.
 func TestOutputStylePersistFailure(t *testing.T) {
 	c, st := newGapConsole(t, nil)
 	if err := st.Close(); err != nil {
@@ -461,6 +497,11 @@ func TestOutputStylePersistFailure(t *testing.T) {
 	}
 }
 
+// Given a blocked session dir, a pre-occupied doctor-probe dir, configured
+// hooks, and an unset HOME, When /doctor checks storage and hooks and the
+// oauth probe fires, Then the storage checks report failure and
+// unwritable, hooks are summarized, and the oauth probe misses without a
+// home.
 func TestDoctorStorageAndHooks(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -521,6 +562,8 @@ func TestDoctorStorageAndHooks(t *testing.T) {
 	})
 }
 
+// Given a console with no active goal, When /goal budget sets cycles,
+// Then the command errors.
 func TestGoalCommandGapBranches(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -533,6 +576,11 @@ func TestGoalCommandGapBranches(t *testing.T) {
 	})
 }
 
+// Given a plugins root with a broken manifest, missing install sources,
+// and a valid plugin carrying a skill, When /plugins lists, installs, and
+// removes and plugins.Load parses the root, Then broken manifests warn,
+// bad installs and path-separator removals fail, absent removals succeed
+// silently, and the valid plugin loads with its skill.
 func TestPluginsCommandBranches(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -599,6 +647,8 @@ func TestPluginsCommandBranches(t *testing.T) {
 	})
 }
 
+// Given failing SetThinkingBudget and Quota callbacks, When /thinking sets
+// a budget and /quota fetches usage, Then both callback errors surface.
 func TestAgentctlErrorBranches(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}

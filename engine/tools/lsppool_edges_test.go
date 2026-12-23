@@ -19,8 +19,10 @@ import (
 
 // --- lspPool edge branches ---
 
-// TestLSPPoolClosedGuards covers acquire on a stopped pool and the
-// double-Close no-op.
+// Given a pool closed twice,
+// When a call is attempted,
+// Then the second Close stays a no-op and the call fails with a pool-closed
+// error.
 func TestLSPPoolClosedGuards(t *testing.T) {
 	p := newLSPPool(func([]string) (lspTransport, error) {
 		return &fakeTransport{responses: map[string]any{}}, nil
@@ -35,8 +37,9 @@ func TestLSPPoolClosedGuards(t *testing.T) {
 	}
 }
 
-// TestLSPPoolRestartAcquireFails: the first run fails (evict + restart), and
-// the restart's spawn fails, surfacing the acquire error from the retry.
+// Given a spawner whose first spawn succeeds but whose restart fails,
+// When the first call fails and triggers evict + restart,
+// Then the retry's acquire error surfaces to the caller.
 func TestLSPPoolRestartAcquireFails(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -55,8 +58,9 @@ func TestLSPPoolRestartAcquireFails(t *testing.T) {
 	}
 }
 
-// TestLSPPoolRestartFailsAgainEvicts: when the retried run also fails, the
-// second transport is evicted too, so a later call spawns fresh again.
+// Given a spawner that succeeds but calls that keep failing,
+// When a call fails twice across a restart,
+// Then the second transport is evicted too and a later call spawns fresh.
 func TestLSPPoolRestartFailsAgainEvicts(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -92,9 +96,10 @@ func (c *closeCountingTransport) Close() error {
 	return c.lspTransport.Close()
 }
 
-// TestLSPPoolConcurrentSpawnKeepsFirstTransport: two calls race the spawn for
-// one key; both spawns complete (barrier), and the entry keeps the transport
-// that entered the pool first while the loser's is closed.
+// Given two calls racing the spawn for one key behind a barrier,
+// When both spawns complete before either commits,
+// Then the entry keeps the first-committed transport, the loser's is
+// closed, and pool Close closes the winner's.
 func TestLSPPoolConcurrentSpawnKeepsFirstTransport(t *testing.T) {
 	arrived := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -137,8 +142,9 @@ func TestLSPPoolConcurrentSpawnKeepsFirstTransport(t *testing.T) {
 	}
 }
 
-// TestLSPPoolStatsReportsBroken: once the breaker opens, stats counts the
-// entry as broken and not active.
+// Given lspMaxSpawnFailures consecutive failed calls on one key,
+// When the breaker opens and stats is read,
+// Then the entry counts as broken and not active.
 func TestLSPPoolStatsReportsBroken(t *testing.T) {
 	p := newLSPPool(func([]string) (lspTransport, error) {
 		return nil, errors.New("spawn failed")
@@ -165,8 +171,10 @@ type nopWriteCloser struct{}
 func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
 func (nopWriteCloser) Close() error                { return nil }
 
-// TestLSPStdioFailAllDeliversPendingError: a reader that fails immediately
-// makes readLoop fail every pending call with the read error.
+// Given a stdio transport whose reader fails immediately with a pending
+// call registered,
+// When readLoop runs,
+// Then every pending call is failed with the read error.
 func TestLSPStdioFailAllDeliversPendingError(t *testing.T) {
 	tr := &stdioTransport{
 		stdin:   &jsonWriter{w: nopWriteCloser{}},
@@ -188,7 +196,8 @@ func TestLSPStdioFailAllDeliversPendingError(t *testing.T) {
 
 // --- registry ---
 
-// TestRegistryLSPStatsWithoutPool covers the nil-pool guard in LSPStats.
+// Given a registry with no pool, When LSPStats is read, Then both counts
+// are zero (nil-pool guard).
 func TestRegistryLSPStatsWithoutPool(t *testing.T) {
 	r := &Registry{}
 	if active, broken := r.LSPStats(); active != 0 || broken != 0 {
@@ -198,7 +207,8 @@ func TestRegistryLSPStatsWithoutPool(t *testing.T) {
 
 // --- background shells constructors ---
 
-// TestNewBackgroundShellsDefault covers the local-machine constructors.
+// Given the local-machine constructor, When NewBackgroundShells runs, Then
+// the manager is non-nil and lists no shells.
 func TestNewBackgroundShellsDefault(t *testing.T) {
 	bg := NewBackgroundShells()
 	if bg == nil {
@@ -211,9 +221,10 @@ func TestNewBackgroundShellsDefault(t *testing.T) {
 
 // --- image ---
 
-// TestProcessImageUnsupportedFormat: a valid 1x1 BMP decodes via
-// image.DecodeConfig (the bmp driver registered below) but has no MIME
-// mapping in mimeByFormat, so ProcessImage rejects it as unsupported.
+// Given a valid 1x1 BMP (decodable via the registered bmp driver but with
+// no MIME mapping in mimeByFormat),
+// When ProcessImage runs,
+// Then it rejects the file as an unsupported image format.
 func TestProcessImageUnsupportedFormat(t *testing.T) {
 	bmpBytes, err := hex.DecodeString("424d3a00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000")
 	if err != nil {

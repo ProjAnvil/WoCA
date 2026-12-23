@@ -11,6 +11,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given runs in error, ready, installing, and stamp-derived states, Statuses
+// reports each run's state faithfully: a failed run keeps its detail and log
+// tail, a ready run derives its detail from the binary, an in-flight run
+// shows installing, and a stamped python env reports ready with the versioned
+// ENV_OK detail.
 func TestManagerStatusesRunStates(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 
@@ -75,6 +80,11 @@ func TestManagerStatusesRunStates(t *testing.T) {
 	}
 }
 
+// Given uninstalled and installed runtimes, ready reports not-ready with
+// detail for missing python/pinchtab, ready with empty detail once the
+// binary exists, and vacuous readiness for unknown runtimes; readyDetail
+// reads the python stamp and degrades to empty on missing or junk stamps,
+// and the install dispatcher rejects runtimes with no installable kind.
 func TestManagerReadyAndDetailDispatch(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 
@@ -147,6 +157,8 @@ func waitState(t *testing.T, m *Manager, name string, want InstallState) Status 
 	}
 }
 
+// Given a browser binary already on disk, When InstallWait runs, Then the
+// install completes into StateReady with the versioned pinchtab detail.
 func TestManagerInstallBrowserAlreadyPresent(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	defer m.Close()
@@ -164,6 +176,9 @@ func TestManagerInstallBrowserAlreadyPresent(t *testing.T) {
 	}
 }
 
+// Given no binary on disk and the dead proxy from TestMain, When InstallWait
+// runs, Then the background run lands in StateError with detail and log
+// retained, and the wait returns the download failure (no network touched).
 func TestManagerInstallBrowserDownloadFails(t *testing.T) {
 	// No binary on disk: the pinned GitHub download is refused by the dead
 	// proxy from TestMain, so the background run lands in the error state
@@ -180,6 +195,8 @@ func TestManagerInstallBrowserDownloadFails(t *testing.T) {
 	}
 }
 
+// Given a fake uv provisioner, When InstallWait installs the pdf plugin,
+// Then the run reaches StateReady and the python env reports Ready.
 func TestManagerInstallPDFWithFakeUV(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	defer m.Close()
@@ -193,6 +210,9 @@ func TestManagerInstallPDFWithFakeUV(t *testing.T) {
 	}
 }
 
+// Given a fake uv that "succeeds" without producing a usable env
+// (FAKE_UV_MAKE_PYTHON=0), When InstallWait runs, Then it fails with
+// "install finished but runtime still not ready" and the run is StateError.
 func TestManagerInstallFinishesButNotReady(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	defer m.Close()
@@ -205,6 +225,9 @@ func TestManagerInstallFinishesButNotReady(t *testing.T) {
 	waitState(t, m, "pdf", StateError)
 }
 
+// Given a slow fake uv install and a context that expires mid-wait, When
+// InstallWait runs, Then it returns the context error while the background
+// run continues.
 func TestManagerInstallWaitContextCanceled(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	defer m.Close()
@@ -217,6 +240,11 @@ func TestManagerInstallWaitContextCanceled(t *testing.T) {
 	}
 }
 
+// Given an unknown plugin, Reinstall fails up front; given a browser binary,
+// reinstall removes it and the re-download fails via the dead proxy into
+// StateError; given a non-empty directory at the binary slot, the removal
+// itself fails; given a fake uv, the python env dir is wiped and
+// re-provisioned back to StateReady.
 func TestManagerReinstall(t *testing.T) {
 	ctx := t.Context()
 
@@ -258,6 +286,8 @@ func TestManagerReinstall(t *testing.T) {
 	waitState(t, m3, "pdf", StateReady)
 }
 
+// Given a manager whose runtimes never started, Close is a safe no-op and
+// the browser runtime is unusable afterwards.
 func TestManagerClose(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	m.Close() // no runtimes started: must be a safe no-op
@@ -266,6 +296,8 @@ func TestManagerClose(t *testing.T) {
 	}
 }
 
+// Given a plugin name that is not in the catalog, InstallWait fails with an
+// unknown-plugin error.
 func TestManagerInstallWaitUnknownPlugin(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	if err := m.InstallWait(t.Context(), "ghost"); err == nil ||
@@ -274,6 +306,8 @@ func TestManagerInstallWaitUnknownPlugin(t *testing.T) {
 	}
 }
 
+// Given a read-only home so the pdf env dir cannot be removed, Reinstall
+// fails on the RemoveAll instead of kicking off the run.
 func TestManagerReinstallRemoveAllFails(t *testing.T) {
 	home := t.TempDir()
 	m := NewManager(home, t.TempDir(), zerolog.Nop())

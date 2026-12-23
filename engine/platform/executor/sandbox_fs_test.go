@@ -49,6 +49,9 @@ func newFsFakeSandbox(t *testing.T) *Sandbox {
 	return sb
 }
 
+// Given a fake stat endpoint describing a directory, When Stat runs on
+// it, Then the FileInfo reports IsDir, name "pkg", size 0, mode 0755,
+// the canned mtime, and a nil Sys.
 func TestSandboxStatDir(t *testing.T) {
 	sb := newFsFakeSandbox(t)
 	fi, err := sb.Stat(t.Context(), "/workspace/pkg")
@@ -75,6 +78,9 @@ func TestSandboxStatDir(t *testing.T) {
 	}
 }
 
+// Given a fake stat endpoint describing a regular file, When Stat runs
+// on it, Then the FileInfo reports not-a-dir, name "main.go", size 12,
+// mode 0644, and the canned mtime.
 func TestSandboxStatFile(t *testing.T) {
 	sb := newFsFakeSandbox(t)
 	fi, err := sb.Stat(t.Context(), "/workspace/main.go")
@@ -98,6 +104,8 @@ func TestSandboxStatFile(t *testing.T) {
 	}
 }
 
+// Given a 404 from the stat endpoint, When Stat runs on a missing path,
+// Then it returns an error.
 func TestSandboxStatNotFound(t *testing.T) {
 	sb := newFsFakeSandbox(t)
 	if _, err := sb.Stat(t.Context(), "/workspace/missing"); err == nil {
@@ -105,6 +113,8 @@ func TestSandboxStatNotFound(t *testing.T) {
 	}
 }
 
+// Given a 204 mkdir endpoint, When MkdirAll runs, Then the request
+// succeeds without error.
 func TestSandboxMkdirAll(t *testing.T) {
 	sb := newFsFakeSandbox(t)
 	if err := sb.MkdirAll(t.Context(), "/workspace/pkg/sub", 0o755); err != nil {
@@ -112,6 +122,9 @@ func TestSandboxMkdirAll(t *testing.T) {
 	}
 }
 
+// Given a grep endpoint returning a base64-encoded match text, When
+// Grep scans the workspace, Then the single match decodes to
+// "TODO: fix" with its path and line number preserved.
 func TestSandboxGrep(t *testing.T) {
 	sb := newFsFakeSandbox(t)
 	matches, err := sb.Grep(t.Context(), "/workspace", regexp.MustCompile(`TODO`))

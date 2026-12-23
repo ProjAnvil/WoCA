@@ -15,10 +15,11 @@ import (
 // manifests, inline hooks/mcpServers objects, the commands/ dir and
 // ignored (unsupported) contribution keys.
 
-// TestClaudeLayoutInlineContributions: .claude-plugin/plugin.json with
-// inline hooks and mcpServers objects, a commands dir and an unsupported
-// lspServers key — the same contributions as the woca layout, plus the
-// ignored key surfaced.
+// Given a .claude-plugin/plugin.json with inline hooks and mcpServers
+// objects, a commands dir, and an unsupported lspServers key, When
+// LoadPlugin and Load run, Then the same contributions resolve as the
+// woca layout with PLUGIN_ROOT substituted, hook sources carry the
+// plugin name, and the ignored key is surfaced.
 func TestClaudeLayoutInlineContributions(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "claudep")
@@ -66,9 +67,10 @@ func TestClaudeLayoutInlineContributions(t *testing.T) {
 	}
 }
 
-// TestClaudeLayoutWrapperAndSourceForms: inline objects may also use the
-// {"hooks": {...}} / {"mcpServers": {...}} wrapper shape or carry a
-// {"source": "<path>"} reference to an external file.
+// Given inline hooks/mcpServers using the {"hooks": {...}} /
+// {"mcpServers": {...}} wrapper shape and a {"source": "<path>"} reference
+// to an external file, When LoadPlugin loads each, Then the wrapper and
+// referenced contributions resolve normally.
 func TestClaudeLayoutWrapperAndSourceForms(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "wrappers")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{
@@ -103,8 +105,9 @@ func TestClaudeLayoutWrapperAndSourceForms(t *testing.T) {
 	}
 }
 
-// TestClaudeLayoutNameDefaultsToDirBase: an unnamed .claude-plugin
-// manifest inherits the directory base name (used for command names too).
+// Given an unnamed .claude-plugin manifest with a commands dir, When
+// LoadPlugin runs, Then the name defaults to the directory base and
+// command names use it.
 func TestClaudeLayoutNameDefaultsToDirBase(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "basename")
 	writePluginFile(t, filepath.Join(dir, ".claude-plugin", "plugin.json"), `{"version":"1.0.0"}`)
@@ -122,8 +125,8 @@ func TestClaudeLayoutNameDefaultsToDirBase(t *testing.T) {
 	}
 }
 
-// TestIgnoredKeysCollected: every unsupported Claude/Codex key present in
-// a manifest is listed in Ignored, in canonical order.
+// Given a manifest carrying every unsupported Claude/Codex key, When
+// LoadPlugin runs, Then each key is listed in Ignored in canonical order.
 func TestIgnoredKeysCollected(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "noisy")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{
@@ -143,8 +146,8 @@ func TestIgnoredKeysCollected(t *testing.T) {
 	}
 }
 
-// TestManifestLocationPrecedence: plugin.json in the plugin root wins
-// over .claude-plugin/plugin.json when both exist.
+// Given both plugin.json and .claude-plugin/plugin.json, When LoadPlugin
+// runs, Then the root-level plugin.json wins.
 func TestManifestLocationPrecedence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "both")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{"name":"both","version":"1.0.0"}`)
@@ -159,9 +162,9 @@ func TestManifestLocationPrecedence(t *testing.T) {
 	}
 }
 
-// TestBareManifestNoContributions: a manifest without any of the new
-// fields behaves exactly as before — all contribution fields stay
-// zero values.
+// Given a manifest without any contribution fields, When LoadPlugin
+// runs, Then it behaves exactly as before — all contribution fields
+// stay zero values.
 func TestBareManifestNoContributions(t *testing.T) {
 	src := makePlugin(t, t.TempDir(), "acme")
 	p, err := LoadPlugin(src)
@@ -176,9 +179,9 @@ func TestBareManifestNoContributions(t *testing.T) {
 	}
 }
 
-// TestEmptyContributionListLoadsCleanly: an explicitly empty path list
-// declares no contribution files — an explicit none, not a broken
-// contribution, so the plugin loads with zero hooks/servers.
+// Given explicitly empty hooks/mcp_servers path lists, When LoadPlugin
+// runs, Then the empty lists are an explicit none (not a broken
+// contribution) and the plugin loads with zero hooks/servers.
 func TestEmptyContributionListLoadsCleanly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "quiet")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{"name":"quiet","hooks":[],"mcp_servers":[]}`)
@@ -191,8 +194,9 @@ func TestEmptyContributionListLoadsCleanly(t *testing.T) {
 	}
 }
 
-// TestInstallClaudeLayout: a source tree with only
-// .claude-plugin/plugin.json installs and validates like a woca plugin.
+// Given a source tree carrying only .claude-plugin/plugin.json, When
+// Install runs and the result is loaded, Then it installs and validates
+// like a woca plugin with its commands intact.
 func TestInstallClaudeLayout(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "claudesrc")
 	writePluginFile(t, filepath.Join(src, ".claude-plugin", "plugin.json"), `{"name":"claudesrc"}`)

@@ -7,8 +7,11 @@ import (
 	"testing"
 )
 
-// TestIsReadOnlyCommandStrippingEdges drives the wrapper/assignment/cd
-// stripping helpers through their fallback branches via the exported API.
+// Given commands exercising the wrapper/assignment/cd stripping fallback
+// branches,
+// When IsReadOnlyCommand classifies each via the exported API,
+// Then stripping that leaves no command is not read-only and every fallback
+// shape matches its expected verdict.
 func TestIsReadOnlyCommandStrippingEdges(t *testing.T) {
 	cases := []struct {
 		command string
@@ -37,6 +40,10 @@ func TestIsReadOnlyCommandStrippingEdges(t *testing.T) {
 	}
 }
 
+// Given a chain whose second segment strips to nothing,
+// When IsDestructiveCommand checks it,
+// Then the empty segment is not destructive while one carrying a destructive
+// command is flagged.
 func TestIsDestructiveCommandEmptySegment(t *testing.T) {
 	// A segment that strips to nothing (pure wrapper) is not destructive.
 	if IsDestructiveCommand("ls && sudo") {
@@ -47,6 +54,10 @@ func TestIsDestructiveCommandEmptySegment(t *testing.T) {
 	}
 }
 
+// Given leading cd chains in &&, semicolon, bare-word, prefix, and single-&
+// forms,
+// When stripLeadingCd strips them,
+// Then only real chains strip to the remainder.
 func TestStripLeadingCdDirect(t *testing.T) {
 	if next, ok := stripLeadingCd("cd /tmp && ls"); !ok || next != "ls" {
 		t.Fatalf("stripLeadingCd(and) = %q, %v", next, ok)
@@ -65,6 +76,10 @@ func TestStripLeadingCdDirect(t *testing.T) {
 	}
 }
 
+// Given assignments with and without a trailing command,
+// When stripLeadingAssign strips them,
+// Then the command remains, assignment-only input strips to empty, and a
+// plain command is not stripped.
 func TestStripLeadingAssignDirect(t *testing.T) {
 	if next, ok := stripLeadingAssign("FOO=bar ls"); !ok || next != "ls" {
 		t.Fatalf("stripLeadingAssign(with command) = %q, %v", next, ok)
@@ -77,6 +92,10 @@ func TestStripLeadingAssignDirect(t *testing.T) {
 	}
 }
 
+// Given sudo/env wrapper forms,
+// When stripLeadingWrapper strips them,
+// Then wrappers peel to the inner command, bare env stays put, and plain
+// commands are untouched.
 func TestStripLeadingWrapperDirect(t *testing.T) {
 	if next, ok := stripLeadingWrapper("sudo ls"); !ok || next != "ls" {
 		t.Fatalf("sudo wrapper = %q, %v", next, ok)
@@ -98,6 +117,9 @@ func TestStripLeadingWrapperDirect(t *testing.T) {
 	}
 }
 
+// Given timeout invocations with plain and -s KILL durations,
+// When stripTimeout strips them,
+// Then the inner command remains and duration-only forms strip to empty.
 func TestStripTimeoutDirect(t *testing.T) {
 	if got := stripTimeout("timeout 5 ls"); got != "ls" {
 		t.Fatalf("stripTimeout(5 ls) = %q", got)
@@ -113,6 +135,11 @@ func TestStripTimeoutDirect(t *testing.T) {
 	}
 }
 
+// Given a missing file, an over-tall image, a header-only truncated PNG, and
+// a resized payload,
+// When ProcessImage and FormatImageResult run on each,
+// Then missing/truncated inputs error, the tall image resizes to JPEG, and
+// the resized note plus metadata are rendered.
 func TestImageEdgeCases(t *testing.T) {
 	if _, err := ProcessImage(filepath.Join(t.TempDir(), "gone.png")); err == nil {
 		t.Fatal("ProcessImage on missing file = nil error")
@@ -149,6 +176,11 @@ func TestImageEdgeCases(t *testing.T) {
 	}
 }
 
+// Given redo targets whose directory became a regular file and whose
+// directory is read-only,
+// When undo/redo run,
+// Then the creation undo succeeds and both redo paths fail with a restore
+// error.
 func TestFileHistoryRestoreFailurePaths(t *testing.T) {
 	dir := t.TempDir()
 	ctx := t.Context()

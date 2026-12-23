@@ -14,6 +14,11 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 )
 
+// Given a PUT of the full web-search configuration, When the settings
+// are stored and read back, Then providers, endpoints, and domain
+// lists persist, the custom key lands in the encrypted store with GET
+// reporting only key_set, and the key itself never appears in the GET
+// payload.
 func TestWebSearchRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{
@@ -80,8 +85,10 @@ func TestWebSearchRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWebSearchValidation: the console is the management plane, so a bad
-// value must be refused rather than shipped to every machine.
+// TestWebSearchValidation: the console is the management plane, so a
+// bad value must be refused rather than shipped to every machine.
+// Given PUTs with an unknown provider, a duplicated provider, and a
+// malformed endpoint, When each is stored, Then each gets 400.
 func TestWebSearchValidation(t *testing.T) {
 	f := newFixture(t)
 	for _, bad := range []map[string]any{
@@ -97,8 +104,11 @@ func TestWebSearchValidation(t *testing.T) {
 	}
 }
 
-// TestWebSearchAbsentLeavesUserChoice: removing every search field from the
-// payload must not silently clear a user's own configuration.
+// TestWebSearchAbsentLeavesUserChoice: removing every search field
+// from the payload must not silently clear a user's own
+// configuration. Given stored search providers, When a later PUT
+// omits every search field, Then the stored providers survive
+// untouched.
 func TestWebSearchAbsentLeavesUserChoice(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{

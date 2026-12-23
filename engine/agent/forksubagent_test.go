@@ -75,6 +75,13 @@ func (s *spyModel) Capabilities() language.ChatModelCapabilities { return s.inne
 func (s *spyModel) InputSchema() schema.Schema  { return s.inner.InputSchema() }
 func (s *spyModel) OutputSchema() schema.Schema { return s.inner.OutputSchema() }
 
+// Given a fork:true Task call over a parent conversation with earlier turns
+// and its own system prompt,
+// When the forked subagent runs (spied) and the parent continues,
+// Then the child sees the parent's conversation plus the <task-fork>
+// directive — not just the bare prompt — opens with the PARENT's system
+// message (deepagents 0.7.35 borrow: shared prefix for prompt-cache reuse),
+// and the parent receives the forked report as the tool result.
 func TestTaskForkInheritsConversation(t *testing.T) {
 	parentModel := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -151,6 +158,10 @@ func TestTaskForkInheritsConversation(t *testing.T) {
 	}
 }
 
+// Given a non-fork Task call over a parent conversation with earlier turns,
+// When the subagent runs (spied),
+// Then it starts from a blank slate — no inherited conversation, just the
+// subagent system prompt plus the task prompt.
 func TestTaskWithoutForkBlankSlate(t *testing.T) {
 	parentModel := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -190,9 +201,12 @@ func TestTaskWithoutForkBlankSlate(t *testing.T) {
 	}
 }
 
-// A fork of a compacted conversation keeps the summary and takes the
-// parent's system prompt for its own. The summary is the only record of the
-// turns it stands for; it used to be stripped with the prompt.
+// TestForkKeepsTheCompactionSummary: given a compacted parent conversation
+// whose summary rides as a System message,
+// When a fork builds its initial state,
+// Then it keeps the summary and takes the parent's system prompt for its own
+// — the summary is the only record of the turns it stands for; it used to
+// be stripped with the prompt.
 func TestForkKeepsTheCompactionSummary(t *testing.T) {
 	a, err := New(Config{
 		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -214,8 +228,12 @@ func TestForkKeepsTheCompactionSummary(t *testing.T) {
 	}
 }
 
-// The parent may have grown past its compaction limit within the run: the
-// turns a fork inherits get the parent's check.
+// TestForkCompactsTheInheritedTurns: given a parent that grew past its
+// compaction limit within the run,
+// When a fork builds its initial state,
+// Then the inherited turns get the parent's check — summarized under the
+// parent's limit, keeping the prompt, the summary, the last turn, and the
+// task.
 func TestForkCompactsTheInheritedTurns(t *testing.T) {
 	a, err := New(Config{
 		Model:            language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -242,8 +260,11 @@ func TestForkCompactsTheInheritedTurns(t *testing.T) {
 	}
 }
 
-// The background path builds the child's history on its own: its fork
-// inherits the summary too.
+// TestBackgroundForkKeepsTheCompactionSummary: given a background fork Task
+// call and a parent history whose compaction summary leads it,
+// When the background path builds the child's history on its own,
+// Then the fork inherits the summary too — the child's input carries it as a
+// system message.
 func TestBackgroundForkKeepsTheCompactionSummary(t *testing.T) {
 	subSpy := newSpy(language.NewFakeChatModel(language.WithResponses(messages.AI("forked report"))))
 	a, err := New(Config{
@@ -279,8 +300,11 @@ func TestBackgroundForkKeepsTheCompactionSummary(t *testing.T) {
 	}, "background fork seeing the compaction summary")
 }
 
-// A child compacts like its parent: the same limit — derived from the same
-// model — and the parent's summarizer.
+// TestSubagentInheritsCompaction: given a compaction-configured parent
+// agent,
+// When a default subagent is built from it,
+// Then the child compacts like its parent — the same threshold derived from
+// the same model's window, and the parent's summarizer.
 func TestSubagentInheritsCompaction(t *testing.T) {
 	m := namedFake("glm-4.6", "ok")
 	a := newCompactionAgent(t, m, nil, true, AutoCompactThreshold)

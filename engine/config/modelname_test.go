@@ -4,9 +4,10 @@ import (
 	"testing"
 )
 
-// The agent keys per-workspace prompt caches by the active model's name and
-// the system prompt names the model, so BuildModel must return a model that
-// reports its configured id via Name().
+// Given a config with model id test-model-id on each supported provider,
+// When BuildModel constructs the model, Then it implements Name() and
+// reports the configured id — the agent keys per-workspace prompt caches
+// by the active model's name and the system prompt names the model.
 func TestBuildModelNamesModel(t *testing.T) {
 	for _, provider := range []Provider{ProviderAnthropic, ProviderOpenAI} {
 		cfg := Config{Provider: provider, Model: "test-model-id", APIKey: "k"}

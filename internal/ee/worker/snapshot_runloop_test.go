@@ -21,12 +21,17 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
+// Given a worker built without an explicit id, When New runs, Then a
+// default id is minted.
 func TestNewDefaultsWorkerID(t *testing.T) {
 	if w := New(Config{Logger: zerolog.Nop()}); w == nil || w.id == "" {
 		t.Fatal("New should mint a default worker id")
 	}
 }
 
+// Given an enqueued run with a plain prompt snapshot, When the worker
+// steps, Then the ledger replay carries run_started, delta, and done
+// with non-empty delta payloads.
 func TestWorkerExecutesPromptFromSnapshot(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "worker-reply")
 	if err := ledger.Enqueue(t.Context(), runstate.Run{
@@ -56,6 +61,9 @@ func TestWorkerExecutesPromptFromSnapshot(t *testing.T) {
 	}
 }
 
+// Given an empty snapshot, malformed JSON, and a full snapshot, When
+// ParseSnapshot runs on each, Then empty parses to a zero snapshot,
+// bad JSON errors, and the full snapshot parses its fields.
 func TestParseSnapshotBranches(t *testing.T) {
 	if got, err := runstate.ParseSnapshot(""); err != nil || got.Prompt != "" {
 		t.Fatalf("empty snapshot = %q, %v", got.Prompt, err)
@@ -72,6 +80,9 @@ func TestParseSnapshotBranches(t *testing.T) {
 	}
 }
 
+// Given an unmarshalable payload emitted at an unknown run, When
+// emitAndMirror runs, Then the payload degrades to {} and the mirror
+// failure is logged without crashing.
 func TestEmitAndMirrorDegradedPaths(t *testing.T) {
 	_, ledger, _ := newWorkerFixture(t, "x")
 	w := New(Config{Ledger: ledger, Logger: zerolog.Nop(), ID: "w"})
@@ -80,6 +91,9 @@ func TestEmitAndMirrorDegradedPaths(t *testing.T) {
 	w.emitAndMirror(t.Context(), "no-such-run", "delta", map[string]any{"ch": make(chan int)})
 }
 
+// Given a closed ledger making every claim fail, When the Run loop
+// executes until cancellation, Then it backs off for the one-second
+// window and exits cleanly with no error.
 func TestRunLoopBacksOffOnStepError(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "w.db"))
 	if err != nil {

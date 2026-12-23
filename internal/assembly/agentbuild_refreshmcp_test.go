@@ -8,6 +8,8 @@ import (
 	"github.com/projanvil/woca/engine/mcp"
 )
 
+// Given a client whose server process exits immediately and a nil client
+// list, RefreshMCPTools yields no tools without panicking.
 func TestRefreshMCPTools(t *testing.T) {
 	// A client whose server is gone yields no tools without panicking.
 	client := mcp.NewStdio("gone", "sh", "-c", "exit 0")

@@ -8,9 +8,13 @@ import (
 	"github.com/projanvil/woca/partners/memory/ladym"
 )
 
-// TestEngineBuildsFromConfig pins the embedded construction: a temp database,
-// hashing embedding (no network, no keys) — and the returned engine
-// satisfies engine.MemoryEngine, the host-facing alias.
+// TestEngineBuildsFromConfig pins the embedded construction.
+//
+// Given a temp HOME and a config pointing at a temp database with hashing
+// embedding (no network, no keys), When ladym.Engine builds the engine,
+// Then the result satisfies the engine.MemoryEngine host-facing alias,
+// exposes a non-empty description, and a Remember/Recall round trip works
+// against the embedded store.
 func TestEngineBuildsFromConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("WOCA_LADYM_EMBED_KEY", "") // hashing backend: no key path
@@ -48,8 +52,11 @@ func TestEngineBuildsFromConfig(t *testing.T) {
 	}
 }
 
-// TestRemoteBuildsClient pins the remote construction: the client is lazy
-// (no connection at build time); the description names the remote engine.
+// TestRemoteBuildsClient pins the remote construction.
+//
+// Given a remote config for an endpoint with no live server, When
+// ladym.Remote builds the client, Then construction succeeds lazily (no
+// connection is made at build time) and the description is non-empty.
 func TestRemoteBuildsClient(t *testing.T) {
 	e, err := ladym.Remote(ladym.RemoteConfig{Endpoint: "http://ladym.invalid:8080"})
 	if err != nil {

@@ -2,8 +2,11 @@ package executor
 
 import "testing"
 
-// TestHardeningSpecFull pins the HardeningFull profile: every restriction
-// applies, capabilities drop to nothing, and the pid count is capped.
+// TestHardeningSpecFull pins the HardeningFull profile: every
+// restriction applies, capabilities drop to nothing, and the pid
+// count is capped. Given the full level, When the spec is built,
+// Then it drops ALL caps, sets no-new-privileges, a read-only rootfs
+// with an empty /tmp tmpfs, and a 512 pid limit.
 func TestHardeningSpecFull(t *testing.T) {
 	spec := hardeningSpecFor(HardeningFull)
 
@@ -26,8 +29,11 @@ func TestHardeningSpecFull(t *testing.T) {
 
 // TestHardeningSpecMinimal pins the HardeningMinimal profile: the
 // filesystem-root restrictions (read-only rootfs, its tmpfs) and
-// no-new-privileges are off, while capability dropping and the pid cap
-// stay — minimal relaxes, it never opens the process floodgates.
+// no-new-privileges are off, while capability dropping and the pid
+// cap stay — minimal relaxes, it never opens the process floodgates.
+// Given the minimal level, When the spec is built, Then caps still
+// drop to ALL with a 512 pid limit but no read-only rootfs, tmpfs,
+// or no-new-privileges.
 func TestHardeningSpecMinimal(t *testing.T) {
 	spec := hardeningSpecFor(HardeningMinimal)
 
@@ -48,8 +54,10 @@ func TestHardeningSpecMinimal(t *testing.T) {
 	}
 }
 
-// TestHardeningSpecNeverUnconfinesSeccomp guards the third rail: neither
-// level may disable the seccomp profile (engine default stays active).
+// TestHardeningSpecNeverUnconfinesSeccomp guards the third rail:
+// neither level may disable the seccomp profile (engine default stays
+// active). Given both hardening levels, When specs are built, Then
+// neither sets seccomp=unconfined.
 func TestHardeningSpecNeverUnconfinesSeccomp(t *testing.T) {
 	for _, level := range []Hardening{HardeningFull, HardeningMinimal} {
 		if containsOpt(hardeningSpecFor(level).SecurityOpt, "seccomp=unconfined") {

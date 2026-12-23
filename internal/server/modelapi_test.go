@@ -41,6 +41,9 @@ func newSeamServer(t *testing.T, catalog func(context.Context) ([]wocadb.ModelPr
 
 type serverResolver func(ctx context.Context, id, provider, model string) (wocadb.ModelPreset, string, bool)
 
+// Given an injected model catalog (the selection surface's seam),
+// When GET /api/models is served,
+// Then the list returns the catalog's preset.
 func TestModelCatalogSeam(t *testing.T) {
 	srv := newSeamServer(t, func(context.Context) ([]wocadb.ModelPreset, error) {
 		return []wocadb.ModelPreset{{ID: "p1", Name: "anthro", Provider: "anthropic", Model: "claude-x"}}, nil
@@ -54,6 +57,12 @@ func TestModelCatalogSeam(t *testing.T) {
 	}
 }
 
+// Given an injected resolver that authorizes model p1 with a credential
+// (the applied-model authorization seam),
+// When p1 is applied and an unknown id is applied,
+// Then the authorized credential lands in the provider's live slot and the
+// settings reflect the preset, while the unknown model is refused 404
+// before anything local is touched.
 func TestResolveModelSeamApply(t *testing.T) {
 	srv := newSeamServer(t, nil, func(_ context.Context, id, _, _ string) (wocadb.ModelPreset, string, bool) {
 		if id != "p1" {

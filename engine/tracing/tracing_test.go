@@ -11,12 +11,16 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given a run-scoped context carrying tenancy info, When a span is
+// started, attributed, and ended, Then it records once with its
+// name/kind/OK status, its attributes, a positive duration, and
+// run/session/tenant tags.
 func TestSpanCarriesOTelAttributes(t *testing.T) {
 	rec := &recordingSink{}
 	SetDefault(rec)
 	t.Cleanup(func() { SetDefault(nil) })
 
-	ctx := WithRun(tenancy.NewContext(context.Background(), tenancy.Context{
+	ctx := WithRun(tenancy.NewContext(t.Context(), tenancy.Context{
 		TenantID: "t_acme", UserID: "u_alice",
 	}), "run-1", "sess-1")
 	sp := Start(ctx, "invoke_tool", KindTool)
@@ -47,12 +51,14 @@ func TestSpanCarriesOTelAttributes(t *testing.T) {
 	}
 }
 
+// Given a span ended with an error, When it records,
+// Then its status is error carrying the error's message.
 func TestSpanErrorStatus(t *testing.T) {
 	rec := &recordingSink{}
 	SetDefault(rec)
 	t.Cleanup(func() { SetDefault(nil) })
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sp := Start(ctx, "chat", KindLLM)
 	sp.Set(AttrRequestModel, "glm-4.7")
 	sp.End(ctx, context.DeadlineExceeded)
@@ -63,6 +69,9 @@ func TestSpanErrorStatus(t *testing.T) {
 	}
 }
 
+// Given a zerolog-backed local sink, When a span ends, Then one
+// structured line carries the run id, model/usage attributes, and
+// telemetry.span name.
 func TestLocalSinkWritesStructuredLog(t *testing.T) {
 	var b strings.Builder
 	log := zerolog.New(&b)
@@ -70,7 +79,7 @@ func TestLocalSinkWritesStructuredLog(t *testing.T) {
 	SetDefault(sink)
 	t.Cleanup(func() { SetDefault(nil) })
 
-	ctx := WithRun(context.Background(), "run-9", "sess-9")
+	ctx := WithRun(t.Context(), "run-9", "sess-9")
 	sp := Start(ctx, "chat", KindLLM)
 	sp.Set(AttrRequestModel, "glm-4.7")
 	sp.Set(AttrUsageOutputTokens, 42)
@@ -84,9 +93,11 @@ func TestLocalSinkWritesStructuredLog(t *testing.T) {
 	}
 }
 
+// Given no default sink installed, When a span is started and ended,
+// Then nothing panics.
 func TestNilSinkIsNoop(t *testing.T) {
 	SetDefault(nil)
-	ctx := context.Background()
+	ctx := t.Context()
 	sp := Start(ctx, "x", KindTool)
 	sp.End(ctx, nil) // must not panic
 }
@@ -103,12 +114,14 @@ func (r *recordingSink) Record(_ context.Context, sp Span) {
 	r.spans = append(r.spans, sp)
 }
 
+// Given a multi-sink combining nils and two recorders, When a span
+// ends, Then every non-nil sink records it with its tags.
 func TestMultiSinkFansOutAndSkipsNil(t *testing.T) {
 	defer SetDefault(nil)
 	a, b := &recordingSink{}, &recordingSink{}
 	SetDefault(NewMultiSink(nil, a, b, nil))
 
-	ctx := WithRun(context.Background(), "run-1", "sess-1")
+	ctx := WithRun(t.Context(), "run-1", "sess-1")
 	Start(ctx, "chat", KindLLM).End(ctx, nil)
 
 	for name, s := range map[string]*recordingSink{"a": a, "b": b} {
@@ -121,14 +134,17 @@ func TestMultiSinkFansOutAndSkipsNil(t *testing.T) {
 	}
 }
 
+// Given a multi-sink with no children, When Record runs,
+// Then it is a safe no-op.
 func TestMultiSinkEmptyIsSafe(t *testing.T) {
 	m := NewMultiSink()
-	m.Record(context.Background(), Span{Name: "x"}) // must not panic
+	m.Record(t.Context(), Span{Name: "x"}) // must not panic
 }
 
-// VisibleTo locks the single ownership rule shared by the shell, task, cron,
-// and queue scopes: an unscoped viewer sees everything, a scoped viewer sees
-// unscoped items plus its own, everything else is invisible.
+// Given the single ownership rule shared by the shell, task, cron, and
+// queue scopes, When VisibleTo compares owners and viewers, Then an
+// unscoped viewer sees everything, a scoped viewer sees unscoped items
+// plus its own, and foreign items are invisible.
 func TestVisibleTo(t *testing.T) {
 	cases := []struct {
 		owner, viewer string

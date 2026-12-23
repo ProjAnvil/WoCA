@@ -74,9 +74,10 @@ func (m *bindErrModel) BindTools([]tools.Tool) (language.ChatModel, error) {
 	return nil, errors.New("bind: tools not supported")
 }
 
-// Without a fallback, Invoke surfaces the primary error after retries are
-// skipped/exhausted, and Batch records the first error while still returning
-// one (zero) result per input.
+// Given a router with a failing primary, no fallback, and non-retryable
+// errors, When Invoke and Batch run, Then Invoke surfaces the primary
+// error and Batch records the first error while still returning one
+// (zero) result per input.
 func TestInvokeNoFallbackSurfacesErrorAndBatchRecordsFirst(t *testing.T) {
 	r, err := New(Config{
 		Primary:   &failingModel{inner: language.NewFakeChatModel()},
@@ -85,11 +86,11 @@ func TestInvokeNoFallbackSurfacesErrorAndBatchRecordsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Invoke(context.Background(), []messages.Message{messages.Human("hi")}); err == nil {
+	if _, err := r.Invoke(t.Context(), []messages.Message{messages.Human("hi")}); err == nil {
 		t.Fatal("expected error without fallback")
 	}
 
-	outs, err := r.Batch(context.Background(), [][]messages.Message{
+	outs, err := r.Batch(t.Context(), [][]messages.Message{
 		{messages.Human("a")},
 		{messages.Human("b")},
 	})
@@ -101,6 +102,8 @@ func TestInvokeNoFallbackSurfacesErrorAndBatchRecordsFirst(t *testing.T) {
 	}
 }
 
+// Given a plain chunk and a restart block whose reason is not a string,
+// When RestartReason reads them, Then both yield an empty reason.
 func TestRestartReasonWithoutMarkerOrNonStringReason(t *testing.T) {
 	if got := RestartReason(textChunk("plain")); got != "" {
 		t.Fatalf("RestartReason(plain) = %q, want empty", got)
@@ -116,8 +119,9 @@ func TestRestartReasonWithoutMarkerOrNonStringReason(t *testing.T) {
 	}
 }
 
-// Stream() failing at open (not mid-stream) is retried like a mid-stream
-// failure when the error is transient.
+// Given a Stream() open failure with a transient error, When the stream
+// is drained, Then the open failure is retried like a mid-stream failure:
+// two calls and the recovered chunk.
 func TestStreamOpenErrorRetried(t *testing.T) {
 	shortBackoff(t)
 	primary := &startFailModel{errs: []error{errOverloaded}, chunk: "recovered"}
@@ -125,12 +129,12 @@ func TestStreamOpenErrorRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	chunks, err := drain(context.Background(), st)
+	chunks, err := drain(t.Context(), st)
 	if err != nil {
 		t.Fatalf("transient open error must be retried: %v", err)
 	}
@@ -142,7 +146,8 @@ func TestStreamOpenErrorRetried(t *testing.T) {
 	}
 }
 
-// A non-retryable Stream() open error surfaces immediately.
+// Given a Stream() open failure with a non-retryable error, When Next is
+// read, Then the error surfaces immediately after a single call.
 func TestStreamOpenErrorNonRetryable(t *testing.T) {
 	shortBackoff(t)
 	primary := &startFailModel{errs: []error{errors.New("invalid api key")}}
@@ -150,12 +155,12 @@ func TestStreamOpenErrorNonRetryable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, _, err := st.Next(context.Background()); err == nil {
+	if _, _, err := st.Next(t.Context()); err == nil {
 		t.Fatal("expected the open error to surface")
 	}
 	if got := primary.streamCalls(); got != 1 {
@@ -163,35 +168,37 @@ func TestStreamOpenErrorNonRetryable(t *testing.T) {
 	}
 }
 
-// Next after exhaustion keeps reporting a clean EOF.
+// Given a fully drained stream, When Next is called after done,
+// Then it keeps reporting a clean EOF (zero chunk, false, nil).
 func TestStreamNextAfterDone(t *testing.T) {
 	primary := &startFailModel{chunk: "only"}
 	r, err := New(Config{Primary: primary})
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	chunks, err := drain(context.Background(), st)
+	chunks, err := drain(t.Context(), st)
 	if err != nil || len(chunks) != 1 {
 		t.Fatalf("chunks = %+v err = %v", chunks, err)
 	}
-	chunk, ok, err := st.Next(context.Background())
+	chunk, ok, err := st.Next(t.Context())
 	if ok || err != nil || chunk.Content != "" {
 		t.Fatalf("Next after done = (%q, %v, %v), want zero, false, nil", chunk.Content, ok, err)
 	}
 }
 
-// Closing a stream that never started is a no-op.
+// Given a stream that never started, When Close is called,
+// Then it is a no-op returning no error.
 func TestStreamCloseBeforeStart(t *testing.T) {
 	r, err := New(Config{Primary: &startFailModel{chunk: "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +207,9 @@ func TestStreamCloseBeforeStart(t *testing.T) {
 	}
 }
 
-// A consumer cancellation during the backoff window aborts the retry.
+// Given a failing stream with a long backoff and a consumer that cancels
+// mid-backoff, When Next is read, Then the cancellation aborts the retry
+// promptly (well before the full backoff elapses) after one call.
 func TestStreamBackoffInterruptedByCancel(t *testing.T) {
 	old := retryBaseDelay
 	retryBaseDelay = 200 * time.Millisecond
@@ -211,7 +220,7 @@ func TestStreamBackoffInterruptedByCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	st, err := r.Stream(ctx, nil)
 	if err != nil {
@@ -224,7 +233,7 @@ func TestStreamBackoffInterruptedByCancel(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	if _, _, err := st.Next(context.Background()); err == nil {
+	if _, _, err := st.Next(t.Context()); err == nil {
 		t.Fatal("expected cancellation to surface the error")
 	}
 	if elapsed := time.Since(start); elapsed >= 200*time.Millisecond {
@@ -235,6 +244,10 @@ func TestStreamBackoffInterruptedByCancel(t *testing.T) {
 	}
 }
 
+// Given routers whose primary or fallback rejects BindTools and one with
+// a healthy pair, When BindTools runs on each, Then both bind failures
+// surface, and the success case yields a *Router that keeps a bound
+// fallback.
 func TestBindToolsErrorPaths(t *testing.T) {
 	fake := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 

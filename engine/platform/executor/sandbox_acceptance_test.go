@@ -12,10 +12,10 @@ import (
 	"testing"
 )
 
-// A command executed through the sandbox goes to the remote API — the host
-// filesystem is never touched (zero host mounts). The proof: write a file
-// via the sandbox WriteFile and verify it does not exist on the local
-// filesystem at the same path.
+// Given a sandbox backed only by an HTTP fake, When WriteFile and Exec run
+// against a host directory, Then every operation goes to the remote API and
+// nothing reaches the host filesystem: no file is created, and the host dir
+// stays empty (zero host mounts).
 func TestSandboxZeroHostMounts(t *testing.T) {
 	localDir := t.TempDir()
 	mux := http.NewServeMux()

@@ -60,8 +60,12 @@ func get(t *testing.T, srv *httptest.Server, path string) (int, string) {
 }
 
 // TestAssembleServesBothEntryPosturesIdentically: one shared assembly,
-// each entry point's mount posture — every ops path answers with the same
-// status and a byte-identical body, and the known route is pinned exactly.
+// each entry point's mount posture — every ops path answers with the
+// same status and a byte-identical body, and the known route is
+// pinned exactly. Given one assembly mounted as the /api/ facade and
+// at the scheduler root, When every ops path is fetched through both,
+// Then statuses and bodies match pairwise, each answers 200 under the
+// open gate, and /api/health is byte-exact.
 func TestAssembleServesBothEntryPosturesIdentically(t *testing.T) {
 	asm := newAssembly(t)
 	if asm.Console == nil || asm.GW == nil || asm.Keys == nil || asm.Auth == nil {
@@ -95,9 +99,11 @@ func TestAssembleServesBothEntryPosturesIdentically(t *testing.T) {
 	}
 }
 
-// TestAssembleGatesBothEntryPosturesIdentically: the auth posture is part
-// of the assembly — with console credentials configured, both mounts gate
-// every /api route behind the session cookie the same way.
+// TestAssembleGatesBothEntryPosturesIdentically: the auth posture is
+// part of the assembly — with console credentials configured, both
+// mounts gate every /api route behind the session cookie the same
+// way. Given console credentials configured, When the gated paths are
+// fetched through both mounts without a session, Then each gets 401.
 func TestAssembleGatesBothEntryPosturesIdentically(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")

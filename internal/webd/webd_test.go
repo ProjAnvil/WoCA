@@ -51,6 +51,11 @@ func newTestManager(t *testing.T) (*Manager, func()) {
 	return m, reap
 }
 
+// Given a manager with a fake sleep daemon, When Start/Status/Stop/
+// Restart run, Then an idle stop and status are no-ops, Start writes the
+// pidfile and a second Start returns the same record without starting,
+// Stop kills the real process and removes the pidfile, and Restart works
+// from both the stopped and running states.
 func TestStartStatusStopRestart(t *testing.T) {
 	m, reap := newTestManager(t)
 
@@ -120,6 +125,9 @@ func TestStartStatusStopRestart(t *testing.T) {
 	}
 }
 
+// Given a pidfile naming a process that cannot exist, When Status runs,
+// Then no running record is reported; a Start over the stale file
+// succeeds and Stop cleans up.
 func TestStalePidfileTreatedAsStopped(t *testing.T) {
 	m, _ := newTestManager(t)
 	// Write a pidfile for a process that cannot exist.
@@ -139,6 +147,9 @@ func TestStalePidfileTreatedAsStopped(t *testing.T) {
 	}
 }
 
+// Given bare ports, full host:port pairs, whitespace, and empty input,
+// When ParseAddr runs, Then bare numbers bind the loopback default host,
+// full addresses pass through, and empty falls back to the default addr.
 func TestParseAddr(t *testing.T) {
 	cases := map[string]string{
 		"":           DefaultAddrForTest,
@@ -156,6 +167,10 @@ func TestParseAddr(t *testing.T) {
 
 const DefaultAddrForTest = "127.0.0.1:3484"
 
+// Given a manager's record file, When the accessors and record IO run,
+// Then LogPath joins the data dir, readPID is zero with no record, a
+// written record round-trips through read/readPID, malformed JSON degrades
+// readPID to zero, and a write into an unusable data dir fails.
 func TestAccessorsAndRecordIO(t *testing.T) {
 	m := New()
 	m.DataDir = t.TempDir()
@@ -197,6 +212,10 @@ func TestAccessorsAndRecordIO(t *testing.T) {
 	}
 }
 
+// Given a health endpoint, When defaultWaitReady polls, Then an alive
+// process serving 200s reports ready, a dead process fails fast with the
+// "exited" message, and an alive-but-never-serving process times out with
+// "not ready".
 func TestDefaultWaitReady(t *testing.T) {
 	m := New()
 	m.DataDir = t.TempDir()
@@ -223,6 +242,10 @@ func TestDefaultWaitReady(t *testing.T) {
 	}
 }
 
+// Given the lsof-based helpers, When an address without a port, a real
+// listener, a live pid, and a dead pid are queried, Then the portless
+// address fails to resolve, the listener resolves best-effort to this
+// process, and the comm name lookups degrade gracefully.
 func TestPortOwnerAndCommName(t *testing.T) {
 	// This test process is listening on nothing, but lsof runs either way.
 	if _, ok := defaultPortOwner("no-colon-host"); ok {
@@ -246,6 +269,11 @@ func TestPortOwnerAndCommName(t *testing.T) {
 	}
 }
 
+// Given the default spawn/stop paths, When a detached process is spawned,
+// Then it is alive and the log file exists (an unwritable log path fails
+// the spawn); when Stop sees a record whose pid is dead, Then it reports
+// not-stopped and cleans the record; when Restart's Start fails on an
+// unusable data dir, Then the error propagates.
 func TestDefaultSpawnAndStopEdge(t *testing.T) {
 	m := New()
 	m.DataDir = t.TempDir()

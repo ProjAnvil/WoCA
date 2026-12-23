@@ -91,6 +91,9 @@ func createSandbox(t *testing.T, c *client) string {
 	return id
 }
 
+// Given the fake backend over real HTTP, When a sandbox is created, an
+// exec echoes, and the sandbox is destroyed, Then exec returns exit 0
+// with base64 stdout "hi\n" and a post-destroy exec 404s.
 func TestCreateExecDestroy(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -121,6 +124,10 @@ func TestCreateExecDestroy(t *testing.T) {
 	}
 }
 
+// Given exec requests carrying env and base64 stdin (and one without),
+// When the fake runs them, Then the env var and piped stdin both reach
+// the shell's stdout, and "exit 4" returns HTTP 200 with exit_code 4 —
+// a non-zero exit is a normal result.
 func TestExecEnvStdinExitCode(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -145,6 +152,12 @@ func TestExecEnvStdinExitCode(t *testing.T) {
 	}
 }
 
+// Given writes into visible and hidden paths, When the read, mkdir,
+// stat, glob, and grep endpoints are exercised, Then read returns the
+// base64 content (404 if missing), stat distinguishes dir from file with
+// mode/size, glob matches only the visible .go file, grep skips hidden
+// dirs with correct line/text, and an unknown sandbox 404s with an error
+// body.
 func TestFileSurface(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -217,6 +230,10 @@ func TestFileSurface(t *testing.T) {
 	}
 }
 
+// Given a started cat session fed two input chunks and EOF, When the
+// output endpoint is polled with a following offset cursor, Then the
+// session ends with exit 0 and the accumulated stdout decodes to
+// "hello world" without double-counted chunks.
 func TestSessionLifecycle(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -274,6 +291,8 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
+// Given a sleeping session, When the kill endpoint is called, Then
+// subsequent output polls report done=true instead of polling forever.
 func TestSessionKill(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -299,6 +318,10 @@ func TestSessionKill(t *testing.T) {
 
 func timeSleep() { time.Sleep(20 * time.Millisecond) }
 
+// Given a PUT of a tar.gz holding a 0755 file, a dir, a 0600 binary
+// file, and a symlink, When the archive is uploaded and fetched back,
+// Then the file lands under /workspace with mode intact and the GET
+// returns a gzip tar preserving every entry, mode, and symlink.
 func TestArchiveRoundTrip(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)
@@ -382,6 +405,8 @@ func TestArchiveRoundTrip(t *testing.T) {
 	}
 }
 
+// Given five files matching a pattern and a grep request capped at
+// max_matches=2, When grep runs, Then at most 2 matches are returned.
 func TestGrepMaxMatches(t *testing.T) {
 	c, _ := newClient(t)
 	id := createSandbox(t, c)

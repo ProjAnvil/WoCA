@@ -43,6 +43,13 @@ func sandboxIDs(rows []map[string]any) map[string]map[string]any {
 	return out
 }
 
+// Given the sandbox backend CRUD surface, When invalid types, URLs, and
+// missing names are posted, Then each gets 400; and When a valid
+// backend is created, duplicated, updated partially, and probed via
+// the list, Then a duplicate name gets a friendly 400, key_set reports
+// true without the key ever echoing, partial PUT touches only the
+// given fields (empty key keeps the stored secret, non-empty
+// overwrites), and unknown ids get 404.
 func TestSandboxCRUD(t *testing.T) {
 	f := newFixture(t)
 
@@ -151,6 +158,11 @@ func TestSandboxCRUD(t *testing.T) {
 	}
 }
 
+// Given two registered backends, When each is enabled in turn, Then
+// the second enable disables the first (exactly one enabled backend);
+// and When delete is attempted on the enabled backend it gets 409,
+// while disable-then-delete removes the row, cleans the stored
+// secret, and an unknown id still gets 404.
 func TestSandboxEnabledUniqueAndDelete(t *testing.T) {
 	f := newFixture(t)
 	for _, name := range []string{"a", "b"} {
@@ -224,8 +236,13 @@ func TestSandboxEnabledUniqueAndDelete(t *testing.T) {
 }
 
 // TestSandboxOptionsCRUD (design §17 sandbox params): the six-field
-// options object rides create/update, validates via Normalize (invalid →
-// 400, nothing stored), and round-trips through the list surface.
+// options object rides create/update, validates via Normalize
+// (invalid → 400, nothing stored), and round-trips through the list
+// surface. Given creates and puts with option objects, When an option
+// is invalid the write gets 400 and stores nothing; and When valid,
+// Then defaults fill in, env rides, a valid PUT replaces the object
+// wholesale and re-normalizes it, an invalid PUT leaves stored
+// options untouched, and an options-free PUT keeps them.
 func TestSandboxOptionsCRUD(t *testing.T) {
 	f := newFixture(t)
 
@@ -327,8 +344,11 @@ func TestSandboxOptionsCRUD(t *testing.T) {
 	}
 }
 
-// TestSandboxOptionsRideThePack: options written through the console land
-// in the exported config pack — the delivery path the executor reads.
+// TestSandboxOptionsRideThePack: options written through the console
+// land in the exported config pack — the delivery path the executor
+// reads. Given a backend created with a full options object, When the
+// config pack is exported, Then its sandbox entry carries the same
+// normalized options.
 func TestSandboxOptionsRideThePack(t *testing.T) {
 	f := newFixture(t)
 	created := f.do("POST", "/api/sandboxes", "", map[string]any{
@@ -356,9 +376,13 @@ func TestSandboxOptionsRideThePack(t *testing.T) {
 	}
 }
 
-// TestSandboxOptionsLegacyColumnUpgrade: a database created by an earlier
-// build (sandbox_backends without the options column) is upgraded in
-// place by New — existing rows survive with empty options.
+// TestSandboxOptionsLegacyColumnUpgrade: a database created by an
+// earlier build (sandbox_backends without the options column) is
+// upgraded in place by New — existing rows survive with empty
+// options. Given a legacy-schema database with one row, When the
+// service starts and the API is exercised, Then the legacy row lists
+// without options and a write with options persists on the upgraded
+// table.
 func TestSandboxOptionsLegacyColumnUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	path := "sqlite:" + filepath.Join(dir, "cfg.db")

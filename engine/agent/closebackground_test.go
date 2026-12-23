@@ -17,10 +17,12 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
-// TestAgentCloseKillsBackgroundShells reproduces defect N6: background
-// shells run detached from every context, so Agent.Close must terminate
-// them; after Close the shell has left the running state and its child
-// process is gone.
+// TestAgentCloseKillsBackgroundShells reproduces defect N6: given a
+// background shell running detached from every context with a live child
+// process,
+// When Agent.Close runs,
+// Then the shell leaves the running state (killed, user attribution) and its
+// child process is gone.
 func TestAgentCloseKillsBackgroundShells(t *testing.T) {
 	reg := tools.NewRegistry(t.TempDir())
 	a, err := New(Config{
@@ -33,7 +35,7 @@ func TestAgentCloseKillsBackgroundShells(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, err := reg.Background().Start(context.Background(), "sleep 300 & echo $!; wait", "", "")
+	id, err := reg.Background().Start(t.Context(), "sleep 300 & echo $!; wait", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestAgentCloseKillsBackgroundShells(t *testing.T) {
 
 	a.Close()
 
-	st, err := reg.Background().WaitFor(context.Background(), "", id, 8*time.Second)
+	st, err := reg.Background().WaitFor(t.Context(), "", id, 8*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,11 +81,14 @@ func TestAgentCloseKillsBackgroundShells(t *testing.T) {
 }
 
 // TestAgentCloseStopsDetachedBackgroundTasks pins the Close contract for
-// detached background subagents (D3): they no longer die with the launching
-// run's ctx, so Agent.Close must stop them explicitly — like the shells'
-// KillAll — with user attribution, and their run goroutines must wind down
-// within a bounded settle instead of surviving the session as orphans that
-// keep spending model calls (the SDK calls Close inside long-lived hosts).
+// detached background subagents (D3): given a background task still running
+// after its launching run's ctx was cancelled (the detach keeps it alive),
+// When Agent.Close runs,
+// Then it stops the task explicitly — like the shells' KillAll — with user
+// attribution, and the run goroutine winds down within a bounded settle
+// (its own completion notification lands) instead of surviving as an orphan
+// that keeps spending model calls (the SDK calls Close inside long-lived
+// hosts).
 func TestAgentCloseStopsDetachedBackgroundTasks(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &entryGatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -94,7 +99,7 @@ func TestAgentCloseStopsDetachedBackgroundTasks(t *testing.T) {
 
 	// The launching run ends (ctx cancelled) while the task is mid-run; the
 	// D3 detach keeps the task alive, so only Close can stop it now.
-	runCtx, cancelRun := context.WithCancel(tracing.WithRun(context.Background(), "run-c", "sess-c"))
+	runCtx, cancelRun := context.WithCancel(tracing.WithRun(t.Context(), "run-c", "sess-c"))
 	if _, err := a.runTask(runCtx, taskArgs{Description: "orphan risk", RunInBackground: true}); err != nil {
 		t.Fatal(err)
 	}

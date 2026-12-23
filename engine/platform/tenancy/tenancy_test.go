@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// Given full, nil-scope, and zero-value contexts, When NewContext
+// injects and FromContext extracts, Then the context round-trips
+// field-for-field including scopes.
 func TestNewContextFromContextRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string
@@ -31,6 +34,8 @@ func TestNewContextFromContextRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a plain context with nothing injected, When FromContext reads
+// it, Then it reports not-ok and yields a zero Context.
 func TestFromContextNotInjected(t *testing.T) {
 	got, ok := FromContext(t.Context())
 	if ok {
@@ -41,6 +46,9 @@ func TestFromContextNotInjected(t *testing.T) {
 	}
 }
 
+// Given scope lists of varying shapes, When HasScope checks, Then a
+// present scope passes, an absent one fails, nil scopes are
+// unrestricted, and an empty query never passes.
 func TestHasScope(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -63,6 +71,9 @@ func TestHasScope(t *testing.T) {
 	}
 }
 
+// Given contexts with only scopes, only ids, or nothing, When IsZero
+// evaluates them, Then scopes alone still count as zero and any set id
+// does not.
 func TestIsZero(t *testing.T) {
 	tests := []struct {
 		name string
@@ -84,6 +95,9 @@ func TestIsZero(t *testing.T) {
 	}
 }
 
+// Given the Local() context factory, When it is built, Then tenant and
+// user are "local" with no org, scopes stay nil (unrestricted), and the
+// context is non-zero permitting any scope.
 func TestLocal(t *testing.T) {
 	c := Local()
 	if c.TenantID != "local" {

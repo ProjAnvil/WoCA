@@ -15,10 +15,12 @@ import (
 	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
-// TestWakeRunWithoutDerivableTenantKeepsDefault: on a sqlite ledger (no
-// tenant column — SessionTenant always reports none) a wake run starts
-// under the bare server lifecycle context: no tenant value is injected, the
-// run keeps the 'local' default.
+// Given a wake run on a sqlite ledger (no tenant column — SessionTenant
+// always reports none; the tenant path is proven on live PostgreSQL in
+// tenant_pg_live_test.go),
+// When the wake driver starts the run,
+// Then it starts under the bare server lifecycle context — no tenant value
+// injected, the 'local' default kept.
 func TestWakeRunWithoutDerivableTenantKeepsDefault(t *testing.T) {
 	s, _, _ := newDispatchServer(t, false)
 	capture := &ctxCaptureState{}

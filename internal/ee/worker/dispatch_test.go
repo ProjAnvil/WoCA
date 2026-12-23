@@ -82,8 +82,11 @@ func newDispatchFixtureWithAgent(t *testing.T, sessions *memSessions, states *me
 	return w, ledger
 }
 
-// A dispatched run continues its session's history and persists the final
-// transcript back through the Sessions seam.
+// A dispatched run continues its session's history and persists the
+// final transcript back through the Sessions seam. Given a session
+// with prior history and one enqueued run, When the worker steps,
+// Then the saved transcript ends with the run's AI reply and the
+// session state marks r1 running and clears it once.
 func TestWorkerDispatchContinuesAndSavesSession(t *testing.T) {
 	sessions := &memSessions{
 		loaded: map[string][]messages.Message{
@@ -117,8 +120,10 @@ func TestWorkerDispatchContinuesAndSavesSession(t *testing.T) {
 	}
 }
 
-// A run dispatched with attachments rebuilds the multimodal prompt message
-// from the snapshot.
+// A run dispatched with attachments rebuilds the multimodal prompt
+// message from the snapshot. Given a snapshot with one image
+// attachment, When the human message is rebuilt from the parsed
+// snapshot, Then it is a human message with two content blocks.
 func TestWorkerDispatchRebuildsAttachments(t *testing.T) {
 	snap := runstate.RunSnapshot{
 		Prompt: "look", SessionID: "s", ThreadID: "th",
@@ -142,7 +147,9 @@ func TestWorkerDispatchRebuildsAttachments(t *testing.T) {
 }
 
 // An unreadable snapshot fails the run with an error event instead of
-// executing or crashing the worker.
+// executing or crashing the worker. Given an enqueued run with a
+// corrupt snapshot, When the worker steps, Then the ledger row ends
+// error with no session-state marks.
 func TestWorkerUnreadableSnapshotFailsRun(t *testing.T) {
 	states := &memStates{}
 	w, ledger := newDispatchFixture(t, &memSessions{}, states)

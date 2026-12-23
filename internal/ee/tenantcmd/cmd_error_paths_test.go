@@ -39,6 +39,8 @@ func runCmd(t *testing.T, db string, args ...string) error {
 	return cmd.Execute()
 }
 
+// Given an unopenable database path and db=none, When the list
+// command runs against each, Then both fail.
 func TestTenantCmdOpenFailures(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
@@ -52,6 +54,8 @@ func TestTenantCmdOpenFailures(t *testing.T) {
 	}
 }
 
+// Given a read-only database, When create, list, issue, and keys run
+// against it, Then each command fails.
 func TestTenantCmdStoreFailures(t *testing.T) {
 	db := brokenDB(t)
 	for _, tc := range []struct {
@@ -71,6 +75,10 @@ func TestTenantCmdStoreFailures(t *testing.T) {
 	}
 }
 
+// Given a created tenant, When a key is issued, listed, and revoked
+// (twice), Then the key lands in the store, the revoke succeeds, and
+// the second revoke is an idempotent no-op or a loud failure — never
+// a crash.
 func TestTenantCmdRevokeLifecycle(t *testing.T) {
 	path := "sqlite:" + filepath.Join(t.TempDir(), "ok.db")
 

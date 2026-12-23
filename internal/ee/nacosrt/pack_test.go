@@ -54,6 +54,11 @@ func createV1Tables(t *testing.T, db *wocadb.DB) {
 	}
 }
 
+// Given a database with one sandbox backend row, When the pack is
+// exported and a sandbox API key is stored, Then the row round-trips
+// with its probe fields, the key rides Secrets under the sandbox
+// namespace (never the row), and the encoded pack decodes back with
+// the sandbox intact.
 func TestPackV2RoundTripWithSandboxes(t *testing.T) {
 	db := openPackDB(t)
 	createV1Tables(t, db)
@@ -109,25 +114,27 @@ func TestPackV2RoundTripWithSandboxes(t *testing.T) {
 	}
 }
 
-// TestPackV1BackwardCompatible: v1 packs predate sandbox backends — they
-// decode as an empty set (design §10.2 M-1).
+// TestPackV1BackwardCompatible: v1 packs predate sandbox backends.
 // Fresh deployments only: v1 packs (pre-sandbox) are refused outright.
+// Given a v1 pack, When it is decoded, Then it is refused.
 func TestPackV1Refused(t *testing.T) {
 	if _, err := DecodePack(`{"version":1,"generation":"g","settings":{"model":"m"}}`); err == nil {
 		t.Fatal("v1 pack must be refused")
 	}
 }
 
-// TestPackV3Refused: a future pack must not half-apply.
+// TestPackV3Refused: a future pack must not half-apply. Given a v3
+// pack, When it is decoded, Then it is refused.
 func TestPackV3Refused(t *testing.T) {
 	if _, err := DecodePack(`{"version":3,"generation":"","settings":{}}`); err == nil {
 		t.Fatal("v3 pack must be refused")
 	}
 }
 
-// The sandbox table is part of the v2 schema: a database without it is a
-// broken deployment, and ExportPack must say so instead of silently
-// exporting an empty sandbox set.
+// The sandbox table is part of the v2 schema: a database without it
+// is a broken deployment, and ExportPack must say so instead of
+// silently exporting an empty sandbox set. Given only the pre-sandbox
+// tables, When ExportPack runs, Then it errors.
 func TestExportMissingSandboxTableErrors(t *testing.T) {
 	db := openPackDB(t)
 	// Only the pre-sandbox table set — sandbox_backends missing.

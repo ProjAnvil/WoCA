@@ -182,9 +182,11 @@ func collectDeltas(t *testing.T, events <-chan t5SSE, runID string) (deltas stri
 	}
 }
 
-// TestConcurrentRunDeltaIsolation: two runs on two sessions stream at the
-// same time; each session's delta stream and persisted transcript must
-// carry only its own marker's text.
+// Given two runs on two sessions streaming at the same time over one
+// shared transcript-keyed model (T5 Part B cross-contamination repro),
+// When both delta streams are collected and both transcripts are fetched,
+// Then each session's live deltas and persisted transcript carry only its
+// own marker's text — never the other's.
 func TestConcurrentRunDeltaIsolation(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := agent.New(agent.Config{
@@ -281,9 +283,11 @@ func createRunWithPrompt(t *testing.T, base, sessionID, prompt string) (string, 
 	return created.RunID, created.SessionID
 }
 
-// TestConcurrentRunDeltaIsolationStress: eight sessions run concurrently
-// over a slowly-streaming shared model; every session's delta stream and
-// persisted transcript must carry only its own marker.
+// Given eight sessions running concurrently over a slowly-streaming shared
+// model in both the memory and ledger-sqlite forms,
+// When every delta stream is collected and every transcript polled,
+// Then each run terminates done and its stream and persisted transcript
+// carry only its own marker — no cross-session contamination.
 func TestConcurrentRunDeltaIsolationStress(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

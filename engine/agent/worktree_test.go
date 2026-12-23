@@ -48,6 +48,12 @@ func newWorktreeAgent(t *testing.T) *Agent {
 	return a
 }
 
+// Given an agent in a git repo with EnterWorktree/ExitWorktree/Write tools,
+// When the agent enters a worktree, writes a relative path, double-enters,
+// exits, and writes again,
+// Then the write lands inside the worktree (never leaking into the main
+// checkout), the double-enter is rejected, and after exit tools resolve
+// against the base directory again.
 func TestWorktreeEnterSwitchAndExit(t *testing.T) {
 	a := newWorktreeAgent(t)
 	enter, ok := a.toolByName["EnterWorktree"]
@@ -102,6 +108,9 @@ func TestWorktreeEnterSwitchAndExit(t *testing.T) {
 	}
 }
 
+// Given an entered worktree,
+// When ExitWorktree runs with remove:true,
+// Then the exit reports removal and the worktree directory is gone.
 func TestWorktreeExitRemoves(t *testing.T) {
 	a := newWorktreeAgent(t)
 	enter := a.toolByName["EnterWorktree"]
@@ -127,6 +136,9 @@ func TestWorktreeExitRemoves(t *testing.T) {
 	}
 }
 
+// Given an agent whose workdir is not a git repository,
+// When EnterWorktree invokes,
+// Then it reports "not a git repository".
 func TestWorktreeRequiresGitRepo(t *testing.T) {
 	plain := t.TempDir()
 	a, err := New(Config{

@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// Given a directory already locked, When LockDir runs on it again,
+// Then the second lock fails with ErrWorkspaceBusy.
 func TestDirLockSecondLockIsBusy(t *testing.T) {
 	d := t.TempDir()
 	l, err := LockDir(d)
@@ -21,6 +23,9 @@ func TestDirLockSecondLockIsBusy(t *testing.T) {
 	}
 }
 
+// Given a locked directory, When Close runs twice, Then both calls
+// succeed, the path is reported, and the directory is lockable again
+// immediately.
 func TestDirLockCloseReleasesAndIsIdempotent(t *testing.T) {
 	d := t.TempDir()
 	l, err := LockDir(d)
@@ -47,6 +52,9 @@ func TestDirLockCloseReleasesAndIsIdempotent(t *testing.T) {
 	}
 }
 
+// Given two distinct directories with the first locked, When the
+// second is locked and closed, Then both operations succeed without
+// contention.
 func TestDirLockIndependentDirectoriesDoNotContend(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	la, err := LockDir(a)
@@ -63,6 +71,8 @@ func TestDirLockIndependentDirectoriesDoNotContend(t *testing.T) {
 	}
 }
 
+// Given a missing directory and a regular file, When LockDir runs on
+// each, Then both fail with an error that is not ErrWorkspaceBusy.
 func TestDirLockRequiresExistingDirectory(t *testing.T) {
 	tests := []struct {
 		name string
@@ -100,10 +110,13 @@ func TestDirLockRequiresExistingDirectory(t *testing.T) {
 	}
 }
 
-// TestLockDir_IndependentOfContents pins the reason the lock is taken on
-// the directory fd itself rather than a lock file inside it: locking must
-// neither depend on nor disturb the directory's contents, so a workspace
-// directory can be locked and tarred without picking up a lock file.
+// TestLockDir_IndependentOfContents pins the reason the lock is
+// taken on the directory fd itself rather than a lock file inside
+// it: locking must neither depend on nor disturb the directory's
+// contents, so a workspace directory can be locked and tarred
+// without picking up a lock file. Given a directory with files,
+// When it is locked, mutated, unlocked, and relocked, Then locking
+// adds no entries and relocking after content changes still works.
 func TestDirLockIndependentOfContents(t *testing.T) {
 	d := t.TempDir()
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644); err != nil {

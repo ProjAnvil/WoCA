@@ -14,6 +14,9 @@ import (
 	"github.com/projanvil/woca/internal/platform/authz"
 )
 
+// Given a session bound to a DPoP key and a request carrying a valid
+// proof, When AuthenticateRequest runs, Then it returns the session's
+// tenancy with the role's scopes.
 func TestSessionProviderAuthenticatesValidProof(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -41,6 +44,10 @@ func TestSessionProviderAuthenticatesValidProof(t *testing.T) {
 	}
 }
 
+// Given requests with a missing proof header, missing access token,
+// wrong method, wrong DPoP key, or unknown token, When
+// AuthenticateRequest runs on each, Then every one fails with
+// ErrUnauthenticated.
 func TestSessionProviderRejectsFailures(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()

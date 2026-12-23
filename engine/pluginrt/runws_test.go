@@ -6,8 +6,9 @@ import (
 	"github.com/projanvil/woca/engine/runws"
 )
 
-// Plugin subprocesses (pdf.py) resolve relative paths against their cwd,
-// which must follow the calling run's workspace in serve mode.
+// Given a context carrying the run's workspace (so plugin subprocesses like
+// pdf.py resolve relative paths against it), pluginWorkdir returns that
+// workspace; given a plain context, it falls back to the startup dir.
 func TestPluginWorkdirFollowsRunWorkspace(t *testing.T) {
 	fallback := "/srv/startup"
 	ctx := runws.With(t.Context(), "/srv/session")

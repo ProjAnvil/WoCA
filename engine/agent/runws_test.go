@@ -31,6 +31,10 @@ func newRunAgent(t *testing.T, dir string, promptFor func(ws, model string) stri
 	return a
 }
 
+// Given agents with and without a per-workspace prompt builder,
+// When NewState builds state for the base and for a run workspace (twice),
+// Then without a builder the startup prompt applies to every run, with one
+// each workspace gets its own cached build (exactly 2 builder runs).
 func TestNewStateFollowsRunWorkspace(t *testing.T) {
 	var builds atomic.Int32
 	a := newRunAgent(t, "/ws/base", func(ws, model string) string {
@@ -74,6 +78,10 @@ func TestNewStateFollowsRunWorkspace(t *testing.T) {
 	}
 }
 
+// Given a cached workspace prompt and a runtime SetSystemPrompt swap,
+// When the next run in each workspace builds state,
+// Then the swap drops the caches — both workspaces rebuild through the
+// builder (which reads live settings).
 func TestSetSystemPromptInvalidatesWorkspaceCache(t *testing.T) {
 	var builds atomic.Int32
 	a := newRunAgent(t, "/ws/base", func(ws, model string) string {
@@ -101,6 +109,11 @@ func TestSetSystemPromptInvalidatesWorkspaceCache(t *testing.T) {
 	}
 }
 
+// Given a subagent built under a run workspace and one built without,
+// When each is constructed,
+// Then the scoped subagent inherits the workspace — workdir, prompt naming
+// it, memory workspace, and tools resolving pwd inside it — while the
+// unscoped one falls back to the parent's workdir (TUI semantics).
 func TestSubagentInheritsRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()

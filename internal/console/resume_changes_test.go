@@ -19,6 +19,10 @@ func writeSnapshotFile(dir, name string, msgs []messages.Message) error {
 	return session.SaveState(filepath.Join(dir, name+".json"), session.State{Messages: msgs})
 }
 
+// Given a session dir holding two snapshots, When /resume runs bare, with
+// a known name, with an unknown name, and against an empty dir, Then bare
+// lists the snapshots, loading replaces the live history and flags Clear,
+// unknown names error, and the empty dir reports no saved sessions.
 func TestResumeListsAndLoads(t *testing.T) {
 	c, _ := newFullConsole(t)
 	dir := c.deps.SessionDir
@@ -69,6 +73,10 @@ func TestResumeListsAndLoads(t *testing.T) {
 	}
 }
 
+// Given no recorded file changes and then a recorded new file and
+// modification in the workspace, When /changes runs bare and with full,
+// Then the empty state reports no pending changes, the listing marks new
+// and modified files, and full prints the unified diff.
 func TestChangesListsPending(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()

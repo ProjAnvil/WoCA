@@ -4,6 +4,8 @@ import (
 	"testing"
 )
 
+// Given a SessionEnd hook, When the session ends with reason "exit",
+// Then its stdout is returned and the event carried the stop reason.
 func TestSessionEndPassesReason(t *testing.T) {
 	cfg := Config{SessionEnd: []Entry{{Hooks: []Hook{{Type: "command", Command: "cleanup"}}}}}
 	var seen []Event
@@ -22,6 +24,11 @@ func TestSessionEndPassesReason(t *testing.T) {
 	}
 }
 
+// Given permission hooks returning exit 2, "allow", "APPROVE", "deny",
+// empty stdout, and unrelated text, When PermissionRequest evaluates each,
+// Then the decisions map to deny / allow (case-insensitive) / deny /
+// no-opinion / defer while the event always carried the tool name and
+// input.
 func TestPermissionRequestDecisions(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -56,6 +63,10 @@ func TestPermissionRequestDecisions(t *testing.T) {
 	}
 }
 
+// Given a PermissionRequest entry scoped to Bash(git *), When a git
+// command and then a curl command request permission, Then the git call
+// is pre-approved by the hook and the non-matching call defers without
+// the hook even running.
 func TestPermissionRequestMatcherScopes(t *testing.T) {
 	cfg := Config{PermissionRequest: []Entry{{Matcher: "Bash(git *)", Hooks: []Hook{{Type: "command", Command: "ok"}}}}}
 	var seen []Event
@@ -80,6 +91,8 @@ func TestPermissionRequestMatcherScopes(t *testing.T) {
 	}
 }
 
+// Given a PostSampling hook, When the model response text is posted,
+// Then the event carried it as the message.
 func TestPostSamplingReceivesResponse(t *testing.T) {
 	cfg := Config{PostSampling: []Entry{{Hooks: []Hook{{Type: "command", Command: "log"}}}}}
 	var seen []Event

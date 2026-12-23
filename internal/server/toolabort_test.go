@@ -17,6 +17,12 @@ import (
 	"github.com/projanvil/woca/engine/machinetag"
 )
 
+// Given every stop cause in the closed set plus sub-second and unknown
+// reasons (spec §D2),
+// When synthToolAbortContent renders each,
+// Then the content is verbatim — abort reason, one-decimal elapsed from run
+// start, and the verify-before-retry guidance — with unknown reasons
+// degrading to the generic user phrasing.
 func TestSynthToolAbortContentVerbatim(t *testing.T) {
 	cases := []struct {
 		reason  string
@@ -48,10 +54,12 @@ func TestSynthToolAbortContentVerbatim(t *testing.T) {
 	}
 }
 
-// The synthesized content is Tool-role output rendered verbatim by tool
-// cards — it must never be mistakable for a machine-notice tag (the Prefixes
-// family matches Human notices; an accidental prefix would pull Tool content
-// into notice consumers).
+// Given the synthesized content is Tool-role output rendered verbatim by
+// tool cards,
+// When every cause's content is checked against the machinetag prefixes
+// (which match Human notices; an accidental prefix would pull Tool content
+// into notice consumers),
+// Then none of it reads as a notice or starts with any prefix.
 func TestSynthToolAbortContentNotNoticePrefixed(t *testing.T) {
 	for _, reason := range []string{StopReasonUser, StopReasonParkedTTL, StopReasonServerStop, StopReasonLeaseLost} {
 		content := synthToolAbortContent(reason, time.Second)
@@ -66,6 +74,11 @@ func TestSynthToolAbortContentNotNoticePrefixed(t *testing.T) {
 	}
 }
 
+// Given a partial transcript with answered and unanswered calls across one
+// and two AI rounds, and a fully answered one,
+// When danglingToolCalls collects,
+// Then it returns exactly the unanswered call ids in stream order — and
+// nothing when everything was answered.
 func TestDanglingToolCalls(t *testing.T) {
 	ai := messages.AI("")
 	ai.ToolCalls = []messages.ToolCall{
@@ -95,6 +108,11 @@ func TestDanglingToolCalls(t *testing.T) {
 	}
 }
 
+// Given a partial transcript with one answered and one dangling call (and
+// empty / fully-answered variants),
+// When synthesizeAborted runs,
+// Then it emits one Tool-role abort result for the dangling call only,
+// nothing for an empty or fully-answered partial.
 func TestSynthesizeAborted(t *testing.T) {
 	ai := messages.AI("")
 	ai.ToolCalls = []messages.ToolCall{{ID: "a", Name: "Read"}, {ID: "b", Name: "Bash"}}

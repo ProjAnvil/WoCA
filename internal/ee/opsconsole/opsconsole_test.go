@@ -92,7 +92,12 @@ func (f *fixture) do(method, path string, body any) (*http.Response, []byte) {
 
 // TestUserLifecycle: issue (woca_ key shown exactly once) → list
 // (prefix, remark, last_used) → revoke (row marked, sessions killed,
-// second revoke rejected).
+// second revoke rejected). Given a key issued through the console and
+// a core login with it, When the users list, session inventory,
+// revoke, and audit trail are queried, Then the list carries prefix
+// and authoritative last_used, the session appears, the second revoke
+// gets 400, the key's session is marked revoked, and the audit trail
+// carries both user events.
 func TestUserLifecycle(t *testing.T) {
 	f := newFixture(t)
 
@@ -180,7 +185,10 @@ func TestUserLifecycle(t *testing.T) {
 
 // TestEnrollmentAndBridgeInventory: token issuance lands in the audit
 // trail; the registry inventory lists the bridge with heartbeat
-// freshness; revocation removes it.
+// freshness; revocation removes it. Given an enrollment token issued
+// and consumed by a bridge, When the inventory and revoke endpoints
+// run, Then the bridge is listed and revoked bridges disappear from
+// the inventory.
 func TestEnrollmentAndBridgeInventory(t *testing.T) {
 	f := newFixture(t)
 
@@ -228,7 +236,10 @@ func TestEnrollmentAndBridgeInventory(t *testing.T) {
 
 // TestGatewayPostureSeededFromEnv: the certificate-less posture is a
 // startup-env decision (R6), seeded at boot, and never appears on the
-// console's settings API.
+// console's settings API. Given WOCA_INSECURE_BRIDGES unset and then
+// set, When the service boots and the settings API is fetched, Then
+// the posture starts off and stays off the API until a boot with the
+// env enables it.
 func TestGatewayPostureSeededFromEnv(t *testing.T) {
 	t.Setenv("WOCA_INSECURE_BRIDGES", "")
 	f := newFixture(t)
@@ -251,7 +262,9 @@ func TestGatewayPostureSeededFromEnv(t *testing.T) {
 }
 
 // TestEdgePinValidation: the SPKI pin accepts a 64-char hex digest or
-// empty, and rejects everything else.
+// empty, and rejects everything else. Given a non-hex pin and a valid
+// 64-char hex digest, When each is PUT, Then the first gets 400 and
+// the second persists in the gateway settings.
 func TestEdgePinValidation(t *testing.T) {
 	f := newFixture(t)
 	resp, _ := f.do("PUT", "/api/gw/settings", map[string]string{"edge_spki_pin": "zz"})
@@ -270,7 +283,10 @@ func TestEdgePinValidation(t *testing.T) {
 }
 
 // TestConsoleGate: with credentials configured every /api route sits
-// behind the session cookie; the login exchange mints it.
+// behind the session cookie; the login exchange mints it. Given
+// console credentials, When the API is hit sessionless, with wrong
+// credentials, and with correct credentials, Then 401, 401, and a
+// session cookie that opens the API come back.
 func TestConsoleGate(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")
@@ -309,7 +325,11 @@ func TestConsoleGate(t *testing.T) {
 }
 
 // TestTenantSearchAndPaging: ?q= filters at the database and
-// limit/offset page through the result set.
+// limit/offset page through the result set. Given three issued users,
+// When the list is searched, paged, prefix-searched, and ordered,
+// Then q matches remark and key prefix, pages window the total, and
+// issued_desc orders newest first; the sessions pager shares the
+// contract.
 func TestTenantSearchAndPaging(t *testing.T) {
 	f := newFixture(t)
 	for _, name := range []string{"alice", "alina", "bob"} {
@@ -381,6 +401,10 @@ func TestTenantSearchAndPaging(t *testing.T) {
 
 // TestAuditFilters: bridge/event/time filters and paging ride the
 // database query; the event vocabulary endpoint feeds the dropdown.
+// Given a seeded trail of four events across two bridges, When each
+// filter combination is queried, Then totals match the filter, pages
+// window the set, and the vocabulary endpoint lists the distinct
+// event names.
 func TestAuditFilters(t *testing.T) {
 	f := newFixture(t)
 
@@ -446,8 +470,13 @@ func TestAuditFilters(t *testing.T) {
 }
 
 // TestMultiTenantLifecycle: tenants are business units — create one,
-// issue a key under it, list/search by tenant name, and the per-tenant
-// stats aggregate the counts.
+// issue a key under it, list/search by tenant name, and the
+// per-tenant stats aggregate the counts. Given an unknown-tenant
+// issue refused, a created tenant with two keys and a login, When the
+// lists, filters, stats, and session search run, Then issuing under
+// an unknown tenant gets 400, search matches the tenant name, the
+// tenant filter narrows, stats aggregate active keys and sessions,
+// and the sessions list carries the tenant.
 func TestMultiTenantLifecycle(t *testing.T) {
 	f := newFixture(t)
 
@@ -531,11 +560,16 @@ func TestMultiTenantLifecycle(t *testing.T) {
 	}
 }
 
-// TestBatchRevokeAndTenantDelete: the console's bulk actions — batch key
-// revoke kills the listed keys with their sessions (tolerant of repeats
-// and unknowns), tenant delete cascades for good (keys and users removed,
-// live sessions killed, no grace), the platform tenant is protected, and
-// unknown ids are reported instead of failing the batch.
+// TestBatchRevokeAndTenantDelete: the console's bulk actions — batch
+// key revoke kills the listed keys with their sessions (tolerant of
+// repeats and unknowns), tenant delete cascades for good (keys and
+// users removed, live sessions killed, no grace), the platform tenant
+// is protected, and unknown ids are reported instead of failing the
+// batch. Given four keys across two tenants, When batch revoke and
+// tenant delete run, Then exactly the listed keys flip, the verdict
+// splits deleted/blocked/missing, the platform-circle key survives,
+// the deleted tenant's session dies on the spot, the audit carries
+// both bulk events, and an empty batch gets 400.
 func TestBatchRevokeAndTenantDelete(t *testing.T) {
 	f := newFixture(t)
 
@@ -656,9 +690,12 @@ func TestBatchRevokeAndTenantDelete(t *testing.T) {
 }
 
 // TestSkillsMount: AttachSkills mounts the skill-asset platform's API
-// (design §6.4) inside the console gate — an open console serves the full
-// lifecycle; a credentialed console gates it behind the session cookie,
-// same posture as every other console route.
+// (design §6.4) inside the console gate — an open console serves the
+// full lifecycle; a credentialed console gates it behind the session
+// cookie, same posture as every other console route. Given the skills
+// store attached after boot, When the skill lifecycle runs, Then the
+// API 404s before the attach and afterwards create, publish, label,
+// and label read all work.
 func TestSkillsMount(t *testing.T) {
 	f := newFixture(t)
 
@@ -719,8 +756,11 @@ func TestSkillsMount(t *testing.T) {
 	}
 }
 
-// TestSkillsMountGated: with console credentials configured, the skill API
-// requires the console session — the same gate as the ops console routes.
+// TestSkillsMountGated: with console credentials configured, the
+// skill API requires the console session — the same gate as the ops
+// console routes. Given a credentialed console with skills attached,
+// When /api/skills is fetched sessionless and after login, Then it
+// gets 401 and then 200 with the session cookie.
 func TestSkillsMountGated(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")

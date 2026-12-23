@@ -170,10 +170,13 @@ func sleepToolNamed(name string, rec *recorder) coretools.Tool {
 	return t
 }
 
-// TestStreamingToolExecutionOverlaps verifies the core streaming-tool-execution
-// property: a tool call that arrives mid-stream starts executing before the
-// model's stream ends, and the transcript stays correct with no duplicate
-// executions.
+// TestStreamingToolExecutionOverlaps verifies the core
+// streaming-tool-execution property: given a tool call arriving mid-stream
+// with a trailing chunk still 400ms away (the tool sleeps 250ms),
+// When the run completes,
+// Then the call starts executing before the model's stream ends (well
+// underway), exactly once — no duplicate executions — and the transcript
+// stays correct.
 func TestStreamingToolExecutionOverlaps(t *testing.T) {
 	rec := &recorder{}
 	reg := tools.NewRegistry(t.TempDir())
@@ -265,8 +268,12 @@ func TestStreamingToolExecutionOverlaps(t *testing.T) {
 }
 
 // TestStreamingExecutionSkipsGatedCalls verifies that calls needing the
-// permission ask are NOT pre-started: the graph still interrupts with a
-// PermissionRequest and the tool has not executed.
+// permission ask are NOT pre-started: given a default-mode Write call
+// streamed mid-turn,
+// When the run pauses and the approval lands,
+// Then the graph still interrupts with the ApprovalRequest, the tool has
+// not executed (nothing pre-started), and approval completes the run
+// without any speculative execution.
 func TestStreamingExecutionSkipsGatedCalls(t *testing.T) {
 	rec := &recorder{}
 	reg := tools.NewRegistry(t.TempDir())
@@ -320,9 +327,13 @@ func TestStreamingExecutionSkipsGatedCalls(t *testing.T) {
 	}
 }
 
-// TestStreamingExecutionReadOnlyDefaultMode verifies a read-only tool call
-// is pre-started even in the default permission mode: a recording "Grep"
-// (CatRead, auto-allowed) must begin before the model's stream ends.
+// TestSpeculativeAllowedReadOnlyGate verifies the read-only speculative
+// gate across every permission mode: given writes, reads, side-effecting
+// CatMeta tools (Task, ScheduleCron), and benign CatMeta tools,
+// When speculativeAllowed evaluates each in all five modes,
+// Then writes and the irreversible side-effect tools are blocked everywhere
+// (a restarted model stream would run them twice), reads and benign meta
+// tools stay allowed.
 func TestSpeculativeAllowedReadOnlyGate(t *testing.T) {
 	for _, mode := range []config.PermissionMode{config.ModeDefault, config.ModeAcceptEdits, config.ModeBypass, config.ModePlan, config.ModeReadOnly} {
 		a := &Agent{mode: mode, perms: nil}
@@ -351,6 +362,12 @@ func TestSpeculativeAllowedReadOnlyGate(t *testing.T) {
 	}
 }
 
+// TestStreamingExecutionReadOnlyDefaultMode: given a read-only "Grep" call
+// (CatRead, auto-allowed) streamed in default mode with a 400ms trailing
+// chunk and a 250ms sleep,
+// When the run completes,
+// Then the read-only call is pre-started even in default mode — it begins
+// before the model's stream ends, runs once, and the transcript is correct.
 func TestStreamingExecutionReadOnlyDefaultMode(t *testing.T) {
 	rec := &recorder{}
 	reg := tools.NewRegistry(t.TempDir())
@@ -458,9 +475,13 @@ func newSleepGrepAgent(t *testing.T, rec *recorder) *Agent {
 	return a
 }
 
-// Spec F1: two runs on one agent may legally reuse a tool call id (ids are
-// unique only per provider conversation). Each run's dispatch starts its own
-// future and neither run can consume the other's.
+// TestSpeculativeRegistryPerRunIsolation (Spec F1): given two runs on one
+// agent legally reusing a tool call id (ids are unique only per provider
+// conversation),
+// When each run dispatches, consumes, and ends,
+// Then each dispatch starts its own future, neither run can consume the
+// other's, scoped runs never register in the unscoped bucket, and EndRun
+// removes the run's futures.
 func TestSpeculativeRegistryPerRunIsolation(t *testing.T) {
 	rec := &recorder{}
 	a := newSleepGrepAgent(t, rec)
@@ -494,9 +515,12 @@ func TestSpeculativeRegistryPerRunIsolation(t *testing.T) {
 	}
 }
 
-// Spec F2: a DIFFERENT call reusing a live (run, id) is rejected loudly —
-// every consumer of the id gets an immediate error result naming both
-// calls, and the first execution is cancelled. Never silently absorbed.
+// TestSpeculativeDuplicateIDRejectedLoudly (Spec F2): given a DIFFERENT
+// call reusing a live (run, id) — the first sleeping 30s,
+// When the colliding dispatch attempts,
+// Then it is rejected loudly, never silently absorbed: the id stays
+// registered as an immediate error result naming both calls, the first
+// execution is cancelled, and the duplicate never runs.
 func TestSpeculativeDuplicateIDRejectedLoudly(t *testing.T) {
 	rec := &recorder{}
 	a := newSleepGrepAgent(t, rec)
@@ -529,9 +553,12 @@ func TestSpeculativeDuplicateIDRejectedLoudly(t *testing.T) {
 	}
 }
 
-// Spec F1 run lifetime: EndRun cancels the run's in-flight speculative
-// executions (a finished run's stragglers must not keep running) and drops
-// the run-ctx carrier entry, so a later run reusing the id starts fresh.
+// TestSpeculativeFuturesDieWithRunEnd (Spec F1 run lifetime): given
+// in-flight speculative executions in scoped and unscoped buckets,
+// When EndRun fires for each,
+// Then it cancels the run's in-flight executions (a finished run's
+// stragglers must not keep running) and drops the run-ctx carrier entry, so
+// a later run reusing the id starts fresh.
 func TestSpeculativeFuturesDieWithRunEnd(t *testing.T) {
 	rec := &recorder{}
 	a := newSleepGrepAgent(t, rec)
@@ -561,10 +588,13 @@ func TestSpeculativeFuturesDieWithRunEnd(t *testing.T) {
 	}
 }
 
-// Speculative futures are derived from the captured run context, not from
-// the dispatching (per-superstep) ctx: cancelling the superstep ctx — what
-// the fork's stream iterator does when a sibling's interrupt pauses the
-// graph — must not kill them; only the run's end does.
+// TestSpeculativeFutureOutlivesSuperstepCtx: given a speculative future
+// dispatched from a per-superstep ctx that is cancelled (what the fork's
+// stream iterator does when a sibling's interrupt pauses the graph),
+// When the superstep ctx cancels and the future is awaited,
+// Then the future survives — it derives from the captured run context, not
+// the dispatching ctx; only the run's end kills it (the "cancelled" result
+// would be the original self-loss-on-resume defect).
 func TestSpeculativeFutureOutlivesSuperstepCtx(t *testing.T) {
 	rec := &recorder{}
 	a := newSleepGrepAgent(t, rec)
@@ -584,10 +614,14 @@ func TestSpeculativeFutureOutlivesSuperstepCtx(t *testing.T) {
 	a.EndRun(runCtx)
 }
 
-// The run-ctx carrier keeps the FIRST live registration (the driver's ctx):
-// nested re-entries (goal execute cycles call streamWithBudget with the
-// goal graph's derived node ctx) must not clobber it; a dead entry (a
-// driver that skipped EndRun) is replaced; EndRun clears it.
+// TestRunCtxCarrierLifecycle: given nested re-entries on one run id (goal
+// execute cycles call streamWithBudget with the goal graph's derived node
+// ctx), a dead entry from a driver that skipped EndRun, and EndRun,
+// When the carrier is registered, re-registered, invalidated, replaced, and
+// cleared,
+// Then the FIRST live registration wins (nested re-entries must not clobber
+// the driver's ctx), a dead entry is not handed out (fallback expected) and
+// is replaced by the newer live ctx, and EndRun clears it.
 func TestRunCtxCarrierLifecycle(t *testing.T) {
 	a := &Agent{}
 	ctx1, cancel1 := context.WithCancel(t.Context())

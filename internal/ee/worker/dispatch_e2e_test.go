@@ -88,6 +88,16 @@ func sseEvents(t *testing.T, url string) []string {
 	return events
 }
 
+// Dispatch end-to-end across both roles: a run created on the server
+// (gateway posture, DispatchToQueue) lands in the shared queue, a
+// worker (separate process role, same database) claims and executes
+// it, and a client attached to the server follows the whole stream
+// over ledger SSE. This is the Phase 3 wiring acceptance shape; the
+// server-side queue semantics live in internal/server's dispatch
+// tests. Given a server-side dispatch and an independent worker, When
+// the run is posted and the worker steps, Then the SSE stream carries
+// delta and done events and the ledger row ends done owned by the
+// worker.
 func TestDispatchServerWorkerEndToEnd(t *testing.T) {
 	ledger := e2eLedger(t)
 	s := server.New(server.Config{

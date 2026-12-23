@@ -19,6 +19,9 @@ func newTestStore(t *testing.T) *Local {
 	return s
 }
 
+// Given a local store, When a blob is put and got back, Then the bytes
+// round-trip verbatim and mutating the returned slice never corrupts the
+// stored copy.
 func TestPutGetRoundTrip(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -45,6 +48,8 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a nested key, When Put runs, Then parent directories are created
+// and the blob is retrievable.
 func TestNestedKeyCreatesParents(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -57,6 +62,8 @@ func TestNestedKeyCreatesParents(t *testing.T) {
 	}
 }
 
+// Given a key that was never written, When Get runs, Then it fails with
+// ErrNotFound.
 func TestGetNotFound(t *testing.T) {
 	s := newTestStore(t)
 	_, err := s.Get(t.Context(), "missing/key")
@@ -65,6 +72,8 @@ func TestGetNotFound(t *testing.T) {
 	}
 }
 
+// Given an existing key, When Delete runs, Then the blob is gone (a later
+// Get is ErrNotFound).
 func TestDelete(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -79,6 +88,8 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+// Given a key that does not exist, When Delete runs, Then it fails with
+// ErrNotFound.
 func TestDeleteNotFound(t *testing.T) {
 	s := newTestStore(t)
 	if err := s.Delete(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
@@ -86,6 +97,10 @@ func TestDeleteNotFound(t *testing.T) {
 	}
 }
 
+// Given four blobs under several tenants and sessions, When List runs
+// with an empty prefix, a tenant prefix, a session prefix, a full key, or
+// a non-matching prefix, Then the results are the sorted keys under that
+// prefix (nil for no matches).
 func TestListPrefixAndSort(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -122,6 +137,9 @@ func TestListPrefixAndSort(t *testing.T) {
 	}
 }
 
+// Given traversal and malformed keys (relative parents, absolute paths,
+// empty, dot), When Put, Get, Delete, or List run with them, Then each
+// fails with ErrInvalidKey.
 func TestInvalidKeys(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -146,6 +164,9 @@ func TestInvalidKeys(t *testing.T) {
 	}
 }
 
+// Given 8 goroutines Put/Get/List/Delete-ing a shared set of keys, When
+// they run concurrently, Then operations either succeed or report the
+// expected ErrNotFound races and never surface unexpected errors.
 func TestConcurrentAccess(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -178,6 +199,8 @@ func TestConcurrentAccess(t *testing.T) {
 	wg.Wait()
 }
 
+// Given a subdirectory made unreadable (mode 000), When List walks the
+// store, Then the walk error surfaces instead of a partial listing.
 func TestListWalkError(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -195,6 +218,8 @@ func TestListWalkError(t *testing.T) {
 	}
 }
 
+// Given a regular file as the root path, When NewLocal runs, Then it
+// fails instead of treating the file as a directory.
 func TestNewLocalInvalidRoot(t *testing.T) {
 	// A regular file cannot be used as the root directory.
 	f := filepath.Join(t.TempDir(), "file")
@@ -206,6 +231,9 @@ func TestNewLocalInvalidRoot(t *testing.T) {
 	}
 }
 
+// Given filesystem shapes that collide with blob keys, When Put targets a
+// path through a regular file, or Get/Delete target a directory key,
+// Then each operation fails with a non-NotExist error.
 func TestFilesystemErrors(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()

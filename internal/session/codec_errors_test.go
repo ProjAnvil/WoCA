@@ -38,12 +38,16 @@ func unmarshalableMessages() []messages.Message {
 	}}
 }
 
+// Given a message whose tool args hold an unmarshalable channel, When
+// Encode runs, Then it returns an error instead of writing bad JSON.
 func TestEncodeRejectsUnmarshalableMessage(t *testing.T) {
 	if _, err := Encode(unmarshalableMessages()); err == nil {
 		t.Fatal("Encode should reject unmarshalable tool args")
 	}
 }
 
+// Given malformed JSONL bytes, When Decode runs, Then it errors; given
+// nil input, Then Decode succeeds as an empty message list.
 func TestDecodeRejectsMalformedJSON(t *testing.T) {
 	if _, err := Decode([]byte("not-json\n")); err == nil {
 		t.Fatal("Decode should reject malformed input")
@@ -53,6 +57,9 @@ func TestDecodeRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
+// Given a fake blob store whose put/get fail, When SaveBlob and LoadBlob
+// run, Then encode errors, put errors and get errors are surfaced as-is
+// and a store ErrNotFound passes through LoadBlob unchanged.
 func TestBlobHelpersSurfaceStoreErrors(t *testing.T) {
 	ctx := t.Context()
 	boom := errors.New("blob down")
@@ -73,12 +80,18 @@ func TestBlobHelpersSurfaceStoreErrors(t *testing.T) {
 	}
 }
 
+// Given unmarshalable messages, When Save writes a JSONL file, Then the
+// encode error propagates to the caller.
 func TestSaveRejectsUnmarshalable(t *testing.T) {
 	if err := Save(filepath.Join(t.TempDir(), "x.jsonl"), unmarshalableMessages()); err == nil {
 		t.Fatal("Save should propagate the encode error")
 	}
 }
 
+// Given a State saved to a temp dir, When LoadState reads it back, Then
+// the round trip keeps PlanMode and a missing file loads empty without
+// error; given unmarshalable state (channel in tool args), When SaveState
+// runs, Then it fails with an "unsupported" error.
 func TestSaveStateFailures(t *testing.T) {
 	dir := t.TempDir()
 	if err := SaveState(filepath.Join(dir, "ok.json"), State{PlanMode: true}); err != nil {

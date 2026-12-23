@@ -131,8 +131,11 @@ func enrollNamed(t *testing.T, core *fakeCore) (string, string) {
 }
 
 // TestNativeActivateThroughEdge: the public activation proxies to the
-// core's machine channel and hands back the device-bound session; a bad
-// key is a uniform 401 (never an oracle).
+// core's machine channel and hands back the device-bound session; a
+// bad key is a uniform 401 (never an oracle). Given a native device
+// with a valid key and an activation attempt with a wrong key, When
+// each posts to /api/native/activate, Then the valid key returns a
+// device-bound session and the bad key gets 401 with code S-E-0001.
 func TestNativeActivateThroughEdge(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -157,8 +160,12 @@ func TestNativeActivateThroughEdge(t *testing.T) {
 }
 
 // TestNativeSessionLifecycle: session reads and revocation verify the
-// DPoP proof at the edge origin; a missing proof or a wrong-origin proof
-// fails closed; after revocation the token is terminal.
+// DPoP proof at the edge origin; a missing proof or a wrong-origin
+// proof fails closed; after revocation the token is terminal. Given
+// an activated device, When the session is read with a good proof,
+// no proof, a wrong-origin proof, then logged out and read again,
+// Then the reads return 200, 401, 401, logout 204, and the final
+// read is terminal 401 S-E-0002.
 func TestNativeSessionLifecycle(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -218,9 +225,12 @@ func TestNativeSessionLifecycle(t *testing.T) {
 	}
 }
 
-// TestNativeAPITrafficTunneled: a DPoP-authenticated API call routes to
-// the pinned bridge and lands with the native session's assertion — the
-// credential and proof never reach the bridge.
+// TestNativeAPITrafficTunneled: a DPoP-authenticated API call routes
+// to the pinned bridge and lands with the native session's assertion
+// — the credential and proof never reach the bridge. Given an
+// activated device and a live tunnel, When /api/who is called with
+// the DPoP proof and bridge pin, Then the bridge answers with the
+// pinned ID, an actor assertion present, and an empty bearer header.
 func TestNativeAPITrafficTunneled(t *testing.T) {
 	parkPickupTimeout = 5 * time.Second
 	defer func() { parkPickupTimeout = 30 * time.Second }()
@@ -258,8 +268,11 @@ func TestNativeAPITrafficTunneled(t *testing.T) {
 
 // TestBridgeListFiltersUnservable: the pre-auth inventory only lists
 // bridges a client can actually reach — live with an open tunnel. A
-// local-trust (tunnel closed) bridge and stale offline registrations are
-// noise that dead-ends every picker.
+// local-trust (tunnel closed) bridge and stale offline registrations
+// are noise that dead-ends every picker. Given one tunnel-closed
+// live bridge, one tunnel-open live bridge, and one never-beaten
+// registration, When /api/edge/bridges is fetched, Then only the
+// tunnel-open bridge is listed.
 func TestBridgeListFiltersUnservable(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)

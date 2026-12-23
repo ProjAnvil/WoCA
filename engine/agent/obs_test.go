@@ -16,8 +16,13 @@ import (
 )
 
 // TestAgentGraphObservedEndToEnd runs one agent turn with the observability
-// store enabled and verifies the graph-node events and message dump land in
-// the workspace/session/message layout.
+// store enabled (toggled mid-flight, the live toggle path, with a scoped
+// run): given a tool-calling turn and DumpMessages,
+// When the trace and dump land on disk,
+// Then the JSONL session trace sits in the workspace/session/message layout
+// (found via glob — the workspace dir carries a path hash suffix), the
+// graph_node events cover model and tools with start/end phases and the
+// "agent" graph tag, and the message dump holds the full transcript.
 func TestAgentGraphObservedEndToEnd(t *testing.T) {
 	root := t.TempDir()
 	obs := obslog.New(root, false)

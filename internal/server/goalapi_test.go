@@ -109,6 +109,12 @@ func streamUntilDone(t *testing.T, base, runID string) []string {
 	}
 }
 
+// Given a scripted agent that runs one full goal cycle,
+// When a goal is set over the API and the run streams,
+// Then the goal activates with a run started ("goal set" in the output),
+// the run's events carry goal and delta frames, the verified completion
+// persists to the goal sidecar, and the transcript keeps the cycle and
+// report messages.
 func TestGoalAPIFullCycle(t *testing.T) {
 	_, ts, dir := newGoalTestServer(t)
 	sid := "sess-goal-1"
@@ -211,13 +217,14 @@ func joinEventText(t *testing.T, events []string) string {
 	return b.String()
 }
 
-// TestGoalRunUnifiedReply is the regression test for goal-loop chatter
-// flooding the chat: intermediate cycle output (banners, the executor's
-// per-cycle answers) must stream as goal_note events — never as chat deltas —
-// and the run ends with ONE unified delta carrying the executor's final text
-// plus the terminal report. The report message persists wrapped in
-// <goal-report> markers so a transcript reload can tell it apart from
-// intermediate cycle chatter.
+// Given a goal loop whose intermediate chatter would flood the chat (the
+// regression behind the unified reply),
+// When the run streams and persists,
+// Then cycle output (banners, per-cycle answers) streams only as goal_note
+// events — never chat deltas — the run ends with ONE unified delta carrying
+// the executor's final text plus the terminal report, and the persisted
+// report message is wrapped in <goal-report> markers so a reload can tell
+// it apart from cycle chatter.
 func TestGoalRunUnifiedReply(t *testing.T) {
 	s, ts, _ := newGoalTestServer(t)
 	sid := "sess-goal-unified"
@@ -305,6 +312,10 @@ func getGoal(t *testing.T, base, sid string) (*agent.Goal, bool, error) {
 	return got.Goal, got.Running, nil
 }
 
+// Given the goal API against a budget-only goal,
+// When status/pause run without a goal and budget/clear run after a set,
+// Then status reports "no goal set", pause 404s, the budget adjustment
+// works, and clear removes the goal with its sidecar.
 func TestGoalAPIPauseResumeClear(t *testing.T) {
 	_, ts, dir := newGoalTestServer(t)
 	sid := "sess-goal-2"
@@ -350,6 +361,10 @@ func postGoalErr(t *testing.T, base, sid, command string) (int, string) {
 	return resp.StatusCode, msg
 }
 
+// Given a completed goal persisted by server 1,
+// When a fresh server process starts over the same session dir,
+// Then it sees the persisted goal through the sidecar (post-restart
+// display) and restores it into its new agent.
 func TestGoalAPIRestartRestoresFromSidecar(t *testing.T) {
 	s1, ts1, dir := newGoalTestServer(t)
 	sid := "sess-goal-3"
@@ -429,6 +444,14 @@ func cancelParkedGoalRun(t *testing.T, base, runID string, sc *bufio.Scanner) {
 	}
 }
 
+// Given a goal loop parked at an interrupt (each cancelled parked loop
+// persists its derived stop-notice history, F1 — saves drained),
+// When the goal commands run while it is live,
+// Then malformed bodies are 400, help documents, the internal starter
+// refuses a second loop, pause is honored while set conflicts 409 and
+// resume is a no-op note, budget still adjusts, the cancel ends cancelled
+// (user_stop reason, gap 2), a paused goal resumes into a fresh loop, and
+// a re-set objective replaces the old one.
 func TestGoalCommandLifecycleWhileRunning(t *testing.T) {
 	s, ts, _ := newGoalLifecycleServer(t)
 	sid := "sess-goal-life"
@@ -515,6 +538,13 @@ func TestGoalCommandLifecycleWhileRunning(t *testing.T) {
 	}
 }
 
+// Given a complete goal surviving only in its sidecar over a fresh agent
+// (restart),
+// When resume, pause, budget, clear and the lonely verbs run,
+// Then resume reports "already complete", pause on a complete goal is 409,
+// the budget still adjusts, the loop starter refuses non-active goals,
+// clear works then reports "no goal set", resume/budget without a goal
+// 404.
 func TestGoalResumeAfterRestart(t *testing.T) {
 	_, ts1, dir := newGoalTestServer(t)
 	sid := "sess-goal-restart"
@@ -571,6 +601,9 @@ func TestGoalResumeAfterRestart(t *testing.T) {
 	}
 }
 
+// Given a goal run whose model call fails,
+// When the run streams to its terminal event,
+// Then the terminal is an error, not a normal completion.
 func TestGoalRunModelError(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -599,9 +632,11 @@ func TestGoalRunModelError(t *testing.T) {
 	}
 }
 
-// TestGoalSubscriberWithoutOwner: goal notifications for a goal with no
-// session owner (the TUI path) are dropped by the mirroring subscriber
-// instead of writing a sidecar for an empty id.
+// Given a goal with no session owner (the TUI path),
+// When its notifications reach the mirroring subscriber and the goal is
+// cleared,
+// Then the notifications are dropped instead of writing a sidecar for an
+// empty id, and the clear still reports the removed goal.
 func TestGoalSubscriberWithoutOwner(t *testing.T) {
 	dir := t.TempDir()
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: dir})

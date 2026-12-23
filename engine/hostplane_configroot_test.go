@@ -59,8 +59,10 @@ func askCapturingSystem(t *testing.T, opts ...Option) string {
 	return reqs[0].System
 }
 
-// A plugin installed under ConfigRoot/.woca/plugins is loaded — the
-// config-root posture re-roots the marketplace plugin tree with it.
+// TestConfigRootPluginContributes: Given a plugin installed under
+// ConfigRoot/.woca/plugins, When a session asks, Then the plugin's skill
+// contributes to the system prompt — the config-root posture re-roots the
+// marketplace plugin tree with it.
 func TestConfigRootPluginContributes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -72,8 +74,10 @@ func TestConfigRootPluginContributes(t *testing.T) {
 	}
 }
 
-// WithoutHostImports loads no marketplace plugins at all — a plugin
-// sitting in the OS home's plugin root stays out.
+// TestNoHostImportsSkipsPlugins: Given a plugin sitting in the OS home's
+// plugin root, When the session runs under WithoutHostImports,
+// Then no marketplace plugins load at all and the skill stays out of the
+// system prompt.
 func TestNoHostImportsSkipsPlugins(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

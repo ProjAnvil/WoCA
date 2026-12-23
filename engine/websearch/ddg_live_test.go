@@ -5,14 +5,12 @@ import (
 	"testing"
 )
 
-// TestDDGLive exercises the real DuckDuckGo endpoint and is skipped by default.
-//
-// It exists because the fixture-based tests cannot answer the only question
-// that matters for the default backend: does it work from THIS network?
-// DuckDuckGo blocks by IP reputation, and datacenter ranges are refused
-// deterministically, so a residential laptop passing proves nothing about a CI
-// runner or an enterprise worker. Run it in the target environment before
-// relying on the default chain:
+// Skipped unless WOCA_SEARCH_LIVE=1. Given the real DuckDuckGo endpoint,
+// When both DDG providers search from THIS network (fixture tests cannot
+// answer this: DDG blocks by IP reputation, so a residential pass proves
+// nothing about CI), Then each returns non-empty results; a rate-limit
+// error is a real finding, not a flake. Run before relying on the
+// default chain:
 //
 //	WOCA_SEARCH_LIVE=1 go test ./internal/websearch/ -run TestDDGLive -v
 func TestDDGLive(t *testing.T) {

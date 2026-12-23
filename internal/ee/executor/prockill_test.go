@@ -5,8 +5,10 @@ import (
 	"testing"
 )
 
-// TestWrapArgv pins the exact wrapper: a self-recording shell that execs the
-// real argv, so a later KillArgv can target exactly that process by pid.
+// TestWrapArgv pins the exact wrapper: a self-recording shell that
+// execs the real argv, so a later KillArgv can target exactly that
+// process by pid. Given a session id and argv, When WrapArgv wraps
+// them, Then the exact pidfile-writing sh script results.
 func TestWrapArgv(t *testing.T) {
 	got := WrapArgv("abc123", []string{"sleep", "30"})
 	want := []string{
@@ -19,9 +21,11 @@ func TestWrapArgv(t *testing.T) {
 	}
 }
 
-// TestWrapArgvEmptyArgv: wrapping an empty argv is still a valid sh line
-// ("exec $@" with no args is a no-op exit 0) — the driver layer rejects
-// empty commands before ever wrapping.
+// TestWrapArgvEmptyArgv: wrapping an empty argv is still a valid sh
+// line ("exec $@" with no args is a no-op exit 0) — the driver layer
+// rejects empty commands before ever wrapping. Given a nil argv,
+// When WrapArgv wraps it, Then the wrapper is produced unchanged
+// with no command arguments.
 func TestWrapArgvEmptyArgv(t *testing.T) {
 	got := WrapArgv("s", nil)
 	want := []string{
@@ -34,9 +38,10 @@ func TestWrapArgvEmptyArgv(t *testing.T) {
 	}
 }
 
-// TestWrapArgvRejectsUnsafeSID: the sid lands inside a sh -c script, so any
-// sid carrying shell or path metacharacters must be refused (nil), never
-// interpolated.
+// TestWrapArgvRejectsUnsafeSID: the sid lands inside a sh -c script,
+// so any sid carrying shell or path metacharacters must be refused
+// (nil), never interpolated. Given empty and metacharacter-laden
+// sids, When WrapArgv wraps each, Then every unsafe sid yields nil.
 func TestWrapArgvRejectsUnsafeSID(t *testing.T) {
 	for _, sid := range []string{
 		"", "a;rm", "a b", "a/b", `a"b`, "a$b", "a\nb", "a|b", "..", "a`b",
@@ -48,7 +53,9 @@ func TestWrapArgvRejectsUnsafeSID(t *testing.T) {
 }
 
 // TestKillArgv pins the exact kill command for both signal-name and
-// signal-number forms.
+// signal-number forms. Given TERM, KILL, and 9 signals, When
+// KillArgv builds each, Then the exact pidfile-targeted kill script
+// results.
 func TestKillArgv(t *testing.T) {
 	tests := []struct {
 		sig  string
@@ -67,8 +74,10 @@ func TestKillArgv(t *testing.T) {
 	}
 }
 
-// TestKillArgvRejectsUnsafe: both the sid and the signal are interpolated
-// into a sh script; anything outside the safe charset is refused.
+// TestKillArgvRejectsUnsafe: both the sid and the signal are
+// interpolated into a sh script; anything outside the safe charset is
+// refused. Given unsafe sids and unsafe signals, When KillArgv runs
+// on each, Then every unsafe input yields nil.
 func TestKillArgvRejectsUnsafe(t *testing.T) {
 	for _, sid := range []string{"", "a;b", "a b", "a/b"} {
 		if got := KillArgv(sid, "TERM"); got != nil {

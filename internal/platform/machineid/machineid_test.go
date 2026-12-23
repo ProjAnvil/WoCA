@@ -15,6 +15,11 @@ func signWith(priv ed25519.PrivateKey, ch Challenge) []byte {
 	return ed25519.Sign(priv, []byte(ch.Nonce))
 }
 
+// Given a fresh enrollment token registered in a memory registry, When
+// ValidEnrollment and ConsumeEnrollment run, Then the token validates,
+// malformed tokens are rejected, the first consumption issues a machine ID
+// with the public key bound, and reuse or an unknown hash fails (the
+// token is one-time).
 func TestEnrollmentTokenLifecycle(t *testing.T) {
 	tok, err := NewEnrollmentToken()
 	if err != nil {
@@ -52,6 +57,11 @@ func TestEnrollmentTokenLifecycle(t *testing.T) {
 	}
 }
 
+// Given an enrolled machine, When access tokens are issued, renewed, and
+// revoked, Then IssueAccess returns a token with a future expiry that
+// resolves to the machine ID, renewal rotates it (the old token dies,
+// the fresh one resolves), and revoking the bridge instantly kills
+// existing tokens and blocks new issues.
 func TestAccessTokensAndRevocation(t *testing.T) {
 	reg := NewMemRegistry()
 	priv, _ := GenerateIdentity()
@@ -96,6 +106,8 @@ func TestAccessTokensAndRevocation(t *testing.T) {
 	}
 }
 
+// Given an enrollment token registered with a negative TTL, When
+// ConsumeEnrollment runs, Then the already-expired token is rejected.
 func TestExpiredEnrollmentRejected(t *testing.T) {
 	reg := NewMemRegistry()
 	tok, _ := NewEnrollmentToken()
@@ -107,6 +119,9 @@ func TestExpiredEnrollmentRejected(t *testing.T) {
 	}
 }
 
+// Given an Ed25519 key pair and a challenge, When the nonce is signed and
+// verified, Then a correct signature passes while a signature over a
+// different nonce or an expired challenge fails.
 func TestChallengeSignVerify(t *testing.T) {
 	priv, _ := GenerateIdentity()
 	ch := NewChallenge(time.Minute)
@@ -123,6 +138,9 @@ func TestChallengeSignVerify(t *testing.T) {
 	}
 }
 
+// Given a generated public key, When it is encoded with PublicKeyPEM and
+// decoded with ParsePublicKeyPEM, Then the same key comes back and junk
+// PEM input is rejected.
 func TestPublicKeyPEMRoundTrip(t *testing.T) {
 	priv, _ := GenerateIdentity()
 	pubPEM, err := PublicKeyPEM(pubOf(priv))
@@ -138,6 +156,8 @@ func TestPublicKeyPEMRoundTrip(t *testing.T) {
 	}
 }
 
+// Given equal and differing strings, When ConstantTimeEqual compares
+// them, Then it reports true and false respectively.
 func TestConstantTimeEqual(t *testing.T) {
 	if ConstantTimeEqual("aa", "aa") != true || ConstantTimeEqual("aa", "ab") {
 		t.Fatal("constant-time compare misbehaves")

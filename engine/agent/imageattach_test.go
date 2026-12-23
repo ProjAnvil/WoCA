@@ -16,9 +16,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// TestReadImageAttachesContentBlock verifies the end-to-end vision path: the
-// model Reads an image file and the resulting Tool message in the transcript
-// carries an ImageBlock alongside its text content.
+// TestReadImageAttachesContentBlock verifies the end-to-end vision path:
+// given a PNG on disk and a model that Reads it,
+// When the run completes,
+// Then the resulting Tool message in the transcript carries an ImageBlock
+// (image/png, base64 payload) alongside its text content.
 func TestReadImageAttachesContentBlock(t *testing.T) {
 	dir := t.TempDir()
 	img := image.NewRGBA(image.Rect(0, 0, 10, 10))

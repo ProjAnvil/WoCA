@@ -42,6 +42,8 @@ func fixedClock() (func() time.Time, func(time.Duration)) {
 	return func() time.Time { return now }, func(d time.Duration) { now = now.Add(d) }
 }
 
+// Given a router built with no providers, When Search runs, Then it
+// returns ErrNoBackend.
 func TestRouterNoBackend(t *testing.T) {
 	r := NewRouter(RouterOptions{})
 	if _, err := r.Search(t.Context(), "go", 0); !errors.Is(err, ErrNoBackend) {
@@ -49,8 +51,9 @@ func TestRouterNoBackend(t *testing.T) {
 	}
 }
 
-// TestRouterDropsUnavailableProviders: a provider that is not configured must
-// not be dialled and must not count against the chain.
+// Given a chain mixing an unavailable and an available provider, When
+// Search runs, Then only the available one is dialled and the chain it
+// reports contains just that provider.
 func TestRouterDropsUnavailableProviders(t *testing.T) {
 	unavailable := &fakeProvider{id: "off", avail: false}
 	ok := newFake("on", []Result{{Title: "T"}}, nil)
@@ -68,6 +71,9 @@ func TestRouterDropsUnavailableProviders(t *testing.T) {
 	}
 }
 
+// Given two available providers, When Search runs, Then the first
+// answers, the second is never called, and query and limit forward
+// unchanged.
 func TestRouterUsesFirstAvailable(t *testing.T) {
 	first := newFake("first", []Result{{Title: "A"}}, nil)
 	second := newFake("second", []Result{{Title: "B"}}, nil)
@@ -85,7 +91,9 @@ func TestRouterUsesFirstAvailable(t *testing.T) {
 	}
 }
 
-// TestRouterFailsOverOnRateLimit is the core degradation case.
+// Core degradation case. Given a first provider answering with a rate
+// limit, When Search runs, Then the router fails over: the second
+// provider's results come back and each provider was tried exactly once.
 func TestRouterFailsOverOnRateLimit(t *testing.T) {
 	first := newFake("first", nil, &RateLimitError{Provider: "first"})
 	second := newFake("second", []Result{{Title: "B"}}, nil)
@@ -103,8 +111,10 @@ func TestRouterFailsOverOnRateLimit(t *testing.T) {
 	}
 }
 
-// TestRouterDoesNotFailOverOnHardError: a 500 is the backend's fault, not a
-// reason to silently hop. Hopping here would hide misconfiguration.
+// Given a first provider failing with a plain HTTP 500, When Search
+// runs, Then the error surfaces and the second provider is never tried —
+// a hard error is the backend's fault, and hopping would hide
+// misconfiguration.
 func TestRouterDoesNotFailOverOnHardError(t *testing.T) {
 	first := newFake("first", nil, errors.New("HTTP 500"))
 	second := newFake("second", []Result{{Title: "B"}}, nil)
@@ -118,6 +128,10 @@ func TestRouterDoesNotFailOverOnHardError(t *testing.T) {
 	}
 }
 
+// Given a provider that rate-limits on first call and a 30s cooldown,
+// When searches run before and after the cooldown lapses, Then the
+// throttled provider is skipped while cooling (no retry to deepen the
+// throttle) and becomes eligible again once it expires.
 func TestRouterCooldownSkipsThrottledProvider(t *testing.T) {
 	now, advance := fixedClock()
 	first := newFake("first", []Result{{Title: "A"}}, nil)
@@ -152,8 +166,10 @@ func TestRouterCooldownSkipsThrottledProvider(t *testing.T) {
 	}
 }
 
-// TestRouterAllCoolingIsRateLimited: with every provider cooling, reporting
-// "no backend configured" would send the operator chasing the wrong problem.
+// Given every provider rate-limited and cooling for an hour, When
+// Search runs twice, Then both calls return ErrRateLimited — not
+// ErrNoBackend, which would send the operator chasing the wrong
+// problem — with no provider retried while cooling.
 func TestRouterAllCoolingIsRateLimited(t *testing.T) {
 	now, _ := fixedClock()
 	first := newFake("first", nil, &RateLimitError{Provider: "first"})
@@ -176,8 +192,10 @@ func TestRouterAllCoolingIsRateLimited(t *testing.T) {
 	}
 }
 
-// TestRouterCapsBackendCooldown: a hostile Retry-After must not be able to
-// park a provider indefinitely and steer all traffic to one backend.
+// Given a provider answering Retry-After of 24h, When the router
+// cools it and time advances past maxCooldown, Then the provider is
+// eligible again — a hostile Retry-After cannot park a backend
+// indefinitely and steer all traffic to one.
 func TestRouterCapsBackendCooldown(t *testing.T) {
 	now, advance := fixedClock()
 	first := newFake("first", []Result{{Title: "A"}}, nil)
@@ -197,6 +215,10 @@ func TestRouterCapsBackendCooldown(t *testing.T) {
 	}
 }
 
+// Given results across allowed, denied, and unrelated hosts, When
+// Search runs under an allow-list, a deny-list, and a conflicting both,
+// Then the allow-list keeps the domain and its subdomain, the deny-list
+// drops only its domain, and denied wins over allowed (fails closed).
 func TestRouterDomainFiltering(t *testing.T) {
 	results := []Result{
 		{Title: "keep", URL: "https://go.dev/doc"},
@@ -246,6 +268,10 @@ func TestRouterDomainFiltering(t *testing.T) {
 	}
 }
 
+// Given exact, subdomain, evil-suffix, dot-prefixed, case-varied, and
+// empty domain lists, When domainMatches evaluates hosts, Then
+// subdomains match but suffix impostors do not, matching is
+// case-insensitive, and an empty list matches nothing.
 func TestDomainMatchesSubdomains(t *testing.T) {
 	cases := []struct {
 		domains []string
@@ -266,6 +292,9 @@ func TestDomainMatchesSubdomains(t *testing.T) {
 	}
 }
 
+// Given a URL with scheme, uppercase host, port, and query — and a
+// non-URL string — When hostOf extracts the host, Then it returns the
+// lowercased host and an empty string for the invalid input.
 func TestHostOf(t *testing.T) {
 	if got := hostOf("https://Example.COM:8443/a?b=1"); got != "example.com" {
 		t.Errorf("hostOf = %q, want example.com", got)
@@ -275,8 +304,8 @@ func TestHostOf(t *testing.T) {
 	}
 }
 
-// TestRouterZeroResultsIsSuccess: an empty result set must come back as a
-// successful empty slice, never as an error.
+// Given a provider returning no results, When Search runs, Then the
+// empty set comes back as a successful empty slice, never as an error.
 func TestRouterZeroResultsIsSuccess(t *testing.T) {
 	r := NewRouter(RouterOptions{
 		Providers:   []Provider{newFake("p", nil, nil)},
@@ -291,6 +320,10 @@ func TestRouterZeroResultsIsSuccess(t *testing.T) {
 	}
 }
 
+// Given a throttled provider failing over to a good one, When a search
+// completes and Stats is read, Then the throttled provider shows one
+// rate-limited attempt and the good one shows one success, two results,
+// and a non-zero LastSuccess.
 func TestRouterStats(t *testing.T) {
 	throttled := newFake("throttled", nil, &RateLimitError{Provider: "throttled"})
 	good := newFake("good", []Result{{Title: "A"}, {Title: "B"}}, nil)
@@ -311,6 +344,9 @@ func TestRouterStats(t *testing.T) {
 	}
 }
 
+// Given a provider failing with HTTP 500, When a search errors and
+// Stats is read, Then the provider shows one failure, zero successes,
+// and a recorded LastError message.
 func TestRouterStatsRecordsFailures(t *testing.T) {
 	broken := newFake("broken", nil, errors.New("HTTP 500"))
 	r := NewRouter(RouterOptions{Providers: []Provider{broken}, MinInterval: time.Millisecond})
@@ -323,6 +359,9 @@ func TestRouterStatsRecordsFailures(t *testing.T) {
 	}
 }
 
+// Given a per-router OnEvent hook and a failover search, When the
+// search completes, Then both rate_limited and success events were
+// emitted to it.
 func TestRouterEmitsEvents(t *testing.T) {
 	var kinds []EventKind
 	throttled := newFake("throttled", nil, &RateLimitError{Provider: "throttled"})
@@ -344,9 +383,9 @@ func TestRouterEmitsEvents(t *testing.T) {
 	}
 }
 
-// TestSetEventHookReachesLaterRouters: routers are built in more than one
-// place (the default chain and the --search-api override), so the package-level
-// sink has to reach routers created after it is installed.
+// Given a package-level sink installed before the router is built
+// (routers are built in more than one place), When a search succeeds,
+// Then the later-created router emits to the global hook.
 func TestSetEventHookReachesLaterRouters(t *testing.T) {
 	orig := eventHook
 	t.Cleanup(func() { eventHook = orig })
@@ -365,10 +404,10 @@ func TestSetEventHookReachesLaterRouters(t *testing.T) {
 	}
 }
 
-// TestSetEventHookConcurrentWithEmit: embedded hosts assemble several
-// agents in one process, so writers of the process-wide sink overlap with
-// routers emitting on it (issue #4). Under -race this is the regression
-// test for the unsynchronized global.
+// Issue #4 race regression. Given concurrent SetEventHook writers
+// overlapping with routers emitting on the process-wide sink, When the
+// churn runs under -race and a final hook is installed, Then no race is
+// reported and the sink still delivers events.
 func TestSetEventHookConcurrentWithEmit(t *testing.T) {
 	orig := eventHook
 	t.Cleanup(func() { eventHook = orig })
@@ -402,8 +441,10 @@ func TestSetEventHookConcurrentWithEmit(t *testing.T) {
 	}
 }
 
-// TestRouterOnEventOverridesGlobalHook: a per-router sink must win, so a caller
-// can scope telemetry without disturbing the process-wide one.
+// Given a global hook that panics if used and a router with its own
+// OnEvent, When a search runs, Then only the per-router sink receives
+// events — a caller can scope telemetry without disturbing the
+// process-wide one.
 func TestRouterOnEventOverridesGlobalHook(t *testing.T) {
 	orig := eventHook
 	t.Cleanup(func() { eventHook = orig })
@@ -423,6 +464,8 @@ func TestRouterOnEventOverridesGlobalHook(t *testing.T) {
 	}
 }
 
+// Given a domain allow-list that filters out every result, When Search
+// runs, Then it still succeeds and emits a filtered_all event.
 func TestRouterFilteredAllEvent(t *testing.T) {
 	var got []Event
 	r := NewRouter(RouterOptions{
@@ -445,8 +488,10 @@ func TestRouterFilteredAllEvent(t *testing.T) {
 	}
 }
 
-// TestRouterThrottlesAcrossProviders: the limiter is per-router, not
-// per-provider, so switching backends cannot be used to burst.
+// Given a 150ms per-router interval and two providers, When three
+// searches run (rotating across backends), Then the whole batch takes at
+// least two intervals — the limiter is per-router, not per-provider, so
+// switching backends cannot be used to burst.
 func TestRouterThrottlesAcrossProviders(t *testing.T) {
 	r := NewRouter(RouterOptions{
 		Providers:   []Provider{newFake("a", []Result{{Title: "A"}}, nil), newFake("b", []Result{{Title: "B"}}, nil)},
@@ -465,6 +510,9 @@ func TestRouterThrottlesAcrossProviders(t *testing.T) {
 	}
 }
 
+// Given an hourly throttle interval and a canceled context, When Search
+// runs, Then the limiter (first to observe cancellation) errors instead
+// of waiting.
 func TestRouterContextCancellation(t *testing.T) {
 	r := NewRouter(RouterOptions{Providers: []Provider{newFake("p", nil, nil)}, MinInterval: time.Hour})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -475,13 +523,16 @@ func TestRouterContextCancellation(t *testing.T) {
 	}
 }
 
+// Given eight concurrent searches on one router, When they all finish,
+// Then each succeeds and the provider recorded exactly 8 calls —
+// throttling and state are concurrency-safe.
 func TestRouterConcurrentSearch(t *testing.T) {
 	p := newFake("p", []Result{{Title: "A"}}, nil)
 	r := NewRouter(RouterOptions{Providers: []Provider{p}, MinInterval: time.Millisecond})
 	done := make(chan error, 8)
 	for range 8 {
 		go func() {
-			_, err := r.Search(context.Background(), "go", 0)
+			_, err := r.Search(t.Context(), "go", 0)
 			done <- err
 		}()
 	}

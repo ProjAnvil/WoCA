@@ -14,6 +14,8 @@ import (
 	"github.com/projanvil/woca/internal/ee/executor"
 )
 
+// Given an executor root with --db none, When it executes, Then it
+// fails before anything touches the network or the daemon.
 func TestExecutorNoDB(t *testing.T) {
 	// The executor requires a shared database; "none" errors before
 	// anything else touches the network or the daemon.
@@ -26,6 +28,8 @@ func TestExecutorNoDB(t *testing.T) {
 	}
 }
 
+// Given an executor root with --log-level bogus, When it executes,
+// Then the bogus log level is rejected with an error.
 func TestExecutorBadLogLevel(t *testing.T) {
 	root := newExecutorRoot()
 	root.SetArgs([]string{"--log-level", "bogus", "--obs-addr", "off"})
@@ -36,11 +40,12 @@ func TestExecutorBadLogLevel(t *testing.T) {
 	}
 }
 
-// TestExecutorPlainBuildNeedsBackend pins the build matrix: in plain
-// builds (no dockerlab tag) there is no production backend, and boot
-// must refuse rather than silently degrade. With the development switch
-// set, boot proceeds past the backend step (and stops at the next
-// hard requirement — the missing nacos registry or database).
+// Given a plain build (no dockerlab tag, so no production backend;
+// skipped when a backend factory is registered) booting with a sqlite
+// db and no WOCA_DEV_FAKE_BACKEND, When it executes, Then boot refuses
+// with the "no container backend" error rather than silently degrading
+// (pins the build matrix; with the dev switch set it would proceed to
+// the next hard requirement — missing nacos or database).
 func TestExecutorPlainBuildNeedsBackend(t *testing.T) {
 	if backendFactory != nil {
 		t.Skip("dockerlab build registers a backend factory")
@@ -59,6 +64,10 @@ func TestExecutorPlainBuildNeedsBackend(t *testing.T) {
 	}
 }
 
+// Given the hardening env var set to empty, full, minimal, mixed-case,
+// and unknown values, When hardeningFromEnv parses each, Then known
+// values map case-insensitively (empty to full) and the unknown value
+// errors.
 func TestHardeningFromEnv(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -86,6 +95,11 @@ func TestHardeningFromEnv(t *testing.T) {
 	}
 }
 
+// Given a labels factory bound to executor "executor-h1", When it
+// builds labels for a routed workspace and for an unrouted create,
+// Then the routed set carries the sandbox, executor, and workspace
+// labels but no run label, and the unrouted set omits the workspace
+// label.
 func TestLabelsFor(t *testing.T) {
 	f := labelsFor("executor-h1")
 	routed := f("ws-abc")
@@ -107,6 +121,10 @@ func TestLabelsFor(t *testing.T) {
 	}
 }
 
+// Given explicit advertise values (with scheme, bare host) and an env
+// override, When advertiseAddr resolves against the listen address,
+// Then the scheme is stripped, a bare host takes the listen port, and
+// the env wins over the flag.
 func TestAdvertiseAddr(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -134,8 +152,9 @@ func TestAdvertiseAddr(t *testing.T) {
 	}
 }
 
-// TestAdvertiseAddrDefault derives from the hostname when nothing is
-// configured: host name (short form) + the listen port.
+// Given no advertise flag or env configured, When advertiseAddr
+// derives its default, Then it is the host's short name plus the
+// listen port, never a bare port or localhost.
 func TestAdvertiseAddrDefault(t *testing.T) {
 	t.Setenv(advertiseAddrEnv, "")
 	got := advertiseAddr("", ":8093")

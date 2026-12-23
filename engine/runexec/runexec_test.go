@@ -7,9 +7,12 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 )
 
+// Given a run executor injected with WithRunExecutor, When
+// RunExecutorFrom reads it back, Then the same instance round-trips
+// with ok.
 func TestWithRunExecutorRoundTrip(t *testing.T) {
 	x := executor.NewLocal()
-	ctx := WithRunExecutor(context.Background(), x)
+	ctx := WithRunExecutor(t.Context(), x)
 
 	got, ok := RunExecutorFrom(ctx)
 	if !ok {
@@ -20,6 +23,8 @@ func TestWithRunExecutorRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a bare or nil context, When RunExecutorFrom reads it,
+// Then it reports false.
 func TestRunExecutorFromEmpty(t *testing.T) {
 	for _, tc := range []struct {
 		name string

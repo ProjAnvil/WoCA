@@ -57,6 +57,9 @@ func fileDirFake(t *testing.T, dir string, files map[string]bool) *fakeExecutor 
 	return fake
 }
 
+// Given a fake executor listing one file and one subdirectory,
+// When the ListDir tool invokes,
+// Then entries render with directory markers and the executor was reached.
 func TestListDirRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{
@@ -84,6 +87,9 @@ func TestListDirRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a fake executor where the requested directory does not exist,
+// When ListDir invokes,
+// Then the stat failure surfaces as an error naming the path.
 func TestListDirMissingDirSurfacesError(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{statInfo: map[string]fakeFileInfo{}}
@@ -97,6 +103,9 @@ func TestListDirMissingDirSurfacesError(t *testing.T) {
 	_ = res
 }
 
+// Given a fake executor seeded with nested files,
+// When Glob runs a deep pattern,
+// Then matches render and the Glob+Stat enumeration reached the executor.
 func TestGlobRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	fake := fileDirFake(t, dir, map[string]bool{
@@ -118,6 +127,9 @@ func TestGlobRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a fake executor where the base is a single file,
+// When Glob matches its basename,
+// Then the file is returned through the single-file branch.
 func TestGlobOnFileBaseRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "single.txt")
@@ -136,6 +148,10 @@ func TestGlobOnFileBaseRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a fake executor returning one grep match,
+// When the Grep tool invokes,
+// Then the match renders exactly and the executor was called with the
+// workspace root.
 func TestGrepRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{grepMatches: []executor.GrepMatch{
@@ -156,6 +172,9 @@ func TestGrepRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given executor matches in two file types,
+// When Grep filters by an include glob,
+// Then only the matching file's result renders.
 func TestGrepIncludeFiltersExecutorMatches(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{grepMatches: []executor.GrepMatch{
@@ -174,6 +193,9 @@ func TestGrepIncludeFiltersExecutorMatches(t *testing.T) {
 	}
 }
 
+// Given a notebook served by the fake executor,
+// When NotebookEdit edits a cell by id,
+// Then the rewritten notebook is written back through the executor.
 func TestNotebookEditRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	nb := filepath.Join(dir, "nb.ipynb")
@@ -198,6 +220,9 @@ func TestNotebookEditRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a PNG served by the fake executor,
+// When the Read tool reads it,
+// Then image metadata is attached and the bytes came from the executor.
 func TestReadImageRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	var buf bytes.Buffer
@@ -223,8 +248,10 @@ func TestReadImageRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
-// Local-path regression: the Glob+Stat enumeration reproduces the previous
-// WalkDir behavior (deep basename matching, per-directory walk).
+// Given real local files nested deep,
+// When Glob and ListDir run on the local registry,
+// Then the Glob+Stat enumeration reproduces the previous WalkDir behavior
+// (deep basename matching, per-directory listing).
 func TestGlobLocalRegression(t *testing.T) {
 	dir := t.TempDir()
 	if err := mkdirAllWrite(filepath.Join(dir, "deep", "nest", "target.md"), "x"); err != nil {

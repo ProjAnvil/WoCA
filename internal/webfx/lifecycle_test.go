@@ -23,6 +23,10 @@ func listenEphemeral(t *testing.T) net.Listener {
 	return ln
 }
 
+// Given a slow streaming request still in flight, When the server context
+// is canceled during a long grace period, Then Serve waits for the
+// handler to finish (the client sees the complete body) and then returns
+// without error.
 func TestServeWaitsForInFlightRequestDuringGrace(t *testing.T) {
 	inFlight := make(chan struct{})
 	release := make(chan struct{})
@@ -73,6 +77,8 @@ func TestServeWaitsForInFlightRequestDuringGrace(t *testing.T) {
 	}
 }
 
+// Given a hung handler and a 100ms grace, When the server shuts down,
+// Then Serve returns once the grace expires instead of waiting forever.
 func TestServeGraceCutsOffHungHandler(t *testing.T) {
 	block := make(chan struct{})
 	r := New(Options{Grace: 100 * time.Millisecond})
@@ -99,6 +105,8 @@ func TestServeGraceCutsOffHungHandler(t *testing.T) {
 	close(block)
 }
 
+// Given Options.Addr for a free port, When Run binds and serves until its
+// context expires, Then /ping answers 200 and Run returns cleanly.
 func TestRunBindsAddrAndServes(t *testing.T) {
 	ln := listenEphemeral(t)
 	addr := ln.Addr().String()
@@ -132,6 +140,9 @@ func TestRunBindsAddrAndServes(t *testing.T) {
 	}
 }
 
+// Given a SPA filesystem, When requests arrive, Then static files are
+// served, unknown client-side routes fall back to the index shell, API
+// paths 404 (the SPA never answers them), and non-GET/HEAD methods 404.
 func TestSPAFallback(t *testing.T) {
 	fsys := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("<html>shell</html>")},
@@ -162,6 +173,9 @@ func TestSPAFallback(t *testing.T) {
 	}
 }
 
+// Given a Swap holding a placeholder handler, When requests arrive before
+// and after Store swaps in the real handler, Then each is served by the
+// handler current at that moment.
 func TestSwapPlaceholderThenReal(t *testing.T) {
 	swap := NewSwap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("starting"))
@@ -182,8 +196,9 @@ func TestSwapPlaceholderThenReal(t *testing.T) {
 	}
 }
 
-// TestSwapConcurrentLoadsUnderRace: concurrent requests during swaps must
-// each see exactly one complete handler (run under -race in CI).
+// Given 8 request loops running while the handler is swapped 400 times,
+// When responses are inspected, Then each shows exactly one complete
+// handler ("a" or "b", never torn) — run under -race in CI.
 func TestSwapConcurrentLoadsUnderRace(t *testing.T) {
 	mk := func(tag string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -219,6 +234,9 @@ func TestSwapConcurrentLoadsUnderRace(t *testing.T) {
 	wg.Wait()
 }
 
+// Given the Healthz handler, When /healthz is served, Then it answers 200
+// with Content-Type "application/json" (no charset) and the exact
+// {"ok":true,"service":...} payload every woca role serves.
 func TestHealthzPayloadContract(t *testing.T) {
 	// The payload contract every woca role serves today: Content-Type
 	// "application/json" (no charset) and this exact JSON object.

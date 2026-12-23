@@ -7,6 +7,11 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 )
 
+// Given a console with no goal, When /goal runs bare and with set, pause,
+// resume, budget, clear, a bad set, and bare free text, Then each state
+// reports itself (no goal, set with a cycle cap, active, paused, resumed,
+// re-budgeted, cleared), set without an objective errors, and free text
+// becomes the objective.
 func TestGoalCommandLifecycle(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	sess := &Session{}
@@ -77,6 +82,11 @@ func TestGoalCommandLifecycle(t *testing.T) {
 	}
 }
 
+// Given an agent console, When the /goal surface is walked (help, status,
+// set, budget incl. bogus, pause, resume, clear, list, natural language),
+// Then help and status render, the state commands behave, budget rejects
+// an unknown dimension, and unrecognized text defaults to setting an
+// objective.
 func TestGoalCommandSurface(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	ctx := t.Context()
@@ -125,6 +135,11 @@ func TestGoalCommandSurface(t *testing.T) {
 	}
 }
 
+// Given a goal with a completion claim, notes, and progress entries, then
+// each terminal status and an eight-cycle progress list, When formatGoal
+// renders it, Then the claim, notes, and entries appear, each terminal
+// status prints its reason line, and the progress window trims to the
+// last five cycles.
 func TestFormatGoalVariants(t *testing.T) {
 	base := agent.Goal{Status: agent.GoalActive, Objective: "obj", Cycles: 2, MaxCycles: 10, TokensUsed: 5000, MaxTokens: 2000000}
 	g := base
@@ -169,6 +184,10 @@ func TestFormatGoalVariants(t *testing.T) {
 	}
 }
 
+// Given a console first without a goal and then with one, When pause,
+// resume, clear, and double transitions run, Then goal-less commands
+// report "no goal", resume-while-active and double-pause error, and clear
+// reports the cleared state.
 func TestGoalCommandEdgeErrors(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	ctx := t.Context()

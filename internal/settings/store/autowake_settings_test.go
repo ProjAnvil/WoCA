@@ -14,6 +14,8 @@ import (
 // resets it). Stored semantics: an absent or zero row loads as
 // settings.DefaultAutoWakeLimit; a negative stored value loads as 0 = unlimited.
 
+// Given settings.Default, When it is inspected, Then auto-wake is on and
+// the limit defaults to 20 (DefaultAutoWakeLimit).
 func TestAutoWakeDefaults(t *testing.T) {
 	got := settings.Default()
 	if !got.AutoWake {
@@ -27,6 +29,8 @@ func TestAutoWakeDefaults(t *testing.T) {
 	}
 }
 
+// Given settings.KeyNames, When the auto-wake keys are checked, Then both
+// are listed under the exact spellings "auto-wake" and "auto-wake-limit".
 func TestAutoWakeKeyNames(t *testing.T) {
 	names := settings.KeyNames()
 	if !slices.Contains(names, settings.KeyAutoWake) || !slices.Contains(names, settings.KeyAutoWakeLimit) {
@@ -37,6 +41,10 @@ func TestAutoWakeKeyNames(t *testing.T) {
 	}
 }
 
+// Given the auto-wake keys, When settings.Apply parses values, Then
+// booleans accept true/false and reject "maybe", the limit accepts 5, 0,
+// and -1 (the stored unlimited form) and rejects non-numbers; applied
+// values stick and KeyValue renders them back.
 func TestApplyAutoWakeKeys(t *testing.T) {
 	cfg := settings.Default()
 	cases := []struct {
@@ -74,6 +82,9 @@ func TestApplyAutoWakeKeys(t *testing.T) {
 	}
 }
 
+// Given the stored auto-wake-limit semantics, When Normalize runs, Then
+// a zero limit becomes the default 20, a negative limit becomes 0
+// (unlimited), and a positive limit passes through unchanged.
 func TestAutoWakeNormalize(t *testing.T) {
 	norm, err := settings.Settings{}.Normalize()
 	if err != nil {
@@ -98,6 +109,10 @@ func TestAutoWakeNormalize(t *testing.T) {
 	}
 }
 
+// Given auto-wake values saved to the store, When they load back, Then
+// auto-wake=false and limit 3 survive, a stored -1 loads as 0
+// (unlimited), a cleared row falls back to the default, and
+// settings.Describe renders both keys.
 func TestAutoWakeSaveRoundTrip(t *testing.T) {
 	st := openTest(t)
 	cfg := settings.Settings{AutoWake: false, AutoWakeLimit: 3}

@@ -11,6 +11,10 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
+// Given a seeded tenant and user, When a session is issued and then
+// looked up by its full id, Then the id carries the wsess_ prefix
+// with a fixed-length prefix row binding device and DPoP thumbprint
+// unrevoked, and the lookup returns the tenant, user, and device.
 func TestIssueSessionReturnsFullIDOnce(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -42,6 +46,9 @@ func TestIssueSessionReturnsFullIDOnce(t *testing.T) {
 	}
 }
 
+// Given a valid issued session and a battery of malformed or
+// wrong-secret ids, When each is looked up, Then every one misses
+// with ok=false and no error.
 func TestLookupSessionRejectsWrongSecretAndMalformed(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -66,6 +73,8 @@ func TestLookupSessionRejectsWrongSecretAndMalformed(t *testing.T) {
 	}
 }
 
+// Given a session issued already expired, When it is looked up, Then
+// it does not authenticate.
 func TestLookupSessionRejectsExpiredSession(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -80,6 +89,9 @@ func TestLookupSessionRejectsExpiredSession(t *testing.T) {
 	}
 }
 
+// Given an issued session, When it is revoked and looked up (and an
+// unknown session is revoked), Then the revoked session fails lookup,
+// and revoking an unknown session is not an error.
 func TestRevokeSessionDisablesLookup(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -101,6 +113,9 @@ func TestRevokeSessionDisablesLookup(t *testing.T) {
 	}
 }
 
+// Given an issued session, When TouchSession stamps a validation time
+// and the session is looked up, Then LastValidatedAt moves from zero
+// to the stamped value.
 func TestTouchSessionUpdatesLastValidated(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -125,6 +140,9 @@ func TestTouchSessionUpdatesLastValidated(t *testing.T) {
 	}
 }
 
+// Given an issued session, When the native_sessions table is searched
+// for the plaintext secret, Then no row contains it (only the hash is
+// stored).
 func TestSessionSecretNeverPersisted(t *testing.T) {
 	dir := t.TempDir()
 	db, err := wocadb.Open("sqlite:" + filepath.Join(dir, "test.db"))
@@ -170,6 +188,8 @@ func seedSessionTenant(t *testing.T, st *Store) (tenantID, userID string) {
 }
 
 // A closed database surfaces errors on every session-store path.
+// Given a store over a closed handle, When session, tenant, key, and
+// authenticate operations run, Then each returns an error.
 func TestSessionStoreClosedDBSurfacesErrors(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "closed.db"))
 	if err != nil {
@@ -209,7 +229,9 @@ func TestSessionStoreClosedDBSurfacesErrors(t *testing.T) {
 	check("authenticate", func() error { _, err := NewAPIKeyProvider(st).Authenticate(ctx, "woca_a_b"); return err }())
 }
 
-// sessionPrefix accepts only canonical wsess ids.
+// sessionPrefix accepts only canonical wsess ids. Given malformed
+// shapes and a canonical wsess id, When sessionPrefix parses them,
+// Then malformed shapes fail and the canonical id yields its prefix.
 func TestSessionPrefixShapes(t *testing.T) {
 	for _, bad := range []string{"", "wsess", "woca_aa_bb", "wsess_short_x", "wsess_" + strings.Repeat("g", 12) + "_x"} {
 		if _, ok := sessionPrefix(bad); ok {
@@ -222,7 +244,10 @@ func TestSessionPrefixShapes(t *testing.T) {
 	}
 }
 
-// IssueSession rejects blank device/thumbprint before touching the store.
+// IssueSession rejects blank device/thumbprint before touching the
+// store. Given blank device or thumbprint and an unknown user, When
+// IssueSession runs, Then blanks error and the unknown user gets a
+// not-found error.
 func TestIssueSessionInputValidation(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -239,7 +264,9 @@ func TestIssueSessionInputValidation(t *testing.T) {
 	}
 }
 
-// ph addresses placeholders per dialect.
+// ph addresses placeholders per dialect. Given postgres and sqlite
+// stores, When ph indexes placeholders, Then postgres emits $n and
+// sqlite emits ?.
 func TestPlaceholdersPerDialect(t *testing.T) {
 	s := &Store{dialect: wocadb.DialectPostgres}
 	if got := s.ph(0); got != "$1" || s.ph(2) != "$3" {
@@ -251,6 +278,8 @@ func TestPlaceholdersPerDialect(t *testing.T) {
 	}
 }
 
+// Given a closed database handle, When NewStore runs on it, Then it
+// fails.
 func TestNewStoreOnClosedDB(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "x.db"))
 	if err != nil {
@@ -264,6 +293,9 @@ func TestNewStoreOnClosedDB(t *testing.T) {
 	}
 }
 
+// Given sqlite, postgres, and error-code shapes of unique-constraint
+// failures plus non-unique errors and nil, When isUniqueViolation
+// checks each, Then the three shapes hit and the rest do not.
 func TestIsUniqueViolationMatrix(t *testing.T) {
 	for _, hit := range []string{
 		"UNIQUE constraint failed: runs.run_id",

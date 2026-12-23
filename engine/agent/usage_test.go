@@ -10,8 +10,13 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// TestUsageAccumulatesAcrossCalls verifies the /cost backing store: every
-// model call folds its UsageMetadata into session totals.
+// TestUsageAccumulatesAcrossCalls verifies the /cost backing store: given
+// two calls whose responses carry usage (the first with cache details),
+// When Usage and LastUsage read after both,
+// Then every call folds its UsageMetadata into session totals (requests,
+// token sums, cache read/write kept), and LastUsage mirrors the most recent
+// call only (the context display's exact counterpart of the estimated
+// breakdown).
 func TestUsageAccumulatesAcrossCalls(t *testing.T) {
 	resp1 := messages.AI("first")
 	resp1.UsageMetadata = messages.UsageMetadata{
@@ -50,8 +55,10 @@ func TestUsageAccumulatesAcrossCalls(t *testing.T) {
 	}
 }
 
-// TestUsageZeroWhenProviderOmits ensures zero-usage responses are not counted
-// as requests.
+// TestUsageZeroWhenProviderOmits: given a response carrying no usage
+// metadata,
+// When Usage reads after the call,
+// Then the zero-usage response is not counted as a request.
 func TestUsageZeroWhenProviderOmits(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("no usage reported")))
 	a, err := New(Config{

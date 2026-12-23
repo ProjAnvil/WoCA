@@ -14,6 +14,11 @@ func writeClaudeJSONRaw(t *testing.T, home, content string) {
 	}
 }
 
+// Given .claude.json shapes including http/sse/stdio servers, an http
+// entry without a URL, an unknown type, and a garbage entry, When
+// Servers reads them, Then missing files are empty, bad JSON errors,
+// the three valid servers decode, and stdio commands quote args with
+// spaces.
 func TestServersShapes(t *testing.T) {
 	home := fakeHome(t)
 	// Missing file: empty.
@@ -54,6 +59,9 @@ func TestServersShapes(t *testing.T) {
 	}
 }
 
+// Given url-based, stdio-with-env, and stored-shell-line servers, When
+// Spec renders each, Then URLs render bare, stdio renders quoted env
+// plus args, and a shell line with no args runs as-is.
 func TestSpecRendering(t *testing.T) {
 	if got := (MCPServer{Name: "w", URL: "https://x/y"}).Spec(); got != "w=https://x/y" {
 		t.Fatalf("url spec = %q", got)
@@ -74,6 +82,10 @@ func TestSpecRendering(t *testing.T) {
 	}
 }
 
+// Given http and stdio servers written to mcp.json plus missing,
+// malformed, and unwritable variants, When Write/LoadMCPConfig run,
+// Then specs round-trip in sorted order, a missing config is empty,
+// malformed JSON errors, and an unwritable root fails the write.
 func TestMCPConfigRoundTripShapes(t *testing.T) {
 	home := fakeHome(t)
 	root := filepath.Join(home, ".woca")
@@ -120,8 +132,8 @@ func TestMCPConfigRoundTripShapes(t *testing.T) {
 	}
 }
 
-// The shellWord/shellQuote quoting cases moved to internal/mcp's
-// spec_test.go along with the helpers; mustJSON stays here (LoadMCPConfig).
+// Given a marshalable value, When mustJSON serializes it,
+// Then it produces compact JSON (used by LoadMCPConfig).
 func TestMustJSON(t *testing.T) {
 	if got := string(mustJSON(map[string]int{"a": 1})); got != `{"a":1}` {
 		t.Errorf("mustJSON = %s", got)

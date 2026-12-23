@@ -26,8 +26,11 @@ type inertProbePlugin struct{}
 
 func (inertProbePlugin) Name() string { return "probe" }
 
-// Every session-plane option must make Complete refuse the call, naming
-// the offending option — the fix for the silent no-ops (issue #3).
+// TestCompleteRejectsSessionPlaneOptions: Given every session-plane
+// option alongside a host model, When Complete runs, Then each is refused
+// by name (the error cites Complete and the canonical option) — the fix
+// for the silent no-ops (issue #3) — while the model lane (provider
+// strings plus generation parameters) passes untouched.
 func TestCompleteRejectsSessionPlaneOptions(t *testing.T) {
 	model := WithChatModel(echoModel("READY")) // the honored lane
 	cases := []struct {
@@ -77,7 +80,7 @@ func TestCompleteRejectsSessionPlaneOptions(t *testing.T) {
 		{"WithTranscript", "WithTranscript", WithTranscript([]Message{{Role: "user", Content: "prior"}})},
 	}
 	for _, tc := range cases {
-		_, err := Complete(context.Background(), "s", "u", model, tc.opt)
+		_, err := Complete(t.Context(), "s", "u", model, tc.opt)
 		if err == nil {
 			t.Errorf("%s: Complete accepted a session-plane option", tc.name)
 			continue
@@ -89,7 +92,7 @@ func TestCompleteRejectsSessionPlaneOptions(t *testing.T) {
 
 	// The model lane is untouched: provider strings plus generation
 	// parameters over a host model all pass.
-	out, err := Complete(context.Background(), "terse", "say READY",
+	out, err := Complete(t.Context(), "terse", "say READY",
 		WithModelSpec(DefaultAnthropic), WithAPIKey("k"), model,
 		WithMaxTokens(64), WithThinkingBudget(0), WithTemperature(0.2))
 	if err != nil {
@@ -100,9 +103,13 @@ func TestCompleteRejectsSessionPlaneOptions(t *testing.T) {
 	}
 }
 
-// Drift guard: when Options grows a field, completeInertOptions must cover
-// it (or Complete must honor it) — this test fails until one of the two
-// happens, so a new option can never silently no-op again.
+// TestCompleteCoversAllOptionsFields is the drift guard: Given every
+// exported leaf of Options via reflection, When each leaf is checked
+// against Complete's honored set and completeInertOptions' covered set,
+// Then every leaf is claimed by exactly one (and both sets stay free of
+// vanished fields) — when Options grows a field, this test fails until
+// one of the two claims it, so a new option can never silently no-op
+// again.
 func TestCompleteCoversAllOptionsFields(t *testing.T) {
 	// Leaves Complete honors without complaint.
 	honored := map[string]bool{

@@ -59,9 +59,12 @@ func awaitSave(t *testing.T, saved <-chan string, n int) {
 	}
 }
 
-// Case 1: the main-run derivation formula clones the base history (an append
-// to the shared backing array must not leak into the derived transcript) and
-// appends the human prompt plus the notice tag.
+// Given a base history with spare capacity (an append would alias the
+// shared backing array — sessionStore.load returns a slice shared with the
+// in-memory state, spec M4),
+// When the main-run derivation formula builds the cancelled history,
+// Then it clones the base and appends the human prompt plus the notice
+// tag, and a later append to the base overwrites nothing derived.
 func TestDerivedCancelledHistoryMainRunFormulaClonesBase(t *testing.T) {
 	history := make([]messages.Message, 2, 8) // spare capacity: a plain append would alias
 	history[0] = messages.Human("earlier question")
@@ -94,8 +97,10 @@ func TestDerivedCancelledHistoryMainRunFormulaClonesBase(t *testing.T) {
 	}
 }
 
-// Case 2: the goal-run derivation (nil human — the goal round has no human
-// turn) appends only the tag; no human is duplicated.
+// Given a goal-run derivation with a nil human (the goal round has no
+// human turn),
+// When the cancelled history is derived,
+// Then only the notice tag is appended — no human turn duplicated.
 func TestDerivedCancelledHistoryGoalFormulaWithoutHuman(t *testing.T) {
 	history := []messages.Message{
 		messages.Human("set the goal"),
@@ -125,12 +130,14 @@ func TestDerivedCancelledHistoryGoalFormulaWithoutHuman(t *testing.T) {
 	}
 }
 
-// Case 2b (spec 2026-11-19-cancel-partial-output §D3): the partial and synth
-// segments land between the human prompt and the stop notice, in stream
-// order. The steers scenario pins the Human-after-tools invariant: mid-turn
-// user input sits after a completed tool batch and before the next model
-// turn, so a dangling AI message is always the partial's LAST message — the
-// appended synth keeps every tool_use/result pairing legal.
+// Given a partial transcript whose tail steers mid-turn (spec §D3: the
+// Human-after-tools invariant keeps a dangling AI message always the
+// partial's LAST message, so the appended synth keeps every tool_use/
+// result pairing legal),
+// When the cancelled history is derived with the synthesized abort,
+// Then the partial and synth land between the human prompt and the stop
+// notice in stream order, only the dangling c2 call is synthesized, and a
+// later append to the partial leaks nothing into the derived clone.
 func TestDerivedCancelledHistoryWithPartialAndSynth(t *testing.T) {
 	history := []messages.Message{messages.Human("earlier"), messages.AI("earlier reply")}
 	human := messages.Human("run it")
@@ -180,8 +187,11 @@ func TestDerivedCancelledHistoryWithPartialAndSynth(t *testing.T) {
 	}
 }
 
-// Case 2c: nil partial/synth (queued cancels — the run never executed;
-// nothing streamed) keeps the two-segment formula byte-for-byte.
+// Given nil partial and synth (queued cancels — the run never executed,
+// nothing streamed),
+// When the cancelled history is derived,
+// Then the two-segment formula holds byte-for-byte: history + human +
+// notice.
 func TestDerivedCancelledHistoryWithoutPartialKeepsFormula(t *testing.T) {
 	history := []messages.Message{messages.Human("q")}
 	human := messages.Human("cancelled prompt")
@@ -194,8 +204,10 @@ func TestDerivedCancelledHistoryWithoutPartialKeepsFormula(t *testing.T) {
 	}
 }
 
-// Case 3: the notice tag carries every stop cause's reason attribute
-// verbatim — the closed cause set round-trips through StopNotice.
+// Given every cause in the closed stop-cause set,
+// When a stop notice is built for each,
+// Then the reason attribute round-trips verbatim and the notice rides as a
+// human message (notification convention).
 func TestStopNoticeReasonAttributes(t *testing.T) {
 	for _, cause := range []string{StopReasonUser, StopReasonParkedTTL, StopReasonServerStop, StopReasonLeaseLost} {
 		if got := stopNotice("run-9", cause).Content; got != wantStopNotice("run-9", cause) {
@@ -207,10 +219,12 @@ func TestStopNoticeReasonAttributes(t *testing.T) {
 	}
 }
 
-// Case 4 (user stop, main run): cancelling an in-flight run persists the
-// prompt plus the notice tag with reason=user_stop; no partial reply. The
-// done event carries the same cause (live UI gap 2: the SSE payload, not
-// the reload, tells the frontend why the run stopped).
+// Given an in-flight run cancelled by the user (case 4, main run),
+// When the run settles and its transcript saves,
+// Then the persisted history is exactly the prompt plus the notice tag
+// with reason=user_stop — no partial reply — and the done event carries the
+// same cause (live UI gap 2: the SSE payload, not the reload, tells the
+// frontend why the run stopped).
 func TestUserCancelledRunPersistsStopNotice(t *testing.T) {
 	a := newWakeAgent(t, 2*time.Second, messages.AI("late reply")) // model call held open for the cancel
 	s, ts := newWakeServer(t, a, nil)
@@ -249,14 +263,13 @@ func TestUserCancelledRunPersistsStopNotice(t *testing.T) {
 	}
 }
 
-// Case 4 (queued run, clobber regression — cancel-semantics gap 1): a run
-// cancelled while waiting on the session gate never reaches onDone; its
-// prompt plus notice must persist — AND survive the in-flight holder's
-// completion save. The holder's save is a full overwrite built from the
-// history it loaded at start, so an immediate queued-cancel save (written
-// outside the admission window) was clobbered by it. The queued cancel is
-// therefore deferred: the holder's completion drains it between its own
-// save and the gate release, so BOTH transcripts persist, in order.
+// Given a run cancelled while queued behind an in-flight holder (case 4,
+// clobber regression — cancel-semantics gap 1: the holder's completion save
+// is a full overwrite that clobbered an immediate queued-cancel save),
+// When the holder finishes and drains the deferred finalizer between its
+// own save and the gate release,
+// Then BOTH transcripts persist in order: holder prompt+reply, then the
+// queued prompt plus its user_stop notice.
 func TestQueuedCancelWhileHolderRunsPersistsBoth(t *testing.T) {
 	a := newWakeAgent(t, 2*time.Second, messages.AI("holder reply")) // holder's model call held open across the cancel
 	s, ts := newWakeServer(t, a, nil)
@@ -287,12 +300,12 @@ func TestQueuedCancelWhileHolderRunsPersistsBoth(t *testing.T) {
 	})
 }
 
-// Case 4 (parked TTL, run.go's waitParked timer): a run parked on an
-// unanswered interrupt is cancelled by the TTL and persists the notice with
-// reason=parked_ttl (distinct from a user stop). The parked ask's committed
-// tool call is dangling — the partial transcript keeps the AI message and a
-// synthesized terminal result answers the call ahead of the notice (spec
-// 2026-11-19-cancel-partial-output §D2/§D3).
+// Given a run parked on an unanswered interrupt whose TTL timer fires
+// (case 4, parked TTL — the committed ask call is dangling, spec §D2/§D3),
+// When the run settles and saves,
+// Then the persisted transcript is [prompt, partial ask, synthesized
+// aborted result, notice] with reason=parked_ttl (distinct from a user
+// stop), and the done payload carries parked_ttl.
 func TestParkedTTLRunPersistsStopNoticeWithParkedReason(t *testing.T) {
 	old := parkedRunTTL
 	parkedRunTTL = 150 * time.Millisecond
@@ -364,8 +377,10 @@ func newStopmarkGoalServer(t *testing.T, perCallDelay time.Duration) (*Server, *
 	return s, ts
 }
 
-// Goal cancel (executing): the goal round has no human turn, so the derived
-// history is the session history plus the tag alone — no duplicated human.
+// Given an executing goal run cancelled mid-cycle (the goal round has no
+// human turn),
+// When its transcript persists,
+// Then the derived history is the tag alone — no duplicated human.
 func TestGoalCancelledRunPersistsStopNoticeWithoutHuman(t *testing.T) {
 	s, ts := newStopmarkGoalServer(t, 2*time.Second)
 	saved := trackSaves(s)
@@ -390,9 +405,11 @@ func TestGoalCancelledRunPersistsStopNoticeWithoutHuman(t *testing.T) {
 	}
 }
 
-// Multiple queued cancels drain in FIFO order: both cancelled runs' prompts
-// and notices persist after the holder's transcript, in cancel order, each
-// finalizer rebasing on the previous writes.
+// Given two runs queued and cancelled behind one holder,
+// When the holder completes and the finalizers drain,
+// Then both cancelled prompts and notices persist after the holder's
+// transcript in cancel order, each finalizer rebasing on the previous
+// writes.
 func TestMultipleQueuedCancelsDrainInOrder(t *testing.T) {
 	a := newWakeAgent(t, 2*time.Second, messages.AI("holder reply"))
 	s, ts := newWakeServer(t, a, nil)
@@ -424,10 +441,12 @@ func TestMultipleQueuedCancelsDrainInOrder(t *testing.T) {
 	})
 }
 
-// Goal cancel while queued (clobber regression, goal twin): the goal run
-// queued behind an ordinary in-flight run on the same session is cancelled;
-// its notice (no human turn) must persist after the holder's own transcript,
-// through the same deferred finalizer drain.
+// Given a goal run queued behind an ordinary in-flight holder and
+// cancelled (the clobber regression's goal twin — a second goal loop cannot
+// start, so goal runs queue only behind normal runs),
+// When the holder completes and the deferred finalizer drains,
+// Then the holder's transcript persists first and the goal's notice (no
+// human turn) after it.
 func TestGoalQueuedCancelBehindHolderPersistsBoth(t *testing.T) {
 	s, ts := newStopmarkGoalServer(t, 2*time.Second) // holder's model call held open across the cancel
 	saved := trackSaves(s)
@@ -459,11 +478,13 @@ func TestGoalQueuedCancelBehindHolderPersistsBoth(t *testing.T) {
 	})
 }
 
-// Shutdown abort (server_stop): admission.stop() aborts queued waiters with
-// the server_stop cause — not user_stop — and the shutdown flush persists
-// their derived history (no holder will drain the finalizer queue; in-flight
-// runs are not cancelled at shutdown). The done event carries the same
-// cause as the persisted tag.
+// Given a queued waiter aborted by admission.stop() at shutdown (no holder
+// will drain the finalizer queue; in-flight runs are not cancelled at
+// shutdown),
+// When ServeStarted flushes the queue,
+// Then the aborted run's derived history persists with the server_stop
+// cause — not user_stop — and the done event carries the same cause as the
+// persisted tag.
 func TestShutdownAbortedQueuedRunPersistsServerStop(t *testing.T) {
 	a := newWakeAgent(t, 0, messages.AI("unused"))
 	s, ts := newWakeServer(t, a, nil)
@@ -509,8 +530,9 @@ func TestShutdownAbortedQueuedRunPersistsServerStop(t *testing.T) {
 	}
 }
 
-// A clean completion keeps today's transcript: the reply persists and no stop
-// notice appears.
+// Given a run completing clean,
+// When its transcript persists,
+// Then the reply is there and no stop notice ever appears.
 func TestCleanRunPersistsNoStopNotice(t *testing.T) {
 	a := newWakeAgent(t, 0, messages.AI("all done"))
 	s, ts := newWakeServer(t, a, nil)

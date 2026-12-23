@@ -254,11 +254,15 @@ func cronEntries(t *testing.T, snap map[string]any) []map[string]any {
 	return out
 }
 
-// Snapshot shape: one scripted run arms todos, two background shells (ids
-// in creation order), a background subagent task and a cron; the snapshot
-// carries every field, arrays never null, times RFC3339 UTC. auto-wake is
-// off so the completions queue quietly instead of starting wake runs (which
-// would cycle the scripted responses again); that also pins wake.enabled.
+// Given one scripted run (auto-wake off, so completions queue quietly and
+// wake.enabled is pinned) that arms todos, two background shells, a
+// background subagent task and a cron,
+// When the activity snapshot is fetched,
+// Then it carries every field: model-ordered todos, shells with ids in
+// creation order (sleeper running with null exit/ended_at, echo completed),
+// an honest completed task, a never-fired cron with a reachable next_fire_at,
+// RFC3339 UTC times, never-null arrays, and a wake section whose pending
+// count agrees with the agent queue and accounts for both completions.
 func TestActivitySnapshotShape(t *testing.T) {
 	armRound := messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{
 		{ID: fmt.Sprintf("act-%d", wakeToolSeq.Add(1)), Name: "TodoWrite", Args: map[string]any{
@@ -424,8 +428,11 @@ func TestActivitySnapshotShape(t *testing.T) {
 	}
 }
 
-// An unknown session yields the empty snapshot (200, [] arrays, null
-// todos.updated_at) — the same posture as GET /api/sessions/{id}.
+// Given a session id that does not exist,
+// When its activity snapshot is fetched,
+// Then the response is 200 with the empty posture — [] arrays (never null),
+// null todos.updated_at, a valid server_time — and wake enabled defaulting
+// on (no settings store), the same posture as GET /api/sessions/{id}.
 func TestActivitySnapshotUnknownSessionIsEmpty(t *testing.T) {
 	env := newActivityServer(t, 0, nil)
 
@@ -535,12 +542,13 @@ func (m *subagentSectionModel) InputSchema() schema.Schema {
 
 func (m *subagentSectionModel) OutputSchema() schema.Schema { return schema.Schema{"type": "object"} }
 
-// The Subagents section (graph-native HITL §3.7, Task 12): a foreground
-// Task child registers in the session's runs registry and surfaces in the
-// snapshot with its lifecycle facts (def, call id, origin, done state,
-// report, timestamps); shells carry the initiator attribution — "main" for
-// shells the root graph started. Auto-wake is off so the sleeping shell's
-// eventual completion can never cycle the scripted responses.
+// Given a run (auto-wake off, so the sleeping shell's completion can never
+// cycle the scripted responses) whose parent re-arms one background shell
+// and one foreground Task child (graph-native HITL §3.7, Task 12),
+// When the activity snapshot is fetched after the run,
+// Then the Subagents section lists the child with its lifecycle facts (def,
+// call id, origin, done state, report, timestamps) and the shell carries
+// initiator attribution "main" for shells the root graph started.
 func TestActivitySubagentsSectionAndShellOwner(t *testing.T) {
 	env := newActivityServerAgentMod(t, 0, nil, func(ac *agent.Config) {
 		ac.Model = &subagentSectionModel{}
@@ -580,10 +588,15 @@ func TestActivitySubagentsSectionAndShellOwner(t *testing.T) {
 	}
 }
 
-// Output tail: the default window, byte clamping, rune-boundary cuts and
-// the 400 on malformed tail_bytes. Expectations are computed against the
-// shell's own final output so the contract (suffix + boundary) is what is
-// asserted, not a hardcoded buffer.
+// Given a completed shell whose multi-byte output is final (expectations
+// computed against that output, so the suffix+boundary contract is
+// asserted, not a hardcoded buffer),
+// When its output tail is fetched with the default window, tail_bytes=5
+// (cutting mid-rune), 0, a huge value and malformed values,
+// Then the default returns the whole small buffer, the mid-rune cut backs
+// off to the rune boundary with truncated=true and unchanged total_bytes,
+// 0/huge/clamped-cap values select the whole buffer, and malformed
+// tail_bytes answers 400 S-B-0100.
 func TestActivityShellOutputTail(t *testing.T) {
 	env := newActivityServer(t, 0, nil)
 	const command = "printf 'ααββγγδε'"
@@ -675,9 +688,12 @@ func TestActivityShellOutputTail(t *testing.T) {
 	}
 }
 
-// Ownership (PM §5, guessable ids): a foreign or unknown item id answers
-// 404 with byte-identical bodies (no existence oracle), and a foreign stop
-// attempt changes nothing for the owning session.
+// Given a shell owned by sess-a and a guessable id space (PM §5),
+// When a foreign session reads or kills the shell, an unknown id is read,
+// a foreign cron is deleted, and sess-b's snapshot is fetched,
+// Then every foreign/unknown access answers 404 S-B-0004 with byte-identical
+// bodies (no existence oracle), the owning session's item stays untouched,
+// and sess-b never sees sess-a's shells.
 func TestActivityForeignItemIs404(t *testing.T) {
 	env := newActivityServer(t, 0, nil)
 	id := startSessionShell(t, env.reg, "sess-a", "sleep 30")
@@ -723,9 +739,12 @@ func TestActivityForeignItemIs404(t *testing.T) {
 	}
 }
 
-// Kill through REST (D1 end to end): the shell stops with user attribution,
-// a repeat kill reports already_finished, and the quiet completion never
-// starts a wake run.
+// Given a session with one running background shell (D1 end to end),
+// When the shell is killed through the REST kill route and killed again,
+// Then the first kill answers 200 stopped/user with null exit_code (the
+// snapshot settles to the same state on exit), the repeat kill answers 200
+// already_finished over the unchanged state, and the quiet completion is
+// queued but never wakeable or started as a run.
 func TestActivityKillShellViaRESTIsQuietUserStop(t *testing.T) {
 	env := newActivityServer(t, 0, []messages.Message{
 		bgShellCall("sleep 30"),
@@ -795,10 +814,13 @@ func TestActivityKillShellViaRESTIsQuietUserStop(t *testing.T) {
 	}
 }
 
-// Stop a running subagent task through REST: user attribution, idempotent
-// repeat, empty output after the stop. The scripted model's 3s delay holds
-// both the parent run and the subagent's first call open, so the stop lands
-// while the task is provably running and everything settles in bounds.
+// Given a background subagent task provably running (the scripted model's
+// 3s delay holds the parent run and the child's first call open),
+// When the task is stopped through REST, stopped again, and its output is
+// fetched,
+// Then the first stop answers 200 stopped/user with an ended_at, the repeat
+// answers 200 already_finished over the unchanged state, the stopped task's
+// output is empty, and exactly the one user run ever exists (no wake run).
 func TestActivityStopTaskViaREST(t *testing.T) {
 	env := newActivityServer(t, 3*time.Second, []messages.Message{
 		actCall("Task", map[string]any{
@@ -871,8 +893,12 @@ func TestActivityStopTaskViaREST(t *testing.T) {
 	}
 }
 
-// Cron deletion: the foreign session cannot delete (404, entry intact),
-// the owner can ({"deleted":true}), and a repeat is a 404.
+// Given a session owning one scheduled cron,
+// When a foreign session deletes it, the owner deletes it, and the owner
+// deletes it again,
+// Then the foreign attempt is a 404 with the entry intact, the owner's
+// delete answers {"deleted":true} and removes it from the snapshot, and the
+// repeat delete is a 404.
 func TestActivityDeleteCronViaREST(t *testing.T) {
 	env := newActivityServer(t, 0, []messages.Message{
 		actCall("ScheduleCron", map[string]any{
@@ -920,9 +946,10 @@ func TestActivityDeleteCronViaREST(t *testing.T) {
 	}
 }
 
-// activity_changed on /api/events (D4): a signal-only frame carrying the
-// kind and the session id — no content — for todo writes, shell starts and
-// kills.
+// Given a subscriber on /api/events (D4),
+// When a todo is written, a background shell starts and the shell is killed,
+// Then each mutation emits one activity_changed frame carrying only the
+// kind and session id (no content) — including the killed shell's exit.
 func TestActivityChangedSignalOnGlobalStream(t *testing.T) {
 	env := newActivityServer(t, 0, nil)
 	frames, stop := subscribeGlobalEvents(t, env.ts.URL)
@@ -957,8 +984,10 @@ func TestActivityChangedSignalOnGlobalStream(t *testing.T) {
 	expect("shells", "sess-ev") // the killed shell's exit fires the change
 }
 
-// Assembly switch off (PM §4.8): every activity route answers 501 S-B-0501
-// and no activity_changed is published (the observer is never installed).
+// Given a server with the activity assembly switched off (PM §4.8),
+// When every activity route is called and a todo is written,
+// Then each route answers 501 S-B-0501 and no activity_changed is ever
+// published on the global stream (the observer is never installed).
 func TestActivityAPIDisabledReturns501(t *testing.T) {
 	env := newActivityServer(t, 0, nil, func(c *Config) { c.ActivityAPI = false })
 
@@ -998,7 +1027,9 @@ func TestActivityAPIDisabledReturns501(t *testing.T) {
 	}
 }
 
-// Without an agent there is no activity to serve: same 501.
+// Given a server built with ActivityAPI on but no agent (nothing to serve),
+// When the activity snapshot is fetched,
+// Then the route answers 501 S-B-0501.
 func TestActivityAPINoAgentReturns501(t *testing.T) {
 	s := New(Config{
 		Static:      fstest.MapFS{},
@@ -1029,6 +1060,12 @@ func (d denyScopeAuthorizer) Authorize(_ context.Context, _ tenancy.Context, sco
 	return nil
 }
 
+// Given an authorizer that denies exactly runs:write (the viewer posture of
+// PM §5),
+// When activity reads and run-control writes are issued,
+// Then reads (sessions:read) pass the scope gate and reach the handler,
+// while shell kill, task stop and cron delete (runs:write) are denied 403
+// S-B-0003 before the handler runs.
 func TestActivityAuthzWriteScopes(t *testing.T) {
 	env := newActivityServer(t, 0, nil, func(c *Config) {
 		c.Authz = denyScopeAuthorizer{scope: authz.ScopeRunsWrite}

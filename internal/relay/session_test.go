@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// Given a key, When a session is created and then resolved, Then the
+// token is non-empty with a ~30d expiry and resolution returns the key's
+// id, name, and user id.
 func TestSessionLifecycle(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()
@@ -33,6 +36,10 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 }
 
+// Given sessions aged by direct row updates, When resolved, Then one idle
+// past the 7d sliding window is unknown, one past the 30d absolute cap
+// despite a fresh touch is unknown (OWASP ceiling), and one inside both
+// windows resolves with its touch slid forward.
 func TestSessionSlidingAndAbsoluteExpiry(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()
@@ -85,6 +92,9 @@ func TestSessionSlidingAndAbsoluteExpiry(t *testing.T) {
 	}
 }
 
+// Given a session deleted by logout, When resolved, Then it is unknown;
+// given two sessions for one key, When DeleteSessionsForKey clears them,
+// Then both resolve unknown.
 func TestSessionDeleteAndRevokeDelete(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()

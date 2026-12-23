@@ -5,10 +5,11 @@ import (
 	"testing"
 )
 
-// Run ids must be unique across processes: the shared run ledger keys rows
-// by run_id, and per-process counters collide with rows left by previous
-// instances (an enterprise restart used to fail its first run on the stale
-// primary key).
+// Given 1000 generated ids (run ids must be process-unique — the shared
+// run ledger keys rows by run_id and per-process counters collide with rows
+// left by previous instances),
+// When each id is minted,
+// Then every id keeps the "run-" prefix and no duplicate ever appears.
 func TestRunIDsAreProcessUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for range 1000 {

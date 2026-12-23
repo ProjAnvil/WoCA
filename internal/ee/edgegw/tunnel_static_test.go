@@ -115,8 +115,11 @@ func staticStack(t *testing.T) *httptest.Server {
 }
 
 // TestTunnelStaticSPA: the white-screen repro — a browser's GET /
-// through the edge must receive the bridge's index.html byte for byte,
-// with the file's content type, not an empty shell.
+// through the edge must receive the bridge's index.html byte for
+// byte, with the file's content type, not an empty shell. Given the
+// real edge chain tunneled to a bridge serving an embedded SPA, When
+// / and /assets/app.js are fetched, Then each returns 200 with the
+// exact embedded bytes and proper content types.
 func TestTunnelStaticSPA(t *testing.T) {
 	edge := staticStack(t)
 
@@ -148,6 +151,8 @@ func TestTunnelStaticSPA(t *testing.T) {
 
 // TestTunnelStaticSPAPinned: the direct-link shape — the bridge pin
 // travels as the ?bridge= query on the document request itself.
+// Given one servable bridge, When / is fetched with ?bridge=<id>,
+// Then the document returns 200 with the index body.
 func TestTunnelStaticSPAPinned(t *testing.T) {
 	edge := staticStack(t)
 
@@ -177,6 +182,9 @@ func TestTunnelStaticSPAPinned(t *testing.T) {
 // TestTunnelStaticStackAPIRoundTrip: the same bridge stack keeps
 // answering /api/* through the tunnel — the edge validates the client
 // session, the bridge's anonymous health probe answers behind it.
+// Given a logged-in client on the static bridge stack, When
+// /api/health is requested through the edge, Then it returns 200
+// with the health payload.
 func TestTunnelStaticStackAPIRoundTrip(t *testing.T) {
 	core := newFakeCore(t)
 	edge := realEdgeServer(t, core)

@@ -24,6 +24,10 @@ import (
 
 // --- cron.go ---
 
+// Given a scheduler Started twice and Stopped twice,
+// When the lifecycle runs,
+// Then Start is idempotent (no second loop), Stop is nil-safe, and no tick
+// fires during the test.
 func TestCronSchedulerStartStopLifecycle(t *testing.T) {
 	fired := false
 	s := newCronScheduler(func(session, tag, text string) { fired = true })
@@ -36,6 +40,10 @@ func TestCronSchedulerStartStopLifecycle(t *testing.T) {
 	}
 }
 
+// Given one named and one unnamed every-minute cron,
+// When fireDueCron runs at a minute and again seconds later,
+// Then the named entry renders its name (the unnamed one its id) in the
+// scheduled-task notification, and the same minute never double-fires.
 func TestCronFireDueDisplayNameAndDedup(t *testing.T) {
 	var mu sync.Mutex
 	var texts []string
@@ -68,6 +76,12 @@ func TestCronFireDueDisplayNameAndDedup(t *testing.T) {
 	}
 }
 
+// Given the ScheduleCron tool executed for the empty list, a prompt without
+// a cron, a bad spec, and a create/list/delete/double-delete round-trip,
+// When each invocation runs,
+// Then the empty list renders the placeholder, missing cron and bad spec
+// error (surfacing the parser error), the round-trip succeeds, and the
+// double delete reports no scheduled entry.
 func TestScheduleCronToolPaths(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	defer a.stopCron()
@@ -101,6 +115,9 @@ func TestScheduleCronToolPaths(t *testing.T) {
 	}
 }
 
+// Given zero steps, non-numeric steps, bad, over-max, and inverted ranges,
+// When parseCron parses each,
+// Then every malformed field errors.
 func TestCronFieldParseErrors(t *testing.T) {
 	for _, bad := range []string{
 		"*/0 * * * *",  // zero step
@@ -115,6 +132,11 @@ func TestCronFieldParseErrors(t *testing.T) {
 	}
 }
 
+// Given named, unnamed, multiline, and over-long preview inputs,
+// When previewCron and previewText render,
+// Then a named entry renders "n: p" (unnamed just the prompt), multiline
+// previews take the first line trimmed, and long text truncates with an
+// ellipsis at the bound.
 func TestPreviewCronAndText(t *testing.T) {
 	if got := previewCron(cronEntry{Name: "n", Prompt: "p"}); got != "n: p" {
 		t.Fatalf("named preview = %q", got)
@@ -132,6 +154,12 @@ func TestPreviewCronAndText(t *testing.T) {
 
 // --- filehistory.go ---
 
+// Given a registry-backed agent that recorded one file mutation (and a bare
+// agent with no registry),
+// When FileHistory, FileHistoryCounts, UndoFiles, and RedoFiles run on each,
+// Then the backed agent counts the mutation and round-trips undo/redo, while
+// the bare agent reports zero counts, errors on undo/redo, and exposes a nil
+// history — without panicking.
 func TestFileHistoryDelegates(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	ctx := t.Context()
@@ -172,6 +200,10 @@ func TestFileHistoryDelegates(t *testing.T) {
 	}
 }
 
+// Given an agent without a team and a lead with an empty spawned team,
+// When TeamStatusText renders and both Close,
+// Then the teamless agent reports "no team spawned", the lead renders the
+// empty member list, and Close is safe with and without a team.
 func TestCloseAndTeamStatusText(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if txt, err := a.TeamStatusText(); err != nil || !strings.Contains(txt, "no team spawned") {
@@ -215,6 +247,12 @@ func (s *stubEngine) IndexCode(ctx context.Context, root, ws string, force bool)
 	return "indexed 3 files", nil
 }
 
+// Given memory tools over a stub engine whose calls fail one at a time (and
+// a nil engine afterward),
+// When each tool is invoked,
+// Then engine errors surface as tool errors, index_code defaults the root to
+// the agent workdir and returns the report, and with the engine gone every
+// tool degrades to a "memory disabled" note within its schema.
 func TestMemoryToolsErrorAndDisabledPaths(t *testing.T) {
 	f := &stubEngine{fakeEngine: &fakeEngine{}}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}
@@ -273,6 +311,11 @@ func TestMemoryToolsErrorAndDisabledPaths(t *testing.T) {
 
 // --- memorystore.go ---
 
+// Given a fresh memoryRuntime,
+// When Engine is read, an engine is set, and Begin runs without an engine,
+// without a human query, and with both,
+// Then a fresh runtime has no engine, SetEngine swaps it in, and Begin is a
+// no-op whenever the engine or the query is missing.
 func TestMemoryRuntimeSetEngineAndGuards(t *testing.T) {
 	m := memoryRuntime{}
 	if m.Engine() != nil {
@@ -290,6 +333,11 @@ func TestMemoryRuntimeSetEngineAndGuards(t *testing.T) {
 	m.Begin(t.Context(), nil, "/ws")
 }
 
+// Given prefetch hits beyond the max (one blank hit among them) and an
+// injected set grown past its bound,
+// When TakeAttachments runs twice,
+// Then it returns at most 5 attachments skipping the blank hit, and the
+// injected set resets past its bound instead of growing unbounded.
 func TestTakeAttachmentsBoundsAndReset(t *testing.T) {
 	m := memoryRuntime{}
 	m.mu.Lock()
@@ -325,6 +373,12 @@ func TestTakeAttachmentsBoundsAndReset(t *testing.T) {
 	}
 }
 
+// Given JSON-quoted, malformed, and plain strings plus clamping and query
+// inputs,
+// When trimJSONString, clampUTF8, lastHumanQuery, and memoryTerms run,
+// Then quoted strings unquote (malformed/plain pass through), clamps honor
+// byte bounds and rune boundaries (negative yields empty), nil queries are
+// empty/nil, and term extraction lowercases, dedupes, and drops stopwords.
 func TestMemoryStringHelpers(t *testing.T) {
 	if got := trimJSONString([]byte(`"quoted"`)); got != "quoted" {
 		t.Fatalf("trimJSONString = %q", got)
@@ -366,6 +420,13 @@ func seenTerm(terms []string, want string) bool {
 
 // --- retain.go ---
 
+// Given retain paths over engines with no engine, synthetic-only turns,
+// cancellations, failing recorders, and a failing System 2 Consolidate,
+// When RetainRun, RetainGoal, and RecordTaskEvent run,
+// Then the no-engine path is a no-op, synthetic wrappers are not retained,
+// cancellations record a cancelled outcome, all recorder failures only
+// warn, the goal outcome maps (goal:blocked), subagents are gated out,
+// and runQuestion skips known synthetic wrappers.
 func TestRetainRunAndGoalPaths(t *testing.T) {
 	ctx := t.Context()
 
@@ -445,6 +506,10 @@ func (c *consolidatingEngine) Consolidate(ctx context.Context, ws string, since 
 
 // --- tasksummary.go ---
 
+// Given a history with an old message and a long tool result,
+// When conversationTail bounds to the last turns and summarizeTail renders,
+// Then the tail drops the old message, keeps the recent turns with tool
+// content truncated by an ellipsis, and short tails pass through.
 func TestConversationTailAndSummarizeTail(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("old"),
@@ -469,6 +534,12 @@ func TestConversationTailAndSummarizeTail(t *testing.T) {
 	}
 }
 
+// Given an agent with a summarizer at the taskSummaryInterval boundary and
+// a subagent variant,
+// When maybeBeginTaskSummary fires repeatedly on each,
+// Then the initial summary is empty, subagents never generate summaries,
+// and the main agent generates one at the interval (async via the
+// summarizer).
 func TestMaybeBeginTaskSummaryGenerates(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("Summarizing the work"))))
 	a.summarizer = language.NewFakeChatModel(language.WithResponses(messages.AI("Writing the report")))
@@ -494,6 +565,12 @@ func TestMaybeBeginTaskSummaryGenerates(t *testing.T) {
 
 // --- stream.go ---
 
+// Given stream chunks carrying reasoning/text blocks, tool calls, and
+// metadata,
+// When ReasoningDeltaText, TextDelta, and MergeStreamChunks run,
+// Then the delta helpers extract their block text, the first chunk seeds
+// and later ones append/merge (duplicate tool-call IDs merge name and args,
+// metadata replaces when present, ID-less calls append).
 func TestStreamDeltaHelpers(t *testing.T) {
 	chunk := messages.Message{ContentBlocks: []messages.ContentBlock{
 		messages.ReasoningBlock{Reasoning: "thinking hard"},
@@ -542,6 +619,11 @@ func TestStreamDeltaHelpers(t *testing.T) {
 
 // --- reactivecompact.go ---
 
+// Given a nil error, the known provider prompt-too-long messages, and an
+// unrelated error,
+// When IsPromptTooLongError classifies each,
+// Then nil is not prompt-too-long, every known pattern matches, and the
+// unrelated error does not.
 func TestIsPromptTooLongPatterns(t *testing.T) {
 	if IsPromptTooLongError(nil) {
 		t.Fatal("nil error is not prompt-too-long")
@@ -563,6 +645,11 @@ func TestIsPromptTooLongPatterns(t *testing.T) {
 	}
 }
 
+// Given agents with no summarizer, an empty history, a blocking PreCompact
+// hook, and a failing summarizer,
+// When ReactiveCompactHistory runs on each,
+// Then every guard leaves the history unchanged — the caller surfaces the
+// failure.
 func TestReactiveCompactHistoryGuards(t *testing.T) {
 	history := []messages.Message{messages.Human("hello")}
 	// No summarizer: unchanged.
@@ -593,6 +680,11 @@ func TestReactiveCompactHistoryGuards(t *testing.T) {
 
 // --- recovery.go ---
 
+// Given agents with no escalator, an erroring one, a nil-model one, and a
+// working one,
+// When BeginOutputEscalation runs on each (with restore on the working one),
+// Then the first three fail closed with ok=false, and the working escalator
+// swaps the model and restore puts it back.
 func TestBeginOutputEscalationVariants(t *testing.T) {
 	// No escalator configured.
 	bare := &Agent{}
@@ -627,6 +719,11 @@ func TestBeginOutputEscalationVariants(t *testing.T) {
 	}
 }
 
+// Given a max_tokens-truncated tail with and without an escalator, a
+// failing turn function, and a non-truncated tail,
+// When RecoverOutputLimit retries,
+// Then both escalated and plain continuation failures surface the turn
+// error, and a non-truncated tail returns unchanged.
 func TestRecoverOutputLimitTurnErrors(t *testing.T) {
 	history := []messages.Message{messages.Human("q")}
 	truncated := []messages.Message{
@@ -657,6 +754,10 @@ func TestRecoverOutputLimitTurnErrors(t *testing.T) {
 
 // --- mcpauth.go ---
 
+// Given an agent wired with an McpAuth flow that fails for one server,
+// When the McpAuth tool executes for the failing and the good server,
+// Then the failure surfaces the oauth error and the success announces the
+// authorized server.
 func TestMcpAuthToolErrorPath(t *testing.T) {
 	a, err := New(Config{
 		Model:        language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -682,6 +783,11 @@ func TestMcpAuthToolErrorPath(t *testing.T) {
 
 // --- refreshtools.go / toolbudget.go / queue.go / truncate.go ---
 
+// Given tool lists differing in length, in multiset content, and only in
+// order,
+// When sameToolSets compares,
+// Then lengths and multiset mismatches differ while an order swap matches —
+// the compare is order-insensitive.
 func TestSameToolSets(t *testing.T) {
 	a, b := mustFromFunc("A"), mustFromFunc("B")
 	if sameToolSets([]coretools.Tool{a}, []coretools.Tool{a, b}) {
@@ -695,6 +801,9 @@ func TestSameToolSets(t *testing.T) {
 	}
 }
 
+// Given zero and negative bounds,
+// When truncate and truncateRunes run,
+// Then both yield empty strings.
 func TestTruncateAndRunesEdge(t *testing.T) {
 	if got := truncate("anything", 0); got != "" {
 		t.Fatalf("truncate(0) = %q", got)
@@ -704,6 +813,9 @@ func TestTruncateAndRunesEdge(t *testing.T) {
 	}
 }
 
+// Given blank (whitespace-only) notifications and inputs,
+// When QueueNotification and QueueInput run,
+// Then both are dropped — nothing queues.
 func TestQueueTaggedEmpty(t *testing.T) {
 	a := &Agent{}
 	a.QueueNotification("tag", "   ")
@@ -718,6 +830,12 @@ func TestQueueTaggedEmpty(t *testing.T) {
 
 // --- toolsummary.go ---
 
+// Given a tool summary buffer flooded past its cap, a settled empty-text
+// summary, and a pending one,
+// When add/settled/waitAll run (waitAll under a cancelled ctx),
+// Then the buffer caps at maxPendingToolSummaries evicting the oldest,
+// settled empty summaries are dropped not returned, and a cancelled waitAll
+// returns what settled.
 func TestToolSummaryBufferBounds(t *testing.T) {
 	var b toolSummaryBuffer
 	// More than the cap: the oldest are evicted.
@@ -751,6 +869,10 @@ func TestToolSummaryBufferBounds(t *testing.T) {
 	close(pending.done)
 }
 
+// Given an emitting agent with a summarizer (and a subagent variant),
+// When beginToolUseSummary runs over a batch of tool calls and results,
+// Then the batch joins into one pending summary that settles via the
+// summarizer, while subagents buffer nothing.
 func TestBeginToolUseSummaryJoinsBatches(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("summarizing")))) // unused path
 	a.emitSummaries = true
@@ -777,6 +899,12 @@ func TestBeginToolUseSummaryJoinsBatches(t *testing.T) {
 
 // --- streamingexec.go ---
 
+// Given a speculative registry,
+// When a first add, a duplicate add, a flood past the cap, and a cancel
+// run,
+// Then the first add registers, duplicates are rejected, eviction keeps the
+// registry bounded at maxSpeculativeFutures, and cancel aborts and removes
+// the future.
 func TestSpeculativeRegistryBounds(t *testing.T) {
 	var r speculativeRegistry
 	call := messages.ToolCall{ID: "id", Name: "Read"}
@@ -813,10 +941,14 @@ func TestSpeculativeRegistryBounds(t *testing.T) {
 	}
 }
 
-// Eviction only forgets entries — it must never cancel a future the tools
-// node already holds via get(): an evicted-but-awaited future runs to
-// completion and returns its real result, while run-end (endRun) still
-// cancels everything the registry keeps for the run.
+// TestSpeculativeEvictionKeepsHeldFutureAlive: given a get()-held future
+// plus a flood of cancellable futures past the cap in one run,
+// When eviction drops the oldest entry and the held execution finishes
+// afterward,
+// Then eviction only forgets entries — it never cancels a future the tools
+// node already holds (the awaited future resolves with its real result, not
+// a cancellation error) — while run-end (endRunFamily) still cancels
+// everything the registry kept and empties it.
 func TestSpeculativeEvictionKeepsHeldFutureAlive(t *testing.T) {
 	var r speculativeRegistry
 	// The oldest dispatch, already get()-held by a simulated tools node.
@@ -871,6 +1003,11 @@ func TestSpeculativeEvictionKeepsHeldFutureAlive(t *testing.T) {
 	}
 }
 
+// Given a dispatchable tool call, a duplicate of it, an interaction-gate
+// call, and an id-less call,
+// When dispatchSpeculative runs on each,
+// Then the first dispatch starts, the duplicate is ignored, and gate
+// subjects and id-less calls never pre-run.
 func TestDispatchSpeculativeDuplicateIgnored(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true})))
@@ -896,6 +1033,11 @@ func TestDispatchSpeculativeDuplicateIgnored(t *testing.T) {
 	}
 }
 
+// Given PreToolUse/PostToolUse hooks capturing context (and a denying
+// PreToolUse variant),
+// When runToolCall executes a Read,
+// Then the result carries both pre- and post-context, while a denying
+// PreToolUse hook (exit 2) short-circuits execution with the denial text.
 func TestRunToolCallHookFeedback(t *testing.T) {
 	runner := hooks.NewRunner(hooks.Config{
 		PreToolUse:  []hooks.Entry{{Matcher: "Read", Hooks: []hooks.Hook{{Command: "pre"}}}},
@@ -942,6 +1084,11 @@ func TestRunToolCallHookFeedback(t *testing.T) {
 	}
 }
 
+// Given tool results with image metadata, without metadata, nil, and with
+// empty base64,
+// When toolMessageFromResult builds each message,
+// Then image metadata becomes one ImageBlock, the other cases stay plain
+// text with no blocks.
 func TestToolMessageFromResultImage(t *testing.T) {
 	m := toolMessageFromResult("i1", "text", &coretools.Result{
 		Metadata: map[string]any{
@@ -969,6 +1116,12 @@ func TestToolMessageFromResultImage(t *testing.T) {
 
 // --- tasklist.go ---
 
+// Given a task list with a dependency chain, a ghost dependency, unknown
+// ids, and a restored counter,
+// When Claim/Update/ReleaseForOwner/Restore run on each edge,
+// Then claims fail on missing/incomplete dependencies and unknown ids,
+// partial updates keep zero fields, foreign and completed releases fail,
+// and Restore recomputes the id counter (next create is task-10).
 func TestTaskListUpdateAndClaimEdges(t *testing.T) {
 	l := newTaskList()
 	a := l.CreateDeps("a", "", "", nil)
@@ -1015,6 +1168,13 @@ func TestTaskListUpdateAndClaimEdges(t *testing.T) {
 	}
 }
 
+// Given runs with mixed create+update changes, no changes, create-only
+// changes, a cancellation, and a failing recorder,
+// When RetainRun records file operations,
+// Then mixed changes map to the canonical "update" action with deduplicated
+// touched paths, changeless runs record nothing, create-only maps to
+// "create", cancelled runs keep the outcome honest, and recorder failures
+// only warn (best-effort).
 func TestRetainRunRecordsFileOperation(t *testing.T) {
 	ctx := t.Context()
 
@@ -1071,6 +1231,11 @@ func TestRetainRunRecordsFileOperation(t *testing.T) {
 	})
 }
 
+// Given goals that touched files, touched none, and were blocked,
+// When RetainGoal records file operations,
+// Then a file-touching goal records one operation with the objective as the
+// summary and the mapped status as the outcome, changeless goals record
+// nothing, and a blocked goal keeps its outcome string (the caller filters).
 func TestRetainGoalRecordsFileOperation(t *testing.T) {
 	ctx := t.Context()
 

@@ -32,9 +32,10 @@ func awaitCanceled(t *testing.T, canceled <-chan struct{}) {
 	}
 }
 
-// TestDoubleEscInterruptsRun wires a real cancelable context and verifies the
-// double-esc window: one esc only arms, the second press inside the window
-// cancels the run, and a slow second press does not.
+// Given a running model wired to a real cancelable context, When esc is
+// pressed once, twice inside the window, and twice with a stale first
+// press, Then the single esc only arms, the in-window double esc cancels
+// the run, and the slow second press does not.
 func TestDoubleEscInterruptsRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -72,8 +73,9 @@ func TestDoubleEscInterruptsRun(t *testing.T) {
 	}
 }
 
-// TestInterruptedRunRendersMarkerNotError drives a runDone carrying a
-// context.Canceled error and checks the interrupt marker (no error banner).
+// Given a runDone carrying context.Canceled, with and without the
+// interrupting flag, When the transcript flushes, Then it renders the
+// interrupt marker and never an error banner.
 func TestInterruptedRunRendersMarkerNotError(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.running = true
@@ -103,11 +105,11 @@ func TestInterruptedRunRendersMarkerNotError(t *testing.T) {
 	}
 }
 
-// TestEnterWhileRunningSteersImmediately verifies enter-while-running feeds
-// the agent's live input queue right away instead of waiting for the run to
-// go idle (Codex parity): the composer clears, the steer reaches
-// agent.QueueInput synchronously, and a natural completion only clears the
-// display — it must not start a second run.
+// Given a running session, When enter is pressed with a typed line and
+// then the run completes naturally, Then the composer clears, the steer
+// reaches the agent's queue synchronously (Codex parity), the completion
+// leaves the session idle, and the pending steers clear without a second
+// run.
 func TestEnterWhileRunningSteersImmediately(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.running = true
@@ -138,9 +140,9 @@ func TestEnterWhileRunningSteersImmediately(t *testing.T) {
 	}
 }
 
-// TestPendingSteersAccumulateInOrder types multiple lines while running;
-// each is queued immediately (no last-write-wins) and the footer reflects
-// the latest.
+// Given two lines typed while running, When each enter queues, Then both
+// accumulate in order (no last-write-wins) and the footer chip shows the
+// count and the latest.
 func TestPendingSteersAccumulateInOrder(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.running = true
@@ -156,9 +158,10 @@ func TestPendingSteersAccumulateInOrder(t *testing.T) {
 	}
 }
 
-// TestInterruptResubmitsPendingSteersAsFreshTurn interrupts a run that has a
-// pending steer and checks the canceled run's runDone dispatches the merged
-// steer as a brand-new turn instead of leaving it stranded (Codex parity).
+// Given a running session with a pending steer, When a double-esc
+// interrupt lands and its runDone arrives, Then the resubmit flag arms,
+// the merged steer dispatches as a brand-new turn (not stranded), and the
+// transcript keeps the interrupt marker.
 func TestInterruptResubmitsPendingSteersAsFreshTurn(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.running = true
@@ -197,8 +200,9 @@ func TestInterruptResubmitsPendingSteersAsFreshTurn(t *testing.T) {
 	}
 }
 
-// TestDecisionBoxPreservesDraft types a draft, delivers an interrupt, and
-// checks the draft is held while deciding and restored afterwards.
+// Given a typed draft held when a permission interrupt arrives, When the
+// decision box renders and y answers, Then the view shows the held draft,
+// decision keys leave it untouched, and the draft restores afterwards.
 func TestDecisionBoxPreservesDraft(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PermissionRequest{ToolName: "Bash", Reason: "x"})
 	// The interrupt arrived on a model that already had a draft typed.
@@ -219,9 +223,10 @@ func TestDecisionBoxPreservesDraft(t *testing.T) {
 	}
 }
 
-// TestAskUserQuestionWithOptions drives a two-question batch: the first with
-// single-select options, the second multi-select; the answers arrive in
-// order.
+// Given a two-question batch (single-select then multi-select), When the
+// options are picked with arrows, enter, and space toggles, Then the
+// answers arrive in order, the batch advances between questions, and the
+// transcript echoes the combined answer.
 func TestAskUserQuestionWithOptions(t *testing.T) {
 	q := agent.AskUserRequest{Questions: []tools.Question{
 		{
@@ -263,8 +268,9 @@ func TestAskUserQuestionWithOptions(t *testing.T) {
 	}
 }
 
-// TestAskUserQuestionEscSkips checks esc abort: answered-so-far survive and
-// the remaining questions get empty answers.
+// Given a two-question batch with the first answered, When esc aborts,
+// Then the answered-so-far survive and the remaining question gets an
+// empty answer.
 func TestAskUserQuestionEscSkips(t *testing.T) {
 	q := agent.AskUserRequest{Questions: []tools.Question{
 		{Question: "a?", Options: []tools.QuestionOption{{Label: "one"}, {Label: "two"}}},
@@ -280,8 +286,8 @@ func TestAskUserQuestionEscSkips(t *testing.T) {
 	}
 }
 
-// TestAskUserQuestionMultiSelectEnterWithoutToggles submits the highlighted
-// option when nothing is toggled (predictable single answer).
+// Given a multi-select question with nothing toggled, When enter
+// submits, Then the highlighted option is the single answer.
 func TestAskUserQuestionMultiSelectEnterWithoutToggles(t *testing.T) {
 	q := agent.AskUserRequest{Questions: []tools.Question{
 		{Question: "pick", MultiSelect: true, Options: []tools.QuestionOption{{Label: "a"}, {Label: "b"}}},
@@ -295,9 +301,9 @@ func TestAskUserQuestionMultiSelectEnterWithoutToggles(t *testing.T) {
 	}
 }
 
-// TestDispatchRoutesPlainPromptWithConsole locks the routing seam: with the
-// console attached (the production wiring), a plain prompt must start a
-// model turn, not trip the console's unknown-command error.
+// Given the console attached (production wiring), When a plain prompt is
+// submitted, Then it starts a model turn instead of tripping the
+// console's unknown-command error, and the transcript echoes it.
 func TestDispatchRoutesPlainPromptWithConsole(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.input = "hello world"
@@ -317,8 +323,9 @@ func TestDispatchRoutesPlainPromptWithConsole(t *testing.T) {
 	}
 }
 
-// TestDispatchRoutesShellLine checks `!command` lines: shell output lands in
-// the transcript and the conversation carries the shared [shell] feed.
+// Given a `!command` line, When enter dispatches it, Then no agent run
+// starts, the shell output lands in the transcript, and the conversation
+// carries the shared [shell] feed.
 func TestDispatchRoutesShellLine(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.input = "!echo shell-works"
@@ -336,9 +343,10 @@ func TestDispatchRoutesShellLine(t *testing.T) {
 	}
 }
 
-// TestDispatchRoutesUnknownAndSkillSlashLines pins the slash-line fallback:
-// an unknown /name echoes the console error, while a /name matching a loaded
-// skill becomes a model turn (web parity).
+// Given an unknown /name and a /name matching a loaded skill, When enter
+// dispatches each, Then the unknown line echoes the console error without
+// a run and the skill line becomes a model turn carrying the prompt (web
+// parity).
 func TestDispatchRoutesUnknownAndSkillSlashLines(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.input = "/nosuch"

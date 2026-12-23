@@ -6,6 +6,9 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 )
 
+// Given settings.Default().Normalize, When the LadyM fields are
+// inspected, Then the engine defaults to ladym with inherit embedding/LLM,
+// autoretain on, top-k 6, and system2 interval 300.
 func TestLadyMDefaults(t *testing.T) {
 	got, err := settings.Default().Normalize()
 	if err != nil {
@@ -31,6 +34,10 @@ func TestLadyMDefaults(t *testing.T) {
 	}
 }
 
+// Given the LadyM keys, When settings.Apply parses values, Then engine
+// enum values, top-k 1-20, interval >= 60, and bools/paths are accepted
+// while unknown enums, out-of-range numbers, and the embedding API key (a
+// secret) are rejected.
 func TestApplyLadyMKeys(t *testing.T) {
 	cfg := settings.Default()
 	cases := []struct {
@@ -68,6 +75,9 @@ func TestApplyLadyMKeys(t *testing.T) {
 	}
 }
 
+// Given snake_case key/value pairs, When applyPairs writes them into a
+// Settings, Then the engine, db path, top-k, system2 flag, and interval
+// land on the struct.
 func TestLadyMPairsRoundTrip(t *testing.T) {
 	base := settings.Default()
 	pairs := map[string]string{
@@ -88,6 +98,10 @@ func TestLadyMPairsRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a fully configured LadyM settings struct saved to the store, When
+// Load runs, Then every field (engine, db path, embedding trio, LLM,
+// autoretain=false, top-k, system2 flag and interval) comes back
+// unchanged.
 func TestLadyMSaveRoundTrip(t *testing.T) {
 	st := openTest(t)
 	cfg := settings.Settings{

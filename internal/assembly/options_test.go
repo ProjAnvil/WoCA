@@ -8,8 +8,9 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 )
 
-// The auto-compact threshold is derived from the live model's context window
-// unless the flag pins it.
+// Given registered flags with no --auto-compact set, CompactLimit defaults
+// to the threshold derived from the live model's context window (the flag
+// pins it when set).
 func TestRegisterFlagsAutoCompactDefault(t *testing.T) {
 	var o Options
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
@@ -19,8 +20,8 @@ func TestRegisterFlagsAutoCompactDefault(t *testing.T) {
 	}
 }
 
-// RegisterFlags binds every option; a full flag set parses and lands in the
-// struct.
+// Given RegisterFlags bound to a fresh flag set, a full command line
+// parses and every option lands in the struct.
 func TestRegisterFlagsBindsAllOptions(t *testing.T) {
 	var o Options
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)

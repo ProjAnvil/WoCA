@@ -85,6 +85,10 @@ func buildMCPHelper(t *testing.T) string {
 	return bin
 }
 
+// Given a compiled real stdio server binary, When the client initializes
+// over it, Then tools, resources, and prompts list and read/call round-
+// trip, and the AsTools/AsResourceTools/AsPromptTools conversions execute
+// against the server through their Invoke methods.
 func TestStdioClientEndToEnd(t *testing.T) {
 	bin := buildMCPHelper(t)
 	client := NewStdio("helper", bin)
@@ -164,12 +168,20 @@ func TestStdioClientEndToEnd(t *testing.T) {
 	}
 }
 
+// Given a command that cannot exist, When NewStdio builds a client,
+// Then it returns nil (unstartable command).
 func TestNewStdioStartFailure(t *testing.T) {
 	if client := NewStdio("x", "/definitely/not/a/real/program"); client != nil {
 		t.Fatal("unstartable command should yield nil")
 	}
 }
 
+// TestStdioTransportDirect exercises a transport built directly over
+// pipes: Given a server that sends a notification before the matching
+// response, When roundTrip, send, a cancelled-ctx roundTrip, and close
+// run, Then the transport skips the notification to the id-matched
+// response, dispatches the notification, and fails fast on the cancelled
+// context.
 func TestStdioTransportDirect(t *testing.T) {
 	// A transport built directly over pipes: notification dispatch, ctx
 	// cancellation, write failure after close.
@@ -237,6 +249,10 @@ func pipe() (*os.File, *os.File) {
 	return r, w
 }
 
+// Given a server that answers with garbage, a wrong-id response, and then
+// the right one, When roundTrip waits for its id, Then the junk is
+// skipped and the correct response arrives (and a write to a closed peer
+// errors).
 func TestTransportSkipGarbageAndWrongID(t *testing.T) {
 	serverR, clientW := pipe()
 	clientR, serverW := pipe()

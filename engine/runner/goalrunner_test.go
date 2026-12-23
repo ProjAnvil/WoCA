@@ -13,6 +13,10 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a goal agent whose scripted model plans, hits a Write permission
+// pause, resumes after approval, and evaluates complete, When RunGoal runs
+// with a handler answering "y", Then the run finishes through the
+// interrupt and the renderer produced output.
 func TestRunGoalInterruptResume(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -44,7 +48,7 @@ func TestRunGoalInterruptResume(t *testing.T) {
 	r := New(a, func(_ context.Context, _ []agent.PauseCard) (any, error) { return "y", nil }, DefaultRenderer(&rendered))
 	r.RenderSummary = DefaultSummaryRenderer(&summary)
 
-	if _, err := r.RunGoal(context.Background(), []messages.Message{messages.Human("go")}); err != nil {
+	if _, err := r.RunGoal(t.Context(), []messages.Message{messages.Human("go")}); err != nil {
 		t.Fatal(err)
 	}
 	if rendered.Len() == 0 {
@@ -53,6 +57,10 @@ func TestRunGoalInterruptResume(t *testing.T) {
 	_ = summary.String()
 }
 
+// Given goals carrying evidence, a blocked reason, notes, progress
+// entries, and nothing at all, When goalSummary picks the summary line,
+// Then the trimmed evidence wins, then the blocked reason, then the last
+// note, then the last progress note, and an empty goal yields "".
 func TestGoalSummaryPreference(t *testing.T) {
 	if got := goalSummary(&agent.Goal{Evidence: " done "}); got != "done" {
 		t.Errorf("evidence = %q", got)

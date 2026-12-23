@@ -16,8 +16,9 @@ import (
 	"github.com/projanvil/woca/engine/agentbuild"
 )
 
-// The wall-clock limit fires between rounds: an already-expired budget
-// aborts before the first model call with the typed subtype.
+// TestWallClockLimitSubtype: Given an already-expired wall-clock budget,
+// When the ask runs, Then the limit fires between rounds — aborting
+// before the first model call with the typed wallclock_exceeded subtype.
 func TestWallClockLimitSubtype(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -42,7 +43,9 @@ func TestWallClockLimitSubtype(t *testing.T) {
 	}
 }
 
-// The idle timeout fires the same way — the hung-run detector.
+// TestIdleTimeoutSubtype: Given an already-expired idle timeout (the
+// hung-run detector), When the ask runs, Then it aborts the same way with
+// the typed idle_timeout subtype.
 func TestIdleTimeoutSubtype(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -76,8 +79,10 @@ func askOK(t *testing.T, s *Session, ctx context.Context, prompt string) <-chan 
 	return evs
 }
 
-// Structured MCP specs validate ahead of connecting: unknown transports are
-// rejected, stdio needs a command, http and sse need a URL.
+// TestMCPServerSpecValidation: Given specs missing names, commands, URLs,
+// or carrying unknown transports — plus one valid spec per transport,
+// When Validate runs ahead of connecting, Then each invalid spec is
+// rejected with its reason and the valid ones pass.
 func TestMCPServerSpecValidation(t *testing.T) {
 	cases := []struct {
 		spec agentbuild.MCPServerSpec
@@ -105,7 +110,9 @@ func TestMCPServerSpecValidation(t *testing.T) {
 	}
 }
 
-// ConfigRoot and NoHostImports flow through the bridge.
+// TestConfigRootBridge: Given Options carrying ConfigRoot and separately
+// NoHostImports, When buildOptions bridges them, Then both flags flow
+// through to the built options.
 func TestConfigRootBridge(t *testing.T) {
 	o := Options{Model: DefaultAnthropic, ConfigRoot: "/srv/woca-root"}
 	bo, err := o.buildOptions("go")
@@ -138,6 +145,10 @@ func (g *onceGate) ValidateStop(ctx context.Context) string {
 	return ""
 }
 
+// TestStopGateBlocksThenPasses: Given a Go stop gate that blocks the
+// first stop with a reason, When the run reaches the gate, Then the gate
+// fires, its reason is fed back to the model (visible in the next
+// request), and the retry completes without error.
 func TestStopGateBlocksThenPasses(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -165,10 +176,12 @@ func TestStopGateBlocksThenPasses(t *testing.T) {
 	}
 }
 
-// Complete: one model invocation, system+user verbatim — no graph.
+// TestComplete: Given a host model, When Complete runs, Then it makes one
+// model invocation answering with the model's text (system+user verbatim
+// — no graph), and a call without any model errors.
 func TestComplete(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	out, err := Complete(context.Background(), "You are terse.", "say READY",
+	out, err := Complete(t.Context(), "You are terse.", "say READY",
 		WithChatModel(echoModel("READY")))
 	if err != nil {
 		t.Fatal(err)
@@ -176,12 +189,13 @@ func TestComplete(t *testing.T) {
 	if out != "READY" {
 		t.Fatalf("Complete = %q", out)
 	}
-	if _, err := Complete(context.Background(), "s", "u"); err == nil {
+	if _, err := Complete(t.Context(), "s", "u"); err == nil {
 		t.Fatal("Complete without a model must error")
 	}
 }
 
-// Complete over the provider path: the built model answers a bare
+// TestCompleteProviderPath: Given provider/model credentials instead of a
+// host model, When Complete runs, Then the built model answers a bare
 // non-streaming request (the same construction the assembly uses).
 func TestCompleteProviderPath(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -191,7 +205,7 @@ func TestCompleteProviderPath(t *testing.T) {
 		fmt.Fprint(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-5","content":[{"type":"text","text":"PROVIDER-REPLY"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}`)
 	}))
 	defer srv.Close()
-	out, err := Complete(context.Background(), "terse", "say the word",
+	out, err := Complete(t.Context(), "terse", "say the word",
 		WithProvider("anthropic"), WithModel("claude-sonnet-4-5"),
 		WithAPIKey("k"), WithBaseURL(srv.URL))
 	if err != nil {

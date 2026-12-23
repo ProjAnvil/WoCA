@@ -7,6 +7,10 @@ import (
 	"github.com/projanvil/woca/engine/pluginsfs"
 )
 
+// Given the embedded plugins filesystem, When its root and key
+// manifests are read, Then builtin plugin dirs exist, the settings-UI
+// plugin.json files are present, and the vendored method-skill set is
+// embedded.
 func TestPluginsFS(t *testing.T) {
 	sub := pluginsfs.PluginsFS()
 	if sub == nil {

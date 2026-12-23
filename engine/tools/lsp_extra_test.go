@@ -141,6 +141,9 @@ func buildLSPTestServer(t *testing.T) string {
 	return bin
 }
 
+// Given file paths across known and unknown extensions,
+// When lspLanguageID maps each,
+// Then it resolves the LSP language id or falls back to plaintext.
 func TestLSPLanguageID(t *testing.T) {
 	cases := map[string]string{
 		"main.go":    "go",
@@ -163,18 +166,25 @@ func TestLSPLanguageID(t *testing.T) {
 	}
 }
 
+// Given a nil server command, When startLSP runs, Then the configuration
+// error surfaces.
 func TestStartLPPEmptyCommand(t *testing.T) {
 	if _, err := startLSP(nil); err == nil || !strings.Contains(err.Error(), "no LSP server configured") {
 		t.Fatalf("startLSP(nil) = %v, want configuration error", err)
 	}
 }
 
+// Given a nonexistent server binary, When startLSP runs, Then the start
+// fails with an error.
 func TestStartLSPMissingBinary(t *testing.T) {
 	if _, err := startLSP([]string{"/nonexistent/lsp-server-binary"}); err == nil {
 		t.Fatal("startLSP(missing binary) = nil error, want start failure")
 	}
 }
 
+// Given WOCA_LSP_SERVER pointing at the fake "ok" server,
+// When the LSP tool diagnoses a file,
+// Then the stub diagnostic renders without any tool-level error.
 func TestLSPToolConfiguredServer(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	t.Setenv("WOCA_LSP_SERVER", bin+" ok")
@@ -192,14 +202,12 @@ func TestLSPToolConfiguredServer(t *testing.T) {
 	}
 }
 
-// Two consecutive LSP calls on the same registry must reuse the same server
-// process and both succeed: with pooling, initialize may happen only once
-// (the pool does it at spawn). The old implementation sent initialize on
-// every call, and real gopls errors on a second initialize ("initialize
-// called while server in initialized state"), so reuse always failed and
-// triggered a restart — zeroing out the pooling benefit. The countinit-mode
-// server reports how many initialize calls it received via its diagnostic
-// message.
+// Given two consecutive LSP calls on one registry against a server that
+// counts initialize requests,
+// When both calls run through the pool,
+// Then both succeed, the server reports exactly one initialize (the pool
+// handshakes at spawn — the old per-call initialize broke reuse on real
+// gopls), and one pooled process serves both.
 func TestLSPToolPooledServerInitializedOnce(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	t.Setenv("WOCA_LSP_SERVER", bin+" countinit")
@@ -223,6 +231,9 @@ func TestLSPToolPooledServerInitializedOnce(t *testing.T) {
 	}
 }
 
+// Given WOCA_LSP_SERVER pointing at a nonexistent binary,
+// When the LSP tool invokes,
+// Then the raw pool spawn error surfaces in the result content.
 func TestLSPToolStartFailure(t *testing.T) {
 	t.Setenv("WOCA_LSP_SERVER", "/nonexistent/lsp-server-binary")
 	reg := NewRegistry(t.TempDir())
@@ -233,6 +244,9 @@ func TestLSPToolStartFailure(t *testing.T) {
 	}
 }
 
+// Given a fake server answering every request with a JSON-RPC error,
+// When the LSP tool invokes,
+// Then the initialize error surfaces prefixed in the content.
 func TestLSPToolServerError(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	t.Setenv("WOCA_LSP_SERVER", bin+" err")
@@ -243,6 +257,10 @@ func TestLSPToolServerError(t *testing.T) {
 	}
 }
 
+// Given a closed stdio transport,
+// When Call runs and Close repeats,
+// Then Call reports the transport as closed and the second Close is a
+// no-op.
 func TestLSPTransportCallAfterClose(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "ok"})
@@ -261,6 +279,9 @@ func TestLSPTransportCallAfterClose(t *testing.T) {
 	}
 }
 
+// Given a server that reads but never answers,
+// When Call runs under a tight ctx deadline,
+// Then the call fails with the ctx deadline.
 func TestLSPTransportCallContextCancel(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "silent"})
@@ -276,6 +297,9 @@ func TestLSPTransportCallContextCancel(t *testing.T) {
 	}
 }
 
+// Given a server emitting a malformed frame before each valid response,
+// When Call runs,
+// Then the malformed frame is skipped and the call succeeds.
 func TestLSPTransportSkipsMalformedFrames(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "garbage"})
@@ -289,6 +313,9 @@ func TestLSPTransportSkipsMalformedFrames(t *testing.T) {
 	}
 }
 
+// Given a server that writes a truncated frame and exits,
+// When a Call is pending,
+// Then the server's death fails the call.
 func TestLSPTransportServerDeathFailsPendingCall(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "short"})
@@ -303,6 +330,10 @@ func TestLSPTransportServerDeathFailsPendingCall(t *testing.T) {
 	}
 }
 
+// Given transports with unscripted handshakes and failing notifies,
+// When lspInitialize and lspDiagnostics run,
+// Then every handshake failure and per-file notify failure surfaces as an
+// error.
 func TestLSPDiagnosticsTransportErrors(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
@@ -329,6 +360,9 @@ func TestLSPDiagnosticsTransportErrors(t *testing.T) {
 	}
 }
 
+// Given a diagnostic with an unknown severity and no source,
+// When lspDiagnostics renders it,
+// Then it shows as "Issue" with no source suffix.
 func TestLSPDiagnosticsSeverityFallback(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.py")
@@ -359,6 +393,9 @@ func TestLSPDiagnosticsSeverityFallback(t *testing.T) {
 	}
 }
 
+// Given a jsonWriter over an already-closed file,
+// When write is called with an unmarshalable value and then a normal one,
+// Then both writes error.
 func TestJSONWriterErrorPaths(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "jw")
 	if err != nil {
@@ -376,6 +413,9 @@ func TestJSONWriterErrorPaths(t *testing.T) {
 	}
 }
 
+// Given a server answering with a null result,
+// When Call decodes it into a RawMessage,
+// Then the call succeeds and the result stays empty.
 func TestLSPTransportEmptyResultCall(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "nullresult"})
@@ -392,6 +432,9 @@ func TestLSPTransportEmptyResultCall(t *testing.T) {
 	}
 }
 
+// Given a server that exits immediately,
+// When Call writes to its stdin after the process wait,
+// Then the write fails rather than hanging.
 func TestLSPTransportWriteAfterServerDeath(t *testing.T) {
 	bin := buildLSPTestServer(t)
 	tr, err := startLSP([]string{bin, "die"})
@@ -425,9 +468,11 @@ func (n *notifyFailingTransport) Notify(ctx context.Context, method string, para
 
 func (n *notifyFailingTransport) Close() error { return n.fake.Close() }
 
-// LSP servers are host processes (pooled, spawned at build time); a
-// sandboxed run cannot reach them (design §10.2 M-8), so the tool refuses
-// up front instead of silently diagnosing host files.
+// Given a sandboxed run ctx and a local ctx (LSP servers are host
+// processes a sandbox cannot reach, design §10.2 M-8),
+// When the LSP tool invokes under each,
+// Then the sandboxed call refuses up front instead of silently diagnosing
+// host files and the local call proceeds past the gate.
 func TestLSPToolSandboxGate(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)

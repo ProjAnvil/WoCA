@@ -15,7 +15,10 @@ import (
 // isolates them (the enterprise path); on sqlite the namespace-level
 // scoping (store-level tenant context) provides the same contract. This
 // test proves the store surface: a tenant sees only its own assets even
-// when both created an asset with an identical name.
+// when both created an asset with an identical name. Given assets
+// created under two tenant contexts, When each tenant publishes and
+// resolves its own label, Then ids are distinct, each tenant's body
+// resolves to its own content, and the contents never collide.
 func TestDualTenantSkillAssetIsolation(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "iso.db"))
 	if err != nil {
@@ -80,9 +83,12 @@ func TestDualTenantSkillAssetIsolation(t *testing.T) {
 	}
 }
 
-// Cohort-pinned version reproducibility: the same asset with production
-// pinned to v1 and canary pinned to v2 — two cohorts see deterministic,
-// different behavior, and re-resolving gives the same result (no drift).
+// Cohort-pinned version reproducibility: the same asset with
+// production pinned to v1 and canary pinned to v2 — two cohorts see
+// deterministic, different behavior, and re-resolving gives the same
+// result (no drift). Given both labels pinned, When resolution runs
+// five times plus a rollback and re-promotion of canary, Then each
+// cohort always gets its pinned version and production never drifts.
 func TestCohortPinnedVersionReproducible(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "cohort.db"))
 	if err != nil {

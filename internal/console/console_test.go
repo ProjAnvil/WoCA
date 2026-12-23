@@ -40,6 +40,8 @@ func newTestConsole(t *testing.T, factory func(name string) (language.ChatModel,
 	return New(Deps{Agent: a, Cfg: cfg, Web: web, ModelFactory: factory, Version: "test", KeybindingsPath: filepath.Join(t.TempDir(), "keybindings.json")}), cfg, web
 }
 
+// Given a test console, When /help runs, Then the output lists the core
+// commands (web, clear, compact, context, model, permissions).
 func TestHelpListsCommands(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "help", nil, &Session{})
@@ -53,6 +55,8 @@ func TestHelpListsCommands(t *testing.T) {
 	}
 }
 
+// Given the command catalog, When Commands() is inspected, Then it holds
+// a full set of entries sorted by name.
 func TestCommandsSortedAndComplete(t *testing.T) {
 	list := Commands()
 	if len(list) < 10 {
@@ -65,6 +69,8 @@ func TestCommandsSortedAndComplete(t *testing.T) {
 	}
 }
 
+// Given a console with provider anthropic, When /status runs, Then it
+// reports the version, model, permission mode, and web GUI state.
 func TestStatus(t *testing.T) {
 	c, cfg, _ := newTestConsole(t, nil)
 	cfg.Provider = "anthropic"
@@ -79,6 +85,8 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// Given a session with history, When /clear runs, Then the result flags
+// Clear and the session history is emptied.
 func TestClearClearsSession(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{messages.Human("hi"), messages.AI("hello")}}
@@ -94,6 +102,8 @@ func TestClearClearsSession(t *testing.T) {
 	}
 }
 
+// Given a test console, When /permissions sets readOnly and a bogus mode,
+// Then the config switches to read-only and the bogus mode errors.
 func TestPermissionsSet(t *testing.T) {
 	c, cfg, _ := newTestConsole(t, nil)
 	if _, err := c.Execute(t.Context(), "permissions", []string{"readOnly"}, &Session{}); err != nil {
@@ -107,8 +117,9 @@ func TestPermissionsSet(t *testing.T) {
 	}
 }
 
-// TestCyclePermissionModeWraps drives shift+tab's full cycle: default →
-// acceptEdits → plan → readOnly → bypassPermissions → default.
+// Given a console in default permission mode, When CyclePermissionMode is
+// called through a full cycle, Then the config advances acceptEdits →
+// plan → readOnly → bypassPermissions and wraps back to default.
 func TestCyclePermissionModeWraps(t *testing.T) {
 	c, cfg, _ := newTestConsole(t, nil)
 	want := []config.PermissionMode{
@@ -128,6 +139,9 @@ func TestCyclePermissionModeWraps(t *testing.T) {
 	}
 }
 
+// Given a console with a working ModelFactory, When /model is viewed and
+// used to switch, Then the view names the current model and the switch
+// updates cfg.Model; without a factory the switch errors.
 func TestModelSwitch(t *testing.T) {
 	c, cfg, _ := newTestConsole(t, func(name string) (language.ChatModel, error) {
 		return language.NewFakeChatModel(language.WithResponses(messages.AI("switched"))), nil
@@ -153,6 +167,10 @@ func TestModelSwitch(t *testing.T) {
 	}
 }
 
+// Given a console with a web manager, When /web reports status, starts on
+// port 0, reports status again, and stops, Then it reports off first,
+// resolves an ephemeral port and runs, shows the resolved address, and
+// stops cleanly.
 func TestWebLifecycle(t *testing.T) {
 	c, _, web := newTestConsole(t, nil)
 
@@ -203,6 +221,8 @@ func TestWebLifecycle(t *testing.T) {
 	}
 }
 
+// Given a console built without a web manager, When /web runs, Then it
+// errors.
 func TestWebUnavailable(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	a, err := agent.New(agent.Config{
@@ -219,6 +239,10 @@ func TestWebUnavailable(t *testing.T) {
 	}
 }
 
+// Given a session with one human turn, When /context and the list
+// commands (todos, tasks, skills, mcp) run, Then context reports the
+// message count and auto-compact state and every list renders non-empty
+// output.
 func TestContextAndLists(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{messages.Human("hello")}}
@@ -242,6 +266,8 @@ func TestContextAndLists(t *testing.T) {
 	}
 }
 
+// Given a test console, When an unknown command and the exit aliases run,
+// Then the unknown command errors and exit, quit, and q all flag Exit.
 func TestUnknownCommandAndExit(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	if _, err := c.Execute(t.Context(), "nope", nil, &Session{}); err == nil {
@@ -289,6 +315,10 @@ func (s stubTool) Invoke(ctx context.Context, in map[string]any) (coretools.Resu
 	return coretools.Result{}, nil
 }
 
+// Given a session with history and a console without, then with, a
+// summarizer, When /compact runs, Then without a summarizer it reports
+// nothing to compact and leaves history intact, and with one it folds the
+// turns ahead of the latest into a summary.
 func TestCompactCommand(t *testing.T) {
 	// Without a summarizer there is nothing to compact.
 	c, _ := newAgentConsole(t, nil)
@@ -328,6 +358,9 @@ func TestCompactCommand(t *testing.T) {
 	}
 }
 
+// Given a session with human, AI, and tool messages and an auto-compact
+// threshold configured, When /context runs, Then it reports the total,
+// per-role counts, and the threshold.
 func TestContextReport(t *testing.T) {
 	c, _ := newAgentConsole(t, func(acfg *agent.Config) {
 		acfg.Summarizer = language.NewFakeChatModel(language.WithResponses(messages.AI("s")))
@@ -350,6 +383,10 @@ func TestContextReport(t *testing.T) {
 
 }
 
+// Given no recorded file mutations and then one recorded write, When
+// /undo and /redo run, Then empty history reports "nothing to" without
+// error, undo reverts the file to its old content, and redo re-applies
+// the new content.
 func TestUndoRedoCommands(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	s := &Session{}
@@ -393,6 +430,10 @@ func TestUndoRedoCommands(t *testing.T) {
 	}
 }
 
+// Given todos in four statuses, shared tasks, documented and bare skills,
+// and two MCP tools, When todos, tasks, skills, mcp, and team run, Then
+// todos render per-status marks, tasks and skills list their fields, MCP
+// tools group by server, and team reports none spawned.
 func TestListRenderings(t *testing.T) {
 	c, _ := newAgentConsole(t, func(acfg *agent.Config) {
 		acfg.Registry.Register(stubTool{name: "mcp__demo__echo"})
@@ -463,6 +504,8 @@ func TestListRenderings(t *testing.T) {
 	}
 }
 
+// Given a console with a summarizer and a running web GUI, When /status
+// runs, Then it includes the running web GUI line.
 func TestStatusWebRunningAndTaskSummary(t *testing.T) {
 	web := webgui.New(server.Config{Logger: zerolog.Nop()})
 	c, _ := newAgentConsole(t, func(acfg *agent.Config) {
@@ -485,6 +528,8 @@ func TestStatusWebRunningAndTaskSummary(t *testing.T) {
 	}
 }
 
+// Given a console in default mode, When /permissions runs bare, Then it
+// shows the current mode and the mode list including bypassPermissions.
 func TestPermissionsView(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	res, err := c.Execute(t.Context(), "permissions", nil, &Session{})
@@ -496,6 +541,9 @@ func TestPermissionsView(t *testing.T) {
 	}
 }
 
+// Given a failing factory and a factory returning nil, When /model
+// switches, Then both failures surface: the factory's error text and the
+// nil-model rejection at the agent boundary.
 func TestModelSwitchErrors(t *testing.T) {
 	// A failing factory surfaces the error.
 	c, _ := newAgentConsole(t, nil)
@@ -515,6 +563,9 @@ func TestModelSwitchErrors(t *testing.T) {
 	}
 }
 
+// Given consoles with a config and with a nil Deps.Cfg, When Cfg() reads,
+// Then it returns the configured model and tolerates the nil config with
+// an empty model.
 func TestCfgAccessor(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	if got := c.Cfg(); got.Model != "test-model" {
@@ -527,6 +578,12 @@ func TestCfgAccessor(t *testing.T) {
 	}
 }
 
+// Given a console with a web manager and a browser-open hook, When /web
+// stops before starting, starts, restarts on the same port, restarts on a
+// different port, and binds a taken port, Then the pre-start stop is a
+// no-op, the start opens the browser, a same-address start reports
+// already running, a different address restarts on a new port, and the
+// taken port errors.
 func TestWebRestartScenarios(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	c.deps.Web = webgui.New(server.Config{Logger: zerolog.Nop()})
@@ -580,6 +637,9 @@ func TestWebRestartScenarios(t *testing.T) {
 	}
 }
 
+// Given a fully wired console, When /output-style, /thinking, and /memory
+// get bad args and /keybindings, /tasks, /todos, and bare /init run, Then
+// the bad-arg cases error and the rest succeed.
 func TestConsoleSmallBranches(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()
@@ -621,6 +681,8 @@ func TestConsoleSmallBranches(t *testing.T) {
 	}
 }
 
+// Given the default tool registry, When /tools runs, Then it lists Read
+// and the Bash tool with its shell category.
 func TestToolsCommandListsRegisteredTool(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "tools", nil, &Session{})
@@ -636,6 +698,8 @@ func TestToolsCommandListsRegisteredTool(t *testing.T) {
 	}
 }
 
+// Given a console with no hooks configured, When /hooks runs, Then it
+// reports that none are configured.
 func TestHooksCommandReportsNoneConfigured(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "hooks", nil, &Session{})

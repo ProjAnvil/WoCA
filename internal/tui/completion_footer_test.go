@@ -11,9 +11,9 @@ import (
 	"github.com/projanvil/woca/engine/skills"
 )
 
-// TestSlashMenuMergesSkills checks the "/"-trigger grammar: console commands
-// and loaded skills share one grouped menu, and accepting a skill entry
-// completes the line (which then dispatches as a Skill-tool turn).
+// Given console commands and loaded skills, When the "/"-trigger menu
+// builds and renders, Then both share one grouped menu with their group
+// headers and a skill entry completes the line for a Skill-tool turn.
 func TestSlashMenuMergesSkills(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.agent.SetSkills([]skills.Skill{{Name: "pdf", Description: "pdf tools"}, {Name: "code-review", Description: "review a change"}})
@@ -46,9 +46,9 @@ func TestSlashMenuMergesSkills(t *testing.T) {
 	}
 }
 
-// TestAtTriggerCompletesAgents checks the "@"-trigger grammar: at line start
-// or after a space (not mid-word), completing inserts "@name " and a second
-// enter submits the whole line as a prompt.
+// Given a loaded agent definition, When "@" is typed at line start or
+// after a space (not mid-word), Then the agent entry completes with "@name
+// " on tab and a second enter submits the whole line as a prompt.
 func TestAtTriggerCompletesAgents(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m.cfg.WorkDir = t.TempDir()
@@ -78,7 +78,9 @@ func TestAtTriggerCompletesAgents(t *testing.T) {
 	}
 }
 
-// TestAtTriggerDetection pins the grammar edge cases.
+// Given inputs covering the @-trigger grammar edges (bare @, mid-word,
+// non-trailing token, hyphenated token), When atTrigger scans, Then only
+// trailing space- or line-start-prefixed tokens yield an offset.
 func TestAtTriggerDetection(t *testing.T) {
 	cases := map[string]int{
 		"@":         0,
@@ -103,8 +105,8 @@ func TestAtTriggerDetection(t *testing.T) {
 	}
 }
 
-// TestContextFooterAfterRun drives a run and checks the footer segment and
-// the danger hint threshold rendering helper.
+// Given a completed run, When the view renders, Then runDone refreshed
+// the context snapshot and the footer shows the context segment.
 func TestContextFooterAfterRun(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	m = driveRun(t, m, "hello")
@@ -116,7 +118,9 @@ func TestContextFooterAfterRun(t *testing.T) {
 	}
 }
 
-// TestCtxFooterThresholds checks the bar math and thresholds.
+// Given a nil context info and a half-used window, When ctxFooter
+// renders, Then nil yields an empty segment and half usage renders the
+// percentage, ratio, and half-filled bar.
 func TestCtxFooterThresholds(t *testing.T) {
 	if got := ctxFooter(nil); got != "" {
 		t.Fatalf("nil info footer = %q", got)

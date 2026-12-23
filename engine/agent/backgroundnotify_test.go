@@ -13,11 +13,13 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
-// TestBackgroundCompletionNotificationInjected verifies the end-to-end
-// background-shell path: a Bash run_in_background command finishes while other
-// tools are still executing, and its completion notification is attached after
-// the tool results with the background-task-completed tag (not the
-// queued-user-input tag).
+// TestBackgroundCompletionNotificationInjected: given a Bash run_in_background
+// command that finishes while a slower tool is still executing,
+// When the run completes,
+// Then its completion notification is attached after the tool results with
+// the background-task-completed tag (not the queued-user-input tag), carries
+// exactly one wrapper (R4: the queue tag is the single wrapper), and lands
+// before the final AI message.
 func TestBackgroundCompletionNotificationInjected(t *testing.T) {
 	rec := &recorder{}
 	reg := tools.NewRegistry(t.TempDir())
@@ -82,9 +84,11 @@ func TestBackgroundCompletionNotificationInjected(t *testing.T) {
 	}
 }
 
-// TestBackgroundNotificationIdleDeliveredNextRun verifies a completion that
-// lands while the agent is idle stays queued and is attached on the next run's
-// first tool round.
+// TestBackgroundNotificationIdleDeliveredNextRun: given a background shell
+// completion that lands while the agent is idle,
+// When the next run starts,
+// Then the completion stays queued until then and is attached on that run —
+// the transcript carries the idle output.
 func TestBackgroundNotificationIdleDeliveredNextRun(t *testing.T) {
 	rec := &recorder{}
 	reg := tools.NewRegistry(t.TempDir())
@@ -135,13 +139,15 @@ func TestBackgroundNotificationIdleDeliveredNextRun(t *testing.T) {
 	}
 }
 
-// TestNotificationObserverQueuedBeforeRun covers the observer seam: a
-// notification queued while no run is in flight fires the observer
-// synchronously with the exact queued item (nil uninstalls it), and the next
-// run — a plain-text model with no tool calls, so delivery can only come from
-// the run-start prepend — shows the tagged Human messages ahead of the fresh
-// user turn, each wrapped exactly once (the queue tag; R4 keeps the producer
-// body wrapper-free).
+// TestNotificationObserverQueuedBeforeRun covers the observer seam: given
+// notifications queued while no run is in flight,
+// When they are queued (with an observer installed, then uninstalled via
+// nil) and the next run starts — a plain-text model with no tool calls, so
+// delivery can only come from the run-start prepend —
+// Then the observer fires synchronously with the exact queued item and goes
+// silent after nil, the tagged Human messages appear ahead of the fresh user
+// turn, each wrapped exactly once by the queue tag (R4 keeps the producer
+// body wrapper-free), and the queue drains.
 func TestNotificationObserverQueuedBeforeRun(t *testing.T) {
 	reg := tools.NewRegistry(t.TempDir())
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("plain answer")))
@@ -210,11 +216,14 @@ func TestNotificationObserverQueuedBeforeRun(t *testing.T) {
 }
 
 // TestQuietNotificationNeverWakeableDeliveredNextRun pins D1's queue
-// semantics: a Quiet item (a user-initiated stop) fires the observer with
-// Quiet set, stays invisible to the wake-worthy count, yet still counts as a
-// pending notification and is delivered at the next run's start
-// (prependQueued) — attributed, ahead of the fresh user turn, exactly like a
-// wake-worthy item.
+// semantics: given a Quiet item (a user-initiated stop), a typed untagged
+// item, and a wake-worthy peer queued for one session,
+// When the counts are read and the next run starts,
+// Then the Quiet item fires the observer with Quiet set, stays invisible to
+// the wake-worthy count (0; the typed item and the peer make it 2) yet
+// counts as a pending notification, and is still delivered at the next run's
+// start (prependQueued) — attributed, ahead of the fresh user turn, exactly
+// like a wake-worthy item, leaving the queue drained.
 func TestQuietNotificationNeverWakeableDeliveredNextRun(t *testing.T) {
 	reg := tools.NewRegistry(t.TempDir())
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("plain answer")))
@@ -285,10 +294,12 @@ func TestQuietNotificationNeverWakeableDeliveredNextRun(t *testing.T) {
 	}
 }
 
-// TestCoalesceQueuedInputs verifies the pure coalescing helper: several
-// queued items collapse into ONE Human message of per-item tagged blocks —
-// the same rendering queue.Format uses — joined by a blank line, with
-// an empty Tag falling back to the queued-user-input tag.
+// TestCoalesceQueuedInputs: given several queued items with tagged and
+// empty tags,
+// When the pure coalescing helper runs,
+// Then they collapse into ONE Human message of per-item tagged blocks — the
+// same rendering queue.Format uses — joined by a blank line, with an empty
+// Tag falling back to the queued-user-input tag.
 func TestCoalesceQueuedInputs(t *testing.T) {
 	msg := CoalesceQueuedInputs([]QueuedInput{
 		{Text: "shell 1 finished", Tag: "background-task-completed"},

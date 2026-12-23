@@ -13,6 +13,10 @@ import (
 	"github.com/projanvil/woca/engine/agents"
 )
 
+// Given ensureTeam called twice on one lead,
+// When the team and accessors are read,
+// Then the existing team is reused, currentTeam snapshots it, and the task
+// list is re-scoped to the team.
 func TestEnsureTeamIsIdempotent(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	first := lead.ensureTeam()
@@ -28,6 +32,11 @@ func TestEnsureTeamIsIdempotent(t *testing.T) {
 	}
 }
 
+// Given Spawn called with an empty name, the reserved lead name, and a nil
+// subagent model,
+// When each spawn runs,
+// Then all three fail — empty name, reserved name, and the factory error
+// propagating.
 func TestTeamSpawnValidation(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -44,6 +53,12 @@ func TestTeamSpawnValidation(t *testing.T) {
 	}
 }
 
+// Given the TeamStatus/TeamStop/TeamSpawn tools before and after a real
+// spawn (plus invalid spawn args and an unknown stop target),
+// When each executes,
+// Then the teamless tools report no team, spawn validation errors surface,
+// a real spawn registers the member and re-scopes the task tools, and Stop
+// lands the member stopped.
 func TestTeamToolsViaExecute(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ack"))))
 
@@ -90,6 +105,9 @@ func TestTeamToolsViaExecute(t *testing.T) {
 	}, "bob stopped")
 }
 
+// Given a Spawn with an agents.Definition,
+// When the teammate runs,
+// Then the definition-shaped member registers (and stops cleanly).
 func TestTeamSpawnWithDefinition(t *testing.T) {
 	mate := language.NewFakeChatModel(language.WithResponses(messages.AI("working")))
 	def := agents.Definition{Name: "coder", Prompt: "code things"}
@@ -106,6 +124,12 @@ func TestTeamSpawnWithDefinition(t *testing.T) {
 	team.Stop("carol", "")
 }
 
+// TestTeammateProcessesInboxMessage: given an idle teammate (no tasks) and
+// a lead message, then a Stop with an empty reason,
+// When the message arrives and the stop fires,
+// Then the message wakes the teammate — its next turn consumes the
+// <team-message> block — and the empty-reason stop skips the shutdown
+// message but still cancels.
 func TestTeammateProcessesInboxMessage(t *testing.T) {
 	// The teammate idles (no tasks), then a message wakes it: its next turn
 	// consumes the <team-message> block.
@@ -161,6 +185,11 @@ func (m *scriptThenErrorModel) Stream(ctx context.Context, input []messages.Mess
 
 var errScriptExhausted = context.DeadlineExceeded
 
+// Given a teammate whose first turn succeeds and whose second errors
+// (scriptThenErrorModel) with a claimable task present,
+// When the turns run and Stop fires during the backoff,
+// Then the turn error records a "turn error" note, and the stop exits
+// promptly.
 func TestTeammateTurnErrorRecordsNote(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("dummy"))))
 	lead.subagentModel = &scriptThenErrorModel{
@@ -190,6 +219,11 @@ func TestTeammateTurnErrorRecordsNote(t *testing.T) {
 	}, "erin stopped")
 }
 
+// Given a dependency chain where the second task is blocked and owned
+// rules apply,
+// When claimNext runs before and after the dependency completes,
+// Then the first task claims, the blocked one is skipped until its
+// dependency completes, and then it claims.
 func TestClaimNextSkipsBlockedAndOwned(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -209,6 +243,11 @@ func TestClaimNextSkipsBlockedAndOwned(t *testing.T) {
 	}
 }
 
+// Given a claimed task and releaseOwned calls for its owner and a foreign
+// owner,
+// When each release runs,
+// Then the owner's release returns the task to pending/unowned while the
+// foreign release touches nothing.
 func TestReleaseOwnedReturnsClaimedTasks(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -230,6 +269,10 @@ func TestReleaseOwnedReturnsClaimedTasks(t *testing.T) {
 	}
 }
 
+// Given a 400-char inbox message,
+// When Status renders and renders again,
+// Then the inbox line truncates at 200 chars, and reading acknowledges
+// (drains) it — the second render has no inbox.
 func TestTeamStatusInboxTruncates(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -248,6 +291,9 @@ func TestTeamStatusInboxTruncates(t *testing.T) {
 	}
 }
 
+// Given a team with a spawned member,
+// When Close runs,
+// Then the member is stopped by it.
 func TestTeamCloseCancelsMembers(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -267,6 +313,12 @@ func TestTeamCloseCancelsMembers(t *testing.T) {
 	}, "henry stopped by Close")
 }
 
+// Given a spawn prompt, a full task record, and one with an empty
+// description,
+// When the team prompt renderers run,
+// Then the spawn prompt names the member/lead/prompt/SendMessage, the task
+// prompt carries id/subject/details/completed, and the empty description is
+// omitted.
 func TestTeamPromptRenderers(t *testing.T) {
 	spawn := teamSpawnPrompt("alice", "brief text")
 	for _, want := range []string{"alice", "lead", "brief text", "SendMessage"} {

@@ -66,6 +66,11 @@ func putWebSearch(t *testing.T, ts *httptest.Server, body string) *http.Response
 	return res
 }
 
+// Given nothing configured yet,
+// When GET /api/websearch is served,
+// Then it shows the two default backends so the user can reorder or disable
+// them, carries the providers catalog with ddg-html enabled at order 1, and
+// reports no stored custom key.
 func TestGetWebSearchDefaultShowsEffectiveChain(t *testing.T) {
 	ts := newWebSearchServer(t)
 	got := getWebSearch(t, ts)
@@ -95,6 +100,10 @@ func TestGetWebSearchDefaultShowsEffectiveChain(t *testing.T) {
 	}
 }
 
+// Given a PUT carrying providers, endpoints and domain filters,
+// When it is saved and GET back,
+// Then the enabled chain, searxng/custom endpoints and the allowed/denied
+// domain lists all persist.
 func TestPutWebSearchPersists(t *testing.T) {
 	ts := newWebSearchServer(t)
 	res := putWebSearch(t, ts, `{
@@ -127,6 +136,9 @@ func TestPutWebSearchPersists(t *testing.T) {
 	}
 }
 
+// Given a PUT naming an unknown provider,
+// When it is saved,
+// Then it is rejected 400.
 func TestPutWebSearchRejectsUnknownProvider(t *testing.T) {
 	ts := newWebSearchServer(t)
 	res := putWebSearch(t, ts, `{"providers":["brave"]}`)
@@ -136,6 +148,9 @@ func TestPutWebSearchRejectsUnknownProvider(t *testing.T) {
 	}
 }
 
+// Given a PUT listing the same provider twice,
+// When it is saved,
+// Then it is rejected 400.
 func TestPutWebSearchRejectsDuplicateProvider(t *testing.T) {
 	ts := newWebSearchServer(t)
 	res := putWebSearch(t, ts, `{"providers":["ddg-html","ddg-html"]}`)
@@ -145,6 +160,9 @@ func TestPutWebSearchRejectsDuplicateProvider(t *testing.T) {
 	}
 }
 
+// Given a PUT with a non-URL endpoint,
+// When it is saved,
+// Then it is rejected 400.
 func TestPutWebSearchRejectsBadEndpoint(t *testing.T) {
 	ts := newWebSearchServer(t)
 	res := putWebSearch(t, ts, `{"searxng_endpoint":"not-a-url"}`)
@@ -154,7 +172,10 @@ func TestPutWebSearchRejectsBadEndpoint(t *testing.T) {
 	}
 }
 
-// TestCustomKeyIsWriteOnly: the stored key must never come back over the API.
+// Given a stored custom key (the key must never come back over the API),
+// When the settings are saved and GETed,
+// Then custom_key_set flips true while the raw secret never appears in the
+// response body.
 func TestCustomKeyIsWriteOnly(t *testing.T) {
 	ts := newWebSearchServer(t)
 	res := putWebSearch(t, ts, `{"custom_endpoint":"https://api.example/s","custom_key":"sk-secret"}`)
@@ -179,10 +200,12 @@ func TestCustomKeyIsWriteOnly(t *testing.T) {
 	}
 }
 
-// TestPutWebSearchRebuildsTheLiveChain closes the loop: an HTTP save must
-// reach the chain the WebSearch tool actually uses, not just the database.
-// Without this the settings page could persist correctly and still leave the
-// agent searching with the old configuration.
+// Given an HTTP save of the web-search config (closing the loop: it must
+// reach the chain the WebSearch tool actually uses, not just the database —
+// otherwise the settings page persists while the agent searches with the
+// old configuration),
+// When the save lands,
+// Then the live router serves exactly the saved provider chain.
 func TestPutWebSearchRebuildsTheLiveChain(t *testing.T) {
 	ts := newWebSearchServer(t)
 	t.Cleanup(func() { tools.SetWebSearchConfig(websearch.Config{}) })
@@ -205,8 +228,11 @@ func TestPutWebSearchRebuildsTheLiveChain(t *testing.T) {
 	}
 }
 
-// TestWebSearchTestEndpointReportsNoBackend: with a chain that has nothing
-// usable, the probe must report a failure rather than pretending it worked.
+// Given a chain with nothing usable (searxng listed but unconfigured is
+// dropped — this keeps the probe off the network),
+// When the /api/websearch/test probe runs,
+// Then it reports failure with the error text carried so the UI can show
+// it — never pretending it worked.
 func TestWebSearchTestEndpointReportsNoBackend(t *testing.T) {
 	ts := newWebSearchServer(t)
 	// searxng listed but unconfigured is dropped, leaving an empty chain —

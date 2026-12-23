@@ -35,6 +35,10 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
+// Given serve running on a loopback address, When the health endpoint,
+// SPA root, and audit log are probed and then the context is
+// cancelled, Then the public surface answers end to end, the audit log
+// rides beside the database, and shutdown is graceful.
 func TestServeRunsAndShutsDown(t *testing.T) {
 	db := tempDB(t)
 	addr := freeAddr(t)
@@ -93,6 +97,10 @@ func TestServeRunsAndShutsDown(t *testing.T) {
 	}
 }
 
+// Given serve started with a bogus log level, a public plain-HTTP
+// bind, an unopenable db, an unwritable audit log target, an occupied
+// port, and a missing TLS keypair, When each variant runs, Then each
+// fails with its matching startup error.
 func TestServeValidationFailures(t *testing.T) {
 	t.Run("bad log level", func(t *testing.T) {
 		if err := execRelayCmd(t, "--db", tempDB(t), "serve", "--log-level", "bogus"); err == nil {
@@ -148,6 +156,9 @@ func TestServeValidationFailures(t *testing.T) {
 	})
 }
 
+// Given WOCA_RELAY_ADDR and the TLS cert/key env vars set, When the
+// serve command is built, Then its addr and TLS flags default from the
+// environment.
 func TestServeEnvFlagDefaults(t *testing.T) {
 	// Container deployments configure via env (parsed at command build).
 	t.Setenv("WOCA_RELAY_ADDR", "127.0.0.1:9443")
@@ -166,6 +177,8 @@ func TestServeEnvFlagDefaults(t *testing.T) {
 	}
 }
 
+// Given a positional extra arg, When serve runs, Then it fails because
+// serve takes no positional args.
 func TestServeArgValidation(t *testing.T) {
 	if err := execRelayCmd(t, "--db", tempDB(t), "serve", "extra"); err == nil {
 		t.Fatal("serve takes no positional args")
@@ -216,6 +229,9 @@ func writeTestCert(t *testing.T) (certPath, keyPath string) {
 	return certPath, keyPath
 }
 
+// Given serve running with a self-signed test cert/keypair, When the
+// HTTPS health endpoint is probed and the context cancelled, Then TLS
+// serves end to end and shuts down gracefully.
 func TestServeTLS(t *testing.T) {
 	db := tempDB(t)
 	addr := freeAddr(t)

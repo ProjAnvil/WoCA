@@ -12,6 +12,10 @@ import (
 // dictionary is the status quo (per-character tokens), so both tests read
 // real storage state against a fresh directory — no network.
 
+// Given an engine whose dictionary dir is fresh (nothing installed), When
+// CJKDictStatus reports, Then it says unavailable with source "none",
+// echoes the configured dir back (build routes DictDir), and leaves the
+// variant empty.
 func TestDictStatusUninstalled(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "dict")
 	eng, err := build(buildInput{

@@ -8,6 +8,8 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given the textual level names, When parsed, Then each maps to its
+// zerolog level and an unknown name errors.
 func TestParseLevel(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -37,6 +39,8 @@ func TestParseLevel(t *testing.T) {
 	}
 }
 
+// Given the full accepted level vocabulary, When each value parses,
+// Then the level and error match the case table exactly.
 func TestParseLevelAllValues(t *testing.T) {
 	for _, c := range []struct {
 		v    string
@@ -62,6 +66,8 @@ func TestParseLevelAllValues(t *testing.T) {
 	}
 }
 
+// Given both constructor flavors, When a line is emitted, Then the JSON
+// and console writers each carry the message and respect the level gate.
 func TestNewAndNewConsole(t *testing.T) {
 	var buf bytes.Buffer
 	log := New(&buf, zerolog.InfoLevel)
@@ -84,6 +90,8 @@ func TestNewAndNewConsole(t *testing.T) {
 	}
 }
 
+// Given a logger at warn level, When info and warn lines are emitted,
+// Then only the warn line is written.
 func TestNewLoggerRespectsLevel(t *testing.T) {
 	var buf bytes.Buffer
 	log := New(&buf, zerolog.WarnLevel)
@@ -98,6 +106,9 @@ func TestNewLoggerRespectsLevel(t *testing.T) {
 	}
 }
 
+// Given a base logger and a derived component member, When both emit,
+// Then only the member's lines carry component=<name> and the console
+// writer renders it as a filterable key.
 func TestComponent(t *testing.T) {
 	var buf bytes.Buffer
 	base := New(&buf, zerolog.InfoLevel)

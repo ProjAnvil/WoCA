@@ -9,6 +9,9 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a run emitting three events,
+// When each is emitted,
+// Then history carries them with monotonically increasing seqs 1,2,3.
 func TestEmitAssignsMonotonicSeq(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}}
 	r.emit(Event{Type: "delta", Data: map[string]any{"text": "a"}})
@@ -19,6 +22,9 @@ func TestEmitAssignsMonotonicSeq(t *testing.T) {
 	}
 }
 
+// Given four emitted events and a subscriber joining at seq 2,
+// When subscribeSince replays the tail,
+// Then no gap is reported and the first replayed frame is seq 3.
 func TestSubscribeSinceReplaysTail(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}}
 	for i := range 4 {
@@ -35,6 +41,10 @@ func TestSubscribeSinceReplaysTail(t *testing.T) {
 	}
 }
 
+// Given a run whose retained history starts past the subscriber's last seen
+// seq,
+// When subscribeSince is called,
+// Then it reports a gap (the missed events are no longer visible).
 func TestSubscribeSinceGap(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}}
 	r.history = append(r.history, Event{Type: "delta", Seq: 41}, Event{Type: "delta", Seq: 42})
@@ -45,6 +55,9 @@ func TestSubscribeSinceGap(t *testing.T) {
 	}
 }
 
+// Given a subscriber whose unbuffered channel is always full,
+// When an event is emitted,
+// Then the delivery is dropped and the drop counter records 1.
 func TestEmitDropCounter(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}}
 	full := &subscriber{ch: make(chan Event)} // unbuffered → always full
@@ -55,6 +68,10 @@ func TestEmitDropCounter(t *testing.T) {
 	}
 }
 
+// Given a parked approval nobody answers and a tiny parkedRunTTL,
+// When the TTL lapses,
+// Then the park returns a ctx error, the run's context is cancelled, and a
+// timeout event lands in history.
 func TestParkTimesOut(t *testing.T) {
 	old := parkedRunTTL
 	parkedRunTTL = 50 * time.Millisecond
@@ -95,10 +112,12 @@ func TestParkTimesOut(t *testing.T) {
 	}
 }
 
-// TestSessionGrantCollapsesSameKeyPendingCards: granting one card's ask for
-// the session auto-allows every OTHER pending card whose permission asks
-// share the rule key (their ask decisions predate the grant and cannot
-// re-evaluate it); ask/plan cards and different keys stay pending.
+// Given four pending cards (two sharing a rule key, one with a different
+// key, one ask card),
+// When one card's ask is granted for the session,
+// Then every same-rule-key sibling auto-allows in the resume (their ask
+// decisions predate the grant and cannot re-evaluate it) while the
+// different-key and ask/plan cards stay pending.
 func TestSessionGrantCollapsesSameKeyPendingCards(t *testing.T) {
 	r := &Run{}
 	bashAsk := func(id, key string) agent.Ask {
@@ -143,12 +162,12 @@ func TestSessionGrantCollapsesSameKeyPendingCards(t *testing.T) {
 	}
 }
 
-// TestBufferedAnswerAppliesToNextPark: an answer arriving while the pause is
-// being resumed (r.pending already nil — the re-park lands only after the
-// interrupted child re-executes) must BUFFER and apply to the next park, not
-// fail with "no pending interrupt". This is the e2e composition bug: the UI
-// optimistically keeps the sibling card answerable, the user clicks inside
-// the resume window, and the answer used to 400 while the card rendered.
+// Given an answer arriving in the resume window (no pending pause — the
+// e2e composition bug: the UI optimistically keeps the sibling card
+// answerable and the answer used to 400),
+// When the interrupted child re-parks the same card,
+// Then the buffered deny applies to that next park without anyone answering
+// it, resuming with a scalar ApprovalAnswer.
 func TestBufferedAnswerAppliesToNextPark(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}, ctx: t.Context()}
 	ask := agent.Ask{CallID: "c2", ToolName: "Bash", SessionRuleKey: "bash:npm *"}
@@ -185,9 +204,10 @@ func TestBufferedAnswerAppliesToNextPark(t *testing.T) {
 	}
 }
 
-// TestBufferedAnswerForVanishedCardIsDropped: a buffered entry whose card
-// never re-parks (the sibling completed instead) is discarded when the next
-// park carries no matching card — the pause waits for a real answer.
+// Given a buffered entry whose card never re-parks (the sibling completed
+// instead),
+// When the next park carries no matching card,
+// Then the stale entry is discarded and the pause waits for a real answer.
 func TestBufferedAnswerForVanishedCardIsDropped(t *testing.T) {
 	r := &Run{id: "test", subs: map[*subscriber]struct{}{}, ctx: t.Context()}
 	if err := r.answer([]byte(`{"answers":[{"key":"ghost/ns","value":{"approve":true}}]}`)); err != nil {
@@ -211,13 +231,13 @@ func TestBufferedAnswerForVanishedCardIsDropped(t *testing.T) {
 	r.cancelRun(StopReasonUser)
 }
 
-// TestStopCauseSingleWriteFirstWriterWins (cancel-semantics bug 4): the stop
-// cause is written exactly once, at cancelRun — the single write point. A
-// parked-TTL timer firing after (or before) a user cancel must not relabel
-// the run: the first cause wins. The race window (timer vs user cancel in
-// one instruction window) is forced deterministically by sequencing the two
-// cancelRun calls — the stamp decision happens under the run mutex inside
-// cancelRun, so both interleaving orders are covered exhaustively.
+// Given cancel-semantics bug 4 — the stop cause is written exactly once, at
+// cancelRun, the single write point — with the timer-vs-user race window
+// forced deterministically by sequencing the two cancelRun calls in both
+// orders (the stamp decision happens under the run mutex),
+// When a late parked-TTL stamp or a late user cancel arrives,
+// Then the first writer wins (no relabeling), and a run cancelled without
+// an explicit cause falls back to user_stop for wire compatibility.
 func TestStopCauseSingleWriteFirstWriterWins(t *testing.T) {
 	newCancelled := func(id string) *Run {
 		r := newRun(id, nil, t.Context(), func() {})

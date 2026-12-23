@@ -24,6 +24,11 @@ func seedModelPresets(t *testing.T, c *Console, presets ...wocadb.ModelPreset) {
 	}
 }
 
+// Given a console with an empty catalog and then one with seeded presets,
+// When /model is viewed and a preset model is switched to, Then the empty
+// catalog keeps the legacy hint and nil Models(), the seeded presets list
+// with a current-model marker, and switching by id runs the ModelFactory
+// and updates the config.
 func TestModelCatalogListAndSwitch(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()

@@ -28,6 +28,9 @@ func installSink(t *testing.T) *recordingSink {
 	return rec
 }
 
+// Given a fake model wrapped by Observe and a run/session-scoped context,
+// When Invoke succeeds, Then exactly one "chat" LLM span is recorded with
+// OK status, input/output token attributes, and run/session tags.
 func TestObserveInvokeRecordsChatSpan(t *testing.T) {
 	rec := installSink(t)
 
@@ -36,7 +39,7 @@ func TestObserveInvokeRecordsChatSpan(t *testing.T) {
 	inner := language.NewFakeChatModel(language.WithResponses(resp))
 	m := Observe(inner)
 
-	ctx := tracing.WithRun(context.Background(), "run-1", "sess-1")
+	ctx := tracing.WithRun(t.Context(), "run-1", "sess-1")
 	got, err := m.Invoke(ctx, []messages.Message{messages.Human("hi")})
 	if err != nil {
 		t.Fatalf("invoke: %v", err)
@@ -67,13 +70,16 @@ func TestObserveInvokeRecordsChatSpan(t *testing.T) {
 	}
 }
 
+// Given an ObservedModel whose inner invoke fails through a failing rate
+// limiter, When Invoke errors, Then a single span with error status is
+// recorded.
 func TestObserveInvokeErrorStatus(t *testing.T) {
 	rec := installSink(t)
 
 	inner := language.NewFakeChatModel(language.WithRateLimiter(failingLimiter{}))
 	m := Observe(inner)
 
-	if _, err := m.Invoke(context.Background(), []messages.Message{messages.Human("hi")}); err == nil {
+	if _, err := m.Invoke(t.Context(), []messages.Message{messages.Human("hi")}); err == nil {
 		t.Fatal("expected invoke error")
 	}
 	if len(rec.spans) != 1 {
@@ -84,6 +90,9 @@ func TestObserveInvokeErrorStatus(t *testing.T) {
 	}
 }
 
+// Given an ObservedModel streaming two chunks whose final chunk carries
+// usage metadata, When the stream is drained and closed, Then one "chat"
+// span is recorded carrying the input/output token usage.
 func TestObserveStreamEndsSpanWithUsage(t *testing.T) {
 	rec := installSink(t)
 
@@ -94,12 +103,12 @@ func TestObserveStreamEndsSpanWithUsage(t *testing.T) {
 	))
 	m := Observe(inner)
 
-	st, err := m.Stream(context.Background(), []messages.Message{messages.Human("hi")})
+	st, err := m.Stream(t.Context(), []messages.Message{messages.Human("hi")})
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}
 	for {
-		_, ok, err := st.Next(context.Background())
+		_, ok, err := st.Next(t.Context())
 		if err != nil {
 			t.Fatalf("next: %v", err)
 		}
@@ -126,8 +135,10 @@ func TestObserveStreamEndsSpanWithUsage(t *testing.T) {
 	}
 }
 
-// The wrapper must stay transparent for the capability side channels: Name
-// keys the prompt cache, Unwrap lets token counting reach the inner model.
+// Given the capability side channels (Name keys the prompt cache, Unwrap
+// lets token counting reach the inner model), When the ObservedModel is
+// probed, Then Name() returns a non-empty string and Unwrap() forwards
+// the inner model — the wrapper stays transparent.
 func TestObservePassesNameAndUnwrapThrough(t *testing.T) {
 	inner := language.NewFakeChatModel()
 	m := Observe(inner)
@@ -142,6 +153,8 @@ func TestObservePassesNameAndUnwrapThrough(t *testing.T) {
 	}
 }
 
+// Given an ObservedModel over a tool-calling inner model, When BindTools
+// is called, Then the bound model is itself an *ObservedModel.
 func TestObserveBindToolsRewraps(t *testing.T) {
 	inner := language.NewFakeChatModel(language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}))
 	m := Observe(inner)
@@ -155,8 +168,9 @@ func TestObserveBindToolsRewraps(t *testing.T) {
 	}
 }
 
-// Restore paths re-set a previously installed model; wrapping again would
-// break identity comparisons and double-record spans.
+// Given an already-observed model (restore paths re-set a previously
+// installed model), When Observe wraps it again, Then it is returned as-is
+// — re-wrapping would break identity comparisons and double-record spans.
 func TestObserveIdempotent(t *testing.T) {
 	m := Observe(language.NewFakeChatModel())
 	if Observe(m) != m {

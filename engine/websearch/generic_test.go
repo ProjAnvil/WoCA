@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given a JSON endpoint returning a results array, When the generic
+// provider searches it, Then it decodes title/url/snippet and reports
+// the generic id.
 func TestGenericParsesResults(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -28,8 +31,9 @@ func TestGenericParsesResults(t *testing.T) {
 	}
 }
 
-// TestGenericRateLimitIsClassified: a configured endpoint can throttle too, and
-// the router can only cool it down if the adapter says so.
+// Given a configured endpoint answering 429, When Search runs, Then it
+// classifies as failover-able ErrRateLimited — the router can only cool
+// a custom backend down if the adapter says so.
 func TestGenericRateLimitIsClassified(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -47,6 +51,8 @@ func TestGenericRateLimitIsClassified(t *testing.T) {
 	}
 }
 
+// Given a 500 from the endpoint, When Search runs, Then it returns a
+// plain error that is not classified as rate limiting.
 func TestGenericServerErrorIsNotRateLimit(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -61,6 +67,10 @@ func TestGenericServerErrorIsNotRateLimit(t *testing.T) {
 	}
 }
 
+// Given no endpoint, a link-local metadata endpoint, and a valid
+// endpoint, When availability is checked, Then only the valid endpoint
+// is available — empty means unavailable and the SSRF policy gates the
+// rest.
 func TestGenericAvailability(t *testing.T) {
 	if NewGeneric(GenericOptions{}).Available() {
 		t.Fatal("no endpoint must mean unavailable")

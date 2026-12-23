@@ -48,6 +48,11 @@ func newCompactionAgent(t *testing.T, model, summarizer language.ChatModel, foll
 	return a
 }
 
+// Given an agent with SummarizerFollowsModel set and a 200k-window model,
+// When the model is switched to a 128k-window model, an unknown-window
+// model, and pinned/negative compactLimit values are set,
+// Then the threshold follows the live model's window (160k → 102.4k → off),
+// a pinned number is reported as configured, and other negatives disable.
 func TestCompactThresholdFollowsTheLiveModelWindow(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "summary"), nil, true, AutoCompactThreshold)
 	if got := a.CompactThreshold(); got != 160_000 { // 200k window
@@ -77,6 +82,12 @@ func TestCompactThresholdFollowsTheLiveModelWindow(t *testing.T) {
 	}
 }
 
+// Given a ~132k-token history over a 200k-window model and then a switch to
+// a 128k-window model,
+// When CompactHistory is checked on each,
+// Then the history stays put under the 200k limit, and the first check on
+// the smaller model summarizes — the compacted history opens with a summary
+// and lands under the new limit.
 func TestAutoCompactRunsFirstAfterSwitchToASmallerModel(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "summary"), nil, true, AutoCompactThreshold)
 	// ~132k tokens: over the 128k model's derived limit, under the 200k
@@ -100,6 +111,10 @@ func TestAutoCompactRunsFirstAfterSwitchToASmallerModel(t *testing.T) {
 	}
 }
 
+// Given an agent whose summarizer follows the chat model,
+// When SetModel switches models,
+// Then the summarizer rebinds to the new bare chat model — not the
+// observed/bound form the conversation uses.
 func TestSetModelRebindsTheFollowingSummarizer(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "summary"), nil, true, 10)
 	next := namedFake("deepseek-chat", "summary")
@@ -112,6 +127,9 @@ func TestSetModelRebindsTheFollowingSummarizer(t *testing.T) {
 	}
 }
 
+// Given an agent with a pinned summarizer (not following the model),
+// When SetModel switches models,
+// Then the pinned summarizer survives the switch unchanged.
 func TestSetModelKeepsAPinnedSummarizer(t *testing.T) {
 	pinned := language.NewFakeChatModel(language.WithResponses(messages.AI("summary")))
 	a := newCompactionAgent(t, namedFake("glm-4.6", "ok"), pinned, false, 10)
@@ -123,6 +141,11 @@ func TestSetModelKeepsAPinnedSummarizer(t *testing.T) {
 	}
 }
 
+// Given an agent whose following summarizer failed enough times to trip the
+// auto-compact breaker,
+// When SetModel swaps in a working one,
+// Then the breaker resets with the summarizer it counted for — the failures
+// belonged to the previous model — and auto-compaction runs again.
 func TestSetModelResetsTheAutoCompactBreaker(t *testing.T) {
 	m := namedModel{failingSummarizer{language.NewFakeChatModel()}, "glm-4.6"}
 	a := newCompactionAgent(t, m, nil, true, 10)
@@ -145,8 +168,11 @@ func TestSetModelResetsTheAutoCompactBreaker(t *testing.T) {
 	}
 }
 
-// /compact is not the threshold rule: far under it, the turns ahead of the
-// latest are still summarized and the latest one stays.
+// TestForceCompactSummarizesFarUnderTheThreshold: given a two-exchange
+// history far under the configured threshold,
+// When /compact (ForceCompact) runs,
+// Then it is not the threshold rule: the turns ahead of the latest are
+// still summarized and the latest exchange stays verbatim.
 func TestForceCompactSummarizesFarUnderTheThreshold(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "summary"), nil, true, 1_000_000)
 	history := []messages.Message{
@@ -162,8 +188,12 @@ func TestForceCompactSummarizesFarUnderTheThreshold(t *testing.T) {
 	}
 }
 
-// A run that compacts at its start says so on its stream, ahead of
-// everything the run itself emits; a run under the limit says nothing.
+// TestStreamReportsRunStartCompaction: given an over-limit history and a
+// short under-limit one,
+// When each is streamed,
+// Then the over-limit run leads its stream with exactly one CompactionNote
+// (before > after, after within the limit) ahead of everything the run
+// itself emits, and the under-limit run reports nothing.
 func TestStreamReportsRunStartCompaction(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "reply"),
 		language.NewFakeChatModel(language.WithResponses(messages.AI("summary"))), false, 300)
@@ -200,6 +230,10 @@ func TestStreamReportsRunStartCompaction(t *testing.T) {
 	}
 }
 
+// Given an agent configured with no summarizer,
+// When CompactHistory is checked,
+// Then summarizerModel stays nil and compaction stays off — the history is
+// untouched.
 func TestWithoutASummarizerCompactionStaysOff(t *testing.T) {
 	a := newCompactionAgent(t, namedFake("glm-4.6", "ok"), nil, false, 10)
 	if a.summarizerModel() != nil {

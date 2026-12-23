@@ -27,6 +27,8 @@ import (
 	"github.com/projanvil/woca/internal/session"
 )
 
+// Given a fake OpenAI server and a one-shot prompt, When run
+// completes, Then the model's reply appears in stdout with no error.
 func TestRunOneShotSuccess(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -43,6 +45,9 @@ func TestRunOneShotSuccess(t *testing.T) {
 	}
 }
 
+// Given a one-shot run with OutputFormat json, When the model replies,
+// Then the output wraps the reply in a JSON object with a "result"
+// field.
 func TestRunOneShotJSONOutput(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -60,6 +65,9 @@ func TestRunOneShotJSONOutput(t *testing.T) {
 	}
 }
 
+// Given a one-shot run with OutputFormat stream-json, When the model
+// replies, Then the output contains stream events carrying a "type"
+// field.
 func TestRunOneShotStreamJSONOutput(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -77,6 +85,8 @@ func TestRunOneShotStreamJSONOutput(t *testing.T) {
 	}
 }
 
+// Given OutputFormat set to the unsupported "yaml", When the one-shot
+// run executes, Then it fails with the output-format error.
 func TestRunOneShotBadOutputFormat(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -91,6 +101,8 @@ func TestRunOneShotBadOutputFormat(t *testing.T) {
 	}
 }
 
+// Given a base URL that refuses connections, When the one-shot run
+// executes, Then the model error surfaces.
 func TestRunOneShotModelError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -105,6 +117,8 @@ func TestRunOneShotModelError(t *testing.T) {
 	}
 }
 
+// Given Options with LogLevel "bogus", When run executes, Then it
+// fails with the log-level error.
 func TestRunBadLogLevel(t *testing.T) {
 	opts := assembly.Options{Options: agentbuild.Options{LogLevel: "bogus", Prompt: "x"}}
 	var out, errBuf bytes.Buffer
@@ -113,6 +127,9 @@ func TestRunBadLogLevel(t *testing.T) {
 	}
 }
 
+// Given a seeded last-session.jsonl with messages and plan mode, When
+// run resumes "last" with stdin at EOF, Then the history is restored
+// and the REPL exits cleanly.
 func TestRunResumeLastSession(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -139,6 +156,9 @@ func TestRunResumeLastSession(t *testing.T) {
 	}
 }
 
+// Given a legacy one-message-per-line transcript file, When run
+// resumes it by path with stdin at EOF, Then the fallback session load
+// succeeds and the run exits cleanly.
 func TestRunResumeExplicitPath(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -158,6 +178,8 @@ func TestRunResumeExplicitPath(t *testing.T) {
 	}
 }
 
+// Given Resume pointed at a nonexistent file, When run executes, Then
+// it fails with the resume error.
 func TestRunResumeMissing(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -169,6 +191,8 @@ func TestRunResumeMissing(t *testing.T) {
 	}
 }
 
+// Given ResumeCheckpoint naming an unknown checkpoint key, When run
+// executes, Then it fails with the resume-checkpoint error.
 func TestRunResumeCheckpointMissing(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -180,6 +204,10 @@ func TestRunResumeCheckpointMissing(t *testing.T) {
 	}
 }
 
+// Given REPL input with /help, a typed prompt, a shell escape, an
+// unknown command, and /exit, When the loop processes them, Then the
+// shell output, help text, unknown-command error, and model answer all
+// appear.
 func TestRunREPLFlow(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -206,6 +234,8 @@ func TestRunREPLFlow(t *testing.T) {
 	}
 }
 
+// Given a REPL whose only input is /quit, When run executes, Then the
+// loop exits without error.
 func TestRunREPLQuit(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -217,6 +247,9 @@ func TestRunREPLQuit(t *testing.T) {
 	}
 }
 
+// Given an unreachable model endpoint, When a REPL prompt submit
+// fails, Then the error prints prefixed with "woca:" and the loop
+// survives until /exit.
 func TestRunREPLSubmitError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -315,6 +348,12 @@ func fakeOpenAIBackgroundWake(t *testing.T) (string, *atomic.Int32) {
 	return srv, &calls
 }
 
+// Given a scripted server that starts a background sleep shell on the
+// first model call and holds the turn's final call open until the
+// shell finishes, When the REPL turn ends, Then a continuation turn
+// runs without new stdin, the queued background-task-completed
+// notification with the done-marker reaches the model, and exactly
+// three model calls are made.
 func TestRunREPLBackgroundWakeContinuation(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -365,10 +404,11 @@ func (l *replDelayLimiter) Acquire(ctx context.Context, _ bool) (bool, error) {
 	}
 }
 
-// TestREPLContinuationIgnoresQuietNotifications pins D1 on the line REPL: a
-// Quiet item (a user stop) landing mid-turn must not start a continuation
-// turn — no wake banner, nothing drained — it waits for the next typed
-// prompt.
+// Given a line-REPL turn busy inside a held model call (the run-start
+// prepend already ran), When a Quiet item (a user stop) lands
+// mid-turn, Then no continuation turn starts — no wake banner, nothing
+// drained — and the item stays queued for the next typed prompt (pins
+// D1).
 func TestREPLContinuationIgnoresQuietNotifications(t *testing.T) {
 	reg := tools.NewRegistry(t.TempDir())
 	limiter := &replDelayLimiter{d: 300 * time.Millisecond, entered: make(chan struct{})}
@@ -403,6 +443,9 @@ func TestREPLContinuationIgnoresQuietNotifications(t *testing.T) {
 	}
 }
 
+// Given REPL input of /init AGENTS.md followed by /exit, When the loop
+// runs, Then the init prompt is submitted as a full agent turn and the
+// run succeeds.
 func TestRunREPLInitPrompt(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -417,6 +460,9 @@ func TestRunREPLInitPrompt(t *testing.T) {
 	}
 }
 
+// Given a project settings.json configuring a SessionStart hook with
+// feedback output, When a REPL session starts and exits, Then the hook
+// runs with its feedback and the run succeeds.
 func TestRunSessionStartHookFeedback(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -441,6 +487,11 @@ func TestRunSessionStartHookFeedback(t *testing.T) {
 	}
 }
 
+// Given REPL input exercising the console command surface (model,
+// thinking, quota, theme, vim, settings, memory, undo/redo, cost,
+// context, permissions, status, clear, agents) plus one model prompt,
+// When the loop processes them, Then the model answer and settings
+// output appear and no command crashes the run.
 func TestRunREPLCommands(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -486,6 +537,9 @@ func TestRunREPLCommands(t *testing.T) {
 	}
 }
 
+// Given DebugLog enabled under an isolated home, When a REPL session
+// runs and exits, Then the observability log directory exists at
+// ~/.woca/logs.
 func TestRunREPLDebugLog(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -503,6 +557,9 @@ func TestRunREPLDebugLog(t *testing.T) {
 	}
 }
 
+// Given no provider flag and the default (ladym) memory engine, When
+// the REPL resolves the model from live settings and runs /model and
+// /memory, Then both succeed with the engine built and listed.
 func TestRunREPLModelFromSettingsAndMemory(t *testing.T) {
 	isolateEnv(t)
 	// No provider flag: the model factory resolves from live settings. The
@@ -516,6 +573,11 @@ func TestRunREPLModelFromSettingsAndMemory(t *testing.T) {
 	}
 }
 
+// Given a first one-shot run whose Write permission is denied
+// non-interactively (leaving a persisted checkpoint and a printed
+// thread id), When a second run resumes that checkpoint with the
+// approval pre-answered "y" and JSON output, Then it completes with
+// the model's final text.
 func TestRunResumeCheckpointSuccess(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -559,6 +621,9 @@ func TestRunResumeCheckpointSuccess(t *testing.T) {
 	}
 }
 
+// Given a resume file whose first object decodes as an empty State and
+// whose second line is not a message, When run resumes it, Then the
+// legacy fallback load fails and run errors.
 func TestRunResumeLegacyCorrupt(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -576,6 +641,8 @@ func TestRunResumeLegacyCorrupt(t *testing.T) {
 	}
 }
 
+// Given a resume file that does not start with a JSON object, When run
+// executes, Then LoadState's decode fails and run errors.
 func TestRunResumeDecodeError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -593,6 +660,8 @@ func TestRunResumeDecodeError(t *testing.T) {
 	}
 }
 
+// Given Provider set to the unknown "nope", When the one-shot run
+// executes, Then buildAgent fails and run returns the error.
 func TestRunBuildAgentError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -605,6 +674,9 @@ func TestRunBuildAgentError(t *testing.T) {
 	}
 }
 
+// Given a scripted flow where the model requests a Write (denied
+// non-interactively) and then finishes with text, When the one-shot
+// JSON run completes, Then the final text appears in the JSON output.
 func TestRunOneShotToolTurnsJSON(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -624,6 +696,9 @@ func TestRunOneShotToolTurnsJSON(t *testing.T) {
 	}
 }
 
+// Given --search-api pointing at an unreachable endpoint and a model
+// that calls WebSearch, When the run completes, Then the backend
+// failure surfaces as the tool's error result text in the output.
 func TestRunWebSearchBackendError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -644,6 +719,9 @@ func TestRunWebSearchBackendError(t *testing.T) {
 	}
 }
 
+// Given a working search endpoint returning results and a model that
+// calls WebSearch, When the run completes, Then the backend's
+// formatted result text appears in the output.
 func TestRunWebSearchBackendSuccess(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

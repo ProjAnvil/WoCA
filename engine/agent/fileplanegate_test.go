@@ -26,8 +26,12 @@ func writeFileCall(id, path string) messages.ToolCall {
 	}}
 }
 
-// An allow rule on docs/** lifts the default-mode ask for docs only; a write
-// outside it still interrupts.
+// TestFilePlaneAllowRuleLiftsDefaultAskForMatchedPaths: given a default-mode
+// agent with an allow rule on FileWrite(docs/**) (path globs ride the
+// existing rule precedence — explicit rules outrank the mode arms),
+// When writes land inside and outside docs/,
+// Then the allow lifts the default-mode ask for the matched paths only —
+// the docs write executes — while a write outside it still interrupts.
 func TestFilePlaneAllowRuleLiftsDefaultAskForMatchedPaths(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -81,8 +85,12 @@ func TestFilePlaneAllowRuleLiftsDefaultAskForMatchedPaths(t *testing.T) {
 	}
 }
 
-// A deny rule blocks the write even under bypass: explicit rules outrank the
-// mode arms, and the denied call answers with the permission-denied error.
+// TestFilePlaneDenyRuleBeatsBypass: given a bypass-mode agent with a deny
+// rule on FileWrite(**/.env),
+// When a matching write is invoked,
+// Then the deny blocks it even under bypass — explicit rules outrank the
+// mode arms: nothing lands on disk and the denied call answers with the
+// permission-denied error.
 func TestFilePlaneDenyRuleBeatsBypass(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -121,7 +129,11 @@ func TestFilePlaneDenyRuleBeatsBypass(t *testing.T) {
 	}
 }
 
-// An ask rule re-asks paths that ModeAcceptEdits would auto-accept.
+// TestFilePlaneAskRuleReasksUnderAcceptEdits: given an acceptEdits agent
+// with an ask rule on FileWrite(secrets/**),
+// When a matching write is invoked,
+// Then the ask rule re-asks the path the mode would have auto-accepted —
+// one ApprovalRequest interrupt.
 func TestFilePlaneAskRuleReasksUnderAcceptEdits(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(

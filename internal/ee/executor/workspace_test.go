@@ -89,6 +89,10 @@ func importArchive(t *testing.T, s *WorkspaceStore, c Container, body []byte) er
 
 // --- ValidWorkspaceID ------------------------------------------------------
 
+// Given simple alnum-dash-underscore ids and a battery of invalid
+// forms (empty, dots, traversal, absolute, spaces, path and unicode
+// characters), When ValidWorkspaceID checks each, Then only the
+// simple ids pass.
 func TestValidWorkspaceID(t *testing.T) {
 	tests := []struct {
 		id   string
@@ -124,6 +128,10 @@ func TestValidWorkspaceID(t *testing.T) {
 
 // --- Dir -------------------------------------------------------------------
 
+// Given a workspace store, When Dir is called with a valid id,
+// Then it returns the root-joined path, creates the directory, and is
+// idempotent; and When invalid ids are used, Then each errors without
+// leaving entries in the root.
 func TestWorkspaceStoreDir(t *testing.T) {
 	s, root := newTestStore(t)
 
@@ -158,7 +166,10 @@ func TestWorkspaceStoreDir(t *testing.T) {
 
 // A clean manual import lands in the container workspace: files,
 // directories and in-root symlinks survive, .git included (it is the
-// user's own archive, spec §5.3).
+// user's own archive, spec §5.3). Given an archive of files, a
+// subdirectory, a .git entry, and an in-root symlink, When GuardImport
+// feeds it into the container, Then everything unpacks with contents
+// and the link target intact.
 func TestWorkspaceStoreGuardImportRoundTrip(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)
@@ -195,9 +206,12 @@ func TestWorkspaceStoreGuardImportRoundTrip(t *testing.T) {
 	}
 }
 
-// The channel checks (spec §5.3): absolute entry names, ".." traversal,
-// and escaping or absolute symlink targets are rejected mid-stream — the
-// CopyIn error carries them and nothing is written past the violation.
+// The channel checks (spec §5.3): absolute entry names, ".."
+// traversal, and escaping or absolute symlink targets are rejected
+// mid-stream — the CopyIn error carries them and nothing is written
+// past the violation. Given archives with each escape shape plus one
+// allowed one-hop parent link, When each is imported, Then the
+// escapes error and the in-root link passes.
 func TestWorkspaceStoreGuardImportRejectsEscapes(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -276,7 +290,9 @@ func TestWorkspaceStoreGuardImportRejectsEscapes(t *testing.T) {
 
 // An import past the archive cap is rejected with ErrWorkspaceTooLarge
 // (settings key sandbox-archive-max-bytes); the cap counts the
-// uncompressed tar payload, so gzip cannot slip a big workspace past it.
+// uncompressed tar payload, so gzip cannot slip a big workspace past
+// it. Given a compressed 64 KiB payload against a 1 KiB cap, When it
+// is imported, Then the error is ErrWorkspaceTooLarge.
 func TestWorkspaceStoreGuardImportSizeCap(t *testing.T) {
 	s := NewWorkspaceStore(t.TempDir(), 1024)
 	be := newBackend(t)
@@ -295,7 +311,9 @@ func TestWorkspaceStoreGuardImportSizeCap(t *testing.T) {
 
 // Non-regular entries (hardlinks, fifos, devices) are dropped, not
 // unpacked — the sanitized stream only carries files, dirs and safe
-// symlinks.
+// symlinks. Given an archive with a fifo, a char device, and a
+// regular file, When it is imported, Then only the regular file
+// lands.
 func TestWorkspaceStoreGuardImportDropsSpecialEntries(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)
@@ -320,8 +338,10 @@ func TestWorkspaceStoreGuardImportDropsSpecialEntries(t *testing.T) {
 	}
 }
 
-// GuardImport passes plain (uncompressed) tars through the same checks —
-// CopyIn accepts both shapes.
+// GuardImport passes plain (uncompressed) tars through the same
+// checks — CopyIn accepts both shapes. Given a plain tar carrying an
+// absolute entry, When it is imported, Then the channel check still
+// rejects it.
 func TestWorkspaceStoreGuardImportPlainTar(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)

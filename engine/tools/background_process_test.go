@@ -3,7 +3,6 @@
 package tools
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,7 +17,7 @@ import (
 func startTreeShell(t *testing.T, minPids int, command string) (bg *BackgroundShells, id string, pids []int) {
 	t.Helper()
 	bg = NewBackgroundShells()
-	id, err := bg.Start(context.Background(), command, "", "")
+	id, err := bg.Start(t.Context(), command, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +57,10 @@ func pidGone(pid int) bool {
 	return syscall.Kill(pid, 0) == syscall.ESRCH
 }
 
-// TestKillForTerminatesProcessTree reproduces defect N3 through the manager:
-// a killed background shell must leave the running state within a bound and
-// its grandchildren must be gone — before the fix only the bash process died
-// while the children kept the output pipe open, so the shell stayed
-// "running" forever.
+// Given a background shell with two tracked child processes (defect N3),
+// When KillFor stops the shell,
+// Then it leaves the running state within a bound, records the stop facts,
+// and every child pid is gone — the whole tree dies, not just bash.
 func TestKillForTerminatesProcessTree(t *testing.T) {
 	bg, id, pids := startTreeShell(t, 2, "sleep 300 & a=$!; sleep 300 & echo $a $!; wait")
 	if len(pids) != 2 {
@@ -71,7 +69,7 @@ func TestKillForTerminatesProcessTree(t *testing.T) {
 	if _, alreadyFinished, err := bg.KillFor("", id, StopByUser); err != nil || alreadyFinished {
 		t.Fatalf("KillFor = (alreadyFinished %v, err %v)", alreadyFinished, err)
 	}
-	st, err := bg.WaitFor(context.Background(), "", id, 8*time.Second)
+	st, err := bg.WaitFor(t.Context(), "", id, 8*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,33 +90,34 @@ func TestKillForTerminatesProcessTree(t *testing.T) {
 	}
 }
 
-// TestKillAllStopsEveryRunningShell verifies shutdown cleanup: every running
-// shell is marked killed by the given origin and stops, while already
-// finished shells keep their recorded state untouched.
+// Given two running shells and one already finished shell,
+// When KillAll(StopByUser) runs,
+// Then every running shell stops with that attribution and the finished
+// shell keeps its recorded state untouched.
 func TestKillAllStopsEveryRunningShell(t *testing.T) {
 	bg := NewBackgroundShells()
 	t.Cleanup(func() { bg.KillAll(StopByUser) })
 
-	slowA, err := bg.Start(context.Background(), "sleep 300", "", "")
+	slowA, err := bg.Start(t.Context(), "sleep 300", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	finished, err := bg.Start(context.Background(), "true", "", "")
+	finished, err := bg.Start(t.Context(), "true", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	slowB, err := bg.Start(context.Background(), "sleep 300", "", "")
+	slowB, err := bg.Start(t.Context(), "sleep 300", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, err := bg.WaitFor(context.Background(), "", finished, 5*time.Second); err != nil || st.Running {
+	if st, err := bg.WaitFor(t.Context(), "", finished, 5*time.Second); err != nil || st.Running {
 		t.Fatalf("finished shell: (%v, %v)", st, err)
 	}
 
 	bg.KillAll(StopByUser)
 
 	for _, id := range []string{slowA, slowB} {
-		st, err := bg.WaitFor(context.Background(), "", id, 8*time.Second)
+		st, err := bg.WaitFor(t.Context(), "", id, 8*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,12 +137,11 @@ func TestKillAllStopsEveryRunningShell(t *testing.T) {
 	}
 }
 
-// TestKillAllWaitsForTermIgnoringTree pins the shutdown contract of KillAll:
-// the SIGKILL escalation runs on a timer goroutine inside this process, so a
-// KillAll that returns before the timer fires loses the escalation as soon
-// as the caller exits (graceful shutdown exits right after Agent.Close) and
-// a TERM-ignoring tree survives as an orphan. KillAll must wait out the
-// escalation: when it returns, the tree is gone — and it must stay bounded.
+// Given a shell tree that ignores SIGTERM (inherited via a pre-fork trap),
+// When KillAll runs,
+// Then it waits out the SIGKILL escalation — returning within the settle
+// bound with the whole tree gone and the stop attributed — so the
+// escalation cannot be lost on caller exit.
 func TestKillAllWaitsForTermIgnoringTree(t *testing.T) {
 	// The trap is set before the fork so the sleep inherits the ignored
 	// disposition: the group SIGTERM is a no-op for the whole tree.

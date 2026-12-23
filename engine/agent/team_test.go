@@ -64,6 +64,12 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool, what string)
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// Given a lead spawning a teammate over a scripted model (claim, complete,
+// message the lead, idle) and a duplicate spawn,
+// When the spawn lifecycle runs,
+// Then the task is claimed and completed by the teammate, the duplicate
+// spawn fails, the teammate reports back on the bus and goes idle, the
+// status text carries member/task/bus facts, and Stop lands cleanly.
 func TestTeamSpawnClaimsAndCompletes(t *testing.T) {
 	lead, _ := newTeamLead(t, teammateModelScript())
 	team := lead.ensureTeam()
@@ -119,6 +125,13 @@ func TestTeamSpawnClaimsAndCompletes(t *testing.T) {
 	}, "alice stopped")
 }
 
+// Given a shared team list with a dependency chain, a double-claim, a
+// release, and ownership-guarded TaskUpdate,
+// When claimNext, Claim, ReleaseForOwner, and taskUpdate run across
+// members,
+// Then dependency gating blocks the dependent task, double-claims are
+// rejected, release lets another member take over, bob cannot move alice's
+// task, and the lead overrides.
 func TestTeamSharedListClaimRules(t *testing.T) {
 	lead, _ := newTeamLead(t, teammateModelScript())
 	team := lead.ensureTeam()
@@ -170,6 +183,10 @@ func TestTeamSharedListClaimRules(t *testing.T) {
 	}
 }
 
+// Given a team at the maxActiveTeammates cap,
+// When one more teammate spawns,
+// Then it fails with the "limit reached" error (with guidance) and
+// ActiveCount stays at the cap.
 func TestTeamSpawnCap(t *testing.T) {
 	lead, _ := newTeamLead(t, nil)
 	team := lead.ensureTeam()

@@ -60,10 +60,13 @@ data: {"type":"message_stop"}
 	}))
 }
 
-// RED-GREEN TARGET (spec §4.2): with WithStreamDeltas the thinking and
-// text increments stream as reasoning_delta/model_delta events — in
-// stream order, one RunID bracketing the call — and the full assistant
-// message still follows with its thinking block in ContentBlocks.
+// TestStreamDeltasThinkingAndText is the RED-GREEN TARGET (spec §4.2):
+// Given WithStreamDeltas over a thinking+text SSE stream, When the ask
+// runs, Then the thinking and text increments stream as
+// reasoning_delta/model_delta events — in stream order, one RunID
+// bracketing the call, deltas preceding the message — and the full
+// assistant message still follows with its thinking block in
+// ContentBlocks.
 func TestStreamDeltasThinkingAndText(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -135,8 +138,9 @@ func TestStreamDeltasThinkingAndText(t *testing.T) {
 	// Deltas precede the full message (refinement, then the message).
 }
 
-// The opt-in gate: without WithStreamDeltas no delta events appear — the
-// CLI posture is byte-identical.
+// TestStreamDeltasOptIn: Given the same stream WITHOUT WithStreamDeltas,
+// When the ask runs, Then no delta events appear — the CLI posture is
+// byte-identical.
 func TestStreamDeltasOptIn(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -163,7 +167,9 @@ func TestStreamDeltasOptIn(t *testing.T) {
 	}
 }
 
-// WireJSON emits the delta lines with the documented shapes.
+// TestWireJSONDeltaLines: Given model_delta and reasoning_delta events
+// carrying a Delta, When WireJSON emits them, Then the lines carry the
+// documented shapes (type, delta.text/block_type/run_id).
 func TestWireJSONDeltaLines(t *testing.T) {
 	d := Delta{Text: "hi", BlockType: BlockText, RunID: "3"}
 	line, err := Event{Type: EventModelDelta, Delta: &d}.WireJSON()
@@ -217,8 +223,11 @@ data: [DONE]
 	}))
 }
 
-// The CC reasoning lane (kwargs shape) streams as reasoning_delta with
-// the text lane alongside — the second producer shape of the tap.
+// TestStreamDeltasCCReasoningKwargs: Given a Chat Completions stream whose
+// deltas carry reasoning_content (kwargs shape) alongside content,
+// When the tap runs with WithStreamDeltas, Then the reasoning lane streams
+// as reasoning_delta with the text lane alongside — the second producer
+// shape of the tap.
 func TestStreamDeltasCCReasoningKwargs(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -259,10 +268,12 @@ func TestStreamDeltasCCReasoningKwargs(t *testing.T) {
 	}
 }
 
-// deltaTap.Invoke surfaces non-stream reasoning kwargs as one whole-block
-// delta (the CC non-streaming shape).
+// TestDeltaTapInvokeReasoningKwargs: Given a non-stream reply carrying
+// reasoning_content kwargs, When deltaTap.Invoke runs, Then the reasoning
+// surfaces as one whole-block delta with a RunID and the reply passes
+// through (the CC non-streaming shape).
 func TestDeltaTapInvokeReasoningKwargs(t *testing.T) {
-	ctx := withDeltaLane(context.Background(), &deltaLane{emit: func(d Delta) {
+	ctx := withDeltaLane(t.Context(), &deltaLane{emit: func(d Delta) {
 		if d.BlockType != BlockThinking || d.Text != "whole reasoning" {
 			t.Fatalf("invoke delta = %+v", d)
 		}

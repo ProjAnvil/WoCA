@@ -140,6 +140,10 @@ func readTarEntries(t *testing.T, r io.Reader) map[string]string {
 
 // --- Backend: Create / List -------------------------------------------------
 
+// Given a fake backend, When a container is created with an empty image
+// and with a full spec, Then the empty image errors and the valid
+// create returns an id whose state is not Running, exit 0, with the
+// labels intact.
 func TestFakeBackendCreate(t *testing.T) {
 	be := newBackend(t)
 
@@ -171,6 +175,9 @@ func TestFakeBackendCreate(t *testing.T) {
 	}
 }
 
+// Given containers created with overlapping label sets, When List runs
+// with no filter, one pair, intersecting pairs, and a non-matching
+// pair, Then the results are all, the intersection, and none.
 func TestFakeBackendListLabelFilter(t *testing.T) {
 	be := newBackend(t)
 	specs := []CreateSpec{
@@ -214,6 +221,11 @@ func TestFakeBackendListLabelFilter(t *testing.T) {
 
 // --- Container: Exec ---------------------------------------------------------
 
+// Given a container, When execs run with stdout, exit codes, stderr,
+// stdin, env overlays, absolute and relative dirs, a missing binary,
+// and an empty command, Then each behaves as specified — streams are
+// captured, exit codes pass through, env overlays keep PATH, dirs
+// resolve in the container, and bad invocations error with exit -1.
 func TestFakeContainerExec(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img", WorkDir: "/workspace"})
@@ -305,6 +317,9 @@ func TestFakeContainerExec(t *testing.T) {
 	}
 }
 
+// Given an exec with no Dir on a container with a WorkDir, When a file
+// is written and then read from the WorkDir, Then the write landed in
+// the work directory.
 func TestFakeContainerExecDefaultDirIsWorkDir(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img", WorkDir: "/workspace"})
@@ -316,6 +331,9 @@ func TestFakeContainerExecDefaultDirIsWorkDir(t *testing.T) {
 	}
 }
 
+// Given an exec that sleeps past its timeout, When the timeout
+// elapses, Then the exec fails with context.DeadlineExceeded and a
+// non-zero exit code.
 func TestFakeContainerExecTimeout(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -337,6 +355,9 @@ func TestFakeContainerExecTimeout(t *testing.T) {
 
 // --- Container: Start / Process ----------------------------------------------
 
+// Given a started process writing to stdout and stderr, When it
+// finishes and Snapshot drains it, Then done is reported with exit 0,
+// the next offset covers all bytes, and both streams carry their text.
 func TestFakeProcessStreams(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -365,6 +386,11 @@ func TestFakeProcessStreams(t *testing.T) {
 	}
 }
 
+// Given a long-running process ticking on stdout, When Snapshot is
+// read incrementally, Then the first batch carries at least three
+// ticks, later reads never re-deliver bytes at or before the last
+// offset, Kill marks it done with a non-zero exit while the tail
+// stays readable, and Kill on a dead process is tolerated.
 func TestFakeProcessSnapshotOffsets(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -426,6 +452,10 @@ func TestFakeProcessSnapshotOffsets(t *testing.T) {
 	}
 }
 
+// Given a running cat process, When stdin is written twice, closed
+// (twice), and a late write is attempted, Then cat finishes with exit
+// 0 echoing both writes, the second close is idempotent, and the late
+// write errors.
 func TestFakeProcessStdinRoundTrip(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -460,6 +490,10 @@ func TestFakeProcessStdinRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a process that never reads stdin and a write larger than the
+// pipe buffer, When Close runs during the blocked write, Then Close
+// returns promptly without a lock deadlock, the parked write
+// unblocks with an error, and Kill still answers during teardown.
 func TestFakeProcessWriteStdinBlockedByFullPipe(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -509,6 +543,8 @@ func TestFakeProcessWriteStdinBlockedByFullPipe(t *testing.T) {
 	})
 }
 
+// Given a running sleep process, When Close is called, Then the
+// process dies and a second Close is idempotent.
 func TestFakeProcessCloseKillsRunningProcess(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -531,6 +567,9 @@ func TestFakeProcessCloseKillsRunningProcess(t *testing.T) {
 
 // --- Container: State --------------------------------------------------------
 
+// Given a fresh container, When a session starts and is then killed,
+// Then the container's Running flag follows the session lifecycle and
+// the exit code after the kill is non-zero.
 func TestFakeContainerStateRunningTracksSessions(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -567,6 +606,10 @@ func TestFakeContainerStateRunningTracksSessions(t *testing.T) {
 
 // --- Container: CopyIn / CopyOut ----------------------------------------------
 
+// Given a tar of nested files in plain and gzip form, When CopyIn
+// unpacks it and CopyOut reads the directory back, Then exec sees the
+// copied files and the copy-out entries mirror Docker archive naming
+// under the base name of the requested path.
 func TestFakeContainerCopyRoundtrip(t *testing.T) {
 	files := map[string]string{"a.txt": "alpha", "sub/b.txt": "beta"}
 	tarball := buildTar(t, files)
@@ -620,6 +663,8 @@ func TestFakeContainerCopyRoundtrip(t *testing.T) {
 	}
 }
 
+// Given a container without the requested path, When CopyOut runs on
+// the missing path, Then it errors.
 func TestFakeContainerCopyOutMissingPath(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
@@ -631,6 +676,11 @@ func TestFakeContainerCopyOutMissingPath(t *testing.T) {
 
 // --- Container: Remove --------------------------------------------------------
 
+// Given a container with a live session and an idle container, When
+// removal runs, Then removing the busy container without force
+// errors, force kills the session and leaves State, Exec, and a
+// second Remove all reporting ErrRemoved with the container delisted;
+// the idle container removes without force.
 func TestFakeContainerRemove(t *testing.T) {
 	t.Run("force kills live sessions", func(t *testing.T) {
 		be := newBackend(t)
@@ -682,6 +732,14 @@ func TestFakeContainerRemove(t *testing.T) {
 // exec's writes, CopyIn unpacks, and CopyOut reads all land on the real
 // files in place — no staging, no copy back.
 
+// The fake's stand-in for the bind mount (spec §5.3): a container
+// created with WorkspaceDir resolves /workspace onto that host
+// directory, so exec's writes, CopyIn unpacks, and CopyOut reads all
+// land on the real files in place — no staging, no copy back. Given
+// such a container, When exec writes, CopyIn unpacks, CopyOut reads,
+// a host file is probed, and the container is removed, Then all
+// operations hit the host directory in place and removal leaves the
+// workspace content intact.
 func TestFakeContainerWorkspaceBindWritesInPlace(t *testing.T) {
 	be := newBackend(t)
 	store, _ := newTestStore(t)
@@ -743,8 +801,10 @@ func TestFakeContainerWorkspaceBindWritesInPlace(t *testing.T) {
 	}
 }
 
-// A missing or non-directory WorkspaceDir fails Create explicitly — the
-// mount cannot silently degrade into an unmounted /workspace.
+// A missing or non-directory WorkspaceDir fails Create explicitly —
+// the mount cannot silently degrade into an unmounted /workspace.
+// Given a missing path and a plain file as WorkspaceDir, When Create
+// runs on each, Then both fail.
 func TestFakeBackendCreateWorkspaceDirMustExist(t *testing.T) {
 	be := newBackend(t)
 	missing := filepath.Join(t.TempDir(), "nope")
@@ -761,8 +821,11 @@ func TestFakeBackendCreateWorkspaceDirMustExist(t *testing.T) {
 	}
 }
 
-// Paths outside /workspace keep resolving onto the container's own root —
-// the mount covers exactly the workspace directory, nothing wider.
+// Paths outside /workspace keep resolving onto the container's own
+// root — the mount covers exactly the workspace directory, nothing
+// wider. Given a mounted container, When a write lands outside
+// /workspace, Then the workspace directory stays empty and the file
+// is readable from the container root.
 func TestFakeContainerWorkspaceBindScoped(t *testing.T) {
 	be := newBackend(t)
 	store, _ := newTestStore(t)

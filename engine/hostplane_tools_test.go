@@ -28,10 +28,11 @@ func mustHostTool(t *testing.T, name string) coretools.Tool {
 		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil }))
 }
 
-// RED-GREEN TARGET (issue #1 item 1): WithoutBuiltinTools compiles a nil
-// or empty Tools list to the EMPTY registry — the CLI builtin set (Bash
-// et al.) never leaks back in through the nil-vs-empty slice footgun, and
-// host tools remain the whole surface.
+// TestWithoutBuiltinToolsEmptySurface is the RED-GREEN TARGET (issue #1
+// item 1): Given WithoutBuiltinTools with no tools and with one host tool,
+// When the assembly builds, Then a nil/empty Tools list compiles to the
+// EMPTY registry (the CLI builtin set never leaks back in through the
+// nil-vs-empty slice footgun) and host tools remain the whole surface.
 func TestWithoutBuiltinToolsEmptySurface(t *testing.T) {
 	if names := agentToolNames(t, WithoutBuiltinTools()); len(names) != 0 {
 		t.Fatalf("tool surface = %v, want none", names)
@@ -60,11 +61,11 @@ func agentToolNames(t *testing.T, opts ...Option) []string {
 	return e.ap.Agent.ToolNames()
 }
 
-// RED TARGET: an explicit selection (Use + HostTool) must be the ENTIRE
-// builtin+host surface. The agent-built families (Task, Skill, TodoList,
-// SendMessage, goal, cron, worktree, memory) are part of the default
-// layer — under an explicit list they are not selected, so they must not
-// appear.
+// TestExplicitSelectionIsTheWholeSurface is the RED TARGET: Given an
+// explicit selection (Use + HostTool), When the assembly builds, Then
+// that selection is the ENTIRE builtin+host surface — the agent-built
+// default-layer families (Task, Skill, TodoList, SendMessage, goal, cron,
+// worktree, memory) are not selected and must not appear.
 func TestExplicitSelectionIsTheWholeSurface(t *testing.T) {
 	names := agentToolNames(t,
 		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
@@ -88,9 +89,11 @@ func TestExplicitSelectionIsTheWholeSurface(t *testing.T) {
 	}
 }
 
-// RED TARGET: UseBuiltin(except...) subtracts from the whole default
-// layer — including the agent-built families the registry does not own
-// (Task family, goal/cron), which the spec explicitly promises.
+// TestUseBuiltinOmitReachesAgentBuiltFamilies is the RED TARGET: Given
+// UseBuiltin(except...) omissions, When the assembly builds, Then the
+// subtraction reaches the whole default layer — including the agent-built
+// families the registry does not own (Task family, goal/cron), which the
+// spec explicitly promises.
 func TestUseBuiltinOmitReachesAgentBuiltFamilies(t *testing.T) {
 	names := agentToolNames(t,
 		WithChatModel(language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))),
@@ -109,7 +112,8 @@ func TestUseBuiltinOmitReachesAgentBuiltFamilies(t *testing.T) {
 	}
 }
 
-// Boundary: nil Tools keeps the CLI posture — the full default layer
+// TestNilToolsKeepsCLIPosture is the boundary: Given nil Tools, When the
+// assembly builds, Then the CLI posture holds — the full default layer
 // including the agent-built families.
 func TestNilToolsKeepsCLIPosture(t *testing.T) {
 	names := agentToolNames(t,
@@ -137,11 +141,12 @@ func writeWorkspaceSkill(t *testing.T, workdir, name string) {
 	}
 }
 
-// RED-GREEN TARGET (issue #3): Use("Skill") keeps the agent-built Skill
-// tool on an explicitly selected surface — the composition a
-// skills-driven session needs (SCV's shape: the host owns the workflow,
-// the agent discovers skills through the tool). Without the selection
-// the tool stays off; selecting it without loading skills is a no-op.
+// TestSkillToolSelectable is the RED-GREEN TARGET (issue #3): Given
+// Use("Skill") on an explicitly selected surface, When the assembly
+// builds, Then the agent-built Skill tool is selectable — the composition
+// a skills-driven session needs. Without the selection the tool stays
+// off; selected without skills it still binds (armed, unadvertised),
+// and a UseBuiltin omit trims it while the default layer keeps Read.
 func TestSkillToolSelectable(t *testing.T) {
 	t.Run("selected alongside Read", func(t *testing.T) {
 		ws := t.TempDir()
@@ -199,9 +204,11 @@ func TestSkillToolSelectable(t *testing.T) {
 	})
 }
 
-// The available-skills manifest must advertise the Skill tool only when
-// the composed surface carries it — a manifest pointing at an unbound
-// tool sends the model into calls that cannot exist (issue #3).
+// TestSkillManifestTracksSkillTool: Given workspace skills on disk,
+// When sessions build under a selected, unselected, CLI-default, and
+// trimmed Skill tool, Then the available-skills manifest is advertised
+// only when the composed surface carries it — a manifest pointing at an
+// unbound tool sends the model into calls that cannot exist (issue #3).
 func TestSkillManifestTracksSkillTool(t *testing.T) {
 	systemFor := func(t *testing.T, opts ...Option) string {
 		t.Helper()
@@ -305,8 +312,10 @@ func toolCallResponse(tool string) language.ChatModel {
 		))
 }
 
-// kbcli's scenario: a declared CatRead host tool runs WITHOUT a prompt
-// under the headless default — the category is the whole mechanism.
+// TestHostToolCatReadExecutesHeadless is kbcli's scenario: Given a
+// declared CatRead host tool, When the model calls it with no prompt
+// under the headless default, Then it executes — the category is the
+// whole mechanism.
 func TestHostToolCatReadExecutesHeadless(t *testing.T) {
 	var calls int
 	evs := runOneTurn(t,
@@ -328,9 +337,10 @@ func TestHostToolCatReadExecutesHeadless(t *testing.T) {
 	}
 }
 
-// The fail-closed boundary: a declared CatWrite host tool with no rule
-// and no interrupt handler is DENIED headless — the invocation never
-// reaches the tool.
+// TestHostToolCatWriteDeniedHeadless is the fail-closed boundary: Given a
+// declared CatWrite host tool with no rule and no interrupt handler,
+// When the model calls it headless, Then it is DENIED — the invocation
+// never reaches the tool, but the turn still emits a terminal result.
 func TestHostToolCatWriteDeniedHeadless(t *testing.T) {
 	var calls int
 	evs := runOneTurn(t,
@@ -346,8 +356,10 @@ func TestHostToolCatWriteDeniedHeadless(t *testing.T) {
 	}
 }
 
-// Sentia's scenario: the host's allow rule answers the prompt for its
-// own write tool — resolved without any handler, still executed.
+// TestHostRuleAllowsOwnWriteTool is Sentia's scenario: Given a CatWrite
+// tool covered by the host's allow rule, When the model calls it with no
+// handler, Then the rule answers the permission prompt and the tool is
+// still executed.
 func TestHostRuleAllowsOwnWriteTool(t *testing.T) {
 	var calls int
 	evs := runOneTurn(t,
@@ -364,7 +376,9 @@ func TestHostRuleAllowsOwnWriteTool(t *testing.T) {
 	}
 }
 
-// Corpit's isolation scenario: the host's verbatim registry is used as-is
+// TestToolRegistryVerbatimIsTheWholeSurface is Corpit's isolation
+// scenario: Given a host registry with one tool, When the assembly
+// builds with WithToolRegistry, Then the verbatim registry is used as-is
 // — the engine adds no builtins to it.
 func TestToolRegistryVerbatimIsTheWholeSurface(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

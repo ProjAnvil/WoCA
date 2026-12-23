@@ -31,6 +31,10 @@ func writeFileT(t *testing.T, path, content string) {
 	}
 }
 
+// Given the same skill name planted in user, deep-workdir .woca/.claude,
+// and root layers, LoadSkills resolves the conflict to the workdir
+// .woca/skills winner (D2 breaking flip), keeps the user-only skill, and
+// logs the resolved conflict naming the winning source.
 func TestLoadSkillsLayered(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -67,6 +71,8 @@ func TestLoadSkillsLayered(t *testing.T) {
 	}
 }
 
+// Given the same skill in both .woca and .claude under one directory (no
+// .git), the same-dir .woca copy wins the merge.
 func TestLoadSkillsSameDirWocaBeatsClaude(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -82,6 +88,8 @@ func TestLoadSkillsSameDirWocaBeatsClaude(t *testing.T) {
 	}
 }
 
+// Given a far (repo-root) .woca skill and a near (subdirectory) .claude
+// skill with the same name, the nearer .claude copy wins.
 func TestLoadSkillsNearClaudeBeatsFarWoca(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -99,6 +107,9 @@ func TestLoadSkillsNearClaudeBeatsFarWoca(t *testing.T) {
 	}
 }
 
+// Given the same agent name in the user and workspace layers, LoadAgents
+// resolves the conflict to the workspace copy, keeps the user-only agent,
+// and logs the resolved conflict.
 func TestLoadAgentsLayered(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -129,6 +140,11 @@ func TestLoadAgentsLayered(t *testing.T) {
 	}
 }
 
+// Given MCP specs from flag, workspace, and user layers (with duplicates
+// and one invalid entry), MergeMCPSpecs resolves conflicts by flag
+// precedence, keeps layer-unique specs, warns on the invalid spec, and
+// logs the resolved conflicts (HOME pinned so no host managed overlay
+// leaks into the assertion).
 func TestMergeMCPSpecs(t *testing.T) {
 	// mergeMCPSpecs folds in the managed layer from the real woca home —
 	// pin HOME so a host that once materialized a managed overlay (e.g.
@@ -157,6 +173,8 @@ func TestMergeMCPSpecs(t *testing.T) {
 	}
 }
 
+// Given mode flags (skip/accept/readonly/plan), an explicit --mode string,
+// or none of them, ResolveMode maps each combination to its permission mode.
 func TestResolveMode(t *testing.T) {
 	cases := []struct {
 		name                   string
@@ -178,6 +196,8 @@ func TestResolveMode(t *testing.T) {
 	}
 }
 
+// Given a workspace settings.json with permissions allow/deny lists,
+// LoadPermissions returns rules that deny rm commands and allow git ones.
 func TestLoadPermissions(t *testing.T) {
 	dir := t.TempDir()
 	settings := filepath.Join(dir, ".woca", "settings.json")
@@ -200,6 +220,8 @@ func TestLoadPermissions(t *testing.T) {
 	}
 }
 
+// Given a workspace settings.json with a PreToolUse hook, LoadHooksConfig
+// loads the matcher and command into the hooks config.
 func TestLoadHooksConfig(t *testing.T) {
 	dir := t.TempDir()
 	settings := filepath.Join(dir, ".woca", "settings.json")
@@ -216,6 +238,7 @@ func TestLoadHooksConfig(t *testing.T) {
 	}
 }
 
+// Given one workspace skill directory with a SKILL.md, LoadSkills loads it.
 func TestLoadSkills(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
@@ -232,6 +255,8 @@ func TestLoadSkills(t *testing.T) {
 	}
 }
 
+// Given a skill list, SkillManifest renders the "- name: description"
+// bullet list.
 func TestSkillManifest(t *testing.T) {
 	got := agentbuild.SkillManifest([]skills.Skill{{Name: "commit", Description: "commit stuff"}})
 	if got != "- commit: commit stuff\n" {
@@ -239,6 +264,7 @@ func TestSkillManifest(t *testing.T) {
 	}
 }
 
+// Given an isolated HOME, WocaRoot resolves to $HOME/.woca.
 func TestWocaRoot(t *testing.T) {
 	home := isolateEnv(t)
 	if got := agentbuild.WocaRoot(); got != filepath.Join(home, ".woca") {
@@ -246,6 +272,9 @@ func TestWocaRoot(t *testing.T) {
 	}
 }
 
+// Given a --managed-settings flag, an env var, or neither,
+// ManagedSettingsPath resolves in that precedence order, defaulting to
+// empty when no /etc file exists on the host.
 func TestManagedSettingsPath(t *testing.T) {
 	if got := agentbuild.ManagedSettingsPath("/flag.json"); got != "/flag.json" {
 		t.Fatalf("flag = %q", got)
@@ -260,6 +289,8 @@ func TestManagedSettingsPath(t *testing.T) {
 	}
 }
 
+// Given no credentials file, bad JSON, then a valid one, LoadOAuthAccessToken
+// returns empty, empty, and the token respectively.
 func TestLoadOAuthAccessToken(t *testing.T) {
 	home := isolateEnv(t)
 	if got := agentbuild.LoadOAuthAccessToken(); got != "" {
@@ -283,6 +314,9 @@ func TestLoadOAuthAccessToken(t *testing.T) {
 	}
 }
 
+// Given flag, env var, settings-store secret, and OAuth token sources for
+// API keys, ResolveKey resolves in that precedence order per provider
+// (openai env then db; anthropic env, db, then the OAuth token file).
 func TestResolveKey(t *testing.T) {
 	home := isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
@@ -335,6 +369,9 @@ func TestResolveKey(t *testing.T) {
 	}
 }
 
+// Given flag, env var, and settings sources for base URLs, ResolveBaseURL
+// resolves flag first, then the provider env (OPENAI_BASE_URL;
+// ANTHROPIC_BASE_URL, then ANTHROPIC_API_URL), then the settings row.
 func TestResolveBaseURL(t *testing.T) {
 	db := settings.Settings{}
 	if got := agentbuild.ResolveBaseURL("http://flag", "openai", db); got != "http://flag" {
@@ -367,6 +404,7 @@ func TestResolveBaseURL(t *testing.T) {
 	}
 }
 
+// Given one workspace agent markdown file, LoadAgents loads it.
 func TestLoadAgents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
@@ -384,6 +422,10 @@ func TestLoadAgents(t *testing.T) {
 	}
 }
 
+// Given an empty plugin root, PluginListOrEmpty returns an empty list; given
+// a default root that is a regular file, the load failure is swallowed and
+// the list stays empty (a live skill reload must not break on a broken
+// plugin tree).
 func TestPluginListOrEmpty(t *testing.T) {
 	home := isolateEnv(t)
 	if got := agentbuild.PluginListOrEmpty(agentbuild.Options{}, nil); len(got) != 0 {
@@ -404,8 +446,9 @@ func TestPluginListOrEmpty(t *testing.T) {
 	}
 }
 
-// The import-free posture loads no marketplace plugins at all, whatever
-// sits in the OS home's plugin root.
+// Given a planted plugin in the OS home's plugin root, the default posture
+// loads it while the import-free posture (NoHostImports) loads no marketplace
+// plugins at all.
 func TestPluginListOrEmptyNoHostImports(t *testing.T) {
 	home := isolateEnv(t)
 	plug := filepath.Join(home, ".woca", "plugins", "markerplug", "skills", "s")
@@ -426,6 +469,8 @@ func TestPluginListOrEmptyNoHostImports(t *testing.T) {
 	}
 }
 
+// Given a settings.json containing invalid JSON, LoadHooksConfig and
+// LoadPermissions both skip the unreadable layer and return empty results.
 func TestLoadHooksPermissionsInvalidJSON(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".woca", "settings.json")
@@ -443,6 +488,9 @@ func TestLoadHooksPermissionsInvalidJSON(t *testing.T) {
 	}
 }
 
+// Given HOME unset, WocaRoot falls back to the relative ".woca" and the
+// OAuth, hooks, permissions, skills, and agents loaders all return empty
+// results without erroring.
 func TestHomeUnsetBranches(t *testing.T) {
 	t.Setenv("HOME", "")
 	if got := agentbuild.WocaRoot(); got != ".woca" {
@@ -465,6 +513,10 @@ func TestHomeUnsetBranches(t *testing.T) {
 	}
 }
 
+// Given the builtin skill layer, an empty allowlist keeps the vendored set,
+// a non-empty allowlist keeps only the named skills, and a user skill of
+// the same name shadows the builtin with the conflict log naming the
+// builtin as the loser.
 func TestLoadSkillsBuiltinLayer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -531,11 +583,11 @@ func pluginFixture(t *testing.T, root, name string) plugins.Plugin {
 	return pl
 }
 
-// TestLoadSkillsPluginLayer: plugin skills enter the merge at the plugin
-// level (between managed and user). A user skill of the same namespaced
-// name wins and the conflict log names the plugin layer as the loser;
-// plugin-only skills survive, and plugin commands append after the merge
-// under their "<plugin>:<command>" namespace (no conflicts by design).
+// Given a plugin fixture (skills enter the merge at the plugin level,
+// between managed and user), a user skill of the same namespaced name wins
+// with the conflict log naming the plugin layer as the loser, plugin-only
+// skills survive, and plugin commands append after the merge under their
+// "<plugin>:<command>" namespace (no conflicts by design).
 func TestLoadSkillsPluginLayer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -571,9 +623,10 @@ func TestLoadSkillsPluginLayer(t *testing.T) {
 	}
 }
 
-// TestLoadHooksConfigPluginEntries: plugin hook entries append after the
-// project's entries for the same event (they run together, no dedupe) and
-// every plugin entry carries Source "plugin/<name>" for the /hooks display.
+// Given project and plugin PreToolUse hook entries for the same event, the
+// plugin entries append after the project's (they run together, no dedupe),
+// plugin entries carry Source "plugin/<name>" for the /hooks display, and
+// project entries stay untagged.
 func TestLoadHooksConfigPluginEntries(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	workdir := t.TempDir()
@@ -600,9 +653,9 @@ func TestLoadHooksConfigPluginEntries(t *testing.T) {
 	}
 }
 
-// TestMergeMCPSpecsPluginLayer: the plugin MCP layer sits below the user
-// layer — a same-name user spec survives the merge, plugin-only names fill
-// gaps, and the conflict is logged.
+// Given user and plugin MCP layers with one same-name conflict (the plugin
+// layer sits below the user layer), the user spec survives the merge,
+// plugin-only names fill the gaps, and the conflict is logged.
 func TestMergeMCPSpecsPluginLayer(t *testing.T) {
 	var buf bytes.Buffer
 	got := agentbuild.MergeMCPSpecsLayered(
@@ -623,9 +676,9 @@ func TestMergeMCPSpecsPluginLayer(t *testing.T) {
 	}
 }
 
-// TestDisabledPluginContributesNothing: LoadWithSkipped drops the disabled
-// plugin from the list the loaders consume, so it contributes no skills
-// (nor commands), no hooks and no MCP specs.
+// Given a disabled plugin passed to LoadWithSkipped, it is dropped from the
+// list the loaders consume, so it contributes no skills (nor commands), no
+// hooks, and no MCP specs.
 func TestDisabledPluginContributesNothing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	root := t.TempDir()

@@ -42,6 +42,9 @@ import (
 
 // --- small pure-function gaps (wscache / memoryscope / cron / interruptenc) ---
 
+// Given a cache entry Set twice,
+// When Get reads it,
+// Then the second value wins and the cache did not grow on update.
 func TestWSCacheSetReplacesExistingKey(t *testing.T) {
 	c := newWSCache[string](2)
 	c.Set("a", "1")
@@ -54,6 +57,9 @@ func TestWSCacheSetReplacesExistingKey(t *testing.T) {
 	}
 }
 
+// Given a nil context (intentionally, SA1012) and a plain context,
+// When memoryScopeFrom reads each,
+// Then both yield nil — no scope, no panic.
 func TestMemoryScopeFromNilContext(t *testing.T) {
 	//nolint:staticcheck // SA1012: intentionally verifying nil-context tolerance
 	if s := memoryScopeFrom(nil); s != nil {
@@ -64,6 +70,9 @@ func TestMemoryScopeFromNilContext(t *testing.T) {
 	}
 }
 
+// Given a cron spec with a non-numeric field value,
+// When parseCron parses it,
+// Then it fails with an "invalid value" error.
 func TestParseCronInvalidFieldValue(t *testing.T) {
 	if _, err := parseCron("* * * * notanumber"); err == nil {
 		t.Fatal("expected invalid-value error for non-numeric dow field")
@@ -72,6 +81,9 @@ func TestParseCronInvalidFieldValue(t *testing.T) {
 	}
 }
 
+// Given two entries added out of id order,
+// When List renders them,
+// Then they come back sorted by id.
 func TestCronListSortsByID(t *testing.T) {
 	s := newCronScheduler(func(session, tag, text string) {})
 	if _, err := s.Add("", "b", "p2", "0 * * * *"); err != nil {
@@ -89,6 +101,14 @@ func TestCronListSortsByID(t *testing.T) {
 	}
 }
 
+// Given JSON-native payloads, unmarshalable payloads (NaN), unknown and
+// mistyped envelope kinds, valid AskUserAnswer/GoalDelta envelopes, and
+// malformed resume blobs (no colon, unknown kind, bad JSON),
+// When encodeInterruptPayload/decodeInterruptPayload and decodeResumeValue
+// handle each,
+// Then JSON-natives pass through, marshal failures degrade to pass-through,
+// undecodable envelopes pass the map untouched, valid envelopes decode to
+// their structs, and a well-formed resume value round-trips.
 func TestInterruptEnvelopeEdgeCases(t *testing.T) {
 	// Pass-through of JSON-native (non-struct) payloads.
 	if got := encodeInterruptPayload(42); got != 42 {
@@ -166,6 +186,9 @@ func (c *failConnector) Connect(context.Context) (driver.Conn, error) {
 
 func (c *failConnector) Driver() driver.Driver { return nil }
 
+// Given Begin on a scoped context over a fake engine,
+// When the prefetch recalls and TakeAttachments drains,
+// Then the scope carries the engine hit into the attachments.
 func TestMemoryBeginEngineUsesScope(t *testing.T) {
 	f := &fakeEngine{hits: []memory.Hit{{
 		ID: "h1", Layer: "L2", Type: "fact", Summary: "scoped hit", Content: "scoped content", Score: 0.5,
@@ -180,6 +203,10 @@ func TestMemoryBeginEngineUsesScope(t *testing.T) {
 	}
 }
 
+// Given a hit with neither summary nor content and seven full hits,
+// When buildAttachments renders them,
+// Then the empty hit is marked injected but produces no attachment, and the
+// loop stops at maxMemoryAttachments.
 func TestBuildAttachmentsSkipsEmptyAndCapsEntries(t *testing.T) {
 	m := memoryRuntime{}
 	// A hit whose summary and content are both empty is marked injected but
@@ -202,6 +229,9 @@ func TestBuildAttachmentsSkipsEmptyAndCapsEntries(t *testing.T) {
 	}
 }
 
+// Given a human message with fourteen long terms,
+// When memoryTerms extracts,
+// Then it caps at twelve.
 func TestMemoryTermsCapAtTwelve(t *testing.T) {
 	msg := messages.Human("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn")
 	terms := memoryTerms([]messages.Message{msg})
@@ -212,6 +242,9 @@ func TestMemoryTermsCapAtTwelve(t *testing.T) {
 
 // --- memorytools / refreshtools / recovery / reactivecompact / tasksummary ---
 
+// Given a search_code tool over an engine with no hits,
+// When the tool is invoked,
+// Then it reports "(no hits)".
 func TestSearchCodeToolReportsHits(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	a.mem.SetEngine(&fakeEngine{})
@@ -231,6 +264,9 @@ func TestSearchCodeToolReportsHits(t *testing.T) {
 	}
 }
 
+// Given an agent with no RefreshTools hook,
+// When refreshExtraTools runs,
+// Then it reports no change.
 func TestRefreshExtraToolsWithoutHook(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if a.refreshExtraTools(t.Context()) {
@@ -238,6 +274,10 @@ func TestRefreshExtraToolsWithoutHook(t *testing.T) {
 	}
 }
 
+// Given escalators that error, return a nil model, and return a model that
+// cannot bind the tool set,
+// When BeginOutputEscalation runs on each,
+// Then every failure reports ok=false.
 func TestBeginOutputEscalationFailures(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	a.escalate = func() (language.ChatModel, error) { return nil, errors.New("escalator boom") }
@@ -258,6 +298,9 @@ func TestBeginOutputEscalationFailures(t *testing.T) {
 	}
 }
 
+// Given a failing summarizer and a long history,
+// When ReactiveCompactHistory runs,
+// Then it returns the (snipped) history rather than nothing.
 func TestReactiveCompactSummarizerErrorReturnsHistory(t *testing.T) {
 	a := newCompactAgent(t, failingSummarizer{language.NewFakeChatModel()})
 	hist := make([]messages.Message, 5)
@@ -270,6 +313,9 @@ func TestReactiveCompactSummarizerErrorReturnsHistory(t *testing.T) {
 	}
 }
 
+// Given a failing summarizer at the task-summary interval,
+// When maybeBeginTaskSummary fires for a full interval,
+// Then the failure is best-effort: pending clears and latest stays empty.
 func TestMaybeBeginTaskSummaryInvokeErrorBestEffort(t *testing.T) {
 	a := &Agent{summarizer: failingSummarizer{language.NewFakeChatModel()}}
 	msgs := []messages.Message{messages.Human("do a thing")}
@@ -300,6 +346,10 @@ func (c *consolidateFailEngine) Consolidate(ctx context.Context, ws string, sinc
 	return "", errors.New("consolidate boom")
 }
 
+// Given System 2 auto-retain enabled and a Consolidate that fails (signaled
+// deterministically),
+// When RetainRun runs,
+// Then the consolidation error is warned, never fatal — Consolidate ran.
 func TestRetainRunSystem2ConsolidateError(t *testing.T) {
 	e := &consolidateFailEngine{fakeEngine: &fakeEngine{}, called: make(chan struct{})}
 	e.signalOnce = sync.OnceFunc(func() { close(e.called) })
@@ -323,6 +373,12 @@ func TestRetainRunSystem2ConsolidateError(t *testing.T) {
 
 // --- contextinfo.go: workspace override, memory share, extra tools ---
 
+// Given a workspace with a big AGENTS.md, a tiny SystemPromptFor prompt,
+// extra tools, and a summary-bearing history,
+// When ContextBreakdown runs under the workspace,
+// Then the memory category carries the AGENTS.md share (clamping the base
+// system prompt to 0), tools_extra counts the extra tool, and
+// history_summary counts the summary.
 func TestContextBreakdownWorkspacesMemoryAndExtras(t *testing.T) {
 	ws := t.TempDir()
 	big := strings.Repeat("project memory content ", 200)
@@ -383,6 +439,9 @@ func TestContextBreakdownWorkspacesMemoryAndExtras(t *testing.T) {
 
 // --- worktree.go: ExitWorktree remove failure surfaces the git error ---
 
+// Given an entered worktree whose directory cannot be removed (ghost path),
+// When ExitWorktree runs with remove:true,
+// Then the git error surfaces as a "removal failed" result.
 func TestExitWorktreeRemoveFailure(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	ctx := t.Context()
@@ -417,6 +476,10 @@ func (f *racingTeamFactory) newSubagent(ctx context.Context, def *agents.Definit
 	return f.inner, nil
 }
 
+// Given a factory that registers the same name while Spawn is between its
+// two membership checks (simulating the spawn race),
+// When Spawn completes,
+// Then it errors "already exists" and the racing member stays registered.
 func TestTeamSpawnLostRace(t *testing.T) {
 	inner := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	tm := &TeamManager{
@@ -436,6 +499,10 @@ func TestTeamSpawnLostRace(t *testing.T) {
 	}
 }
 
+// Given the TeamSpawn tool with a typed definition, then a duplicate name,
+// When each spawn invokes,
+// Then the typed teammate spawns and counts active, and the duplicate
+// surfaces the "already exists" error through the tool.
 func TestTeamSpawnToolTypedSubagentAndDuplicate(t *testing.T) {
 	mateModel := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -485,6 +552,9 @@ func TestTeamSpawnToolTypedSubagentAndDuplicate(t *testing.T) {
 
 // --- task.go: background-task cap surfaces through runTask ---
 
+// Given a manager at the background-task cap,
+// When runTask starts one more background task,
+// Then it fails with the "limit reached" error.
 func TestRunTaskBackgroundCapReached(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	for range maxBackgroundTasks {
@@ -500,6 +570,10 @@ func TestRunTaskBackgroundCapReached(t *testing.T) {
 
 // --- agent.go: constructor fallback, accessors, compaction early-out ---
 
+// Given a regular file where the checkpoint directory is expected (sqlite
+// cannot open its database there),
+// When New constructs,
+// Then construction falls back to the memory saver instead of failing.
 func TestNewCheckpointDirFallsBackToMemorySaver(t *testing.T) {
 	// A regular file where a directory is expected makes the sqlite saver
 	// fail to open its database; construction must fall back, not fail.
@@ -521,6 +595,9 @@ func TestNewCheckpointDirFallsBackToMemorySaver(t *testing.T) {
 	}
 }
 
+// Given a zero-value Agent,
+// When LSPStats reads,
+// Then both counters are zero.
 func TestZeroAgentLSPStats(t *testing.T) {
 	a := &Agent{}
 	if active, broken := a.LSPStats(); active != 0 || broken != 0 {
@@ -528,6 +605,9 @@ func TestZeroAgentLSPStats(t *testing.T) {
 	}
 }
 
+// Given a history under the compaction threshold,
+// When CompactHistory runs,
+// Then the history is returned unchanged.
 func TestCompactHistoryUnderLimitReturnsUnchanged(t *testing.T) {
 	a := newCompactAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("summary"))))
 	hist := []messages.Message{messages.Human("hi")}
@@ -571,6 +651,9 @@ func newObsAgent(t *testing.T, model language.ChatModel, mode config.PermissionM
 	return a
 }
 
+// Given an obs-wired agent whose model stream fails,
+// When Invoke runs,
+// Then the stream error fails the run (observedNode recorded it).
 func TestObservedNodeRecordsModelError(t *testing.T) {
 	a := newObsAgent(t, &streamErrModel{language.NewFakeChatModel()}, config.ModeBypass)
 	if _, err := a.Invoke(t.Context(), []messages.Message{messages.Human("hi")}, "t"); err == nil {
@@ -578,6 +661,10 @@ func TestObservedNodeRecordsModelError(t *testing.T) {
 	}
 }
 
+// Given an obs-wired default-mode agent whose model calls Write,
+// When Invoke runs,
+// Then the observed node records the interrupt — the pause surfaces as an
+// ApprovalRequest.
 func TestObservedNodeRecordsInterrupt(t *testing.T) {
 	a := newObsAgent(t, gatedWriteModel("done"), config.ModeDefault)
 	_, err := a.Invoke(t.Context(), []messages.Message{messages.Human("write")}, "t")
@@ -589,6 +676,10 @@ func TestObservedNodeRecordsInterrupt(t *testing.T) {
 
 // --- agent.go: toolsNode gate/hook error propagation ---
 
+// Given an AskUserQuestion call whose args cannot be decoded (NaN in the
+// questions),
+// When the run executes,
+// Then the gate decode error fails the run.
 func TestToolsNodeGateDecodeErrorFailsRun(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -616,6 +707,9 @@ func TestToolsNodeGateDecodeErrorFailsRun(t *testing.T) {
 	}
 }
 
+// Given a PreToolUse hook whose command runner errors,
+// When the run executes a matching Write,
+// Then the hook error propagates and fails the run.
 func TestToolsNodePreToolUseHookErrorFailsRun(t *testing.T) {
 	hr := hooks.NewRunner(
 		hooks.Config{PreToolUse: []hooks.Entry{{Matcher: "Write", Hooks: []hooks.Hook{{Command: "pre"}}}}},
@@ -643,6 +737,10 @@ func TestToolsNodePreToolUseHookErrorFailsRun(t *testing.T) {
 
 // --- streamingexec.go: speculative dispatch survives a panicking tool ---
 
+// Given a speculatable Read tool that panics,
+// When dispatchSpeculative dispatches and the future is awaited,
+// Then the panic is recovered into a structured "tool panicked" result
+// message, not a crash.
 func TestDispatchSpeculativeRecoversToolPanic(t *testing.T) {
 	panicker, err := coretools.FromFunc("Read", "panics like a read", func(ctx context.Context, a struct{}) (coretools.Result, error) {
 		panic("read boom")
@@ -678,6 +776,12 @@ func TestDispatchSpeculativeRecoversToolPanic(t *testing.T) {
 
 // --- goalgraph.go: node guards, reply composition, token clamp ---
 
+// Given a goal-less agent, a paused goal, a cleared goal, executor-less
+// unified replies, and an over-spent token base,
+// When the goal graph nodes and helpers run,
+// Then goalBeginCycle reports stop, the assess/evaluate nodes end the loop
+// when the goal is inactive/cleared, the unified reply degrades to the bare
+// report, and token usage clamps at zero.
 func TestGoalGraphNodeGuards(t *testing.T) {
 	rt := lgruntime.NewRuntime(t.Context())
 	// goalBeginCycle on a goal-less agent reports stop.
@@ -719,6 +823,11 @@ func TestGoalGraphNodeGuards(t *testing.T) {
 
 // --- goalgraph.go: assess trims long note lists on the second cycle ---
 
+// Given a first cycle recording four progress notes and a second assess
+// whose prompt would carry more than three,
+// When the goal runs to completion,
+// Then the second assess renders a trimmed note list while the goal keeps
+// all four notes.
 func TestGoalAssessTrimsLongNotes(t *testing.T) {
 	progress := func(id, note string) messages.Message {
 		return messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{
@@ -760,6 +869,12 @@ func TestGoalAssessTrimsLongNotes(t *testing.T) {
 
 // --- goalgraph.go: GoalResume re-pauses and early-consumer break ---
 
+// Given a goal whose execute cycle asks twice and a consumer that breaks
+// out of a resumed stream immediately,
+// When each resume pumps,
+// Then the first resume re-pauses on the second ask (GoalResume's paused
+// bookkeeping), and the abandoned pump releases the goal-run bookkeeping
+// without wedging the loop.
 func TestGoalResumeRepausesAndBreaks(t *testing.T) {
 	writeCall := func(id, path string) messages.Message {
 		return messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{

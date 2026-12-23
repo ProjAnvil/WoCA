@@ -11,8 +11,9 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor/fakesandbox"
 )
 
-// TestNewContractHTTP pins the contract-http dispatch: New must build a
-// working Sandbox executor against a live contract v2 backend.
+// Given type "contract-http" and a live fakesandbox endpoint, When New
+// builds the executor and Exec echoes through it, Then the Sandbox works
+// and is closeable — the dispatch is pinned.
 func TestNewContractHTTP(t *testing.T) {
 	addr := fakesandbox.Addr(t)
 	x, err := New(Config{
@@ -37,8 +38,10 @@ func TestNewContractHTTP(t *testing.T) {
 	}
 }
 
-// TestNewCfbridge pins the cfbridge dispatch: New must provision a
-// sandbox via the bridge create endpoint and yield a closeable Executor.
+// Given type "cfbridge" and a bridge stub answering create (with bearer
+// auth) and delete, When New provisions and Close destroys, Then the
+// create endpoint is called and the returned Executor implements
+// io.Closer — the dispatch is pinned.
 func TestNewCfbridge(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/sandbox", func(w http.ResponseWriter, r *http.Request) {
@@ -72,8 +75,8 @@ func TestNewCfbridge(t *testing.T) {
 	}
 }
 
-// TestNewUnknownType: types without a registered provider error out and
-// name the offending type.
+// Given unregistered provider types, When New is called for each, Then
+// it errors and — for non-empty names — names the offending type.
 func TestNewUnknownType(t *testing.T) {
 	for _, ty := range []string{"e2b", "daytona", "modal", "microsandbox", "sidecar", "bogus", ""} {
 		_, err := New(Config{Type: ty, Endpoint: "http://sandbox.local"})
@@ -86,8 +89,8 @@ func TestNewUnknownType(t *testing.T) {
 	}
 }
 
-// TestNewInvalidEndpoint: Endpoint must parse as an absolute URL before
-// any provider is constructed.
+// Given endpoints that are not absolute URLs, When New is called, Then
+// it rejects each before any provider is constructed.
 func TestNewInvalidEndpoint(t *testing.T) {
 	for _, ep := range []string{"", "not a url", "localhost:8080", "http://", "://x"} {
 		_, err := New(Config{Type: "contract-http", Endpoint: ep})

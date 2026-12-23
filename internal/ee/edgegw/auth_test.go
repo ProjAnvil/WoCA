@@ -17,6 +17,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given an edge in front of a live tunnel with a shortened auth-cache
+// TTL, When anonymous /api traffic, an edge login, and a core-side key
+// revocation are exercised, Then anonymous traffic gets 401 while the
+// SPA serves, login mints a wocs_ token at the edge, and after the
+// cache window passes the revoked session gets 401 with code S-E-0002.
 func TestEdgeAuthEnforcement(t *testing.T) {
 	oldTTL := authCacheTTL
 	authCacheTTL = 10 * time.Millisecond
@@ -81,6 +86,10 @@ func TestEdgeAuthEnforcement(t *testing.T) {
 	}
 }
 
+// Given an established edge session and the core's identity service
+// failed, When the session and a new login are exercised, Then the
+// established session keeps working with 200 (monotone degradation)
+// while the new login fails closed with 503.
 func TestEdgeCoreOutageGrace(t *testing.T) {
 	oldTTL := authCacheTTL
 	authCacheTTL = 10 * time.Millisecond

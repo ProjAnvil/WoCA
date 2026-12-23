@@ -47,8 +47,18 @@ func plainHostTool(name string) func(*tools.Registry) {
 	}
 }
 
+// TestHostPlanePermissionMatrix: given host tools with declared categories,
+// without any (fail-closed CatShell), and with host allow/deny rules, across
+// the permission modes,
+// When evalPermission evaluates the matrix,
+// Then the declared class is the whole mechanism — CatRead passes
+// default/readOnly/plan without a prompt, an undeclared tool fails closed
+// (readOnly denies, default asks), CatWrite denies under readOnly, allows
+// under acceptEdits and asks under default, a host allow rule beats
+// readOnly (the host declared trust ahead of the mode arms), and a host
+// deny rule beats everything — the host can tighten.
 func TestHostPlanePermissionMatrix(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	cases := []struct {
 		name      string
 		mode      config.PermissionMode
@@ -107,10 +117,14 @@ func TestHostPlanePermissionMatrix(t *testing.T) {
 	}
 }
 
-// Declared categories must drive the speculative gate too: a CatRead host
-// tool speculates; a CatWrite one waits for the tools node.
+// TestHostPlaneDeclaredCategorySpeculation: given CatRead, CatWrite, and
+// undeclared host tools,
+// When speculativeAllowed evaluates each,
+// Then declared categories drive the speculative gate too — CatRead
+// speculates, CatWrite waits for the tools node, and undeclared stays out
+// (fail-closed; CatShell is not read-only).
 func TestHostPlaneDeclaredCategorySpeculation(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	rd := hostPlaneAgent(t, config.ModeDefault, hostPlaneTool("kb_search", tools.CatRead))
 	if !rd.speculativeAllowed(ctx, messages.ToolCall{ID: "1", Name: "kb_search", Args: map[string]any{}}) {
 		t.Error("declared CatRead host tool should be speculation-eligible")
@@ -126,23 +140,27 @@ func TestHostPlaneDeclaredCategorySpeculation(t *testing.T) {
 	}
 }
 
-// The nil-registry fallback keeps the package functions: a bare agent
-// (tests, subagent paths without a registry) must evaluate exactly like
-// before the registry-aware lookup existed.
+// TestNilRegistryFallsBackToPackageTables: given a bare agent with no
+// registry (tests, subagent paths),
+// When evalPermission evaluates Read, a read-only Bash, and a mutating Bash
+// under readOnly,
+// Then the nil-registry fallback keeps the package functions — evaluating
+// exactly like before the registry-aware lookup existed (Read and
+// IsReadOnlyCommand("ls") pass, mutating commands do not).
 func TestNilRegistryFallsBackToPackageTables(t *testing.T) {
 	a := &Agent{mode: config.ModeReadOnly}
 	call := messages.ToolCall{ID: "1", Name: "Read", Args: map[string]any{}}
-	if allow, ask := a.evalPermission(context.Background(), call); !allow || ask {
+	if allow, ask := a.evalPermission(t.Context(), call); !allow || ask {
 		t.Fatalf("Read under readOnly (no registry) = %v/%v, want allowed", allow, ask)
 	}
 	// Read-only shell commands pass readOnly (IsReadOnlyCommand("ls") is
 	// true — pre-existing semantics); a mutating one must not.
 	ro := messages.ToolCall{ID: "2", Name: "Bash", Args: map[string]any{"command": "ls"}}
-	if allow, ask := a.evalPermission(context.Background(), ro); !allow || ask {
+	if allow, ask := a.evalPermission(t.Context(), ro); !allow || ask {
 		t.Fatalf("read-only Bash under readOnly (no registry) = %v/%v, want allowed", allow, ask)
 	}
 	mut := messages.ToolCall{ID: "3", Name: "Bash", Args: map[string]any{"command": "touch x.txt"}}
-	if allow, _ := a.evalPermission(context.Background(), mut); allow {
+	if allow, _ := a.evalPermission(t.Context(), mut); allow {
 		t.Fatal("mutating Bash under readOnly (no registry) must not be allowed")
 	}
 }

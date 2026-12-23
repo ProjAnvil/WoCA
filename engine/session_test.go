@@ -87,6 +87,9 @@ func drainEvents(t *testing.T, evs <-chan Event) *Result {
 	return res
 }
 
+// Given a session taking two turns, When the second request is captured,
+// Then it carries turn one's reply in its message history plus the new
+// prompt — multi-turn history accumulates on the session.
 func TestSessionMultiTurnCarriesHistory(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -140,8 +143,9 @@ func TestSessionMultiTurnCarriesHistory(t *testing.T) {
 	}
 }
 
-// TestSessionPerAskUsage: the result envelope reports THIS turn's usage, not
-// the session cumulative totals.
+// TestSessionPerAskUsage: Given two identical turns, When their results
+// arrive, Then the envelope reports THIS turn's usage on each (input 10,
+// 1 request) — not the session cumulative totals.
 func TestSessionPerAskUsage(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -168,6 +172,9 @@ func TestSessionPerAskUsage(t *testing.T) {
 	}
 }
 
+// Given a turn still in flight behind a gated server, When a second Ask
+// arrives, Then it is refused with ErrAskInProgress and the first turn
+// still completes after release.
 func TestSessionAskWhileBusy(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -194,6 +201,8 @@ func TestSessionAskWhileBusy(t *testing.T) {
 	drainEvents(t, evs)
 }
 
+// Given a closed session, When Ask runs, Then it is refused with
+// ErrSessionClosed.
 func TestSessionAskAfterClose(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

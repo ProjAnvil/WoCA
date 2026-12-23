@@ -25,11 +25,12 @@ func (m staticKeys) Authenticate(_ context.Context, cred string) (tenancy.Contex
 	return tenancy.Context{}, authn.ErrUnauthenticated
 }
 
-// TestServeAuthnEditionSeam: with an enterprise Edition attached, --auth
-// apikey authenticates through the injected provider — no key is 401, a
-// local viewer-scoped key reads but cannot read settings, and a remote
-// tenant is denied on host surfaces. The provider here is a static fake;
-// the tenant-store end-to-end lives in internal/ee/edition.
+// Given an enterprise Edition attached and --auth apikey, When requests
+// authenticate through the injected provider (a static fake here; the
+// tenant-store end-to-end lives in internal/ee/edition), Then health
+// answers without a key, keyless and unknown keys get 401, a local
+// viewer-scoped key reads sessions but not settings (missing scope → 403),
+// and a remote tenant is default-denied on host surfaces (403).
 func TestServeAuthnEditionSeam(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

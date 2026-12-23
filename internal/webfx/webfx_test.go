@@ -10,6 +10,10 @@ import (
 	"testing"
 )
 
+// Given routes registered per method with a path parameter, When requests
+// arrive, Then the matching method+pattern serves the handler (param
+// extracted), an unknown path is 404, and a known path with the wrong
+// method is 405.
 func TestRouterMethodRouting(t *testing.T) {
 	r := New(Options{})
 	r.GET("/api/things/{id}", func(c *Ctx) { c.JSON(200, map[string]string{"id": c.Param("id")}) })
@@ -36,6 +40,8 @@ func TestRouterMethodRouting(t *testing.T) {
 	}
 }
 
+// Given both a literal route and a wildcard route matching the same path,
+// When the request arrives, Then the literal handler wins.
 func TestRouterPrecedenceLiteralOverWildcard(t *testing.T) {
 	r := New(Options{})
 	r.GET("/api/things/edit", func(c *Ctx) { c.Status(200) })
@@ -48,6 +54,9 @@ func TestRouterPrecedenceLiteralOverWildcard(t *testing.T) {
 	}
 }
 
+// Given the same method+pattern registered twice, When the second
+// registration happens, Then it panics at startup (registration time),
+// not at request time.
 func TestRouterDuplicatePatternPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -59,6 +68,10 @@ func TestRouterDuplicatePatternPanics(t *testing.T) {
 	r.GET("/api/x", func(c *Ctx) {})
 }
 
+// Given global middleware and a group carrying its own two middlewares,
+// When a group route is served, Then they run in order global, groupA,
+// groupB; when a route outside the group is served, Then only the global
+// middleware runs (no leak).
 func TestGroupScopesMiddleware(t *testing.T) {
 	r := New(Options{})
 	var order []string
@@ -90,6 +103,8 @@ func TestGroupScopesMiddleware(t *testing.T) {
 	}
 }
 
+// Given Chain over two middlewares, When a request passes through, Then
+// they run in registration order, outermost first (a, then b).
 func TestChainOrderOutermostFirst(t *testing.T) {
 	var order []string
 	mk := func(name string) Middleware {
@@ -107,6 +122,9 @@ func TestChainOrderOutermostFirst(t *testing.T) {
 	}
 }
 
+// Given handlers replying via c.JSON and c.Error, When responses are
+// served, Then JSON carries an explicit utf-8 content type and parses, and
+// errors render the {"error":...} envelope with the given status.
 func TestCtxJSONAndErrorEnvelopes(t *testing.T) {
 	r := New(Options{})
 	r.GET("/ok", func(c *Ctx) { c.JSON(200, map[string]int{"n": 1}) })
@@ -132,6 +150,9 @@ func TestCtxJSONAndErrorEnvelopes(t *testing.T) {
 	}
 }
 
+// Given a handler binding the request body, When the body exceeds
+// MaxBodyBytes, Then Bind fails with 400; a normal-sized JSON body binds
+// fine.
 func TestCtxBindCapsBody(t *testing.T) {
 	r := New(Options{})
 	r.POST("/bind", func(c *Ctx) {
@@ -160,6 +181,9 @@ func TestCtxBindCapsBody(t *testing.T) {
 	}
 }
 
+// Given a handler using Set/Get, Query, and Stream, When the request is
+// served, Then context values round-trip, the query parameter is read,
+// and the streamed body and content type reach the response verbatim.
 func TestCtxValuesQueryStream(t *testing.T) {
 	r := New(Options{})
 	r.GET("/s", func(c *Ctx) {
@@ -183,6 +207,9 @@ func TestCtxValuesQueryStream(t *testing.T) {
 	}
 }
 
+// Given a stdlib handler mounted directly and another wrapped via
+// FromHTTP, When both routes are served, Then each responds with the
+// stdlib behavior intact (status 204, raw body).
 func TestAdaptersRoundTrip(t *testing.T) {
 	r := New(Options{})
 	// An existing stdlib handler mounts directly.
@@ -210,6 +237,8 @@ func TestAdaptersRoundTrip(t *testing.T) {
 	}
 }
 
+// Given Use called with nil, When a route is served, Then the chain is
+// unbroken and the handler answers normally.
 func TestUseNilMiddlewareIsNoop(t *testing.T) {
 	r := New(Options{})
 	r.Use(nil)
@@ -222,6 +251,8 @@ func TestUseNilMiddlewareIsNoop(t *testing.T) {
 	}
 }
 
+// Given Options.Wrap and a Use'd middleware, When a request passes
+// through, Then the Wrap sits outermost (runs before the chain).
 func TestOptionsWrapSitsOutermost(t *testing.T) {
 	var order []string
 	r := New(Options{Wrap: func(next http.Handler) http.Handler {
@@ -243,10 +274,11 @@ func TestOptionsWrapSitsOutermost(t *testing.T) {
 	}
 }
 
-// TestStaysVocabularyFree is the webfx companion of the gateway vocabulary
-// test: the framework is edition-neutral infrastructure and must not name
-// any edition's routes or cookies. Tests are excluded — fixtures may use
-// realistic paths.
+// Given the framework's own source files (the webfx companion of the
+// gateway vocabulary test — import-direction checks cannot see route
+// names and cookie strings baked into infrastructure), When each file is
+// scanned for edition surface vocabulary, Then no banned token appears;
+// tests are excluded because fixtures may use realistic paths.
 func TestStaysVocabularyFree(t *testing.T) {
 	banned := []string{
 		"/api/auth/login", // bridge login (declared by cmd/woca-bridge)

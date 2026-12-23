@@ -91,8 +91,11 @@ func (c *ctxCaptureState) waitForClear(t *testing.T) context.Context {
 	}
 }
 
-// TestLocalRunSessionStateMarkCarriesTenant: a locally executing run marks
-// the session busy under its own (request-derived) run context.
+// Given a locally executing run under a tenant-carrying request (the
+// session_state table is FORCE RLS-scoped on postgres — an unscoped write
+// would land 'local'),
+// When the run marks its session busy,
+// Then the ctx reaching the store carries that tenant.
 func TestLocalRunSessionStateMarkCarriesTenant(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "reply"), Static: fstest.MapFS{},
@@ -115,9 +118,11 @@ func TestLocalRunSessionStateMarkCarriesTenant(t *testing.T) {
 	waitRunSettled(t, s, run, "s-mark")
 }
 
-// TestLocalRunSessionStateClearCarriesTenant: the terminal clear (an
-// onFinish hook that can fire after the run context ended) still carries
-// the run's tenant — WithoutCancel sheds cancellation, not values.
+// Given the terminal clear fired by an onFinish hook that can run after
+// the run context ended,
+// When the busy row is cleared,
+// Then the store still sees the run's tenant — WithoutCancel sheds
+// cancellation, not values.
 func TestLocalRunSessionStateClearCarriesTenant(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "reply"), Static: fstest.MapFS{},
@@ -139,9 +144,11 @@ func TestLocalRunSessionStateClearCarriesTenant(t *testing.T) {
 	waitRunSettled(t, s, run, "s-clear")
 }
 
-// TestDispatchSessionStateMarkCarriesTenant: a queue-dispatched run's busy
-// mark rides the tenant-carrying runCtx (rootCtx liveness + request
-// tenant), the same context the enqueue used.
+// Given a queue-dispatched run's busy mark (it rides the tenant-carrying
+// runCtx — rootCtx liveness + request tenant),
+// When the enqueue marks the session,
+// Then the ctx reaching the store is the same tenant-carrying context the
+// enqueue used.
 func TestDispatchSessionStateMarkCarriesTenant(t *testing.T) {
 	s, _, _ := newDispatchServer(t, false)
 	capture := &ctxCaptureState{}

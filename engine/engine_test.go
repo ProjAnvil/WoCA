@@ -39,6 +39,10 @@ data: {"type":"message_stop"}
 	}))
 }
 
+// Given an isolated HOME and a fake Anthropic endpoint, When Query runs a
+// one-turn ask, Then assistant events stream, the run finishes with the
+// fake's text (no error), and the streamed usage lands in the result
+// totals.
 func TestQueryStreamsAndFinishes(t *testing.T) {
 	// Isolate HOME so BuildAgent never reads the developer's real
 	// ~/.claude skills/settings into the run.
@@ -92,8 +96,9 @@ func TestQueryStreamsAndFinishes(t *testing.T) {
 	}
 }
 
-// TestCloseTwice verifies Close is idempotent: a second call must neither
-// panic nor hang after the run has finished and been closed once.
+// TestCloseTwice verifies Close is idempotent: Given a finished session
+// already closed once, When Close is called again, Then it neither panics
+// nor hangs.
 func TestCloseTwice(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

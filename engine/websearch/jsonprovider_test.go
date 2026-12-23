@@ -13,6 +13,9 @@ import (
 
 // ---------- SearXNG ----------
 
+// Given a SearXNG JSON response, When Search runs, Then it requests
+// format=json, decodes title/url/content, parses publishedDate and score
+// when present, and leaves them zero-valued (not errors) when absent.
 func TestSearXNGParsesResults(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +55,8 @@ func TestSearXNGParsesResults(t *testing.T) {
 	}
 }
 
+// Given an endpoint URL containing {q}, When Search runs, Then the
+// placeholder is substituted with the URL-escaped query.
 func TestSearXNGSupportsQueryPlaceholder(t *testing.T) {
 	withPermissiveEndpoints(t)
 	var gotQ string
@@ -71,9 +76,10 @@ func TestSearXNGSupportsQueryPlaceholder(t *testing.T) {
 	}
 }
 
-// TestSearXNG403ExplainsItself: many public instances disable format=json and
-// answer 403. A bare "HTTP 403" leaves the operator guessing, so the message
-// has to name the cause.
+// Given an instance answering 403 (many public ones disable
+// format=json), When Search runs, Then the error names the cause
+// (format=json) and does not trigger failover — it is a configuration
+// problem, not throttling.
 func TestSearXNG403ExplainsItself(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -94,6 +100,8 @@ func TestSearXNG403ExplainsItself(t *testing.T) {
 	}
 }
 
+// Given a 429 with Retry-After: 120, When Search runs, Then it yields
+// ErrRateLimited carrying RetryAfter of 120s.
 func TestSearXNGRateLimited(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -112,6 +120,8 @@ func TestSearXNGRateLimited(t *testing.T) {
 	}
 }
 
+// Given an empty results array, When Search runs, Then it returns zero
+// results with nil error.
 func TestSearXNGEmptyIsSuccess(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -126,6 +136,8 @@ func TestSearXNGEmptyIsSuccess(t *testing.T) {
 	}
 }
 
+// Given a non-JSON (HTML) body, When Search runs, Then it errors rather
+// than returning garbage results.
 func TestSearXNGMalformedJSON(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -139,6 +151,10 @@ func TestSearXNGMalformedJSON(t *testing.T) {
 	}
 }
 
+// Given no endpoint, a metadata-service endpoint, and a valid endpoint,
+// When availability is checked, Then only the valid endpoint is
+// available — empty means unavailable and the SSRF policy rejects the
+// rest.
 func TestSearXNGRequiresEndpoint(t *testing.T) {
 	if NewSearXNG(SearXNGOptions{}).Available() {
 		t.Fatal("SearXNG without an endpoint must be unavailable")
@@ -156,6 +172,11 @@ func TestSearXNGRequiresEndpoint(t *testing.T) {
 
 // ---------- Tavily (keyless) ----------
 
+// Given a keyless Tavily search, When the request lands and results
+// decode, Then it POSTs JSON with query/max_results/search_depth, the
+// X-Tavily-Access-Mode keyless header, a User-Agent, and no
+// Authorization header; content maps to both Snippet and Content with
+// the score kept.
 func TestTavilyKeylessRequestShape(t *testing.T) {
 	withPermissiveEndpoints(t)
 	var (
@@ -210,6 +231,8 @@ func TestTavilyKeylessRequestShape(t *testing.T) {
 	}
 }
 
+// Given a 429, When Search runs, Then it yields failover-able
+// ErrRateLimited.
 func TestTavilyRateLimited(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -227,6 +250,8 @@ func TestTavilyRateLimited(t *testing.T) {
 	}
 }
 
+// Given a 502, When Search runs, Then the error does not trigger
+// failover — server faults are the backend's problem.
 func TestTavilyServerErrorNotFailover(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -241,6 +266,8 @@ func TestTavilyServerErrorNotFailover(t *testing.T) {
 	}
 }
 
+// Given limit 0, When the request body is inspected, Then max_results
+// carries the package default.
 func TestTavilyDefaultLimit(t *testing.T) {
 	withPermissiveEndpoints(t)
 	var body map[string]any
@@ -259,6 +286,8 @@ func TestTavilyDefaultLimit(t *testing.T) {
 	}
 }
 
+// TestTavilyIdentity: Given the constructor, When ID and Name are read,
+// Then ID matches the pinned tavily id and Name is human-readable.
 func TestTavilyIdentity(t *testing.T) {
 	p := NewTavily(TavilyOptions{})
 	if p.ID() != tavilyID {

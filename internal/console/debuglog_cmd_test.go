@@ -42,6 +42,11 @@ func newObsConsole(t *testing.T) (*Console, *agent.Agent, *obslog.Store) {
 	return New(Deps{Agent: a, Cfg: cfg, Web: web, Settings: st, Version: "test"}), a, obs
 }
 
+// Given a console with an observability store and a settings store, When
+// /debug-log reports status, turns on, turns off, and gets an invalid
+// value, Then the status reflects each state, on enables the store and
+// persists through the settings, off disables it while keeping the store
+// attached, and the invalid value errors.
 func TestDebugLogCommand(t *testing.T) {
 	c, a, obs := newObsConsole(t)
 	sess := &Session{}

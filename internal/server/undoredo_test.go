@@ -95,6 +95,11 @@ func driveCommandRun(t *testing.T, url, runID string) string {
 	}
 }
 
+// Given an agent that wrote a file through the Write tool,
+// When /undo then /redo run as command runs,
+// Then /undo reverts the write without hitting the model (output "Undid"),
+// /redo restores the file's content ("Redid"), and the /undo turn persists
+// into the session transcript.
 func TestUndoRedoCommandRuns(t *testing.T) {
 	dir := t.TempDir()
 	ts := newUndoServer(t, dir)

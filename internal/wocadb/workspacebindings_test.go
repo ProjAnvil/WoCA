@@ -70,9 +70,10 @@ func insertRun(t *testing.T, db *DB, runID, sessionID, status, workspaceID strin
 	return err
 }
 
-// TestWorkspaceBindingMigrationIdempotent: opening a fresh database twice
-// runs the migration twice over the same file without error, and both the
-// new table and the workspace-mutex partial index survive.
+// Given a fresh database opened twice over the same file, When each open
+// runs the migration, Then both runs succeed without error and the
+// workspace_bindings table plus the one_running_run_per_workspace partial
+// index survive.
 func TestWorkspaceBindingMigrationIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fresh.db")
 	for i := 1; i <= 2; i++ {
@@ -95,9 +96,11 @@ func TestWorkspaceBindingMigrationIdempotent(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingMigrationLegacySQLite: a database created by an older
-// build upgrades in place — the new columns appear with their defaults
-// backfilled onto legacy rows, and the new table is immediately usable.
+// Given a database created by an older build (no workspace_id/load
+// columns, no bindings table), When Open upgrades it in place, Then the
+// new columns appear with their defaults backfilled onto legacy rows and
+// the new table is immediately usable (an EnsureWorkspaceBinding
+// succeeds).
 func TestWorkspaceBindingMigrationLegacySQLite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	seedLegacySQLite(t, path)
@@ -137,10 +140,11 @@ func TestWorkspaceBindingMigrationLegacySQLite(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingEnsureIdempotent: allocate-or-bind — the second call
-// with the same source_key (even proposing a different workspace ID and
-// executor) returns the original row verbatim; a fresh source_key allocates
-// a new one.
+// Given allocate-or-bind semantics, When EnsureWorkspaceBinding is called
+// with a source_key already bound, Then the original row returns verbatim
+// (even when proposing a different workspace ID and executor); a fresh
+// source_key (same path, other tenant) allocates a new binding with
+// stamped timestamps.
 func TestWorkspaceBindingEnsureIdempotent(t *testing.T) {
 	db := openNamedTestDB(t, "bindings.db")
 
@@ -188,7 +192,9 @@ func TestWorkspaceBindingEnsureIdempotent(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingLookups: both lookup keys, hits and misses.
+// Given both lookup keys, When WorkspaceBindingBySourceKey and
+// WorkspaceBindingByID run, Then misses report ok=false without error and
+// hits return the created row verbatim.
 func TestWorkspaceBindingLookups(t *testing.T) {
 	db := openNamedTestDB(t, "lookups.db")
 
@@ -228,8 +234,9 @@ func TestWorkspaceBindingLookups(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingSetState: state transitions bump updated_at and leave
-// the rest of the row alone; an unknown id is a no-op, not an error.
+// Given a created binding, When SetWorkspaceBindingState runs, Then the
+// state changes and updated_at bumps while the rest of the row stays
+// untouched; an unknown id is a no-op, not an error.
 func TestWorkspaceBindingSetState(t *testing.T) {
 	db := openNamedTestDB(t, "state.db")
 
@@ -267,7 +274,9 @@ func TestWorkspaceBindingSetState(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingsList: every binding, in a deterministic order.
+// Given zero then two bindings, When WorkspaceBindings runs, Then the
+// list starts empty and afterwards returns every binding ordered by
+// source_key ascending.
 func TestWorkspaceBindingsList(t *testing.T) {
 	db := openNamedTestDB(t, "list.db")
 	if got, err := db.WorkspaceBindings(); err != nil || len(got) != 0 {
@@ -294,10 +303,11 @@ func TestWorkspaceBindingsList(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingRunsMutexIndex: the partial unique index on
-// runs(workspace_id) enforces one running run per non-empty workspace:
-// a second running row for the same workspace is rejected, empty
-// workspace_ids never collide, and finishing the run releases the mutex.
+// Given the partial unique index on runs(workspace_id), When runs are
+// inserted, Then a second running row for the same non-empty workspace is
+// rejected while other workspaces, empty workspace_ids, and non-running
+// statuses never collide; finishing the running run releases the mutex
+// and admits a new one.
 func TestWorkspaceBindingRunsMutexIndex(t *testing.T) {
 	db := openNamedTestDB(t, "mutex.db")
 
@@ -339,8 +349,9 @@ func TestWorkspaceBindingRunsMutexIndex(t *testing.T) {
 	}
 }
 
-// TestConfigAckLoadRoundTrip: the heartbeat row carries the executor's
-// self-reported load, and a rewrite without a load resets it to zero.
+// Given a config ack carrying the executor's self-reported load, When it
+// is written and read back, Then the load survives; a rewrite without a
+// load resets it to zero under the new generation.
 func TestConfigAckLoadRoundTrip(t *testing.T) {
 	db := openNamedTestDB(t, "acks-load.db")
 
@@ -373,9 +384,10 @@ func TestConfigAckLoadRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWorkspaceBindingPostgresDialectPaths exercises the $N placeholder
-// branches on a deterministically failed connection (the repo's closed-DB
-// masquerade pattern from TestSessionStatePostgresDialectPaths).
+// Given the workspace binding queries on a deterministically failed
+// connection (the closed-DB masquerade pattern from
+// TestSessionStatePostgresDialectPaths), When each $N-placeholder branch
+// runs, Then every call fails with an error.
 func TestWorkspaceBindingPostgresDialectPaths(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "pgpaths.db"))
 	if err != nil {

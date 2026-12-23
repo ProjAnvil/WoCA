@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given tools built against a working server whose pipes are then closed,
+// When the tool, resource-tool, and prompt-tool closures invoke, Then
+// every closure takes its error branch instead of hanging.
 func TestToolClosuresAfterClose(t *testing.T) {
 	// Build tools against a working fake server, then close the pipes so
 	// every closure's error branch runs.
@@ -54,6 +57,9 @@ func TestToolClosuresAfterClose(t *testing.T) {
 	}
 }
 
+// Given a server with empty resources and prompts lists, When the
+// resource and prompt list tools invoke, Then each reports a "(no
+// resources)" / "(no prompts...)" placeholder.
 func TestEmptyResourceAndPromptLists(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		switch method {
@@ -84,6 +90,9 @@ func TestEmptyResourceAndPromptLists(t *testing.T) {
 	}
 }
 
+// Given a tool whose input schema is a non-object type, When AsTool
+// wraps it and the wrapped tool invokes, Then the call still round-trips
+// and returns the text content.
 func TestAsToolNonObjectSchema(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		switch method {

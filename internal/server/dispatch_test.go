@@ -48,8 +48,12 @@ func dispatchPost(t *testing.T, url, sessionID, prompt string) *http.Response {
 	return resp
 }
 
-// A dispatched run is born queued with its execution environment in the
-// config snapshot, and the local process never registers it.
+// Given DispatchToQueue with a workspace named on the POST,
+// When a run is created,
+// Then it is born queued and unowned in the ledger with its execution
+// environment (prompt, session, workspace, thread id) in the config
+// snapshot, and the local process never registers it (SSE must fall through
+// to the ledger).
 func TestDispatchEnqueuesWorkerRun(t *testing.T) {
 	s, ledger, srv := newDispatchServer(t, false)
 	ws := t.TempDir()
@@ -88,8 +92,11 @@ func TestDispatchEnqueuesWorkerRun(t *testing.T) {
 	}
 }
 
-// The session's busy row marks the dispatched run, and the ledger SSE tail
-// streams a worker-executed run to completion.
+// Given a dispatched run whose session is marked busy in the ledger and a
+// simulated worker that claims it, mirrors events and finishes,
+// When the run's SSE tail is followed on the dispatching instance,
+// Then the streamed frames replay the worker's events and end in a terminal
+// done frame.
 func TestDispatchSSEStreamsLedgerEvents(t *testing.T) {
 	_, ledger, srv := newDispatchServer(t, false)
 	resp := dispatchPost(t, srv.URL, "s-sse", "stream me")
@@ -133,8 +140,10 @@ func TestDispatchSSEStreamsLedgerEvents(t *testing.T) {
 	}
 }
 
-// A second dispatch for a session with an active run is rejected with 409
-// (the ledger's one_active_run_per_session constraint is the gate).
+// Given a session whose first dispatched run is active,
+// When a second dispatch arrives for it,
+// Then it is rejected with 409 — the ledger's one_active_run_per_session
+// constraint is the gate.
 func TestDispatchRejectsActiveSession(t *testing.T) {
 	_, _, srv := newDispatchServer(t, false)
 	resp := dispatchPost(t, srv.URL, "s-busy", "first")
@@ -153,11 +162,13 @@ func (p tenantProvider) Authenticate(context.Context, string) (tenancy.Context, 
 	return tenancy.Context{TenantID: p.tenant}, nil
 }
 
-// RunsOffHost admits a non-local tenant to /api/runs but keeps every other
-// host surface forbidden; without it the run surface stays local-gated.
-// With it, the dynamic sandbox gate applies (design §10.2 M-3): an
-// off-host deployment without an enabled sandbox backend fails closed,
-// and a sandboxed one needs a live sandbox-capable executor to dispatch.
+// Given a non-local tenant (design §10.2 M-3) across sandbox-backend and
+// executor combinations,
+// When /api/runs and /api/settings are hit,
+// Then without RunsOffHost both stay 403 for the tenant; with it /api/runs
+// opens per the dynamic sandbox gate — failing closed without an enabled
+// sandbox backend, 503 without a live sandbox-capable executor, and 200
+// once one acks — while every other host surface stays forbidden.
 func TestRunsOffHostGate(t *testing.T) {
 	for _, tc := range []struct {
 		offHost              bool
@@ -213,8 +224,13 @@ func TestRunsOffHostGate(t *testing.T) {
 	}
 }
 
-// Message-plane settings round-trip through the settings API and apply live
-// (no restart flag): the plane resolver reads the store per operation.
+// Given a queue-dispatch server and a personal-edition server (message
+// plane settings round-trip through the settings API),
+// When pg+nats with a URL is PUT, GET, and an invalid mode is PUT,
+// Then the update applies live (ok, no restart flag — the plane resolver
+// reads the store per operation), the GET and store reflect the new plane,
+// the personal edition reports the plane unavailable and rejects the write
+// with 400, and invalid mode values are 400.
 func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
@@ -313,9 +329,11 @@ func TestMsgPlaneSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLangfusePluginSettingsRoundTrip: the Langfuse plugin is a
-// personal-form surface — writes persist there, and GET reports the
-// console-managed flag false.
+// Given a personal-form Langfuse plugin surface (a settings store),
+// When the Langfuse fields are PUT and the settings are GETed,
+// Then the write persists with restart_required (the sink installs at agent
+// assembly), GET reports the fields with the secret key set and
+// console-managed false, and the secret lands in the store.
 func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))
@@ -379,9 +397,9 @@ func TestLangfusePluginSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLangfusePluginEnterpriseWriteRejected: enterprise deployments own
-// observability from the console — serve-side user writes are rejected
-// regardless of role.
+// Given a console-managed (enterprise) deployment that owns observability,
+// When a Langfuse write is PUT from the serve side regardless of role,
+// Then it is rejected with 400 and GET reports the console-managed flag.
 func TestLangfusePluginEnterpriseWriteRejected(t *testing.T) {
 	dir := t.TempDir()
 	st, err := settingsstore.Open("sqlite:" + filepath.Join(dir, "s.db"))

@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// Given an initialized client, When Subscribe and Unsubscribe run,
+// Then resources/subscribe and resources/unsubscribe go out with the
+// requested URIs.
 func TestSubscribeAndUnsubscribe(t *testing.T) {
 	var calls []struct {
 		method string
@@ -50,6 +53,8 @@ func TestSubscribeAndUnsubscribe(t *testing.T) {
 	}
 }
 
+// Given a server answering sampling/createMessage with one text block,
+// When CreateMessage runs, Then the single block's text is returned.
 func TestCreateMessageSingleBlock(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		if method == "initialize" {
@@ -78,6 +83,9 @@ func TestCreateMessageSingleBlock(t *testing.T) {
 	}
 }
 
+// Given a server answering sampling/createMessage with an array of text
+// blocks, When CreateMessage runs, Then the blocks' texts are concatenated
+// in order.
 func TestCreateMessageArrayBlocks(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		if method == "initialize" {
@@ -109,6 +117,8 @@ func TestCreateMessageArrayBlocks(t *testing.T) {
 	}
 }
 
+// Given a server rejecting sampling/createMessage with an RPC error,
+// When CreateMessage runs, Then the error propagates.
 func TestCreateMessagePropagatesError(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		if method == "initialize" {

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -11,9 +10,12 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// EnterWorktree creates host-side git state (a worktree directory plus a
-// branch) — meaningless and unreachable during a sandboxed run, so the
-// tool refuses up front (design §10.1 C-2).
+// TestEnterWorktreeSandboxGate: given a sandboxed run ctx and a local ctx
+// (design §10.1 C-2 — EnterWorktree creates host-side git state, meaningless
+// and unreachable during a sandboxed run),
+// When the tool invokes under each,
+// Then the sandboxed run is refused up front while the local ctx keeps the
+// gate open (proceeding to the regular "not a git repository" reply).
 func TestEnterWorktreeSandboxGate(t *testing.T) {
 	dir := t.TempDir()
 	a := &Agent{registry: tools.NewRegistry(dir)}
@@ -25,7 +27,7 @@ func TestEnterWorktreeSandboxGate(t *testing.T) {
 	}
 	defer func() { _ = sbx.Close() }()
 
-	ctx := runexec.WithRunExecutor(context.Background(), sbx)
+	ctx := runexec.WithRunExecutor(t.Context(), sbx)
 	res, err := enter.Invoke(ctx, map[string]any{"name": "feature"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +38,7 @@ func TestEnterWorktreeSandboxGate(t *testing.T) {
 
 	// Local ctx (no injection): the gate stays open — the tool proceeds
 	// to its regular "not a git repository" reply.
-	res, err = enter.Invoke(context.Background(), map[string]any{"name": "feature"})
+	res, err = enter.Invoke(t.Context(), map[string]any{"name": "feature"})
 	if err != nil {
 		t.Fatal(err)
 	}

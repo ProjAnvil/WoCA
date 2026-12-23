@@ -256,6 +256,9 @@ func newMiniExecutor(t *testing.T) *Sandbox {
 	return sb
 }
 
+// Given a mini sandbox that really spawns commands, When Start runs cat
+// with bytes written to stdin and stdin closed, Then the bytes echo back
+// on stdout and Wait reports success.
 func TestSandboxStartCatRoundTrip(t *testing.T) {
 	sb := newMiniExecutor(t)
 	p, err := sb.Start(t.Context(), ExecRequest{Name: "cat"}, StartOptions{})
@@ -280,6 +283,8 @@ func TestSandboxStartCatRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a session whose command exits 3, When Wait runs, Then the error
+// is an *ExitError carrying code 3.
 func TestSandboxStartExitError(t *testing.T) {
 	sb := newMiniExecutor(t)
 	p, err := sb.Start(t.Context(), ExecRequest{Name: "sh", Args: []string{"-c", "exit 3"}}, StartOptions{})
@@ -292,6 +297,8 @@ func TestSandboxStartExitError(t *testing.T) {
 	}
 }
 
+// Given a sleeping session, When Kill runs, Then the backend kill
+// endpoint terminates it and Wait returns within 5s instead of blocking.
 func TestSandboxStartKill(t *testing.T) {
 	sb := newMiniExecutor(t)
 	p, err := sb.Start(t.Context(), ExecRequest{Name: "sh", Args: []string{"-c", "sleep 60"}}, StartOptions{})
@@ -311,6 +318,10 @@ func TestSandboxStartKill(t *testing.T) {
 	}
 }
 
+// Given an output sink that blocks mid-write (stdout or stderr), When
+// Kill runs and the sink is then released, Then Wait does not return
+// before the writer finishes and reports no error afterwards — output is
+// drained after a kill.
 func TestSandboxWaitDrainsOutputAfterKill(t *testing.T) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		t.Run(stream, func(t *testing.T) {
@@ -364,6 +375,9 @@ func TestSandboxWaitDrainsOutputAfterKill(t *testing.T) {
 	}
 }
 
+// Given a sink on stdout or stderr that errors (io.ErrClosedPipe) or
+// short-writes (io.ErrShortWrite), When the process exits and Wait runs,
+// Then the sink failure is surfaced from Wait.
 func TestSandboxWaitReportsOutputErrors(t *testing.T) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		for _, shortWrite := range []bool{false, true} {
@@ -398,6 +412,9 @@ func TestSandboxWaitReportsOutputErrors(t *testing.T) {
 	}
 }
 
+// Given an in-flight output poll, When Kill runs, Then the poll's HTTP
+// request is canceled (the server observes context cancellation) and
+// Wait returns without error.
 func TestSandboxKillCancelsOutputPoll(t *testing.T) {
 	started := make(chan struct{})
 	canceled := make(chan struct{})
@@ -450,6 +467,9 @@ func TestSandboxKillCancelsOutputPoll(t *testing.T) {
 	}
 }
 
+// Given StartOptions.Stdout redirected to a buffer, When the process
+// echoes and exits, Then Stdout() is nil (no pipe exposed) and the
+// buffer eventually receives the redirected output.
 func TestSandboxStartRedirectedStdout(t *testing.T) {
 	sb := newMiniExecutor(t)
 	var buf safeBuffer
@@ -496,6 +516,9 @@ func (b *safeBuffer) String() string {
 	return string(b.buf)
 }
 
+// Given StartOptions.Stderr redirected to a buffer while stdout keeps
+// its pipe, When the process writes to both streams, Then the pipe
+// yields "outline", the sink captures "errline", and Wait succeeds.
 func TestSandboxStartStderrSink(t *testing.T) {
 	sb := newMiniExecutor(t)
 	var errBuf safeBuffer

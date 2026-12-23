@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+// Given a SubagentInterrupt envelope with its inner PermissionRequest,
+// When it is encoded, JSON round-tripped through a persistent saver, and
+// decoded,
+// Then it decodes back to SubagentInterrupt with the subagent, tool call,
+// thread id, and inner request fields intact.
 func TestSubagentInterruptRoundTrip(t *testing.T) {
 	orig := SubagentInterrupt{
 		Subagent:   "researcher",

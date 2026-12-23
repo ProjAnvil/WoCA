@@ -7,8 +7,12 @@ import (
 	"testing"
 )
 
-// Two concurrent runs doing Begin/TakeAttachments each must not overwrite one
-// another (reworked from the original case that acknowledged the clobbering).
+// TestMemoryScopeIsolatesConcurrentRuns: given two concurrent runs each
+// doing Begin/TakeAttachments with their own scope (reworked from the
+// original case that acknowledged the clobbering),
+// When each takes attachments,
+// Then neither overwrites the other — each run gets only its own hit, and a
+// second take is empty (Take clears the scope).
 func TestMemoryScopeIsolatesConcurrentRuns(t *testing.T) {
 	m := &memoryRuntime{}
 	ctxA := WithMemoryScope(t.Context())
@@ -32,8 +36,11 @@ func TestMemoryScopeIsolatesConcurrentRuns(t *testing.T) {
 	}
 }
 
-// Without a scope in ctx, fall back to agent-level fields (the CLI single-run
-// path must not regress).
+// TestTakeAttachmentsFallbackWithoutScope: given prefetch hits on the
+// agent-level fields and no scope in ctx,
+// When TakeAttachments runs,
+// Then it falls back to those fields — the CLI single-run path must not
+// regress.
 func TestTakeAttachmentsFallbackWithoutScope(t *testing.T) {
 	m := &memoryRuntime{}
 	m.prefetch.engineHits = []memory.Hit{{ID: "x", Summary: "legacy", Content: "legacy"}}

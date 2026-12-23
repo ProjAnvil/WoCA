@@ -8,6 +8,9 @@ import (
 	"testing/fstest"
 )
 
+// Given a SKILL.md with frontmatter, When Load parses it and Find
+// looks skills up, Then name/description/body come from the file,
+// Find matches by name, and a missing name reports not-ok.
 func TestLoadAndParse(t *testing.T) {
 	dir := t.TempDir()
 	skillDir := filepath.Join(dir, "commit")
@@ -43,6 +46,8 @@ func TestLoadAndParse(t *testing.T) {
 	}
 }
 
+// Given a body without frontmatter, When Parse runs,
+// Then the supplied default name sticks and the whole body stays.
 func TestParseWithoutFrontmatter(t *testing.T) {
 	s := Parse("myname", []byte("just body text"))
 	if s.Name != "myname" {
@@ -53,6 +58,8 @@ func TestParseWithoutFrontmatter(t *testing.T) {
 	}
 }
 
+// Given a comma-separated args line, When Parse runs,
+// Then each name becomes an arg with no descriptions.
 func TestParseArgsCommaSeparated(t *testing.T) {
 	s := Parse("myname", []byte("---\nargs: foo, bar, baz\n---\nbody"))
 	if len(s.Args) != 3 {
@@ -68,6 +75,8 @@ func TestParseArgsCommaSeparated(t *testing.T) {
 	}
 }
 
+// Given YAML args with name: description entries, When Parse runs,
+// Then each entry yields an arg with its description.
 func TestParseArgsList(t *testing.T) {
 	content := "---\nname: review\nargs:\n  - files: files to review\n  - depth: how deep to go\n---\nbody"
 	s := Parse("myname", []byte(content))
@@ -82,6 +91,8 @@ func TestParseArgsList(t *testing.T) {
 	}
 }
 
+// Given frontmatter without an args key, When Parse runs,
+// Then Args stays nil.
 func TestParseNoArgs(t *testing.T) {
 	s := Parse("myname", []byte("---\nname: plain\n---\nbody"))
 	if s.Args != nil {
@@ -89,8 +100,9 @@ func TestParseNoArgs(t *testing.T) {
 	}
 }
 
-// TestParseExported: Parse is the exported parser for plugin command
-// markdown; without a frontmatter name the default name sticks.
+// Given plugin command markdown without a frontmatter name, When the
+// exported Parse runs, Then the default name sticks while description
+// and body (with $ARGUMENTS) load normally.
 func TestParseExported(t *testing.T) {
 	s := Parse("myplugin:deploy", []byte("---\ndescription: Ship it\n---\nBody $ARGUMENTS"))
 	if s.Name != "myplugin:deploy" {
@@ -104,6 +116,9 @@ func TestParseExported(t *testing.T) {
 	}
 }
 
+// Given a body with repeated placeholders and values of mixed types,
+// When Expand fills it, Then every occurrence is substituted and
+// non-string values stringify.
 func TestExpand(t *testing.T) {
 	s := Skill{
 		Name: "greet",
@@ -116,6 +131,8 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+// Given a placeholder with no provided value, When Expand fills the
+// body, Then the unknown placeholder is left verbatim.
 func TestExpandUnknownPlaceholder(t *testing.T) {
 	s := Skill{Body: "Hello {name} and {unknown}."}
 	got := Expand(s, map[string]any{"name": "Ada"})
@@ -125,6 +142,8 @@ func TestExpandUnknownPlaceholder(t *testing.T) {
 	}
 }
 
+// Given a loader whose SKILL.md changes between loads, When Load runs
+// twice, Then each load reflects the file's current content.
 func TestLoaderHotReload(t *testing.T) {
 	dir := t.TempDir()
 	skillDir := filepath.Join(dir, "task")
@@ -159,6 +178,8 @@ func TestLoaderHotReload(t *testing.T) {
 	}
 }
 
+// Given a skill under a root dir, When Load parses it,
+// Then Source records the SKILL.md path.
 func TestLoadSetsSource(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "my-skill")
@@ -177,6 +198,10 @@ func TestLoadSetsSource(t *testing.T) {
 	}
 }
 
+// Given a nested skill dir, a missing root, and a dangling symlink, When
+// Load walks, Then nested dirs are found (dir name as default name), the
+// missing root yields an empty quiet list, and the unreadable entry is
+// skipped without error.
 func TestLoadNestedAndUnreadable(t *testing.T) {
 	root := t.TempDir()
 	// Nested skill directories are walked; the directory name is the
@@ -207,6 +232,8 @@ func TestLoadNestedAndUnreadable(t *testing.T) {
 	}
 }
 
+// Given YAML args including an entry without a colon, When Load parses,
+// Then name/description entries become args and the bare one is skipped.
 func TestSkillFrontmatterVariants(t *testing.T) {
 	root := t.TempDir()
 	// YAML argument list; entries without a colon are skipped.
@@ -234,6 +261,9 @@ body`), 0o644); err != nil {
 	}
 }
 
+// Given an in-memory FS with skill dirs, a non-skill file, and a dir
+// without SKILL.md, When LoadFS runs, Then only the SKILL.md dirs load
+// (frontmatter name or dir-name fallback) with builtin/ sources.
 func TestLoadFS(t *testing.T) {
 	fsys := fstest.MapFS{
 		"alpha/SKILL.md":  &fstest.MapFile{Data: []byte("---\nname: alpha\ndescription: a\n---\nALPHA BODY")},

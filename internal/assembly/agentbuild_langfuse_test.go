@@ -56,6 +56,9 @@ func recordOneSpan(t *testing.T, runID string) {
 
 // resetLangfuseInstall clears the once-per-process guard between tests.
 
+// Given settings rows enabling Langfuse against a capture server plus a
+// stored secret key, When a span is recorded, Then the sink is installed and
+// exports it with Basic pk:sk auth and ingestion version 4.
 func TestInstallLangfuseSinkFromSettings(t *testing.T) {
 	agentbuild.ResetLangfuseInstall()
 	tracing.SetDefault(nil)
@@ -90,6 +93,9 @@ func TestInstallLangfuseSinkFromSettings(t *testing.T) {
 	}
 }
 
+// Given an unconfigured settings store and WOCA_LANGFUSE_* environment
+// variables pointing at a capture server, the sink installs from the env
+// fallback and exports spans with the env credentials.
 func TestInstallLangfuseSinkEnvFallback(t *testing.T) {
 	agentbuild.ResetLangfuseInstall()
 	tracing.SetDefault(nil)
@@ -114,9 +120,9 @@ func TestInstallLangfuseSinkEnvFallback(t *testing.T) {
 	}
 }
 
-// TestInstallLangfuseSinkEnterpriseOTelWins: when the enterprise OTel
-// exporter owns export (its endpoint is configured), the plugin stays off —
-// double export would double-count.
+// Given the enterprise OTel exporter endpoint configured (it owns export)
+// while Langfuse is enabled in settings, the plugin stays off — double
+// export would double-count.
 func TestInstallLangfuseSinkEnterpriseOTelWins(t *testing.T) {
 	t.Setenv("WOCA_OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")
 	st := newSettingsStore(t)
@@ -132,8 +138,8 @@ func TestInstallLangfuseSinkEnterpriseOTelWins(t *testing.T) {
 	}
 }
 
-// TestInstallLangfuseSinkIncompleteDegrades: enabled but missing the secret
-// degrades to off — observability never takes the agent down.
+// Given Langfuse enabled but the secret key missing, the install degrades
+// to off — observability never takes the agent down.
 func TestInstallLangfuseSinkIncompleteDegrades(t *testing.T) {
 	agentbuild.ResetLangfuseInstall()
 	tracing.SetDefault(nil)
@@ -151,9 +157,9 @@ func TestInstallLangfuseSinkIncompleteDegrades(t *testing.T) {
 	}
 }
 
-// TestInstallLangfuseSinkExplicitOffBeatsEnv: a persisted
-// langfuse_enabled=false row is authoritative — the environment must not
-// re-enable what settings turned off.
+// Given a persisted langfuse_enabled=false row and complete WOCA_LANGFUSE_*
+// environment variables, the persisted off is authoritative — the
+// environment must not re-enable what settings turned off.
 func TestInstallLangfuseSinkExplicitOffBeatsEnv(t *testing.T) {
 	agentbuild.ResetLangfuseInstall()
 	t.Setenv("WOCA_LANGFUSE_HOST", "https://lf.example")
@@ -171,8 +177,9 @@ func TestInstallLangfuseSinkExplicitOffBeatsEnv(t *testing.T) {
 	}
 }
 
-// TestInstallLangfuseSinkOncePerProcess: a second BuildAgent (every sdk
-// session runs one) must not nest another chain — spans would export twice.
+// Given a first successful install, a second InstallLangfuseSink in the same
+// process (each sdk session runs one BuildAgent) is skipped — nesting
+// another chain would export spans twice.
 func TestInstallLangfuseSinkOncePerProcess(t *testing.T) {
 	agentbuild.ResetLangfuseInstall()
 	st := newSettingsStore(t)
@@ -194,6 +201,8 @@ func TestInstallLangfuseSinkOncePerProcess(t *testing.T) {
 	}
 }
 
+// Given an unconfigured settings store, InstallLangfuseSink installs
+// nothing.
 func TestInstallLangfuseSinkDisabled(t *testing.T) {
 	if closeFn := agentbuild.InstallLangfuseSink(newSettingsStore(t), testLogger()); closeFn != nil {
 		t.Fatal("unconfigured plugin must not install")

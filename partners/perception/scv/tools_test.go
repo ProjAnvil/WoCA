@@ -20,6 +20,11 @@ func invoke(ctx context.Context, t coretools.Tool, in map[string]any) (string, e
 	return res.Content, nil
 }
 
+// Given a graph store and a remote client, When tool declarations are
+// built and combined with UseBuiltin, Then exactly 7 tools come back with
+// the expected read/write categories, the merged set slots beside the
+// builtins, each half alone yields its subset (5 store-only, 2
+// client-only), and both halves nil is an error.
 func TestToolsShapes(t *testing.T) {
 	s, _ := newTestStore(t)
 	f := &fakeServe{}
@@ -70,6 +75,10 @@ func TestToolsShapes(t *testing.T) {
 	}
 }
 
+// Given store tools bound to the demo snapshot, When scv_repos,
+// scv_search, and scv_impact are invoked, Then each returns the expected
+// rendering: the repo report, a search hit or "(no hits)", and impact JSON
+// naming the helper with direction out.
 func TestToolsInvokeGraphQueries(t *testing.T) {
 	s, _ := newTestStore(t)
 	decls, err := Tools(s, nil)

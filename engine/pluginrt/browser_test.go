@@ -181,6 +181,10 @@ func installHelperBinary(t *testing.T, b *BrowserRuntime) {
 	}
 }
 
+// Given an already-running HTTP server and a config.json pointing the runtime
+// at its port (with a fake binary satisfying the Installed gate), When Client
+// runs, it adopts that server instead of spawning, and a second Client call
+// takes the fast path and returns the identical client.
 func TestBrowserClientAdoptsRunningServer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
@@ -214,6 +218,10 @@ func TestBrowserClientAdoptsRunningServer(t *testing.T) {
 	}
 }
 
+// Given a runtime whose first call adopts a fake server, When that server is
+// torn down mid-call and transport calls start failing, Then b.call respawns
+// the helper binary and the retried navigate is served by it (exactly two
+// function invocations).
 func TestBrowserCallRestartsDeadServer(t *testing.T) {
 	var phase atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -267,6 +275,9 @@ func TestBrowserCallRestartsDeadServer(t *testing.T) {
 	}
 }
 
+// Given an installed binary that writes to stderr and exits 3 immediately,
+// When Client spawns it, Then the error reports "exited during startup" and
+// includes the server-log tail with the child's message.
 func TestBrowserSpawnFailureExitsDuringStartup(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -289,6 +300,10 @@ func TestBrowserSpawnFailureExitsDuringStartup(t *testing.T) {
 	}
 }
 
+// Given a binary that stays alive but never becomes healthy, When Client is
+// called with a context that times out after 1.2s, Then the error wraps
+// context.DeadlineExceeded and cancellation completes promptly (well under
+// 10s, proving the spawn loop does not outlive its context).
 func TestBrowserSpawnContextCanceled(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -315,6 +330,10 @@ func TestBrowserSpawnContextCanceled(t *testing.T) {
 	}
 }
 
+// Given a helper that refuses to become healthy until a trigger file appears,
+// When Stop lands while the spawn is still in flight and the trigger is
+// created only afterwards, Then Client returns "stopped during startup" —
+// the late setClient must be refused after Stop.
 func TestBrowserStopRacesSpawn(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -357,6 +376,9 @@ func TestBrowserStopRacesSpawn(t *testing.T) {
 	}
 }
 
+// Given a successfully spawned helper server, When Stop runs, Then the child
+// process is dead (health fails), the spawned process was recorded, and a
+// subsequent Client call fails with ErrBrowserStopped.
 func TestBrowserStopKillsSpawnedServer(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -380,6 +402,10 @@ func TestBrowserStopKillsSpawnedServer(t *testing.T) {
 	}
 }
 
+// Given a binary already on disk, When Install runs, Then it is a no-op that
+// emits an "already present" progress line; given a fresh runtime, When the
+// pinned download runs against the dead proxy from TestMain, Then it fails
+// with a download error (no network touched).
 func TestBrowserInstallPaths(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -408,6 +434,9 @@ func TestBrowserInstallPaths(t *testing.T) {
 	}
 }
 
+// Given a config root beneath a regular file, loadConfig fails while trying
+// to create the directory; given config.json occupied by a directory,
+// loadConfig fails when trying to persist it.
 func TestLoadConfigErrorPaths(t *testing.T) {
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "blocker")
@@ -430,6 +459,8 @@ func TestLoadConfigErrorPaths(t *testing.T) {
 	}
 }
 
+// Given a fresh runtime, serverLogPath ends in "server.log" and logTail
+// degrades to a placeholder (no error) when the log does not exist.
 func TestBrowserServerLogPath(t *testing.T) {
 	b := NewBrowserRuntime(t.TempDir(), zerolog.Nop())
 	if got := b.serverLogPath(); !strings.HasSuffix(got, "server.log") {
@@ -441,6 +472,9 @@ func TestBrowserServerLogPath(t *testing.T) {
 	}
 }
 
+// Given a table of error payloads (code+error, message only, code only,
+// non-JSON, whitespace-padded JSON), pinchError renders each in its expected
+// form, passing the raw body through when no error field exists.
 func TestPinchErrorPayloads(t *testing.T) {
 	cases := []struct {
 		raw  string
@@ -459,6 +493,10 @@ func TestPinchErrorPayloads(t *testing.T) {
 	}
 }
 
+// Given a client aimed at a malformed base URL or handed an unmarshalable
+// body, and servers returning a JSON error payload, a truncated body, a
+// non-JSON 200, and a codeless navigate error, do/navigate fail in each case;
+// text with default and raw query flags succeeds.
 func TestPinchClientDoErrorPaths(t *testing.T) {
 	ctx := t.Context()
 
@@ -525,6 +563,8 @@ func TestPinchClientDoErrorPaths(t *testing.T) {
 	}
 }
 
+// Given GOOS/GOARCH pinned to an unsupported pair (plan9/mips), Install
+// fails with an unsupported-platform error naming the platform.
 func TestBrowserInstallUnsupportedPlatform(t *testing.T) {
 	pinPlatform(t, "plan9", "mips")
 	b := NewBrowserRuntime(t.TempDir(), zerolog.Nop())
@@ -534,6 +574,9 @@ func TestBrowserInstallUnsupportedPlatform(t *testing.T) {
 	}
 }
 
+// Given a health probe stalled on a channel, two concurrent Client callers
+// converge: the second waits on startMu and takes the double-checked fast
+// path, so both receive the same client pointer once the probe is released.
 func TestBrowserClientConcurrentAdoption(t *testing.T) {
 	// The health probe stalls so a second caller waits on startMu and then
 	// takes the double-checked fast path with the first caller's client.
@@ -584,6 +627,8 @@ func TestBrowserClientConcurrentAdoption(t *testing.T) {
 	}
 }
 
+// Given a binary present but config.json blocked by a directory, Client
+// surfaces the loadConfig failure instead of proceeding.
 func TestBrowserClientConfigUnwritable(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -603,6 +648,9 @@ func TestBrowserClientConfigUnwritable(t *testing.T) {
 	}
 }
 
+// Given an adopted server that dies and an unstartable binary left in its
+// place, When a call hits the transport failure, Then exactly one restart
+// attempt is made and its spawn failure surfaces instead of further retries.
 func TestBrowserCallRestartFails(t *testing.T) {
 	// Adopt a server, kill it, and leave a garbage binary behind: the retry
 	// must fail cleanly when the respawn cannot even start.
@@ -639,6 +687,8 @@ func TestBrowserCallRestartFails(t *testing.T) {
 	}
 }
 
+// Given a spawnable binary but a read-only runtime root, Client fails
+// because the server log cannot be created.
 func TestBrowserSpawnCannotOpenLog(t *testing.T) {
 	root := t.TempDir()
 	b := NewBrowserRuntime(root, zerolog.Nop())
@@ -681,6 +731,9 @@ func resetConn(w http.ResponseWriter) {
 	_ = conn.Close()
 }
 
+// Given a server that writes a partial body against a bogus Content-Length
+// and resets the connection mid-read, pinchClient.do fails rather than
+// accepting the truncated response.
 func TestPinchClientReadBodyReset(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resetConn(w)

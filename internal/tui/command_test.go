@@ -71,6 +71,9 @@ func drainUntilDone(t *testing.T, m *Model, ch <-chan tea.Msg) *Model {
 	}
 }
 
+// Given a model with no console attached, When /help and a plain prompt
+// go through handleCommand, Then /help is handled with the limited
+// built-in help and plain prompts are not claimed as commands.
 func TestHandleCommandWithoutConsole(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	handled, cmd := m.handleCommand("/help")
@@ -86,6 +89,10 @@ func TestHandleCommandWithoutConsole(t *testing.T) {
 	}
 }
 
+// Given a model with a console attached, When a bare slash, an unknown
+// command, /clear, and /help go through handleCommand, Then the slash is
+// not handled, the unknown command echoes its error, /clear wipes the
+// transcript, draft, and history, and /help prints the full catalog.
 func TestHandleCommandWithConsole(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 
@@ -123,6 +130,9 @@ func TestHandleCommandWithConsole(t *testing.T) {
 	}
 }
 
+// Given a console-backed model, When /init is handled, Then it starts a
+// run, the transcript shows the /init output, and the generated prompt is
+// auto-submitted as a user turn.
 func TestHandleCommandInitSubmitsPrompt(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("guide written"))
 	handled, cmd := m.handleCommand("/init")
@@ -143,6 +153,9 @@ func TestHandleCommandInitSubmitsPrompt(t *testing.T) {
 	}
 }
 
+// Given a prompt referencing a workspace file, When historyForRun runs,
+// Then the run history expands the file's contents while the display
+// history keeps the original prompt verbatim.
 func TestHistoryForRunExpandsFileReferencesWithoutChangingDisplayHistory(t *testing.T) {
 	workspace := t.TempDir()
 	if err := os.WriteFile(filepath.Join(workspace, "note.txt"), []byte("file context"), 0o644); err != nil {
@@ -163,9 +176,10 @@ func TestHistoryForRunExpandsFileReferencesWithoutChangingDisplayHistory(t *test
 	}
 }
 
-// A persisted stop notice (`<run-stopped .../>`) is a machine tag, not a
-// prompt: when it is the last Human, the fold must take the previous real
-// Human as the prompt and keep the tag out of the run history.
+// Given a history whose last Human is a persisted stop notice
+// (`<run-stopped .../>`, a machine tag, not a prompt), When historyForRun
+// folds, Then the fold takes the previous real Human as the prompt, the
+// tag stays out of the run history, and the display history is unchanged.
 func TestHistoryForRunFoldsPromptBeforeStopNotice(t *testing.T) {
 	model := New(nil, nil, config.Config{WorkDir: t.TempDir()})
 	model.history = []messages.Message{
@@ -193,10 +207,9 @@ func TestHistoryForRunFoldsPromptBeforeStopNotice(t *testing.T) {
 	}
 }
 
-// A stop notice with no earlier Human leaves nothing to expand: the history
-// passes through unchanged (no prompt folding). The fold is cause-agnostic —
-// every stop cause (user_stop, parked_ttl, server_stop, lease_lost) produces
-// the same tag prefix.
+// Given a stop notice with no earlier Human, for every stop cause, When
+// historyForRun runs, Then there is nothing to fold: the history passes
+// through unchanged.
 func TestHistoryForRunStopNoticeWithoutEarlierHuman(t *testing.T) {
 	for _, cause := range []string{"parked_ttl", "server_stop", "lease_lost"} {
 		model := New(nil, nil, config.Config{WorkDir: t.TempDir()})
@@ -216,6 +229,9 @@ func TestHistoryForRunStopNoticeWithoutEarlierHuman(t *testing.T) {
 	}
 }
 
+// Given a draft referencing a file outside the workspace, When enter is
+// pressed, Then the draft is kept, no run starts, and neither the history
+// nor the user blocks gain an entry.
 func TestInvalidFileReferenceKeepsDraftWithoutAppendingTranscript(t *testing.T) {
 	workspace := t.TempDir()
 	outside := filepath.Join(filepath.Dir(workspace), "outside.txt")
@@ -241,6 +257,9 @@ func TestInvalidFileReferenceKeepsDraftWithoutAppendingTranscript(t *testing.T) 
 	}
 }
 
+// Given todos in all four statuses with one active, When the view
+// renders, Then the todo panel shows each with its status mark and the
+// active form.
 func TestViewTodoPanel(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.todos = []tools.Todo{
@@ -257,6 +276,10 @@ func TestViewTodoPanel(t *testing.T) {
 	}
 }
 
+// Given a running session, a slash prefix, a live console config
+// overriding a static model, and an active goal, When the view renders,
+// Then it shows the thinking spinner, the command menu rows, the
+// live-model footer segment, and the goal segment.
 func TestViewFooterAndMenus(t *testing.T) {
 	m := New(nil, nil, config.Config{Model: "cfg-model", PermissionMode: config.ModeDefault})
 	// A running session with nothing in flight shows the thinking spinner.

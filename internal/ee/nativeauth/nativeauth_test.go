@@ -147,6 +147,10 @@ func (f *nativeAuthFixture) sessionCall(method, path, token string, proofOK bool
 	return w
 }
 
+// Given a native server with an issued member key, When activate is
+// posted with the key and a public DPoP JWK, Then a device-bound
+// session with a future expiry is returned and the API key never
+// appears in the response body.
 func TestActivateIssuesSession(t *testing.T) {
 	f := newNativeAuthFixture(t)
 
@@ -174,6 +178,9 @@ func TestActivateIssuesSession(t *testing.T) {
 	}
 }
 
+// Given activations with wrong, malformed, and empty keys plus
+// private and non-EC JWKs, When each is posted, Then bad keys get 401
+// and bad JWKs get 400, and no response echoes key material.
 func TestActivateRejectsBadInputs(t *testing.T) {
 	f := newNativeAuthFixture(t)
 
@@ -203,6 +210,8 @@ func TestActivateRejectsBadInputs(t *testing.T) {
 	}
 }
 
+// Given ten failed activation attempts, When an eleventh attempt
+// arrives — even with a valid key — Then it gets 429.
 func TestActivateRateLimited(t *testing.T) {
 	f := newNativeAuthFixture(t)
 	for i := range 10 {
@@ -215,6 +224,10 @@ func TestActivateRateLimited(t *testing.T) {
 	}
 }
 
+// Given an activated native session, When the session is read with a
+// DPoP proof, without a proof, logged out, and read again, Then the
+// proofed read returns session facts, the proof-less read gets 401,
+// logout gets 204, and the post-logout read gets 401.
 func TestSessionLifecycleValidateAndLogout(t *testing.T) {
 	f := newNativeAuthFixture(t)
 	w := f.activate(f.key, f.publicJWK())

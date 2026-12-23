@@ -25,6 +25,10 @@ func openLedger(t *testing.T) *Ledger {
 	return l
 }
 
+// Given a ledger with one enqueued run, When the queue lifecycle runs
+// (ActiveRun, Claim, Heartbeat, Finish), Then the run reports queued then
+// running under the claiming worker, foreign heartbeats are rejected,
+// Finish clears ActiveRun, and a second Finish errors.
 func TestEnqueueClaimFinishLifecycle(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -65,6 +69,9 @@ func TestEnqueueClaimFinishLifecycle(t *testing.T) {
 	}
 }
 
+// Given a session with an active run, When a second run is enqueued for
+// it, Then the constraint rejects it; after the first run finishes, Then
+// the session admits a new run.
 func TestOneActiveRunPerSessionConstraint(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -87,6 +94,10 @@ func TestOneActiveRunPerSessionConstraint(t *testing.T) {
 	}
 }
 
+// Given two enqueued runs, When Claim runs, Then FIFO hands out r1 first;
+// after r1's lease expires, When ReapExpired adopts it and worker-b
+// claims, Then r2 (queued first, never ran) is handed out before the
+// re-queued r1.
 func TestClaimFIFOAndLeaseExpiryAdoption(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -120,6 +131,9 @@ func TestClaimFIFOAndLeaseExpiryAdoption(t *testing.T) {
 	}
 }
 
+// Given three events appended to a run, When Replay runs, Then they come
+// back in seq order 1-3, a sinceSeq of 2 resumes strictly after the
+// cursor, and Append against an unknown run is rejected.
 func TestAppendAndReplayEvents(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -154,6 +168,8 @@ func TestAppendAndReplayEvents(t *testing.T) {
 	}
 }
 
+// Given a ledger with no queued runs, When Claim runs, Then it returns
+// no run and no error.
 func TestClaimEmptyQueue(t *testing.T) {
 	l := openLedger(t)
 	if got, err := l.Claim(context.Background(), "w", time.Minute); err != nil || got != nil {
@@ -161,6 +177,10 @@ func TestClaimEmptyQueue(t *testing.T) {
 	}
 }
 
+// Given a run and PutEvent at explicit seq 5, When retries and conflicts
+// run, Then an identical (run, seq, kind) retry is idempotent, a
+// different kind at the same seq is a conflict, an empty kind is
+// rejected, and Append keeps minting monotonic seqs (5, then 6).
 func TestPutEventExplicitSeqSemantics(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -193,8 +213,8 @@ func TestPutEventExplicitSeqSemantics(t *testing.T) {
 
 // --- Task 14: the workspace_id execution-side channel + claim mutex ---
 
-// TestEnqueuePersistsWorkspaceID: the workspace identity a dispatched run
-// inherits from its session lands in runs.workspace_id — the execution-side
+// Given a run enqueued with a workspace identity, When its row is read
+// back, Then the identity landed in runs.workspace_id — the execution-side
 // channel the worker reads (Run.WorkspaceID); session metadata never
 // carries it across the queue.
 func TestEnqueuePersistsWorkspaceID(t *testing.T) {
@@ -212,10 +232,10 @@ func TestEnqueuePersistsWorkspaceID(t *testing.T) {
 	}
 }
 
-// TestLegacyRunsTableUpgradesForWorkspaceID: a database created by a
-// pre-sandbox-plane build (runs without workspace_id) upgrades on Open, and
-// enqueueing a run that carries a workspace identity does not fail with
-// "no such column".
+// Given a database created by a pre-sandbox-plane build (runs without
+// workspace_id), When wocadb.Open upgrades it and a run carrying a
+// workspace identity is enqueued, Then enqueue succeeds with no
+// "no such column" failure.
 func TestLegacyRunsTableUpgradesForWorkspaceID(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
@@ -252,10 +272,10 @@ func TestLegacyRunsTableUpgradesForWorkspaceID(t *testing.T) {
 	}
 }
 
-// TestClaimSkipsRunsOfRunningWorkspace: the per-workspace mutex at claim
-// time — while one run of a workspace is running, a queued run of the SAME
-// workspace is not a claim candidate (an unrelated queued run claims
-// instead), and once the running run finishes the held run claims cleanly.
+// Given a running run on ws-1, a queued run on the same ws-1 and a queued
+// run on ws-2, When Claim runs, Then the per-workspace mutex skips the
+// held workspace and claims the unrelated ws-2 run; once the running run
+// finishes, Then the held ws-1 run claims cleanly.
 func TestClaimSkipsRunsOfRunningWorkspace(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -291,15 +311,13 @@ func TestClaimSkipsRunsOfRunningWorkspace(t *testing.T) {
 	}
 }
 
-// TestClaimWorkspaceMutexCollisionIsRetryable: the residual claim race (two
-// workers selecting the same queued row under READ COMMITTED snapshots) is
-// caught by the one_running_run_per_workspace partial index at UPDATE time
-// on postgres; sqlite serializes writes so the equivalent path is simulated
-// here — claim's own UPDATE, aimed at a workspace that already has a
-// running run, fails with the unique violation the retry classification
-// recognizes, the row stays queued, and a retry after the running run
-// finishes claims it. That is exactly the contract Worker.Run's 1s backoff
-// relies on (claim may safely return the error).
+// Given a workspace with a running run and a queued run (the losing
+// claim's snapshot predates the running commit), When the claim UPDATE
+// targets the queued row, Then the one_running_run_per_workspace index
+// makes it fail with the unique violation the retry classification
+// recognizes (sqlite serializes writes, simulating the postgres READ
+// COMMITTED race), the row stays queued, and a retry after the running
+// run finishes claims it — the contract Worker.Run's 1s backoff relies on.
 func TestClaimWorkspaceMutexCollisionIsRetryable(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -333,11 +351,11 @@ func TestClaimWorkspaceMutexCollisionIsRetryable(t *testing.T) {
 	}
 }
 
-// TestClaimSQLExcludesRunningWorkspaces: SQL shape review for both dialect
-// branches — the candidate selection carries the NOT EXISTS per-workspace
-// mutex, and the workspace_id column rides the claim projection (RETURNING
-// on postgres, SELECT on sqlite) so the worker's Run.WorkspaceID has an
-// execution-side source.
+// Given the postgres claim UPDATE and the sqlite claim SELECT (both
+// dialect branches), When their SQL text is inspected, Then each carries
+// the NOT EXISTS per-workspace mutex subquery and includes workspace_id
+// in the claim projection, giving Run.WorkspaceID an execution-side
+// source.
 func TestClaimSQLExcludesRunningWorkspaces(t *testing.T) {
 	pg := &Ledger{dialect: wocadb.DialectPostgres, now: time.Now}
 	sqlite := &Ledger{dialect: wocadb.DialectSQLite, now: time.Now}
@@ -361,7 +379,9 @@ func TestClaimSQLExcludesRunningWorkspaces(t *testing.T) {
 	}
 }
 
-// A closed database surfaces errors on every path instead of panicking.
+// Given a ledger whose underlying database is closed, When every ledger
+// method (enqueue, start, claim, heartbeat, finish, events, reads) runs,
+// Then each surfaces an error instead of panicking.
 func TestLedgerClosedDBSurfacesErrors(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()

@@ -70,10 +70,17 @@ func (m *pkgFileChildModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestGrantCollapseCompletesRun: the server's grant answer shape (the
-// collapsed map the /answer path builds) must drive the two-child pause to
-// completion — the granted child AND the collapsed sibling both proceed, both
-// reports land, and the run finishes.
+// TestGrantCollapseCompletesRun: given two child Write asks sharing one
+// session rule key ("file:pkg/*", the hermetic twin of the e2e's
+// npm-install children) and the server's grant answer shape — the collapsed
+// map the /answer path builds, a GrantSession decision plus an allow-once
+// for the same-rule-key sibling keyed by each interrupt's NS (T5 Part A RED
+// repro, e2e "two parallel child approvals" step 2),
+// When the resume map is applied,
+// Then the granted child AND the collapsed sibling both proceed — no
+// re-pause, both reports land, both files are written, and the run finishes
+// (the e2e wedges here at HEAD: answer 200, stack closes, run never
+// finishes).
 func TestGrantCollapseCompletesRun(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := New(Config{

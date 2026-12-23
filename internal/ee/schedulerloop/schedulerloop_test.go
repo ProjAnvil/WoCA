@@ -79,8 +79,11 @@ func runLoop(ctx context.Context, deps servefront.RunLoopDeps) chan struct{} {
 	return done
 }
 
-// The loop claims an enqueued run through the full assembly — sessions,
-// states, secrets, settings — and drives it to a terminal ledger row.
+// The loop claims an enqueued run through the full assembly —
+// sessions, states, secrets, settings — and drives it to a terminal
+// ledger row. Given an enqueued run and the loop running over a fake
+// model, When the loop polls, Then the run reaches a done row with an
+// owner set, and cancellation ends the loop.
 func TestRunLoopExecutesEnqueuedRun(t *testing.T) {
 	deps, ledger := newDeps(t, "scheduler reply")
 	enqueueRun(t, ledger, "r1", "s1", "hello")
@@ -114,8 +117,10 @@ func TestRunLoopExecutesEnqueuedRun(t *testing.T) {
 	}
 }
 
-// An empty queue parks the loop without panicking (nil plane keeps the poll
-// cadence) and a cancelled context ends it promptly.
+// An empty queue parks the loop without panicking (nil plane keeps
+// the poll cadence) and a cancelled context ends it promptly. Given
+// no enqueued runs, When the loop idles and the context cancels, Then
+// it exits promptly.
 func TestRunLoopIdlesOnEmptyQueueAndStopsOnCancel(t *testing.T) {
 	deps, _ := newDeps(t, "x")
 
@@ -131,8 +136,10 @@ func TestRunLoopIdlesOnEmptyQueueAndStopsOnCancel(t *testing.T) {
 	}
 }
 
-// Without a ledger (no settings database: the serve path leaves deps.Ledger
-// nil) the loop declines to start instead of spinning on a nil claim source.
+// Without a ledger (no settings database: the serve path leaves
+// deps.Ledger nil) the loop declines to start instead of spinning on
+// a nil claim source. Given deps without a ledger, When RunLoop is
+// invoked, Then it returns immediately.
 func TestRunLoopSkipsWithoutLedger(t *testing.T) {
 	done := runLoop(t.Context(), servefront.RunLoopDeps{Log: zerolog.Nop()})
 	select {
@@ -142,9 +149,11 @@ func TestRunLoopSkipsWithoutLedger(t *testing.T) {
 	}
 }
 
-// The run-loop identity is host-unique (hostname + pid): two schedulers on
-// one host, or container deployments where every process is pid 1, must not
-// share a lease identity.
+// The run-loop identity is host-unique (hostname + pid): two
+// schedulers on one host, or container deployments where every
+// process is pid 1, must not share a lease identity. Given the
+// current process, When schedulerID runs, Then the id is
+// sched-<host>-<pid> with the pid suffix.
 func TestSchedulerIDShape(t *testing.T) {
 	id := schedulerID()
 	if !strings.HasPrefix(id, "sched-") {

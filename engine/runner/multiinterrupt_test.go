@@ -109,10 +109,12 @@ func childWriteAskPick(input []messages.Message) messages.Message {
 	}}
 }
 
-// TestRunnerMultiInterruptCardsAndMapResume: two children pause in one
-// superstep; the handler receives BOTH cards (distinct NS, decoded
-// ApprovalRequest values) and its NS-keyed map answer routes each child's
-// verdict to its own ask.
+// TestRunnerMultiInterruptCardsAndMapResume: Given two children paused in
+// one superstep, When the handler is invoked, Then it receives BOTH cards
+// (distinct NS, decoded ApprovalRequest values) and its NS-keyed map
+// answer routes each child's verdict to its own ask — one handler call
+// total, the allowed write lands, the denied one does not, and both child
+// reports return to the parent.
 func TestRunnerMultiInterruptCardsAndMapResume(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := agent.New(agent.Config{
@@ -205,9 +207,11 @@ func goalFanoutPick(input []messages.Message) messages.Message {
 	return taskFanoutPick(input, "all done", "tA", "tB")
 }
 
-// TestRunnerGoalMultiInterruptCardsAndWrap: RunGoal unwraps the relay's
-// aggregate into cards, and its map answer — wrapped under the outer goal
-// interrupt's key — resumes both children.
+// TestRunnerGoalMultiInterruptCardsAndWrap: Given a goal run fanning out
+// two pausing children, When RunGoal hits the pause, Then the relay's
+// aggregate is unwrapped into cards for the handler and its map answer —
+// wrapped under the outer goal interrupt's key — resumes both children to
+// a complete goal.
 func TestRunnerGoalMultiInterruptCardsAndWrap(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := agent.New(agent.Config{
@@ -261,9 +265,11 @@ func TestRunnerGoalMultiInterruptCardsAndWrap(t *testing.T) {
 	}
 }
 
-// TestCardResumeValue pins the scalar/map normalization: one card accepts a
-// scalar (unwrapping a single-key map addressed to it); several cards
-// require a map, anything else errors.
+// TestCardResumeValue pins the scalar/map normalization: Given one pending
+// card and two, When cardResumeValue normalizes answers, Then one card
+// accepts a scalar (unwrapping a single-key map addressed to it, passing
+// foreign-key maps through), several cards accept a map, and a scalar
+// with two cards errors.
 func TestCardResumeValue(t *testing.T) {
 	one := []agent.PauseCard{{NS: "ns1", ID: "id1", Value: "v"}}
 	two := append(one, agent.PauseCard{NS: "ns2", ID: "id2", Value: "v"})
@@ -288,9 +294,10 @@ func TestCardResumeValue(t *testing.T) {
 	}
 }
 
-// TestGoalResumeValue pins the goal wrap: map answers nest under the outer
-// interrupt's key (NS preferred, ID for legacy NS-less pauses); scalars
-// pass through.
+// TestGoalResumeValue pins the goal wrap: Given map and scalar answers
+// over NS'd, legacy NS-less, and absent pauses, When goalResumeValue wraps
+// them, Then map answers nest under the outer interrupt's key (NS
+// preferred, ID for legacy NS-less pauses) and scalars pass through.
 func TestGoalResumeValue(t *testing.T) {
 	inner := map[string]any{"ns-a": 1}
 	if v := goalResumeValue([]lgtypes.Interrupt{{NS: "goal_execute:se1", ID: "i1"}}, inner); v == nil {

@@ -13,6 +13,9 @@ import (
 	"github.com/projanvil/woca/internal/webgui"
 )
 
+// Given sample todos and task records, When each is converted to its
+// session form and back, Then both round-trip with content, id, and
+// status preserved.
 func TestTodosTasksConversionRoundTrip(t *testing.T) {
 	todos := []tools.Todo{{Content: "a", Status: "in_progress", ActiveForm: "doing a"}}
 	tasks := []agent.TaskRecord{{ID: "task-3", Subject: "s", Description: "d", Status: agent.TaskRecordCompleted}}

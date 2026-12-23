@@ -223,6 +223,9 @@ func tenantCtx() context.Context {
 	})
 }
 
+// Given a remote engine built with Basic credentials and a tenant context,
+// When a memory is remembered, Then the data-plane call carries the
+// tenant-encoded workspace key and the expected Authorization header.
 func TestRemoteWorkspaceMapping(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -239,6 +242,9 @@ func TestRemoteWorkspaceMapping(t *testing.T) {
 	}
 }
 
+// Given a tenant-scoped recall, When the remote engine queries the data
+// plane, Then it consults both the workspace scope and the user-level
+// float-up scope and returns the merged hits.
 func TestRemoteRecallFloatsUpAndMerges(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -259,6 +265,8 @@ func TestRemoteRecallFloatsUpAndMerges(t *testing.T) {
 	}
 }
 
+// Given a failing data-plane, When Recall runs, Then it degrades to empty
+// hits with no error.
 func TestRemoteRecallDegradesToEmptyOnFailure(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -273,6 +281,10 @@ func TestRemoteRecallDegradesToEmptyOnFailure(t *testing.T) {
 	}
 }
 
+// Given a data-plane failing repeatedly, When the failure count trips the
+// read breaker, Then further reads short-circuit without requests while
+// the breaker window is open, and explicitly resetting the breaker (as a
+// recovered health probe would) restores service.
 func TestRemoteBreakerOpensAndRecovers(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -302,6 +314,11 @@ func TestRemoteBreakerOpensAndRecovers(t *testing.T) {
 	}
 }
 
+// Given a fake data-plane whose gate drops "drop-me", When writes run —
+// kept, gated, and against a failing server — Then the kept write returns
+// its id, the gated write surfaces as an empty id with nil error (the
+// embedded engine's contract), and server failures propagate as errors
+// from Remember and RecordEvent.
 func TestRemoteWriteSurfacesErrorsAndGateDrops(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -326,6 +343,9 @@ func TestRemoteWriteSurfacesErrorsAndGateDrops(t *testing.T) {
 	}
 }
 
+// Given a fake data-plane with canned list and stats payloads, When List,
+// Stats, Forget, and Consolidate run, Then each succeeds against its
+// endpoint and all four routes appear in the request log.
 func TestRemoteListStatsForgetConsolidate(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -363,6 +383,8 @@ func TestRemoteListStatsForgetConsolidate(t *testing.T) {
 	}
 }
 
+// Given the remote engine, When IndexCode runs, Then it fails with the
+// unsupported error pointing at SCV.
 func TestRemoteIndexCodeUnsupported(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -374,6 +396,10 @@ func TestRemoteIndexCodeUnsupported(t *testing.T) {
 // LadyM v0.11.0 removed the code indexer, so the remote engine answers
 // code search empty without ever hitting the data-plane (code_only is
 // ignored server-side; presenting ordinary recall as code hits would lie).
+//
+// Given a remote engine over a failing data-plane (any recall attempt
+// would error below), When SearchCode runs, Then it answers empty hits
+// with no error and never touches /api/recall.
 func TestRemoteSearchCodeNeverQueries(t *testing.T) {
 	f := newFakeLadyM(t)
 	f.setFail(true) // any recall attempt would surface as an error below
@@ -390,6 +416,9 @@ func TestRemoteSearchCodeNeverQueries(t *testing.T) {
 	}
 }
 
+// Given buildRemote configs with an empty endpoint, a malformed endpoint,
+// and a valid endpoint without credentials, When each builds, Then the
+// first two are rejected and the no-auth deployment is accepted.
 func TestBuildRemoteValidation(t *testing.T) {
 	if _, err := buildRemote(remoteEngineConfig{}); err == nil {
 		t.Fatal("empty endpoint accepted")
@@ -407,6 +436,11 @@ func TestBuildRemoteValidation(t *testing.T) {
 // Phase 2 acceptance: two tenants never touch each other's ladyM key
 // space — every call under a tenant context addresses only that tenant's
 // encoded workspace keys.
+//
+// Given two tenants writing through one remote engine, When each tenant
+// remembers a secret and the request log is inspected, Then every call
+// addresses only its own tenant's encoded workspace key and the
+// user-level float-up appears symmetrically for both tenants.
 func TestRemoteTenantKeyIsolation(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -436,6 +470,11 @@ func TestRemoteTenantKeyIsolation(t *testing.T) {
 	}
 }
 
+// Given a remote engine, a second engine over a weird endpoint, and
+// orDefaultSource inputs, When descriptions render and the source fallback
+// branches run, Then the description carries the ladym-remote prefix, the
+// weird endpoint's description is tolerated without panicking, and empty
+// sources default to woca:migration while non-empty ones pass through.
 func TestRemoteDescriptionAndClosedEngineDegradation(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -461,6 +500,11 @@ func TestRemoteDescriptionAndClosedEngineDegradation(t *testing.T) {
 // unknown resource degrades to empty hits, failures degrade to errors the
 // caller's best-effort path warns about).
 
+// Given a fake data-plane serving a canned recall_ops item and then the
+// fallback pivot, When operations are recalled for a known and then an
+// unknown resource, Then the known resource returns the decoded hit with
+// its action and outcome, and the unknown resource degrades to empty hits
+// without error (embedded-parity semantics).
 func TestRemoteEngineRecallOperations(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -505,6 +549,11 @@ func TestRemoteEngineRecallOperations(t *testing.T) {
 	}
 }
 
+// Given a fake data-plane that accepts record_operation and then answers
+// 400, When an operation is recorded, a write with blank resources is
+// attempted, and a recall runs against the 400 server, Then the first
+// write returns op_1 and both 400 paths surface as errors for the
+// caller's best-effort path to warn about.
 func TestRemoteEngineRecordOperation(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)

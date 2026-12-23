@@ -19,6 +19,10 @@ func resetUITest(t *testing.T) {
 	})
 }
 
+// Given a forced color profile and the four palettes, When SetTheme
+// switches between them and a bogus name is set, Then each switch
+// restyles the output, the bogus name errors, mono keeps semantic diff and
+// tool colors while dropping chrome color, and ThemeNames lists all four.
 func TestThemeSwitch(t *testing.T) {
 	resetUITest(t)
 	if CurrentTheme() != "dark" {
@@ -66,6 +70,9 @@ func TestThemeSwitch(t *testing.T) {
 	}
 }
 
+// Given vim mode over a draft, When b, x, 0, $, h, l, dd, i, and esc run,
+// Then motions and deletes edit the line, dd clears it, i enters insert
+// mode where typing appends, and esc stops appending.
 func TestVimNormalModeEditing(t *testing.T) {
 	resetUITest(t)
 	SetVimMode(true)
@@ -118,6 +125,8 @@ func TestVimNormalModeEditing(t *testing.T) {
 	}
 }
 
+// Given vim mode in normal and insert state, When the view renders, Then
+// the indicator shows vim: NORMAL and vim: INSERT respectively.
 func TestVimStatusIndicator(t *testing.T) {
 	resetUITest(t)
 	SetVimMode(true)
@@ -131,6 +140,8 @@ func TestVimStatusIndicator(t *testing.T) {
 	}
 }
 
+// Given vim mode off, When a rune is typed, Then plain input appends as
+// usual.
 func TestVimOffKeepsPlainInput(t *testing.T) {
 	resetUITest(t)
 	SetVimMode(false)

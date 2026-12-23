@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+// Given a streamable HTTP server that assigns a session id and answers
+// tools/list over SSE with an interleaved notification, When the client
+// initializes, lists tools, and calls one, Then the notification is
+// dispatched, the tool round-trips, and the session id is threaded on
+// later requests.
 func TestStreamableHTTP(t *testing.T) {
 	var (
 		mu        sync.Mutex
@@ -78,6 +83,11 @@ func TestStreamableHTTP(t *testing.T) {
 	}
 }
 
+// Given a barrier server that blocks until all 40 requests are in flight,
+// When that many ListTools and CallTool requests run concurrently on one
+// client, Then the transport does not serialize them, every response lands
+// on its own request (no cross-talk), and the guarded session field
+// survives the concurrency.
 func TestStreamableHTTPConcurrent(t *testing.T) {
 	const N = 40
 
@@ -200,6 +210,10 @@ func TestStreamableHTTPConcurrent(t *testing.T) {
 	}
 }
 
+// TestStreamableHTTPSSRF: Given private, link-local, cloud-metadata, and
+// IPv4-compatible-IPv6 spellings of blocked hosts, When NewStreamableHTTP
+// builds clients, Then all are refused, while loopback (literal
+// spellings), localhost, and public hosts are allowed.
 func TestStreamableHTTPSSRF(t *testing.T) {
 	// Private, link-local, and cloud-metadata hosts must be blocked.
 	for _, endpoint := range []string{
@@ -234,6 +248,11 @@ func TestStreamableHTTPSSRF(t *testing.T) {
 	}
 }
 
+// Given a loopback endpoint with a token supplier, a nil supplier, and a
+// file:// endpoint, When NewStreamableHTTPAuth builds clients, Then the
+// token client builds and initializes (failing only on the closed port),
+// the nil-supplier client still builds, and the non-http endpoint is
+// rejected with nil.
 func TestStreamableAuthClientConstruction(t *testing.T) {
 	// Loopback endpoints pass the SSRF policy.
 	client := NewStreamableHTTPAuth("web", "http://127.0.0.1:1/mcp", func() string { return "tok" })
@@ -261,6 +280,10 @@ func TestStreamableAuthClientConstruction(t *testing.T) {
 	}
 }
 
+// Given servers answering 500, a non-JSON 200, and a 404 listen endpoint,
+// When Initialize and Listen run (including on a cancelled context),
+// Then the status and decode errors surface and a cancelled listen
+// returns nil (clean shutdown).
 func TestStreamableHTTPErrorPaths(t *testing.T) {
 	// 500 on initialize.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -301,6 +324,10 @@ func TestStreamableHTTPErrorPaths(t *testing.T) {
 	_ = c3.Listen(ctx)
 }
 
+// TestStreamableListenSSE: Given a GET stream mixing ping events, the
+// [DONE] sentinel, undecodable data, a real notification, and a server
+// request carrying an id, When Listen runs, Then only the notification is
+// dispatched and Listen returns after cancel.
 func TestStreamableListenSSE(t *testing.T) {
 	notified := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -355,6 +382,9 @@ func TestStreamableListenSSE(t *testing.T) {
 	}
 }
 
+// Given a transport aimed at a closed port, When roundTrip runs on a
+// cancelled context and send runs, Then request construction and the send
+// each surface an error.
 func TestHTTPTransportCancelledAndSendError(t *testing.T) {
 	tr := newHTTPTransport("http://127.0.0.1:1/mcp")
 	if tr == nil {

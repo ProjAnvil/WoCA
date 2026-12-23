@@ -8,6 +8,11 @@ import (
 	"testing"
 )
 
+// Given a ten-line file read with offset/limit windows, a past-EOF offset,
+// an overreaching limit, a negative offset, and a missing path,
+// When the Read tool slices it,
+// Then window contents, the truncation note, the empty tail, the clamps,
+// and the missing-file error all behave as specified.
 func TestReadToolSlicesAndTruncates(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -65,6 +70,9 @@ func TestReadToolSlicesAndTruncates(t *testing.T) {
 	}
 }
 
+// Given a .png file holding non-image bytes,
+// When the Read tool reads it,
+// Then the result says it is not readable as an image.
 func TestReadToolBrokenImage(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -81,6 +89,11 @@ func TestReadToolBrokenImage(t *testing.T) {
 	}
 }
 
+// Given a Write whose parent path component is a regular file and one into
+// a read-only directory,
+// When each invoke runs,
+// Then the MkdirAll and WriteFile failures surface as errors naming the
+// target path.
 func TestWriteToolErrorPaths(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -110,6 +123,12 @@ func TestWriteToolErrorPaths(t *testing.T) {
 	}
 }
 
+// Given edits that miss the file, find no match, hit an ambiguous string,
+// and target a read-only file,
+// When the Edit tool runs each,
+// Then the specific errors surface, replace_all reports its count, a
+// single occurrence says "1 occurrence" even with replace_all, and the
+// file content updates on success.
 func TestEditToolBranches(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)

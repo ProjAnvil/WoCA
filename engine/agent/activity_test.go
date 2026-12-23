@@ -101,6 +101,14 @@ func (r *activityRecorder) total() int {
 	return len(r.events)
 }
 
+// Given a session with todos written via the real TodoWrite tool, a running
+// shell, a running task, a cron, and one queued notification,
+// When ActivityFor snapshots that session, a foreign session, the unscoped
+// session, an unknown session, and a session with cleared todos,
+// Then the owned snapshot aggregates every manager, the foreign session sees
+// none of it, the unscoped session sees everything, the unknown session gets
+// an all-non-nil empty snapshot with TodosKnown false (PM §4.3), and the
+// cleared list renders empty but known.
 func TestActivitySnapshotAggregatesAllManagers(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	s1 := tracing.WithRun(t.Context(), "run-1", "sess-1")
@@ -173,10 +181,14 @@ func TestActivitySnapshotAggregatesAllManagers(t *testing.T) {
 	}
 }
 
-// The subagent-runs registry feeds the seam's Subagents slice (graph-native
-// HITL §3.7, Task 12): ActivityFor carries the session's runs — facts only,
-// the base-token bookkeeping stays behind — and every registry transition
-// announces itself as kind=subagents so the panel refetches.
+// TestActivityForSurfacesSubagentRuns (graph-native HITL §3.7, Task 12):
+// given a subagent run started in the registry and an installed activity
+// observer,
+// When ActivityFor is taken for the owning and a foreign session,
+// Then the snapshot carries the session's runs — facts only, the base-token
+// bookkeeping stays behind — the registry transition announces itself as
+// kind=subagents so the panel refetches, and the foreign session sees no
+// runs.
 func TestActivityForSurfacesSubagentRuns(t *testing.T) {
 	a, _ := newActivityAgent(t)
 	rec := &activityRecorder{}
@@ -207,6 +219,13 @@ func TestActivityForSurfacesSubagentRuns(t *testing.T) {
 	}
 }
 
+// Given a finished shell whose output exceeds the tail bounds and a task
+// with recorded output,
+// When ShellTailFor and TaskTailFor are called with a tight bound, an unset
+// (<=0) bound, and an over-cap bound,
+// Then tight bounds truncate the tail to the last bytes, unset and over-cap
+// requests are served under the default/cap bounds, and task tails behave
+// the same.
 func TestActivityTailsAreBounded(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	s1 := tracing.WithRun(t.Context(), "run-t", "sess-t")
@@ -243,6 +262,15 @@ func TestActivityTailsAreBounded(t *testing.T) {
 	}
 }
 
+// Given finished and running shells, a task, and a cron owned by one
+// session,
+// When the stop entry points run — KillShellFor on the finished and the
+// running shell, StopTaskFor twice, DeleteCronFor twice —
+// Then the finished kill reports already-finished with status unchanged (the
+// UI's kill-race rule, PM §4.6), the user kill attributes StopByUser and its
+// completion queues as Quiet (D1, never wakeable), task stops record user
+// attribution and are idempotent, and re-delete maps to
+// ErrActivityNotFound.
 func TestActivityStopEntryPoints(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	s1 := tracing.WithRun(t.Context(), "run-s", "sess-s")
@@ -325,6 +353,11 @@ func TestActivityStopEntryPoints(t *testing.T) {
 	}
 }
 
+// Given a shell, a task, and a cron owned by sess-own,
+// When every tail/kill/stop/delete entry point is called with a foreign
+// session and with unknown ids,
+// Then each case maps to ErrActivityNotFound and the owned items are left
+// undisturbed.
 func TestActivityForeignAndUnknownIDsAreNotFound(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	s1 := tracing.WithRun(t.Context(), "run-f", "sess-own")
@@ -390,6 +423,13 @@ func TestActivityForeignAndUnknownIDsAreNotFound(t *testing.T) {
 	}
 }
 
+// Given an installed activity observer and real changes across all four
+// managers plus two short-lived shells,
+// When the changes fire and the observer is later set to nil,
+// Then each trigger fires exactly one callback carrying the affected session
+// (todos 1, tasks 2, crons 3, shells 2 per session, total 10 — the hooks are
+// wired once, at construction, no double wiring), and further changes after
+// the uninstall fire nothing.
 func TestActivityObserverAggregatesAllManagers(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	rec := &activityRecorder{}
@@ -473,6 +513,11 @@ func TestActivityObserverAggregatesAllManagers(t *testing.T) {
 	}
 }
 
+// Given an observer that re-enters every manager by taking a full snapshot
+// (which would deadlock if any hook fired under its manager lock),
+// When todo, shell (start and exit), task, and cron changes fire,
+// Then each hook completes inside the bounded window — none deadlocks
+// against its manager lock.
 func TestActivityObserverFiresOutsideManagerLocks(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	// The observer re-enters every manager (a full snapshot): if any hook
@@ -523,6 +568,14 @@ func fnWrapper(fn func(), done chan struct{}) {
 	close(done)
 }
 
+// Given a session with a live shell, a running task, a cron, todos, and one
+// queued notification,
+// When ReleaseSession runs,
+// Then the report counts one kill, one stop, one delete, and the todos drop;
+// the killed shell's record is gone with the session (F4) so its late
+// completion is dropped at the queue (D2); the released session's observer
+// stays silent; all owned records vanish from the snapshot; and re-release,
+// unknown-session, and unscoped releases answer zero reports.
 func TestReleaseSessionStopsWorkAndSilencesTheSession(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	rec := &activityRecorder{}
@@ -609,19 +662,16 @@ func (r *activityRecorder) countForSession(session string) int {
 }
 
 // TestReleasedDropAtomicWithQueueing is the end-to-end regression for the
-// TOCTOU the round-1 review found: queueNotification's released check and
-// its addTagged append were two critical sections, so a completion passing
-// the check just before ReleaseSession's mark could append after
-// dropScope — leaving a queued item (and a notifyObserver fire) for a
-// deleted session, which D2 forbids.
-//
-// Approach: hammer, not a barrier. The fix removes the check-then-queue
-// window entirely (the decision moved inside addTagged's critical
-// section), so a barrier between check and queue cannot be written against
-// the fixed shape — there is nothing left to pause between. The hammer
-// races several completions against one release per iteration, under the
-// race detector; it was verified to fail on the pre-fix code before the
-// fix was applied.
+// TOCTOU the round-1 review found: given the fix that puts queueNotification's
+// released decision INSIDE addTagged's critical section (the old two-section
+// shape let a completion passing the check just before ReleaseSession's mark
+// append after dropScope — a queued item and notifyObserver fire for a
+// deleted session, which D2 forbids),
+// When several completions race one release per iteration for 200 iterations
+// under the race detector — hammer, not barrier: the fix removes the
+// check-then-queue window, so there is nothing left to pause between (the
+// hammer was verified to fail on the pre-fix code) —
+// Then no queued item ever survives the release.
 func TestReleasedDropAtomicWithQueueing(t *testing.T) {
 	a, _ := newActivityAgent(t)
 	const iterations = 200
@@ -653,21 +703,20 @@ func TestReleasedDropAtomicWithQueueing(t *testing.T) {
 
 // TestEmitActivityReleaseRaceCannotQueueOrWake pins the documented
 // best-effort contract of a manager change racing ReleaseSession (D2, spec
-// §1 item 3). A real completion drives two seams at once: the notification
-// queues (queueNotification) and the observer fan-out fires (Emit).
-// The QUEUE half is atomic against the release — the released decision
-// lives inside addTagged's critical section, and dropScope removes anything
-// that appended before the mark — so the race can never leave a queued or
-// wakeable item behind. The OBSERVER half is deliberately best-effort: a
-// call that read observer+silenced just before the mark may still fire
-// once after the release (that window cannot be closed without calling
-// user code under a lock), which is harmless exactly because the wake
-// drivers gate on the queue (WakeableCountFor), never on the observer.
-// This test hammers the race under the detector and asserts what IS
-// guaranteed: no queued item, no wakeable count — during the race by the
-// atomicity above, and after it because the mark silences both seams
-// absolutely. Spurious in-race observer fires are permitted and therefore
-// not asserted to be zero.
+// §1 item 3): given one completion-shaped unit driving both seams at once —
+// the notification queues (queueNotification) and the observer fan-out fires
+// (Emit) —
+// When 4 producers race one release per iteration for 200 iterations under
+// the detector, and late emissions follow the mark,
+// Then what IS guaranteed is asserted: the QUEUE half is atomic (the released
+// decision lives inside addTagged's critical section; dropScope removes
+// anything appended before the mark), so no queued or wakeable item survives
+// during the race, and after the mark both observers are absolutely silent;
+// the OBSERVER half is deliberately best-effort — a call that read
+// observer+silenced just before the mark may still fire once after the
+// release (unclosable without calling user code under a lock, and harmless
+// because wake drivers gate on WakeableCountFor, never on the observer), so
+// spurious in-race observer fires are permitted and not asserted zero.
 func TestEmitActivityReleaseRaceCannotQueueOrWake(t *testing.T) {
 	a, _ := newActivityAgent(t)
 	rec := &activityRecorder{}
@@ -738,9 +787,14 @@ func TestEmitActivityReleaseRaceCannotQueueOrWake(t *testing.T) {
 	}
 }
 
-// F4: ReleaseSession removes the session's records entirely — finished or
-// running, shells and tasks alike — while unscoped ("") records and the
-// released mark itself (R2) survive.
+// TestReleaseSessionRemovesRecords: given a session with a finished shell,
+// a completed task, and a cron, plus an unscoped shell (F4 — ReleaseSession
+// removes the session's records entirely, finished or running, shells and
+// tasks alike),
+// When ReleaseSession runs and a late notification is queued afterward,
+// Then the report counts only the cron delete, the session's records are
+// unresolvable and absent from the snapshot, unscoped ("") records survive
+// untouched, and the released mark itself (R2) refuses the late item.
 func TestReleaseSessionRemovesRecords(t *testing.T) {
 	a, reg := newActivityAgent(t)
 	rel := tracing.WithRun(t.Context(), "run-rec", "sess-rec")
@@ -811,15 +865,17 @@ func TestReleaseSessionRemovesRecords(t *testing.T) {
 }
 
 // TestActivitySeamQueueSharesAgentInputsBuffer pins the single-live-buffer
-// wiring (queue-extraction follow-up): New must hand the activity seam's
-// Queue dep the one buffer the agent's queue delegates use — &a.inputs — so
-// the seam's Snapshot/Release observe exactly what QueueNotificationFor and
-// friends queue. The seam stores its Deps privately behind no accessor, so
-// pointer identity is not reachable from this package without unsafe
-// reflection; the pin is therefore behavioral, probing both directions of
-// the seam's Queue interface differentially against the delegates. If New
-// ever wires a second Buffer into the seam, the two sides disagree and this
-// test fails.
+// wiring (queue-extraction follow-up): given an agent where New must hand
+// the activity seam's Queue dep the one buffer the queue delegates use —
+// &a.inputs — and the seam stores its Deps privately behind no accessor, so
+// pointer identity is unreachable without unsafe reflection and the pin is
+// behavioral, probing both directions of the seam's Queue interface
+// differentially against the delegates,
+// When notifications are queued through the delegate and read through the
+// seam, then released through the seam and re-read through the delegate,
+// Then both sides agree on the counts (0 before, 1 after queueing, 0 after
+// release) — if New ever wired a second Buffer into the seam, the two sides
+// would disagree and this test would fail.
 func TestActivitySeamQueueSharesAgentInputsBuffer(t *testing.T) {
 	a, _ := newActivityAgent(t)
 	const session = "pin-buffer-session"

@@ -17,6 +17,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a fake tool-calling model that first asks to Read agent.go and then
+// answers "All done.",
+// When the agent runs one Invoke turn in bypass mode,
+// Then the transcript starts with the system message, ends with the AI
+// answer, and carries a tool result message for the call.
 func TestAgentToolLoop(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -61,6 +66,10 @@ func TestAgentToolLoop(t *testing.T) {
 	}
 }
 
+// Given an agent in default permission mode whose model calls Write,
+// When Invoke runs and the run is resumed with "y",
+// Then the tool call interrupts with an ApprovalRequest carrying one Write
+// ask, and the resumed run completes with the model's answer.
 func TestAgentPermissionInterrupt(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -100,6 +109,11 @@ func TestAgentPermissionInterrupt(t *testing.T) {
 	}
 }
 
+// Given an agent in acceptEdits mode whose model calls Write and then
+// answers,
+// When Invoke runs,
+// Then the Write is not interrupted and the final message is the model's
+// "wrote it" reply.
 func TestAgentAcceptEdits(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -128,6 +142,12 @@ func TestAgentAcceptEdits(t *testing.T) {
 	}
 }
 
+// Given a default-mode agent whose model enters plan mode, exits it with a
+// plan, and answers once approved,
+// When Invoke interrupts on ExitPlanMode and the run resumes with "y",
+// Then the ask carries one ExitPlanMode entry with the plan text, the agent
+// is still in plan mode before approval, and after resuming it has left
+// plan mode and finishes with the final answer.
 func TestAgentPlanMode(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -176,6 +196,11 @@ func TestAgentPlanMode(t *testing.T) {
 	}
 }
 
+// Given a default-mode agent whose model calls AskUserQuestion with one
+// question and two options,
+// When Invoke interrupts and the run resumes with an AskUserAnswer,
+// Then the ApprovalRequest carries the AskUserQuestion ask with the question
+// text, and the resumed run completes with the model's reply.
 func TestAgentAskUserQuestion(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -223,6 +248,11 @@ func TestAgentAskUserQuestion(t *testing.T) {
 	}
 }
 
+// Given an agent whose model calls Task and a subagent model reporting
+// "subagent report: done",
+// When Invoke delegates the work,
+// Then the run finishes with "task complete" and the Task tool result
+// contains the subagent's report.
 func TestAgentTaskSubagent(t *testing.T) {
 	subagentModel := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -268,6 +298,11 @@ func TestAgentTaskSubagent(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent with a PreToolUse hook matching Bash whose fake
+// command runner denies with exit code 2,
+// When the model calls Bash,
+// Then the run completes without interrupting and the tool result carries
+// the hook's "blocked by hook" denial.
 func TestAgentPreToolUseHookDenies(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -310,6 +345,9 @@ func TestAgentPreToolUseHookDenies(t *testing.T) {
 	}
 }
 
+// Given a default-mode agent configured with an allow rule for Write,
+// When the model calls Write,
+// Then the allow rule bypasses the default ask and the run completes.
 func TestAgentPermissionRulesAllow(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -339,6 +377,10 @@ func TestAgentPermissionRulesAllow(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent configured with a deny rule for Bash,
+// When the model calls Bash,
+// Then the rule denies it without interrupting and the tool result reports
+// the denial.
 func TestAgentPermissionRulesDeny(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -374,6 +416,10 @@ func TestAgentPermissionRulesDeny(t *testing.T) {
 	}
 }
 
+// Given an agent whose model calls Task with an unregistered subagent_type,
+// When Invoke runs,
+// Then the run completes and the tool result reports the unknown
+// subagent_type instead of failing.
 func TestAgentTaskUnknownSubagentType(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -408,6 +454,10 @@ func TestAgentTaskUnknownSubagentType(t *testing.T) {
 	}
 }
 
+// Given a default-mode agent with a checkpoint directory whose model calls
+// Write,
+// When Invoke interrupts and ResumeCheckpoint approves,
+// Then the checkpointed run resumes and completes with the model's answer.
 func TestAgentResumeCheckpointPersists(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -441,6 +491,9 @@ func TestAgentResumeCheckpointPersists(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent with a Bash denylist policy matching "rm -rf",
+// When the model calls Bash with such a command,
+// Then the run completes and the tool result reports blocked-by-denylist.
 func TestAgentBashPolicyDeny(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -495,6 +548,11 @@ func (c *recordingModel) Stream(ctx context.Context, in []messages.Message, opts
 // copy, so the recorder would be dropped when the agent rebinds tools in New.
 func (c *recordingModel) BindTools([]coretools.Tool) (language.ChatModel, error) { return c, nil }
 
+// Given a registered tool that panics and a model recording every call's
+// input,
+// When the agent streams a run that invokes the panicking tool (pump mode),
+// Then the recover keeps the process alive and the second-round model input
+// carries the panic as a structured error tool result.
 func TestToolPanicBecomesErrorResult(t *testing.T) {
 	panicker, err := coretools.FromFunc("Panicker", "always panics",
 		func(ctx context.Context, a struct{}) (coretools.Result, error) {
@@ -553,11 +611,14 @@ func TestToolPanicBecomesErrorResult(t *testing.T) {
 }
 
 // TestAgentTwoAsksInOneBatchConverge pins the multi-approval livelock fix:
-// one AI message carrying two permission-gated calls surfaces ONE
-// ApprovalRequest whose per-call decisions route each answer to ITS call
-// (Task 5's envelope; the fork's consumed-resume-prefix semantics and the
-// old in-house engine misrouted the second answer onto the first gate and
-// re-prompted forever).
+// given one AI message carrying two permission-gated Write calls (Task 5's
+// envelope; the fork's consumed-resume-prefix semantics and the old in-house
+// engine misrouted the second answer onto the first gate and re-prompted
+// forever),
+// When Invoke surfaces ONE ApprovalRequest with both asks and Resume answers
+// allow-for-x and deny-for-y in one ApprovalAnswer,
+// Then each per-call decision routes to ITS call: the run converges to
+// "done" with x.txt executed and y.txt permission-denied.
 func TestAgentTwoAsksInOneBatchConverge(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),

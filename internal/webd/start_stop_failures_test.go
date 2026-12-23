@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+// Given an empty HOME, When New runs, Then DataDir falls back to the temp
+// dir instead of staying empty.
 func TestNewFallsBackToTempDirWithoutHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	m := New()
@@ -20,6 +22,8 @@ func TestNewFallsBackToTempDirWithoutHome(t *testing.T) {
 	}
 }
 
+// Given a normal record write and a directory occupying the record path,
+// When write runs, Then the first succeeds and the second fails.
 func TestWriteRecordFailures(t *testing.T) {
 	m := New()
 	m.DataDir = t.TempDir()
@@ -49,6 +53,8 @@ func newFakeManager(t *testing.T) *Manager {
 	return m
 }
 
+// Given a manager with no PortOwner hook, When Start runs, Then the
+// orphan sweep is skipped and the start succeeds with the fake pid.
 func TestStartWithoutPortOwnerSkipsSweep(t *testing.T) {
 	m := newFakeManager(t)
 	m.PortOwner = nil
@@ -61,6 +67,8 @@ func TestStartWithoutPortOwnerSkipsSweep(t *testing.T) {
 	}
 }
 
+// Given an injected Spawn failure, When Start runs, Then the spawn error
+// surfaces to the caller.
 func TestStartSpawnFailure(t *testing.T) {
 	m := newFakeManager(t)
 	boom := errors.New("spawn refused")
@@ -70,6 +78,8 @@ func TestStartSpawnFailure(t *testing.T) {
 	}
 }
 
+// Given a directory occupying the record path, When Start runs, Then the
+// record write failure surfaces after a successful spawn.
 func TestStartRecordWriteFailure(t *testing.T) {
 	m := newFakeManager(t)
 	if err := os.MkdirAll(filepath.Join(m.DataDir, "web.json"), 0o755); err != nil {
@@ -80,6 +90,10 @@ func TestStartRecordWriteFailure(t *testing.T) {
 	}
 }
 
+// Given sweepOrphan over the port owner, When the owner is the recorded
+// daemon, Then it is left for Stop; when the owner is a foreign woca
+// process whose kill fails, Then the error surfaces; when there is no
+// owner, Then the sweep is a no-op.
 func TestSweepOrphanBranches(t *testing.T) {
 	t.Run("recorded daemon is left to Stop", func(t *testing.T) {
 		m := newFakeManager(t)
@@ -110,6 +124,9 @@ func TestSweepOrphanBranches(t *testing.T) {
 	})
 }
 
+// Given an injected Kill failure and a recorded daemon, When Stop runs,
+// Then the kill error surfaces and Restart over the failing Stop
+// propagates it too.
 func TestStopAndRestartKillFailures(t *testing.T) {
 	m := newFakeManager(t)
 	if err := m.write(Record{PID: 4242, Addr: "a"}); err != nil {
@@ -125,6 +142,10 @@ func TestStopAndRestartKillFailures(t *testing.T) {
 	}
 }
 
+// Given the default process helpers, When a nonexistent binary is
+// spawned, Then defaultSpawn errors; when a real child is started,
+// SIGTERMed, and reaped, Then defaultAlive/defaultKill report and stop it
+// with the liveness probe observing the real exit.
 func TestDefaultProcessHelpers(t *testing.T) {
 	// defaultSpawn with a nonexistent binary errors.
 	if _, err := defaultSpawn([]string{"/nonexistent-binary-xyz"}, filepath.Join(t.TempDir(), "log")); err == nil {

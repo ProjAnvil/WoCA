@@ -32,6 +32,11 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any) *httpte
 	return w
 }
 
+// Given the HTTP API over a fresh store, When create, publish, label,
+// list, and delete run, Then publish derives the sha256 checksum and
+// republishing identical content stays on the same version, labels
+// resolve with bodies, the list shows the asset, and delete empties
+// the versions.
 func TestAPILifecycle(t *testing.T) {
 	h := NewHandler(openStore(t))
 
@@ -96,6 +101,8 @@ func TestAPILifecycle(t *testing.T) {
 	}
 }
 
+// Given blank names, ghost assets, and malformed JSON, When the API
+// receives them, Then the corresponding calls get 400 or 404.
 func TestAPIErrors(t *testing.T) {
 	h := NewHandler(openStore(t))
 

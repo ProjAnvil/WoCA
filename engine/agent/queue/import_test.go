@@ -40,9 +40,10 @@ var allowedInternalImports = map[string]bool{
 // runtime.Caller paths (see pkgSourceDir).
 const pkgImportPath = "github.com/projanvil/woca/engine/agent/queue"
 
-// TestPackageInternalImportsWhitelisted fails if any .go file in this
-// package — production or test, internal or external — imports a
-// github.com/projanvil/woca/internal/* package that is not whitelisted in
+// TestPackageInternalImportsWhitelisted: given every .go file in this
+// package — production or test, internal or external — When each file's
+// imports are parsed, Then the test fails if any import under
+// github.com/projanvil/woca/internal/* is not whitelisted in
 // allowedInternalImports.
 func TestPackageInternalImportsWhitelisted(t *testing.T) {
 	dir := pkgSourceDir(t, pkgImportPath)

@@ -14,6 +14,9 @@ import (
 	"github.com/projanvil/woca/engine/model"
 )
 
+// Given empty text, prose, punctuation-heavy code, and CJK, When
+// EstimateText counts, Then each input yields its exact expected token
+// count (CJK at one token per character).
 func TestEstimateText(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -33,6 +36,8 @@ func TestEstimateText(t *testing.T) {
 	}
 }
 
+// Given a human message and an AI message with a tool call, When
+// Estimate counts them, Then it returns a positive total.
 func TestEstimateMessages(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("hello world"),
@@ -45,6 +50,8 @@ func TestEstimateMessages(t *testing.T) {
 	}
 }
 
+// Given short and long text, When EstimateText compares them,
+// Then the longer text estimates more tokens.
 func TestEstimateMonotonic(t *testing.T) {
 	short := EstimateText("abc")
 	long := EstimateText("abc def ghi jkl mno")
@@ -53,10 +60,11 @@ func TestEstimateMonotonic(t *testing.T) {
 	}
 }
 
-// TestEstimateCountsToolCallsAlongsideBlocks pins that tool calls are counted
-// even when the message carries content blocks (e.g. an anthropic thinking
-// turn with ReasoningBlocks, or any block-bearing AI message): the old
-// len(ContentBlocks)==0 gate silently dropped tool-call tokens there.
+// Given a block-bearing AI message (e.g. a thinking turn with
+// ReasoningBlocks) carrying a tool call, When Estimate counts it, Then
+// tool-call tokens count alongside blocks — the old
+// len(ContentBlocks)==0 gate silently dropped them — and the estimate
+// matches the blocks-free message with the same call.
 func TestEstimateCountsToolCallsAlongsideBlocks(t *testing.T) {
 	withBlocks := []messages.Message{
 		{Role: messages.RoleAI, ContentBlocks: []messages.ContentBlock{
@@ -96,10 +104,10 @@ func FuzzEstimateText(f *testing.F) {
 	})
 }
 
-// TestEstimateWithRealTiktokenThroughWrappers proves the model-aware path
-// reaches the OpenAI partner's local tiktoken counter through woca's
-// Router/namedModel wrappers (interface embedding does not promote
-// capability interfaces, so this is what Unwrap exists for).
+// Given an OpenAI chat model wrapped in woca's Router, When
+// EstimateWith counts through the wrappers (interface embedding does not
+// promote capability interfaces, so Unwrap bridges), Then the result
+// equals the partner's local tiktoken counter.
 func TestEstimateWithRealTiktokenThroughWrappers(t *testing.T) {
 	om := openai.NewChatModel(modelconfig.WithModel("gpt-4o"))
 	router, err := model.New(model.Config{Primary: om})
@@ -118,8 +126,9 @@ func TestEstimateWithRealTiktokenThroughWrappers(t *testing.T) {
 	}
 }
 
-// TestEstimateTextWithMatchesTiktoken asserts the text path uses the model's
-// real tokenizer rather than the heuristic on text where the two differ.
+// Given text where heuristic and tiktoken differ, When
+// EstimateTextWith counts through a wrapped OpenAI model, Then it uses
+// the model's real tokenizer, matching tiktoken's token count.
 func TestEstimateTextWithMatchesTiktoken(t *testing.T) {
 	om := openai.NewChatModel(modelconfig.WithModel("gpt-4o"))
 	router, err := model.New(model.Config{Primary: om})
@@ -132,10 +141,9 @@ func TestEstimateTextWithMatchesTiktoken(t *testing.T) {
 	}
 }
 
-// TestEstimateWithAnthropicStaysOffline guards the estimate seam against the
-// Anthropic partner's count_tokens API (v0.6.1+ implements
-// GetNumTokensFromMessages as a network call): estimates must never leave
-// the process, so the anthropic model falls back to the local estimator.
+// Given an Anthropic model whose GetNumTokensFromMessages is a network
+// call (v0.6.1+), When EstimateWith counts, Then it never leaves the
+// process — zero HTTP requests — falling back to the local estimator.
 func TestEstimateWithAnthropicStaysOffline(t *testing.T) {
 	var requests atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,9 +165,9 @@ func TestEstimateWithAnthropicStaysOffline(t *testing.T) {
 	}
 }
 
-// TestEstimateWithNonGptOpenAIModelFallsBack: the OpenAI message counter
-// refuses non-gpt-family model names, so OpenAI-compatible gateways running
-// other models fall back to the local estimator.
+// Given an OpenAI-compatible model with a non-gpt-family name (which the
+// OpenAI message counter refuses), When EstimateWith counts, Then it
+// falls back to the local estimator.
 func TestEstimateWithNonGptOpenAIModelFallsBack(t *testing.T) {
 	om := openai.NewChatModel(modelconfig.WithModel("glm-4.7"))
 	msgs := []messages.Message{messages.Human("hello world")}
@@ -178,8 +186,8 @@ func scalingHistory(withMeta bool, total int) []messages.Message {
 	return []messages.Message{human, ai}
 }
 
-// TestEstimateUsageScalingClampedHigh: a provider-reported total far above
-// the approximation engages the scaling clamp at 1.25.
+// Given a provider-reported total far above the approximation, When
+// Estimate scales, Then the estimate clamps at 1.25x the raw count.
 func TestEstimateUsageScalingClampedHigh(t *testing.T) {
 	raw := Estimate(scalingHistory(false, 0))
 	got := Estimate(scalingHistory(true, raw*10))
@@ -188,8 +196,9 @@ func TestEstimateUsageScalingClampedHigh(t *testing.T) {
 	}
 }
 
-// TestEstimateUsageScalingPartialFactor: a reported total only slightly
-// above the approximation scales the estimate up to it.
+// Given a reported total only slightly above the approximation, When
+// Estimate scales, Then the estimate rises to exactly the reported
+// total.
 func TestEstimateUsageScalingPartialFactor(t *testing.T) {
 	raw := Estimate(scalingHistory(false, 0))
 	got := Estimate(scalingHistory(true, raw+5))
@@ -207,8 +216,9 @@ func withoutUsage(msgs []messages.Message) []messages.Message {
 	return out
 }
 
-// TestEstimateUsageScalingDisabled: scaling needs a consistent non-empty
-// model_provider across AI messages and more than one message.
+// Given a reported total with mixed providers, a missing model_provider,
+// or a single message, When Estimate scales, Then scaling stays
+// disabled in every case and the raw approximation is returned.
 func TestEstimateUsageScalingDisabled(t *testing.T) {
 	raw := Estimate(scalingHistory(false, 0))
 
@@ -232,8 +242,9 @@ func TestEstimateUsageScalingDisabled(t *testing.T) {
 	}
 }
 
-// TestEstimateImagePenalty: each image block contributes the fixed 85-token
-// penalty (mirroring CountTokensApproximately's tokensPerImage).
+// Given a message with an image block, When Estimate counts it, Then
+// the image contributes the fixed penalty (mirroring
+// CountTokensApproximately's tokensPerImage).
 func TestEstimateImagePenalty(t *testing.T) {
 	plain := messages.Human("look at this")
 	withImg := messages.Human("look at this")
@@ -244,7 +255,9 @@ func TestEstimateImagePenalty(t *testing.T) {
 	}
 }
 
-// TestEstimateWithNilAndUnknownModels keeps the no-model call sites safe.
+// Given nil and non-model values at the With call sites, When
+// EstimateWith/EstimateTextWith run, Then they fall back to the plain
+// estimates, keeping no-model call sites safe.
 func TestEstimateWithNilAndUnknownModels(t *testing.T) {
 	msgs := []messages.Message{messages.Human("hello")}
 	if got, want := EstimateWith(nil, msgs), Estimate(msgs); got != want {

@@ -54,6 +54,10 @@ func newArchiveFakeSandbox(t *testing.T) (*Sandbox, *[]byte) {
 	return sb, &stored
 }
 
+// Given a fake backend storing PUT bytes verbatim, When PutArchive uploads
+// gzipped random bytes and GetArchive downloads them back, Then the upload
+// goes as application/gzip with the contract header, and the download is
+// byte-identical to what was sent.
 func TestSandboxArchiveRoundTrip(t *testing.T) {
 	sb, stored := newArchiveFakeSandbox(t)
 
@@ -91,6 +95,9 @@ func TestSandboxArchiveRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a backend answering a PUT archive with 507 and a JSON error body,
+// When PutArchive runs, Then it fails and surfaces the backend's "too big"
+// message rather than a bare status code.
 func TestSandboxArchiveErrorBody(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sandbox/create", func(w http.ResponseWriter, _ *http.Request) {

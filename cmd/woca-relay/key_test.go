@@ -30,6 +30,11 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	return string(out), fnErr
 }
 
+// Given a fresh key DB, When create, list, revoke, re-list, a second
+// revoke, and an unknown-key revoke run, Then create prints the raw
+// prefixed key, list shows name/prefix/status without ever leaking the
+// full key, the revoked status shows after revocation, and both
+// invalid revokes fail.
 func TestKeyCreateListRevoke(t *testing.T) {
 	db := tempDB(t)
 
@@ -88,6 +93,8 @@ func TestKeyCreateListRevoke(t *testing.T) {
 	}
 }
 
+// Given a key name that already exists, When the same name is created
+// again, Then it fails (names are UNIQUE).
 func TestKeyCreateDuplicateName(t *testing.T) {
 	db := tempDB(t)
 	if err := execRelayCmd(t, "--db", db, "key", "create", "dup"); err != nil {
@@ -98,6 +105,8 @@ func TestKeyCreateDuplicateName(t *testing.T) {
 	}
 }
 
+// Given key subcommands invoked with missing, extra, or unexpected
+// positional args, When each runs, Then all fail argument validation.
 func TestKeyArgValidation(t *testing.T) {
 	db := tempDB(t)
 	for _, args := range [][]string{
@@ -112,6 +121,9 @@ func TestKeyArgValidation(t *testing.T) {
 	}
 }
 
+// Given the db path under a regular file, When key create and key
+// revoke run against it, Then both surface the open error instead of
+// panicking.
 func TestKeyCmdsUnopenableDB(t *testing.T) {
 	// Every key subcommand surfaces the open error (no panics).
 	blocker := filepath.Join(t.TempDir(), "blocker")
@@ -129,6 +141,9 @@ func TestKeyCmdsUnopenableDB(t *testing.T) {
 	}
 }
 
+// Given a created key touched within the generation lease window and a
+// second untouched key, When key list runs, Then the touched key shows
+// online and the untouched one keeps the "-" last-used cell.
 func TestKeyListBridgeOnline(t *testing.T) {
 	db := tempDB(t)
 	if _, err := captureStdout(t, func() error {

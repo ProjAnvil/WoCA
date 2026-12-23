@@ -90,13 +90,13 @@ func postCommandRun(t *testing.T, base, sessionID, prompt string) (runID string,
 	return created.RunID, created.QueuePosition, status
 }
 
-// Core regression (T7): a gated run in flight on session S, /undo arrives
-// mid-flight. The command run must wait for the holder (Option A: it is a
-// session TURN — the file revert and the transcript append both order against
-// the holder), and after both settle the transcript contains BOTH the
-// holder's reply AND the /undo turn — no last-writer-wins message loss. The
-// holder's Write must also have happened before the undo executes, so the
-// revert really reverts it ("Undid", file gone) instead of racing it.
+// Given a gated run in flight and /undo arriving mid-flight (T7 core
+// regression: the ungated command save raced last-writer-wins),
+// When the command run queues behind the holder as a session TURN (the
+// file revert and transcript append both order against it),
+// Then after both settle the transcript holds BOTH the holder's reply and
+// the /undo turn in order with nothing lost, and the revert really reverts
+// the holder's write ("Undid", file gone).
 func TestUndoCommandRunWaitsForInFlightRun(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -152,11 +152,12 @@ func TestUndoCommandRunWaitsForInFlightRun(t *testing.T) {
 	}
 }
 
-// Finalizer interplay: a /undo run queued behind the holder and cancelled
-// before promotion persists its derived history (command + stop notice)
-// through the holder's save→release window — the T1 finalizer queue — exactly
-// like a queued-cancelled model run. Both the holder's reply and the
-// cancelled command turn survive.
+// Given a /undo run queued behind the holder and cancelled before
+// promotion (finalizer interplay — the T1 queue, exactly like a
+// queued-cancelled model run),
+// When the holder's save→release window drains it,
+// Then the derived history persists — the command turn and its user_stop
+// notice alongside the holder's reply.
 func TestQueuedUndoCancelledPersistsViaFinalizer(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -196,9 +197,11 @@ func TestQueuedUndoCancelledPersistsViaFinalizer(t *testing.T) {
 	}
 }
 
-// Gate cap + FIFO drain: a busy session's command runs consume queue slots
-// like any run — beyond maxQueuedPerSession the POST fails 409 — and the
-// queued command turns all persist in FIFO order after the holder, no loss.
+// Given a busy session (gate cap + FIFO drain) whose command runs consume
+// queue slots like any run,
+// When maxQueuedPerSession /undo runs queue and one more POSTs,
+// Then the overflow is a 409, and the queued command turns all persist in
+// FIFO order after the holder's reply with no message loss.
 func TestUndoQueueCapAndFIFOOrder(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -249,9 +252,11 @@ func TestUndoQueueCapAndFIFOOrder(t *testing.T) {
 	}
 }
 
-// /btw stays a deliberate no-persist side run (T7 scope guard): it must not
-// become gated persistence by the back of this fix — its exchange never
-// enters the transcript and never fires a session save.
+// Given a /btw side run (T7 scope guard — it must not become gated
+// persistence by the back of this fix),
+// When it completes,
+// Then its exchange never enters the transcript and never fires a session
+// save.
 func TestBtwStillNeverPersists(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 0)

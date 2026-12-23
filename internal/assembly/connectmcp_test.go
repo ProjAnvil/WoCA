@@ -8,6 +8,9 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
+// Given malformed specs, a stdio server that exits immediately, and an
+// unreachable HTTP endpoint, ConnectMCP skips or fails each without
+// returning any tools or clients.
 func TestConnectMCP(t *testing.T) {
 	log := testLogger()
 	st := (*settingsstore.Store)(nil)

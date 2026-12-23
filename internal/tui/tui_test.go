@@ -14,6 +14,8 @@ import (
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 )
 
+// Given write calls spanning partial lines, When flush runs, Then the
+// fragments join into complete transcript lines.
 func TestModelWriteAccumulatesLines(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.write("hello ")
@@ -25,6 +27,9 @@ func TestModelWriteAccumulatesLines(t *testing.T) {
 	}
 }
 
+// Given custom stream deltas and an updates chunk carrying a tool call,
+// When the renderer emits them, Then the deltas arrive as stream messages
+// and the tool call as a toolCallMsg with its args.
 func TestRendererEmitsDeltasAndTools(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	ch := make(chan tea.Msg, 8)
@@ -47,7 +52,8 @@ func TestRendererEmitsDeltasAndTools(t *testing.T) {
 	}
 }
 
-// A compaction note renders as one status line, not as an answer.
+// Given a compaction note stream chunk, When the renderer emits it, Then
+// it renders as one "context compacted" status line, not as an answer.
 func TestRendererShowsCompactionNote(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	ch := make(chan tea.Msg, 8)
@@ -59,6 +65,9 @@ func TestRendererShowsCompactionNote(t *testing.T) {
 	}
 }
 
+// Given a padded multi-line string and an empty one, When summarize
+// trims, Then it keeps the first line trimmed and empty input renders the
+// placeholder.
 func TestSummarize(t *testing.T) {
 	if summarize("  a\nb  ") != "a" {
 		t.Fatalf("summarize = %q", summarize("  a\nb  "))
@@ -68,6 +77,8 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
+// Given a model with transcript content, When the view renders, Then it
+// contains the prompt character and the rounded box border.
 func TestViewContainsPromptBox(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.write("hello")
@@ -80,12 +91,16 @@ func TestViewContainsPromptBox(t *testing.T) {
 	}
 }
 
+// Given known and unknown tool names, When toolColor maps them, Then it
+// returns without panicking.
 func TestToolColorNoPanic(t *testing.T) {
 	for _, name := range []string{"Bash", "Read", "Edit", "TodoWrite", "Unknown"} {
 		_ = toolColor(name) // must not panic
 	}
 }
 
+// Given an empty conversation, When the view renders, Then the welcome
+// banner shows.
 func TestViewShowsBannerWhenEmpty(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	v := m.View()
@@ -94,6 +109,8 @@ func TestViewShowsBannerWhenEmpty(t *testing.T) {
 	}
 }
 
+// Given an edit pair of old and new strings, When diffLines renders, Then
+// it yields one line per side carrying its content.
 func TestDiffLines(t *testing.T) {
 	lines := diffLines(map[string]any{"old_string": "foo", "new_string": "bar"})
 	if len(lines) != 2 {
@@ -104,6 +121,9 @@ func TestDiffLines(t *testing.T) {
 	}
 }
 
+// Given a running model with in-flight tools and an idle one, When the
+// view renders, Then the running view shows the spinner tree with the
+// tools and the idle view shows no spinner.
 func TestViewShowsSpinnerTree(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.running = true
@@ -118,6 +138,8 @@ func TestViewShowsSpinnerTree(t *testing.T) {
 	}
 }
 
+// Given an updates chunk carrying a tool call, When the renderer emits
+// it, Then the tool chip is followed by an inFlightMsg naming the tool.
 func TestRendererEmitsInFlight(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	ch := make(chan tea.Msg, 8)
@@ -133,6 +155,9 @@ func TestRendererEmitsInFlight(t *testing.T) {
 	}
 }
 
+// Given slash prefixes and a plain input, When suggestions filter, Then
+// the bare slash lists the whole catalog, prefixes narrow in order, and
+// plain input yields none.
 func TestSuggestions(t *testing.T) {
 	if got := suggestions("/"); len(got) != len(slashCommands) {
 		t.Fatalf("suggestions(/) = %v, want all %d", got, len(slashCommands))
@@ -149,6 +174,8 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
+// Given arrow keys and typed runes, When Update handles them, Then the
+// arrows append nothing and the runes type into the input.
 func TestArrowKeysDoNotAppendText(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
@@ -164,6 +191,8 @@ func TestArrowKeysDoNotAppendText(t *testing.T) {
 	}
 }
 
+// Given an input line with the cursor between characters, When
+// renderInput renders, Then both sides of the cursor appear.
 func TestRenderInputCursor(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.input = "ab"
@@ -174,6 +203,9 @@ func TestRenderInputCursor(t *testing.T) {
 	}
 }
 
+// Given an input with the cursor at the end, When left and backspace run,
+// Then the cursor steps left and backspace removes the character before
+// it.
 func TestCursorMovementAndBackspace(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.input = "abc"
@@ -188,6 +220,10 @@ func TestCursorMovementAndBackspace(t *testing.T) {
 	}
 }
 
+// Given an open "/" menu, When down, tab, and a further down run, Then
+// the highlight moves without touching the input, tab completes the
+// highlighted command, and the narrowed list clamps the selection without
+// panicking.
 func TestCommandPaletteNavigationClamps(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})

@@ -23,9 +23,11 @@ import (
 // reads while teammates run, concurrent task claiming, and mid-run settings
 // mutations (mode, tool refresh).
 
-// TestRestoreGoalNotifiesWithoutDeadlock guards the restore path used after a
-// server restart: RestoreGoal must notify subscribers after releasing the goal
-// mutex, otherwise a subscriber taking the same mutex self-deadlocks.
+// TestRestoreGoalNotifiesWithoutDeadlock guards the restore path used after
+// a server restart: given a goal subscriber that takes the goal mutex,
+// When RestoreGoal runs on another goroutine,
+// Then it notifies subscribers after releasing the mutex — completing
+// without self-deadlocking and delivering the restored goal.
 func TestRestoreGoalNotifiesWithoutDeadlock(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	notified := make(chan *Goal, 1)
@@ -52,10 +54,13 @@ func TestRestoreGoalNotifiesWithoutDeadlock(t *testing.T) {
 }
 
 // TestTakeMemoryAttachmentsConcurrentRuns mimics two concurrent runs on the
-// same agent, each consuming memory through its own run scope: a run's take
-// returns only its own prefetch hits (never the other run's), and the shared
-// agent-level injected-key map stays mutex-guarded (Go fatals on concurrent
-// map writes; -race flags the mutation).
+// same agent, each consuming memory through its own run scope: given two
+// goroutines seeding their own scope hits and taking attachments for 100
+// rounds,
+// When each run's take executes,
+// Then it returns only its own prefetch hits (never the other run's), and
+// the shared agent-level injected-key map stays mutex-guarded (Go fatals on
+// concurrent map writes; -race flags the mutation).
 func TestTakeMemoryAttachmentsConcurrentRuns(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	lead.mem.mu.Lock()
@@ -85,8 +90,10 @@ func TestTakeMemoryAttachmentsConcurrentRuns(t *testing.T) {
 	}
 }
 
-// TestSetModeConcurrentReaders pairs the HTTP SetMode call with Mode readers
-// as checkPermission sees them: both sides must synchronize on a.mu.
+// TestSetModeConcurrentReaders: given the HTTP SetMode call and Mode readers
+// as checkPermission sees them running concurrently,
+// When 500 writes pair with 500 reads,
+// Then both sides synchronize on a.mu without a data race.
 func TestSetModeConcurrentReaders(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	var wg sync.WaitGroup
@@ -119,9 +126,11 @@ func extraTools(gen int) []coretools.Tool {
 	return []coretools.Tool{tool}
 }
 
-// TestRefreshToolsConcurrentReaders exercises the plugin-toggle path: HTTP
-// RefreshToolsNow rebuilding the tool set while a run's readers (ToolNames,
-// execute's by-name lookup) iterate the same fields.
+// TestRefreshToolsConcurrentReaders exercises the plugin-toggle path: given
+// HTTP RefreshToolsNow rebuilding the tool set while a run's readers
+// (ToolNames, execute's by-name lookup) iterate the same fields,
+// When 200 rebuilds pair with 200 reads,
+// Then the shared fields stay race-free.
 func TestRefreshToolsConcurrentReaders(t *testing.T) {
 	dir := t.TempDir()
 	a, err := New(Config{
@@ -154,9 +163,11 @@ func TestRefreshToolsConcurrentReaders(t *testing.T) {
 	wg.Wait()
 }
 
-// TestClaimNextConcurrentAllClaimed has as many concurrent claimers as tasks:
-// a claimer that loses the atomic Claim race on its first candidate must keep
-// scanning instead of reporting "nothing to do".
+// TestClaimNextConcurrentAllClaimed: given as many concurrent claimers as
+// there are tasks,
+// When every claimer races the atomic Claim,
+// Then a claimer that loses the race on its first candidate keeps scanning
+// instead of reporting "nothing to do" — all 8 tasks end up claimed.
 func TestClaimNextConcurrentAllClaimed(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	team := lead.ensureTeam()
@@ -184,10 +195,11 @@ func TestClaimNextConcurrentAllClaimed(t *testing.T) {
 	}
 }
 
-// TestReleaseOwnedKeepsCompletedTask pins the release semantics: a task the
-// lead marked completed after the teammate's snapshot must not be reverted to
-// pending by releaseOwned (Release must re-check owner and status in the
-// TaskList lock).
+// TestReleaseOwnedKeepsCompletedTask pins the release semantics: given a
+// claimed task the lead marked completed after the teammate's snapshot,
+// When the teammate's releaseOwned runs,
+// Then it must not revert the task to pending — Release re-checks owner and
+// status in the TaskList lock.
 func TestReleaseOwnedKeepsCompletedTask(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	team := lead.ensureTeam()
@@ -206,9 +218,11 @@ func TestReleaseOwnedKeepsCompletedTask(t *testing.T) {
 	}
 }
 
-// TestTeamStatusConcurrentUpdates pairs Status() with the locked field writes
-// run() performs: the formatter must snapshot member fields under the team
-// mutex instead of reading them unlocked.
+// TestTeamStatusConcurrentUpdates: given Status() paired with the locked
+// field writes run() performs,
+// When 500 updates race 500 status formats,
+// Then the formatter snapshots member fields under the team mutex instead of
+// reading them unlocked.
 func TestTeamStatusConcurrentUpdates(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	team := lead.ensureTeam()
@@ -234,9 +248,12 @@ func TestTeamStatusConcurrentUpdates(t *testing.T) {
 	wg.Wait()
 }
 
-// TestTeamSpawnStopConcurrent stresses the Spawn/Stop pair: cancel must be
-// published under the team mutex (Stop on another goroutine reads it while
-// the member is already visible).
+// TestTeamSpawnStopConcurrent stresses the Spawn/Stop pair: given one
+// goroutine spawning teammates while another Stops and reads Status,
+// When the two race,
+// Then cancel is published under the team mutex — Stop may read it while the
+// member is already visible — without a data race (later Spawn iterations
+// may hit a duplicate and bail; fine).
 func TestTeamSpawnStopConcurrent(t *testing.T) {
 	lead, _ := newTeamLead(t, teammateModelScript())
 	team := lead.ensureTeam()
@@ -264,9 +281,12 @@ func TestTeamSpawnStopConcurrent(t *testing.T) {
 	team.Close()
 }
 
-// TestBackgroundTaskStopBeatsLateCompletion pins the TaskStop semantics: once
-// a task is stopped, the background goroutine's late completion must not flip
-// the status back to completed.
+// TestBackgroundTaskStopBeatsLateCompletion pins the TaskStop semantics:
+// given a task stopped via TaskStop,
+// When the background goroutine reports its late completion through
+// setFinalIfRunning,
+// Then the report is dropped — the status stays stopped and the final report
+// empty.
 func TestBackgroundTaskStopBeatsLateCompletion(t *testing.T) {
 	tm := newTaskManager()
 	task, err := tm.start(t.Context(), "subject", "description", "general")
@@ -286,10 +306,14 @@ func TestBackgroundTaskStopBeatsLateCompletion(t *testing.T) {
 	}
 }
 
-// TestAbandonGoalRunReleasesStuckRun pins the runner-exit contract: an
-// abandoned goal run (error, cancellation, an interrupt nobody answers) must
-// release the "running" bookkeeping so a later GoalStream is not refused
-// with "already running", while a stale abandon must not kill a newer run.
+// TestAbandonGoalRunReleasesStuckRun pins the runner-exit contract: given a
+// goal run abandoned mid-stream (error, cancellation, an interrupt nobody
+// answers) and a newer run started afterward,
+// When AbandonGoalRun is called for the stuck run and then with the stale
+// id,
+// Then the abandon releases the "running" bookkeeping so a later GoalStream
+// is not refused with "already running", while a stale abandon has no effect
+// on the newer run.
 func TestAbandonGoalRunReleasesStuckRun(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if _, err := lead.SetGoal("stuck goal", "", 0, 0); err != nil {

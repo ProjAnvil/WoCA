@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// Given an isolated environment whose device endpoint is unreachable,
+// When login starts the device flow, Then BeginDeviceFlow fails and
+// login returns an error.
 func TestLoginFailures(t *testing.T) {
 	isolateEnv(t)
 
@@ -18,6 +21,9 @@ func TestLoginFailures(t *testing.T) {
 	}
 }
 
+// Given a working device endpoint and a token endpoint rejecting with a
+// non-pending error, When login polls for the token, Then the poll
+// fails fast and login returns the token error.
 func TestLoginTokenRejected(t *testing.T) {
 	isolateEnv(t)
 	// The device endpoint works; the token endpoint rejects with a
@@ -34,6 +40,9 @@ func TestLoginTokenRejected(t *testing.T) {
 	}
 }
 
+// Given a successful device flow but HOME pointed at a regular file,
+// When login creates the credentials dir, Then the mkdir fails and
+// login returns an error.
 func TestLoginMkdirFailure(t *testing.T) {
 	// HOME points at a regular file: credentials dir creation fails after a
 	// successful device flow.
@@ -55,6 +64,9 @@ func TestLoginMkdirFailure(t *testing.T) {
 	}
 }
 
+// Given a successful device flow but credentials.json already existing
+// as a directory, When login writes the credentials file, Then the
+// final write fails and login returns an error.
 func TestLoginWriteFailure(t *testing.T) {
 	home := t.TempDir()
 	// credentials.json exists as a directory: the final write fails.

@@ -13,6 +13,9 @@ func ids(providers []Provider) []string {
 	return out
 }
 
+// Given a zero Config, When Build runs, Then the chain is exactly the
+// two DuckDuckGo backends — zero-config works without silently adding a
+// third party the user did not opt into.
 func TestDefaultChainIsDuckDuckGoOnly(t *testing.T) {
 	// Zero-config must work, and must not silently add a third party the user
 	// did not opt into.
@@ -23,8 +26,9 @@ func TestDefaultChainIsDuckDuckGoOnly(t *testing.T) {
 	}
 }
 
-// TestConfiguredBackendsJoinTheChain: enabling is expressed by listing the
-// provider id, so ordering and enable/disable are one control.
+// Given an Order listing every provider with endpoints configured,
+// When Build runs, Then the chain follows the listed order exactly —
+// listing an id is both enable and position (one control).
 func TestConfiguredBackendsJoinTheChain(t *testing.T) {
 	c := Config{
 		Order:   []string{ddgHTMLID, ddgLiteID, searxngID, tavilyID, genericID},
@@ -38,6 +42,8 @@ func TestConfiguredBackendsJoinTheChain(t *testing.T) {
 	}
 }
 
+// Given an Order putting searxng ahead of ddg-html, When Build runs,
+// Then the chain comes back in that explicit order, not a built-in one.
 func TestExplicitOrderIsRespected(t *testing.T) {
 	c := Config{
 		Order:   []string{"searxng", "ddg-html"},
@@ -50,8 +56,9 @@ func TestExplicitOrderIsRespected(t *testing.T) {
 	}
 }
 
-// TestOptInProvidersStayOutUnlessListed: Tavily is keyless but still a third
-// party, so turning it on has to be a decision, not a default.
+// Given no Order entries for tavily/searxng/custom, When Build runs,
+// Then none of them appear in the chain — Tavily is keyless but still a
+// third party, so enabling it is a decision, not a default.
 func TestOptInProvidersStayOutUnlessListed(t *testing.T) {
 	got := ids(Config{SearXNG: "", Custom: ""}.Build())
 	for _, id := range got {
@@ -61,9 +68,9 @@ func TestOptInProvidersStayOutUnlessListed(t *testing.T) {
 	}
 }
 
-// TestListedButUnconfiguredIsDropped: listing searxng without an endpoint (or
-// custom without an endpoint) must drop it rather than produce a provider that
-// cannot work.
+// Given an Order listing searxng and custom without their endpoints,
+// When Build runs, Then both are dropped rather than producing providers
+// that cannot work, leaving ddg-html.
 func TestListedButUnconfiguredIsDropped(t *testing.T) {
 	c := Config{Order: []string{searxngID, genericID, ddgHTMLID}}
 	got := ids(c.Build())
@@ -73,6 +80,9 @@ func TestListedButUnconfiguredIsDropped(t *testing.T) {
 	}
 }
 
+// Given an Order containing an unknown id and one containing only known
+// ids, When Validate runs, Then the unknown id errors by name and the
+// known set passes.
 func TestValidateRejectsUnknownProvider(t *testing.T) {
 	c := Config{Order: []string{"ddg-html", "brave"}}
 	if err := c.Validate(); err == nil {
@@ -85,6 +95,9 @@ func TestValidateRejectsUnknownProvider(t *testing.T) {
 	}
 }
 
+// Given the settings layer validates against KnownProviderIDs, When the
+// list is inspected, Then it includes the custom (generic) id so a
+// user's own endpoint is not rejected.
 func TestKnownProviderIDsIncludeCustom(t *testing.T) {
 	// The settings layer validates against this list, so the custom extension
 	// point has to be in it or a user's own endpoint would be rejected.
@@ -99,6 +112,8 @@ func TestKnownProviderIDsIncludeCustom(t *testing.T) {
 	}
 }
 
+// Given a Config with allowed and denied domains, When RouterOptions
+// converts it, Then both domain lists carry through unchanged.
 func TestRouterOptionsCarriesFiltersThrough(t *testing.T) {
 	opts := Config{
 		AllowedDomains: []string{"go.dev"},
@@ -112,9 +127,9 @@ func TestRouterOptionsCarriesFiltersThrough(t *testing.T) {
 	}
 }
 
-// TestNoEnvironmentVariables: configuration used to come from WOCA_SEARCH_*
-// environment variables, which left two competing sources of truth. The
-// settings layer is now the only source, so Config must have no ambient state.
+// No ambient state. Given WOCA_SEARCH_* environment variables set, When
+// a zero Config builds, Then the chain stays the DuckDuckGo default —
+// the settings layer is the only source of truth, env must not leak in.
 func TestNoEnvironmentVariables(t *testing.T) {
 	t.Setenv("WOCA_SEARCH_PROVIDERS", "searxng")
 	t.Setenv("WOCA_SEARCH_SEARXNG", "https://from-env.example")

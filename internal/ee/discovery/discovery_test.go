@@ -10,6 +10,9 @@ import (
 	"testing"
 )
 
+// Given empty, plain DSN, sqlite path, and filesystem path values,
+// When Resolve runs on each, Then each is returned unchanged with no
+// error.
 func TestPlainValuesPassThrough(t *testing.T) {
 	for _, v := range []string{
 		"",
@@ -27,6 +30,11 @@ func TestPlainValuesPassThrough(t *testing.T) {
 	}
 }
 
+// Given an auth-enabled Nacos stub serving a DSN config, When a
+// nacos:// reference with namespace is resolved under configured
+// credentials, Then login is performed (anonymous reads hit 403 and
+// the retry carries the token), the returned DSN is trimmed, and the
+// query uses the reference's group, dataId, and tenant.
 func TestNacosResolution(t *testing.T) {
 	var gotGroup, gotDataID, gotTenant string
 	var authorized atomic.Bool
@@ -69,6 +77,9 @@ func TestNacosResolution(t *testing.T) {
 	}
 }
 
+// Given no discovery credentials configured, When a nacos://
+// reference is resolved, Then the value is fetched directly and the
+// login endpoint is never hit.
 func TestNacosNoCredentialsSkipsLogin(t *testing.T) {
 	loginHit := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +103,9 @@ func TestNacosNoCredentialsSkipsLogin(t *testing.T) {
 	}
 }
 
+// Given a nacos:// reference missing the dataId and a Nacos stub
+// answering 404, When Resolve runs on each, Then the errors name the
+// expected reference shape and the HTTP status.
 func TestNacosErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -115,6 +129,10 @@ func TestNacosErrors(t *testing.T) {
 	}
 }
 
+// Given a Consul stub serving a base64 value and a configured token,
+// When a consul:// key is resolved, Then the decoded value is
+// returned and the request hits the right key with the
+// X-Consul-Token header.
 func TestConsulResolution(t *testing.T) {
 	var gotKey string
 	var gotToken string
@@ -139,6 +157,9 @@ func TestConsulResolution(t *testing.T) {
 	}
 }
 
+// Given a Consul stub answering 404 and an empty key reference, When
+// Resolve runs on each, Then the missing key errors with the
+// server's message and the empty key errors too.
 func TestConsulMissingKey(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)

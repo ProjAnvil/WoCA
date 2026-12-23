@@ -54,8 +54,12 @@ func partialMatches(got []messages.Message, want ...messages.Message) bool {
 	return true
 }
 
-// Streamed text buffers into a trailing AI message until the node's batch
-// lands the complete message (with tool calls) and flushes the buffer.
+// Given streamed text custom chunks followed by the node's updates batch
+// (spec §D1 partial accumulator),
+// When the partial transcript is sampled mid-stream and after the batch,
+// Then the text buffers into one trailing AI message, and the committed
+// batch (with its tool call) supersedes the buffer, landing the complete
+// message exactly once.
 func TestRunAccumulatorTextAndBatchSupersede(t *testing.T) {
 	r := newPartialRun()
 	r.render(customChunk("Hel"))
@@ -73,11 +77,14 @@ func TestRunAccumulatorTextAndBatchSupersede(t *testing.T) {
 	}
 }
 
-// C1 pin: the goal graph delivers every execute-cycle message on TWO
-// channels — a GoalDelta custom chunk while the cycle runs, and the outer
-// node's updates batch when it commits. The SSE stream legitimately shows
-// both (tool_call events ×2), but the partial transcript keeps each message
-// exactly once: the batch supersedes the provisional copies.
+// Given the goal graph's dual-channel delivery (C1 pin): execute-cycle
+// messages arriving as GoalDelta custom chunks mid-cycle and again in the
+// outer updates batch on commit,
+// When the partial transcript is sampled in both windows,
+// Then each message is kept exactly once (the batch supersedes the
+// provisional copies) while the SSE face legitimately double-emits 2/2
+// tool_call/tool_result events — the dedup lives in the accumulator, not
+// the event stream.
 func TestRunAccumulatorGoalDualChannelDedup(t *testing.T) {
 	r := newPartialRun()
 	ai := messages.AI("")
@@ -114,8 +121,11 @@ func TestRunAccumulatorGoalDualChannelDedup(t *testing.T) {
 	}
 }
 
-// A second goal cycle streaming after the first committed keeps its own
-// provisional copy — the supersede rule is per-batch, not global.
+// Given a first goal cycle committed and a second cycle streaming its
+// GoalDelta,
+// When the partial transcript is sampled,
+// Then the second cycle keeps its own provisional copy behind the committed
+// first — the supersede rule is per-batch, not global.
 func TestRunAccumulatorNextCycleProvisional(t *testing.T) {
 	r := newPartialRun()
 	ai1 := messages.AI("cycle one")
@@ -130,7 +140,9 @@ func TestRunAccumulatorNextCycleProvisional(t *testing.T) {
 	}
 }
 
-// GoalFinalReply text buffers like any streamed text.
+// Given a GoalFinalReply custom chunk,
+// When the partial transcript is sampled,
+// Then its text buffered like any streamed text.
 func TestRunAccumulatorGoalFinalReplyBuffers(t *testing.T) {
 	r := newPartialRun()
 	r.render(customChunk(agent.GoalFinalReply{Text: "the answer"}))
@@ -140,7 +152,9 @@ func TestRunAccumulatorGoalFinalReplyBuffers(t *testing.T) {
 	}
 }
 
-// Runs without a render face (command runs) accumulate nothing.
+// Given a run whose render face never fires (a command run),
+// When the partial transcript is sampled,
+// Then it accumulates nothing.
 func TestRunPartialEmptyWithoutRender(t *testing.T) {
 	r := newPartialRun()
 	if got := r.partialTranscript(); got != nil {
@@ -148,14 +162,15 @@ func TestRunPartialEmptyWithoutRender(t *testing.T) {
 	}
 }
 
-// Resume-replay dedup (final review finding 1): when a parked superstep
-// resumes, the fork re-streams the completed siblings' writes as updates
-// chunks with their ORIGINAL message ids (graph.go:1446-1450) — writes that
-// were already emitted live before the pause. The accumulator must be
-// idempotent per id: a replayed batch appends nothing it already holds, and
-// a batch mixing replayed and fresh messages keeps only the fresh ones.
-// Without this, a run cancelled after a park-resume persists duplicate tool
-// results and the next round's replay is rejected by strict providers.
+// Given a parked superstep resuming whose fork re-streams completed
+// siblings' writes with their original message ids (final review finding 1;
+// without idempotence a cancelled park-resume run persists duplicate tool
+// results strict providers reject),
+// When the replayed batch lands alongside fresh messages and a GoalDelta is
+// re-delivered,
+// Then the accumulator is idempotent per id: replayed messages append
+// nothing, only the fresh ones are kept, and a re-delivered provisional
+// keeps its single copy.
 func TestRunAccumulatorResumeReplayDedup(t *testing.T) {
 	r := newPartialRun()
 	tool1 := messages.Tool("c1", "result one")
@@ -185,10 +200,10 @@ func TestRunAccumulatorResumeReplayDedup(t *testing.T) {
 	}
 }
 
-// Id-less messages keep the historical append behavior — the dedup keys on
-// message ids only. Since langchain-golang v0.15.0 the constructors stamp an
-// auto id (Python ensure_id parity), so the fixture must clear it to reach
-// the id-less branch.
+// Given messages without ids (the dedup keys on ids only; the auto id is
+// cleared since v0.15.0 stamps one),
+// When the same batch is rendered twice,
+// Then the historical append behavior holds and both copies land verbatim.
 func TestRunAccumulatorWithoutIDsStillAppends(t *testing.T) {
 	r := newPartialRun()
 	m := messages.Tool("c1", "result")
@@ -201,7 +216,9 @@ func TestRunAccumulatorWithoutIDsStillAppends(t *testing.T) {
 	}
 }
 
-// startWith stamps the run's start (post-promotion) for the elapsed copy.
+// Given a fresh run (elapsed 0 before any start),
+// When startWith drives the post-promotion start stamp,
+// Then runElapsed reads a small non-negative duration.
 func TestRunStartedAtStampedByStartWith(t *testing.T) {
 	r := newPartialRun()
 	if r.runElapsed() != 0 {

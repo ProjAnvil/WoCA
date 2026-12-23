@@ -21,6 +21,10 @@ func openTestSettings(t *testing.T) *settingsstore.Store {
 	return st
 }
 
+// Given a settings store, When relay config is saved, resolved, and
+// cleared, Then the URL persists as a plain settings row, the key only in
+// the encrypted secrets table, resolution returns both, and clearing
+// removes both.
 func TestSaveResolveClear(t *testing.T) {
 	st := openTestSettings(t)
 	if err := SaveConfig(st, "https://relay.example.com", "wcr_secret"); err != nil {
@@ -50,6 +54,8 @@ func TestSaveResolveClear(t *testing.T) {
 	}
 }
 
+// Given both a persisted config and the env pair, When ResolveConfig runs,
+// Then env wins over the stored values (container first-boot path).
 func TestEnvOverridesSettings(t *testing.T) {
 	st := openTestSettings(t)
 	if err := SaveConfig(st, "https://stored.example.com", "wcr_stored"); err != nil {
@@ -65,6 +71,8 @@ func TestEnvOverridesSettings(t *testing.T) {
 	}
 }
 
+// Given a nil settings store, When ResolveConfig runs, Then the
+// environment is still honored.
 func TestResolveNilStore(t *testing.T) {
 	// A nil store (settings disabled) still honors the environment.
 	t.Setenv(EnvRelayURL, "https://env.example.com")
@@ -74,10 +82,10 @@ func TestResolveNilStore(t *testing.T) {
 	}
 }
 
-// TestPlainHTTPRefusedOffLoopback enforces the TLS fail-closed red line
-// (same spirit as internal/relay.CheckBind): the wcr_ key rides every
-// tunnel poll as a Bearer credential, so a plain-HTTP relay URL off
-// loopback would leak the entire trust credential in cleartext.
+// Given relay URLs across plain-HTTP public hosts and IPs, loopback forms,
+// and https, When SaveConfig persists them, Then plain HTTP off loopback
+// is refused and never persisted (TLS fail-closed red line — the wcr_ key
+// rides every poll as a Bearer credential, so cleartext would leak it).
 func TestPlainHTTPRefusedOffLoopback(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -106,6 +114,10 @@ func TestPlainHTTPRefusedOffLoopback(t *testing.T) {
 	}
 }
 
+// Given a saved URL and an env URL both bearing trailing slashes, When
+// resolved, Then both are canonicalized without the slash — otherwise
+// URL+"/tunnel/poll" doubles it and breaks POST respond through ServeMux
+// redirects.
 func TestTrailingSlashCanonicalized(t *testing.T) {
 	st := openTestSettings(t)
 	// A trailing slash must never persist: endpoints join as
@@ -126,6 +138,7 @@ func TestTrailingSlashCanonicalized(t *testing.T) {
 	}
 }
 
+// Given a closed settings store, When SaveConfig runs, Then it errors.
 func TestSaveConfigStoreError(t *testing.T) {
 	st := openTestSettings(t)
 	if err := st.Close(); err != nil {
@@ -136,6 +149,7 @@ func TestSaveConfigStoreError(t *testing.T) {
 	}
 }
 
+// Given a closed settings store, When ClearConfig runs, Then it errors.
 func TestClearConfigStoreError(t *testing.T) {
 	st := openTestSettings(t)
 	if err := st.Close(); err != nil {
@@ -146,6 +160,8 @@ func TestClearConfigStoreError(t *testing.T) {
 	}
 }
 
+// Given only the env URL set over a fully persisted config, When
+// ResolveConfig runs, Then the store fills in the missing key half.
 func TestResolveConfigPartialEnv(t *testing.T) {
 	// Only one half of the env pair set: the store fills the other.
 	st := openTestSettings(t)

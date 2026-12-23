@@ -9,6 +9,12 @@ import (
 	"github.com/projanvil/woca/engine/agents"
 )
 
+// Given a fully wired console with an empty agents dir and an isolated
+// plugins root, When /agents and /plugins are exercised (list, seed
+// definitions, create, install, remove, bad args), Then listings pick up
+// carried, file-backed, and created definitions and installed plugins,
+// create/install write to disk, removing a missing plugin is a tolerated
+// no-op, and bad args error.
 func TestAgentsAndPluginsCommands(t *testing.T) {
 	c, _ := newFullConsole(t)
 	home := t.TempDir()
@@ -92,6 +98,11 @@ func TestAgentsAndPluginsCommands(t *testing.T) {
 	}
 }
 
+// Given a console seeded with agent definitions, When /agents show, new,
+// and rm run against known, unknown, invalid, duplicate, inline, and
+// file-backed names, Then show renders the definition prompt, new writes
+// only valid unique names, and rm errors on missing, unknown, or
+// source-less definitions but deletes the file behind a file-backed one.
 func TestAgentsCommandDetails(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()

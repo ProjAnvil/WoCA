@@ -164,7 +164,12 @@ func getBearer(url, token string) (*http.Response, error) {
 }
 
 // TestLoginForwardsToCore: the login exchange forwards over the machine
-// channel, mints the cookie + token, and the session authenticates.
+// channel. Given a bridge server backed by a fake core, When an API
+// call arrives without credentials, login is posted with an API key,
+// and the minted session is replayed, Then the bare call is rejected,
+// login returns a wocs_ token with role and remark plus an HttpOnly
+// Lax cookie, the session authenticates as Bearer and as cookie, and
+// presenting the session token as a login credential gets a 400.
 func TestLoginForwardsToCore(t *testing.T) {
 	core := newFakeCore()
 	a, ts := newBridgeServer(t, core)
@@ -222,8 +227,10 @@ func findCookie(resp *http.Response, name string) *http.Cookie {
 	return nil
 }
 
-// TestCoreUnreachableFailClosedNewLogins: with the core down, NEW logins
-// are refused (fail-closed) and unknown tokens do not authenticate.
+// TestCoreUnreachableFailClosedNewLogins: Given a bridge whose core
+// is down, When a new login is posted and an unknown session token is
+// presented, Then the login is refused with 503 (fail-closed) and the
+// unknown token fails closed with 401 (no mirror row to stand on).
 func TestCoreUnreachableFailClosedNewLogins(t *testing.T) {
 	core := newFakeCore()
 	_, ts := newBridgeServer(t, core)
@@ -240,9 +247,12 @@ func TestCoreUnreachableFailClosedNewLogins(t *testing.T) {
 	}
 }
 
-// TestRevocationAndGrace: a core-side revocation kills the mirrored
-// session with the enumerated code (on the next re-validation); a core
-// OUTAGE leaves the established session alive (monotone degradation).
+// TestRevocationAndGrace: Given a logged-in session with the re-check
+// gap shortened, When the core revokes the token after the
+// re-validation window elapses, Then the next request kills the
+// mirrored session with the enumerated code S-B-0002 (the
+// monotone-degradation outage half — an established session staying
+// alive during an outage — is covered by TestOutageGrace).
 func TestRevocationAndGrace(t *testing.T) {
 	oldGap := recheckGap
 	recheckGap = 10 * time.Millisecond
@@ -271,7 +281,9 @@ func TestRevocationAndGrace(t *testing.T) {
 	}
 }
 
-// TestOutageGrace keeps an established session alive without the core.
+// TestOutageGrace: Given an established session with a shortened
+// re-check gap, When the core becomes unreachable, Then a subsequent
+// request still gets 200 — the session stays alive in grace.
 func TestOutageGrace(t *testing.T) {
 	oldGap := recheckGap
 	recheckGap = 10 * time.Millisecond
@@ -295,10 +307,11 @@ func TestOutageGrace(t *testing.T) {
 	}
 }
 
-// TestTunnelAssertion: requests carrying the edge's identity assertion
-// authenticate as that identity — the scenario-four path (§2.2). The
-// assertion cannot arrive as a client header; it rides the tunnel
-// payload's context.
+// TestTunnelAssertion: the scenario-four path (§2.2). Given an
+// in-process request whose context carries the edge's identity
+// assertion (it cannot arrive as a client header — it rides the tunnel
+// payload's context), When the handler serves it, Then the request
+// authenticates as the asserted admin identity.
 func TestTunnelAssertion(t *testing.T) {
 	// The tunnel calls the handler IN-PROCESS (context travels only
 	// in-process — an HTTP hop would drop it), exactly like
@@ -327,6 +340,10 @@ func TestTunnelAssertion(t *testing.T) {
 	}
 }
 
+// Given bind addresses paired with auth modes spanning loopback,
+// wildcard, and LAN targets, When CheckBind evaluates each case, Then
+// loopback binds pass regardless of auth mode while wildcard and LAN
+// binds are refused unless an API-key auth mode is configured.
 func TestCheckBindFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		addr, auth string
@@ -350,9 +367,13 @@ func TestCheckBindFailClosed(t *testing.T) {
 	}
 }
 
-// TestAdminSurfaceIsReadOnly: the owner surface resolves remarks, lists
-// live sessions, and serves the audit trail — and the key-management
-// routes are gone entirely (v1.8: no user credentials on the bridge).
+// TestAdminSurfaceIsReadOnly: the key-management routes are gone
+// entirely (v1.8: no user credentials on the bridge). Given an owner
+// login on the bridge, When /api/auth/me, the admin session inventory,
+// and the audit trail are queried, Then the remark and admin role
+// resolve, the mirrored session appears by remark, the audit trail
+// names the login actor, and GET/POST /api/keys return 404 on the
+// bare admin mux.
 func TestAdminSurfaceIsReadOnly(t *testing.T) {
 	core := newFakeCore()
 	a, ts := newBridgeServer(t, core)
@@ -455,7 +476,10 @@ func authedList(t *testing.T, url, token string) []map[string]any {
 
 // TestLogoutRevokesAtCore: the bridge logout must revoke the session at
 // the core (the authority) — otherwise the token would re-validate
-// online and resurrect. Locally the mirror dies immediately.
+// online and resurrect. Given a logged-in session, When the bridge
+// logout endpoint is called, Then the core sees the logout and marks
+// the token revoked, and the local mirror dies immediately: the token
+// no longer authenticates and revalidation reports S-B-0002.
 func TestLogoutRevokesAtCore(t *testing.T) {
 	core := newFakeCore()
 	_, ts := newBridgeServer(t, core)
@@ -497,7 +521,9 @@ func TestLogoutRevokesAtCore(t *testing.T) {
 
 // TestGatewayClientLoginWireShape: the real GatewayClient must surface
 // the core's enumerated failure code from the actual 401 body (not an
-// error-string convention the unit fake invented).
+// error-string convention the unit fake invented). Given an HTTP stub
+// answering a login with a 401 body carrying code "revoked", When the
+// real client logs in, Then the error is ErrCoreLoginRevoked.
 func TestGatewayClientLoginWireShape(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -515,7 +541,11 @@ func TestGatewayClientLoginWireShape(t *testing.T) {
 }
 
 // TestGatewayClientModelCatalogWire: fetch and verify against the real
-// HTTP shapes the config plane serves.
+// HTTP shapes the config plane serves. Given an HTTP stub exposing
+// /gw/models and /gw/models/verify, When the client fetches the
+// catalog and verifies models, Then the preset list comes back without
+// an embedded API key, verification POSTs and returns the resolved
+// API key, and an unknown model (404) fails with ErrUnknownModel.
 func TestGatewayClientModelCatalogWire(t *testing.T) {
 	var verified bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -559,7 +589,11 @@ func TestGatewayClientModelCatalogWire(t *testing.T) {
 
 // TestMaterializeManagedSets: delivered skills and MCP specs land under
 // the managed root (the lowest merge layer), and an empty delivery
-// clears them (the delivered set is the full inventory).
+// clears them (the delivered set is the full inventory). Given
+// WOCA_HOME at a temp root, When skill and MCP delivery payloads are
+// materialized, Then SKILL.md and mcp.json appear with the delivered
+// contents, an empty payload removes the managed skill, and a
+// malformed MCP payload keeps the previous set in place.
 func TestMaterializeManagedSets(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("WOCA_HOME", root)

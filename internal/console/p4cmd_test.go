@@ -16,6 +16,10 @@ import (
 
 func loadTestAgents(dir string) ([]agents.Definition, error) { return agents.Load(dir) }
 
+// Given a console over a settings store, When /output-style lists, sets
+// explanatory, resets to default, and gets a bogus name, Then the list
+// shows the three styles, setting restyles the live system prompt and
+// persists, default clears both, and the bogus name errors.
 func TestOutputStyleCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -61,6 +65,11 @@ func TestOutputStyleCommand(t *testing.T) {
 	}
 }
 
+// Given an empty plugins root, When a plugin carrying an agent is
+// installed, listed, and removed via /plugins, Then the empty root
+// reports none installed, the install makes its agent live and the
+// listing counts it, removal empties the list again, and an unknown
+// subcommand errors.
 func TestPluginsCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	root := filepath.Join(t.TempDir(), "plugins")
@@ -113,10 +122,12 @@ func TestPluginsCommand(t *testing.T) {
 	}
 }
 
-// TestPluginsContributionsAndToggle covers /plugins list contribution
-// counts (skills/agents/commands/hooks/MCP), the ignore warning for
-// unsupported manifest keys, the (disabled) marker for skipped plugins,
-// and the enable/disable round-trip persisted through the settings store.
+// Given a fixture plugin contributing one skill, agent, command, hook,
+// and MCP server plus an unsupported manifest key, When /plugins list,
+// disable, enable, and a bare install run, Then the list shows
+// per-contribution counts and the ignore warning, disable and enable
+// round-trip through the settings store with a (disabled) marker, unknown
+// names are rejected, and the usage advertises name@marketplace.
 func TestPluginsContributionsAndToggle(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	root := filepath.Join(t.TempDir(), "plugins")
@@ -215,6 +226,9 @@ func TestPluginsContributionsAndToggle(t *testing.T) {
 	}
 }
 
+// Given a healthy console, When /doctor runs, Then it reports every
+// check (workdir, tools, model, settings db, credentials, session
+// storage, hooks, permissions) with zero failures.
 func TestDoctorReportsChecks(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.SessionDir = filepath.Join(t.TempDir(), "sessions")
@@ -232,6 +246,9 @@ func TestDoctorReportsChecks(t *testing.T) {
 	}
 }
 
+// Given a console without a settings store, When /doctor runs, Then the
+// disabled checks warn, credentials report none found, and the summary
+// line counts warnings.
 func TestDoctorWarnsWithoutDBAndMemory(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.SessionDir = filepath.Join(t.TempDir(), "sessions")
@@ -248,6 +265,9 @@ func TestDoctorWarnsWithoutDBAndMemory(t *testing.T) {
 	}
 }
 
+// Given a session with one human and one AI turn, When /export writes
+// markdown, Then the command names the file and it renders User and
+// Assistant sections without a System section.
 func TestExportMarkdown(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{
@@ -277,8 +297,10 @@ func TestExportMarkdown(t *testing.T) {
 	}
 }
 
-// A compaction summary is conversation history: the markdown export renders
-// it, where the assembled system prompt is skipped.
+// Given a history whose first system message is a compaction summary
+// followed by a human turn and the assembled system prompt, When /export
+// writes markdown, Then the summary renders as conversation history while
+// the assembled system prompt is skipped.
 func TestExportMarkdownIncludesCompactionSummary(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{
@@ -305,6 +327,8 @@ func TestExportMarkdownIncludesCompactionSummary(t *testing.T) {
 	}
 }
 
+// Given a session with two turns, When /export writes JSON, Then the file
+// loads as resumable state carrying both messages.
 func TestExportJSONResumable(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{messages.Human("q"), messages.AI("a")}}
@@ -321,6 +345,7 @@ func TestExportJSONResumable(t *testing.T) {
 	}
 }
 
+// Given an empty conversation, When /export runs, Then it errors.
 func TestExportEmptyFails(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	if _, err := c.Execute(t.Context(), "export", nil, &Session{}); err == nil {
@@ -328,6 +353,9 @@ func TestExportEmptyFails(t *testing.T) {
 	}
 }
 
+// Given a session with history, When /rename applies the same name twice,
+// Then the sanitized snapshot file is written and refreshed in place
+// without accumulating files.
 func TestRenameCreatesNamedSnapshot(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	dir := t.TempDir()
@@ -359,6 +387,11 @@ func TestRenameCreatesNamedSnapshot(t *testing.T) {
 	}
 }
 
+// Given an empty agents dir, When /agents creates, duplicates, lists,
+// shows, and removes a definition, Then the empty list reports none, the
+// create writes the file while a duplicate fails, a reload exposes the
+// definition to list and show, and removal deletes the file and
+// invalidates show.
 func TestAgentsManagement(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.AgentsDir = filepath.Join(t.TempDir(), "agents")

@@ -14,10 +14,12 @@ import (
 	"github.com/projanvil/woca/engine/config"
 )
 
-// TestSessionContextEndpoint verifies GET /api/sessions/{id}/context: the
-// hover-driven context indicator's payload — estimated categories from the
-// session transcript, the model's context window from the provider table,
-// and the compact threshold when configured.
+// Given a session with a small transcript (the hover-driven context
+// indicator's payload source) and a live Anthropic claude-sonnet-4-5 config,
+// When GET /api/sessions/{id}/context is served,
+// Then the payload reports the model, the provider table's 200k context
+// window, the estimated categories from the transcript (system, memory,
+// tools, history_human, history_ai) and a non-zero estimated total.
 func TestSessionContextEndpoint(t *testing.T) {
 	s := New(Config{
 		Agent:   newTestAgent(t),
@@ -72,9 +74,11 @@ func TestSessionContextEndpoint(t *testing.T) {
 	}
 }
 
-// TestSessionContextUnknownSession verifies the endpoint answers for a
-// session with no transcript (empty history, zero history categories) rather
-// than erroring — hovering a freshly created, still-empty session must work.
+// Given a session with no transcript (hovering a freshly created,
+// still-empty session must work),
+// When GET /api/sessions/{id}/context is served,
+// Then it answers 200 rather than erroring, with an estimated total that
+// still counts the system prompt + tools.
 func TestSessionContextUnknownSession(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())

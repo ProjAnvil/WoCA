@@ -9,6 +9,8 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
+// Given a nil database and a closed database, When NewStore runs on
+// each, Then both are rejected.
 func TestNewStoreValidationAndMigrateFailure(t *testing.T) {
 	if _, err := NewStore(nil); err == nil {
 		t.Fatal("nil database should be rejected")
@@ -25,6 +27,9 @@ func TestNewStoreValidationAndMigrateFailure(t *testing.T) {
 	}
 }
 
+// Given reads aimed at an unknown asset id, When get, list-versions,
+// resolve-label, and labels run, Then get and resolve error,
+// ListVersions is empty, and Labels comes back empty with no error.
 func TestReadMissesOnUnknownAsset(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {

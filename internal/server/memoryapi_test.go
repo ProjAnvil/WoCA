@@ -134,6 +134,11 @@ func newMemoryTestServer(t *testing.T, eng memory.Engine) *httptest.Server {
 	return srv
 }
 
+// Given a fake memory engine with distinct list and recall hits,
+// When /api/memory is fetched without and with a q parameter,
+// Then the parameter-less call routes to List (engine name, items, total),
+// the q call routes to Recall as a different item, and the engine receives
+// query, workspace and default topK 20.
 func TestMemoryListAndSearch(t *testing.T) {
 	f := &fakeMemEngine{
 		hits:   []memory.Hit{{ID: "recall-1", Layer: "L2_semantic", Type: "fact", Summary: "JWT auth flow", UpdatedAt: 1}},
@@ -177,6 +182,11 @@ func TestMemoryListAndSearch(t *testing.T) {
 	}
 }
 
+// Given a working memory engine,
+// When stats are fetched, a memory is remembered and then deleted,
+// Then stats report the engine's totals, the POST lands in the engine with
+// the panel source attribution and returns the new id, and the DELETE
+// reaches Forget with that id.
 func TestMemoryStatsPostDelete(t *testing.T) {
 	f := &fakeMemEngine{}
 	srv := newMemoryTestServer(t, f)
@@ -231,6 +241,10 @@ func TestMemoryStatsPostDelete(t *testing.T) {
 	}
 }
 
+// Given no memory engine configured,
+// When /api/memory is listed and a memory is posted,
+// Then the list degrades to the "none" engine shape with non-null empty
+// items, and the POST is a 503.
 func TestMemoryDisabledDegrades(t *testing.T) {
 	srv := newMemoryTestServer(t, nil)
 	resp, err := http.Get(srv.URL + "/api/memory?workspace=/ws")
@@ -259,6 +273,10 @@ func TestMemoryDisabledDegrades(t *testing.T) {
 	}
 }
 
+// Given list requests with no workspace param, and with an oversized limit,
+// When /api/memory is fetched,
+// Then the missing workspace falls back to the server workdir with limit 20,
+// and the bad limit clamps back to 20 (workspace still defaulted).
 func TestMemoryDefaultsWorkspaceAndLimits(t *testing.T) {
 	f := &fakeMemEngine{listed: []memory.Hit{{ID: "x"}}}
 	srv := newMemoryTestServer(t, f)
@@ -295,6 +313,11 @@ func TestMemoryDefaultsWorkspaceAndLimits(t *testing.T) {
 	}
 }
 
+// Given a memory engine whose attention gate drops the write (Remember
+// returns empty),
+// When a memory is posted,
+// Then the response carries an empty id with dropped=true while the engine
+// was still consulted and recorded the attempt.
 func TestMemoryRememberGateDrop(t *testing.T) {
 	f := &fakeMemEngine{drop: true}
 	srv := newMemoryTestServer(t, f)
@@ -320,6 +343,9 @@ func TestMemoryRememberGateDrop(t *testing.T) {
 	}
 }
 
+// Given a remember body over the 1 MiB cap,
+// When it is posted to /api/memory,
+// Then it answers 400 without ever reaching the engine.
 func TestMemoryRememberBodyCap(t *testing.T) {
 	f := &fakeMemEngine{}
 	srv := newMemoryTestServer(t, f)
@@ -337,6 +363,10 @@ func TestMemoryRememberBodyCap(t *testing.T) {
 	}
 }
 
+// Given a memory engine failing on every verb (list, recall, stats,
+// remember, forget),
+// When each endpoint is hit,
+// Then each surfaces the engine error as a 500.
 func TestMemoryEngineErrorPaths(t *testing.T) {
 	f := &fakeMemEngine{
 		recallErr:   errors.New("recall boom"),
@@ -386,6 +416,10 @@ func TestMemoryEngineErrorPaths(t *testing.T) {
 	}
 }
 
+// Given an engine returning nothing and a negative offset query,
+// When /api/memory is listed,
+// Then items render as [] never null with total 0, and the negative offset
+// clamps to zero before reaching the engine.
 func TestMemoryListEmptyItemsAndOffsetClamp(t *testing.T) {
 	// An engine returning nothing yields [] items, never null.
 	f := &fakeMemEngine{}
@@ -411,6 +445,10 @@ func TestMemoryListEmptyItemsAndOffsetClamp(t *testing.T) {
 	}
 }
 
+// Given no memory engine configured,
+// When stats are fetched and a memory is forgotten,
+// Then stats degrade to the "none" engine shape instead of 503, while
+// forgetting without an engine is a 503.
 func TestMemoryStatsAndForgetDisabled(t *testing.T) {
 	srv := newMemoryTestServer(t, nil)
 	// Stats degrade to engine "none" instead of 503.
@@ -441,6 +479,9 @@ func TestMemoryStatsAndForgetDisabled(t *testing.T) {
 	}
 }
 
+// Given a malformed JSON body and a blank-content body,
+// When both are posted to /api/memory,
+// Then each answers 400 and neither reaches the engine.
 func TestMemoryRememberValidation(t *testing.T) {
 	f := &fakeMemEngine{}
 	srv := newMemoryTestServer(t, f)
@@ -466,6 +507,10 @@ func TestMemoryRememberValidation(t *testing.T) {
 	}
 }
 
+// Given an agent wired with its own memory engine (the construction-time
+// snapshot is the fallback only),
+// When /api/memory is listed,
+// Then the engine is resolved live from the agent and its hits are served.
 func TestMemoryEngineResolvedThroughAgent(t *testing.T) {
 	// With an agent wired, the engine is resolved live from the agent (the
 	// construction-time snapshot is the fallback only).
@@ -523,6 +568,13 @@ func (f *fakeOpsEngine) RecallOperations(ctx context.Context, ws, resource strin
 	return f.opHits, nil
 }
 
+// Given engines with and without the recall_ops capability, a missing
+// resource param, and no engine at all,
+// When /api/memory/operations is queried,
+// Then the capability-less engine answers 501, the capable engine resolves
+// the query (workspace, decoded resource, top_k) and passes hits through, a
+// missing resource is 400, and a disabled engine degrades to the empty
+// "none" shape.
 func TestMemoryOperationsEndpoint(t *testing.T) {
 	// An engine without the capability (the remote data-plane shape)
 	// answers 501 Not Implemented.
@@ -616,6 +668,13 @@ func (f *fakeDictEngine) CJKDictDownload(ctx context.Context) (memory.CJKDictSta
 	return f.dlStatus, nil
 }
 
+// Given engines with and without the CJK dictionary capability, a failing
+// download, and a disabled memory subsystem,
+// When GET/POST /api/memory/dict are served,
+// Then the capability-less engine answers 501 on both verbs, the capable
+// engine reports its state and downloads once per POST, a download failure
+// surfaces as 502, and the disabled subsystem degrades GET to "none" while
+// refusing POST with 503.
 func TestMemoryDictEndpoints(t *testing.T) {
 	// A capability-less engine (the remote data-plane shape) answers 501
 	// on both verbs.

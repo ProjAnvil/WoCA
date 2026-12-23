@@ -49,10 +49,14 @@ func planWriteModel(target string) *language.FakeChatModel {
 }
 
 // TestPlanModeBlocksWrites pins the core §3.3 matrix end to end over a base
-// acceptEdits mode (so the only thing blocking the post-approval Write would
-// have been a stuck plan flag): while plan is on the Write is denied WITHOUT
-// asking (the run's single pause is the ExitPlanMode approval itself), and
-// after the user approves the plan the same Write proceeds.
+// acceptEdits mode (so the only thing blocking the post-approval Write
+// would have been a stuck plan flag): given the plan arc — enter plan, a
+// Write, the ExitPlanMode ask, the same Write again,
+// When plan is on and then the user approves,
+// Then the in-plan Write is denied WITHOUT asking (the run's only pause is
+// the ExitPlanMode approval; the plan flag holds until then), the approval
+// flips plan off, the denial marker lands in the transcript, and the same
+// Write proceeds on disk.
 func TestPlanModeBlocksWrites(t *testing.T) {
 	workdir := t.TempDir()
 	target := filepath.Join(workdir, "plan-write.txt")
@@ -100,9 +104,12 @@ func TestPlanModeBlocksWrites(t *testing.T) {
 	}
 }
 
-// TestPlanModeBashMatrix pins the Bash half of the matrix: a write-class
-// command is denied without asking while plan is on, while a
-// classifier-read-only command still runs.
+// TestPlanModeBashMatrix pins the Bash half of the matrix: given a plan-mode
+// session running a write-class command and a classifier-read-only command,
+// When each executes,
+// Then the write-class command is denied without asking (no pause, no side
+// effect, denial marker in the transcript) while the classifier-read-only
+// command still runs.
 func TestPlanModeBashMatrix(t *testing.T) {
 	run := func(t *testing.T, command string) ([]messages.Message, error) {
 		t.Helper()
@@ -162,10 +169,12 @@ func TestPlanModeBashMatrix(t *testing.T) {
 }
 
 // TestPlanModeBeatsSessionGrant pins Task 3 review ruling #1: enforced plan
-// mode outranks session grants. A pre-existing grant (bash:git push*) must
-// not punch through plan=true — the call is denied without asking — while
-// the same granted call runs once ExitPlanMode's approval has flipped the
-// plan flag off through the session's policy source.
+// mode outranks session grants. Given a pre-existing grant (bash:git push*)
+// under plan=true,
+// When the gate evaluates the call and again after ExitPlanMode's approval
+// flips the flag off through the session's policy source,
+// Then the grant must not punch through plan — the call is denied without
+// asking — while the same granted call runs once the plan flag is off.
 func TestPlanModeBeatsSessionGrant(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	a := &Agent{mode: config.ModeDefault, perms: nil}
@@ -187,11 +196,13 @@ func TestPlanModeBeatsSessionGrant(t *testing.T) {
 	}
 }
 
-// TestSubagentResolvesParentSessionPlanPolicy pins the propagation owed from
-// Task 2 (review ruling #4): a Task-spawned subagent resolves the PARENT
-// session's policy entry. Session A has plan=true, so the subagent's Write
-// inside A is restricted (denied — plan never asks); session B (plan=false,
-// acceptEdits) runs the same Write to completion.
+// TestSubagentResolvesParentSessionPlanPolicy pins the propagation owed
+// from Task 2 (review ruling #4): given the same Task-spawned subagent Write
+// run under session A (plan=true) and session B (plan=false, acceptEdits),
+// When each session's run completes,
+// Then the subagent resolves the PARENT session's policy entry — A's Write
+// is restricted (denied without asking; plan never asks, no pauses) while
+// B's Write completes on disk.
 func TestSubagentResolvesParentSessionPlanPolicy(t *testing.T) {
 	workdir := t.TempDir()
 	target := filepath.Join(workdir, "sub-write.txt")

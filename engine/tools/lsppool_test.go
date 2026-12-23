@@ -13,6 +13,9 @@ import (
 
 func poolKeyForTest() (string, []string) { return "/ws", []string{"fake-lsp"} }
 
+// Given a pool with a working spawner,
+// When three calls run on one key,
+// Then only one spawn happens (pooled reuse).
 func TestLSPPoolReuse(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -31,6 +34,9 @@ func TestLSPPoolReuse(t *testing.T) {
 	}
 }
 
+// Given a first call that errors,
+// When the pool evicts, restarts, and retries once,
+// Then the retry succeeds with exactly one restart (two spawns).
 func TestLSPPoolRestartOnCrash(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -55,6 +61,9 @@ func TestLSPPoolRestartOnCrash(t *testing.T) {
 	}
 }
 
+// Given lspMaxSpawnFailures consecutive spawn failures,
+// When another call arrives during the breaker cooldown,
+// Then it errors immediately without spawning (circuit open).
 func TestLSPPoolBrokenCircuitBreaker(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -76,6 +85,9 @@ func TestLSPPoolBrokenCircuitBreaker(t *testing.T) {
 	}
 }
 
+// Given a pool tuned with a tiny idle timeout and reap interval,
+// When an entry goes idle past the threshold,
+// Then the reaper closes it and the next call spawns again.
 func TestLSPPoolIdleReap(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPoolTuned(func([]string) (lspTransport, error) {
@@ -105,10 +117,12 @@ func (c *countingInitTransport) Call(ctx context.Context, method string, params,
 	return c.lspTransport.Call(ctx, method, params, result)
 }
 
-// The pool owns the single handshake: two consecutive calls on the same key
-// reuse the same server with exactly one initialize (the old per-call
-// initialize made every second reuse fail — real gopls reports a protocol
-// error for a second initialize).
+// Given a pool wired with lspInitialize and two consecutive diagnostic
+// calls on the same key,
+// When both calls reuse the server,
+// Then exactly one initialize reaches the transport — the pool owns the
+// handshake (the old per-call initialize made every second reuse fail on
+// real gopls).
 func TestLSPPoolInitializesOncePerServer(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
@@ -139,8 +153,10 @@ func TestLSPPoolInitializesOncePerServer(t *testing.T) {
 	}
 }
 
-// A handshake failure counts as a spawn failure: it feeds the breaker
-// (after consecutive failures it enters cooldown and stops spawning).
+// Given a spawner whose handshake always fails,
+// When lspMaxSpawnFailures calls run and one more arrives,
+// Then each handshake failure counts as a spawn failure feeding the
+// breaker, and the cooldown call errors without spawning.
 func TestLSPPoolInitFailureFeedsBreaker(t *testing.T) {
 	var spawns atomic.Int32
 	p := newLSPPool(func([]string) (lspTransport, error) {
@@ -164,9 +180,10 @@ func TestLSPPoolInitFailureFeedsBreaker(t *testing.T) {
 	}
 }
 
-// Concurrent calls on the same server must serialize: if
-// didOpen/diagnostic/didClose sequences interleave (in a same-file scenario
-// A's didClose can precede B's diagnostic), the semantics break.
+// Given eight concurrent calls on one pooled server,
+// When they overlap in time,
+// Then their bodies serialize to max concurrency depth 1 (interleaved
+// didOpen/diagnostic/didClose sequences would break semantics).
 func TestLSPPoolPerEntrySerialization(t *testing.T) {
 	var cur, maxDepth atomic.Int32
 	record := func() {
@@ -200,9 +217,10 @@ func TestLSPPoolPerEntrySerialization(t *testing.T) {
 	}
 }
 
-// acquire-reuse must refresh lastUsed: an entry idle close to the threshold
-// gets reused and fn crosses the threshold mid-run; the idle reaper must not
-// close an in-use transport (otherwise the reuse fails).
+// Given an entry idle near the threshold whose fn then crosses it mid-run,
+// When a reaper tick fires during fn,
+// Then acquire-reuse refreshed lastUsed so the in-use transport is not
+// closed and reuse keeps the spawn count at one.
 func TestLSPPoolAcquireReuseRefreshesLastUsed(t *testing.T) {
 	oldIdle, oldTick := lspIdleTimeout, lspReapInterval
 	lspIdleTimeout, lspReapInterval = 500*time.Millisecond, 100*time.Millisecond

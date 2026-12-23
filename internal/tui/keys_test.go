@@ -80,6 +80,10 @@ func isQuitCmd(cmd tea.Cmd) bool {
 	return ok
 }
 
+// Given idle, drafting, and running states, When ctrl+d and ctrl+c are
+// pressed, Then ctrl+d always quits, idle ctrl+c arms and then quits (or
+// clears the draft first), and ctrl+c while running cancels the run
+// context.
 func TestQuitKeys(t *testing.T) {
 	// ctrl+d always quits immediately.
 	m := New(nil, nil, config.Config{})
@@ -130,6 +134,9 @@ func TestQuitKeys(t *testing.T) {
 	}
 }
 
+// Given window resize messages including a tiny one, When Update handles
+// them, Then the viewport height follows the window minus the prompt box
+// and tiny windows clamp to one line.
 func TestWindowSizeResizesViewport(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m = press(m, tea.WindowSizeMsg{Width: 80, Height: 12})
@@ -143,6 +150,11 @@ func TestWindowSizeResizesViewport(t *testing.T) {
 	}
 }
 
+// Given an input line with the cursor mid-line, also during an active
+// run, When the editing keys are pressed, Then ctrl+a/ctrl+e home and end,
+// arrows clamp at the edges, ctrl+u wipes the line, delete removes under
+// the cursor, enter during a run steers, and up cannot retract a
+// committed steer.
 func TestEditingKeys(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.input = "abc"
@@ -214,6 +226,9 @@ func TestEditingKeys(t *testing.T) {
 	}
 }
 
+// Given an input with the cursor mid-line, When ctrl+j is pressed, Then a
+// newline is inserted without dispatching and the multiline input
+// renders.
 func TestCtrlJInsertsNewlineWithoutDispatching(t *testing.T) {
 	model := New(nil, nil, config.Config{})
 	model.input = "firstsecond"
@@ -228,6 +243,9 @@ func TestCtrlJInsertsNewlineWithoutDispatching(t *testing.T) {
 	}
 }
 
+// Given a successful external-editor result, When applyEditorResult
+// applies the content, Then the draft is replaced and the cursor moves to
+// the end.
 func TestEditorResultReplacesDraftOnSuccess(t *testing.T) {
 	model := New(nil, nil, config.Config{})
 	model.input = "old draft"
@@ -239,6 +257,8 @@ func TestEditorResultReplacesDraftOnSuccess(t *testing.T) {
 	}
 }
 
+// Given a failing external-editor result, When applyEditorResult runs,
+// Then the draft and cursor stay and the error surfaces as a hint.
 func TestEditorResultKeepsDraftOnFailure(t *testing.T) {
 	model := New(nil, nil, config.Config{})
 	model.input = "keep me"
@@ -250,6 +270,8 @@ func TestEditorResultKeepsDraftOnFailure(t *testing.T) {
 	}
 }
 
+// Given a transcript taller than the viewport, When pgdown and pgup are
+// pressed, Then pgdown reaches the bottom and pgup scrolls away from it.
 func TestPageKeysScrollTranscript(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	var b strings.Builder
@@ -269,6 +291,10 @@ func TestPageKeysScrollTranscript(t *testing.T) {
 	}
 }
 
+// Given a two-entry input history, also while a run is in flight, When up
+// and down navigate, Then up walks to older entries with the cursor at
+// the end, down returns toward the newest and past it clears the line,
+// and navigation stays live during a run.
 func TestHistoryNavigationUpDown(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.inputHist = []string{"first", "second"}
@@ -308,6 +334,9 @@ func TestHistoryNavigationUpDown(t *testing.T) {
 	}
 }
 
+// Given an open "/" menu with a far-out-of-range selection, When up and
+// down are pressed, Then the selection clamps back into range with down
+// at the last entry.
 func TestUpDownClampSuggestionSelection(t *testing.T) {
 	n := len(suggestions("/"))
 	if n < 2 {
@@ -327,6 +356,8 @@ func TestUpDownClampSuggestionSelection(t *testing.T) {
 	}
 }
 
+// Given a workspace containing a docs directory, When @-completions run
+// on "@doc", Then the directory is offered as a files-group entry.
 func TestAtSuggestionsIncludeWorkspacePaths(t *testing.T) {
 	workspace := t.TempDir()
 	if err := os.Mkdir(filepath.Join(workspace, "docs"), 0o755); err != nil {
@@ -340,6 +371,10 @@ func TestAtSuggestionsIncludeWorkspacePaths(t *testing.T) {
 	}
 }
 
+// Given a "/" menu with an out-of-range selection, a plain prompt, and an
+// active run, When tab is pressed, Then it completes the clamped last
+// entry and resets the selection, leaves plain prompts alone, and keeps
+// completing during a run.
 func TestTabCompletionClampsSelection(t *testing.T) {
 	cmds := suggestions("/")
 	m := New(nil, nil, config.Config{})
@@ -368,6 +403,11 @@ func TestTabCompletionClampsSelection(t *testing.T) {
 	}
 }
 
+// Given a slash prefix, blank input, the exit commands, and a running
+// session, When enter is pressed, Then the first enter completes the
+// highlighted command (clamping an out-of-range selection), the second
+// runs it, blank input is ignored and unrecorded, /exit and /quit quit,
+// and enter while running steers without producing a command.
 func TestEnterKeyFlow(t *testing.T) {
 	// The command menu completes the highlighted command on the first enter.
 	m := New(nil, nil, config.Config{})
@@ -421,6 +461,9 @@ func TestEnterKeyFlow(t *testing.T) {
 	}
 }
 
+// Given a repeated prompt and a new one, When enter submits both, Then
+// the session runs, duplicates are not re-recorded, the new prompt lands
+// in the history, and the transcript echoes the submission.
 func TestEnterSubmitsAndDedupsHistory(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	m := New(a, nil, config.Config{})
@@ -452,6 +495,11 @@ func TestEnterSubmitsAndDedupsHistory(t *testing.T) {
 	}
 }
 
+// Given vim normal mode over a draft, When the motions and edits run
+// (w, a, A, h, l, D, dd, backspace, delete, esc, unknown runes), Then each
+// moves or edits as vim does, unknown single runes are consumed, multi-
+// rune combos fall through and type, and b crosses whitespace back to the
+// previous word start.
 func TestVimNormalModeMotionsAndEdits(t *testing.T) {
 	resetUITest(t)
 	SetVimMode(true)
@@ -534,6 +582,9 @@ func TestVimNormalModeMotionsAndEdits(t *testing.T) {
 	}
 }
 
+// Given word boundaries over spaces and cursors at line ends, When
+// vimWordForward and vimWordBackward run, Then they land on the next or
+// previous word start and clamp at the ends.
 func TestVimWordMotions(t *testing.T) {
 	if got := vimWordForward("hi there", 0); got != 3 {
 		t.Fatalf("vimWordForward = %d, want 3", got)
@@ -552,6 +603,10 @@ func TestVimWordMotions(t *testing.T) {
 	}
 }
 
+// Given a viewport with zero height, a shrunk height, replaced lines, and
+// an end offset, When SetHeight, SetLines, and Visible run, Then heights
+// clamp to 1, offsets clamp to the new maximum, and Visible never reads
+// past the content.
 func TestViewportEdges(t *testing.T) {
 	// SetHeight clamps tiny heights to 1.
 	v := NewViewport()
@@ -591,6 +646,9 @@ func TestViewportEdges(t *testing.T) {
 	}
 }
 
+// Given long and short strings, When truncate, padRight, and summarize
+// run, Then long strings clip with an ellipsis, short and over-wide ones
+// pass through, and summarize caps at 200 characters.
 func TestTextHelpers(t *testing.T) {
 	if got := truncate(strings.Repeat("x", 10), 4); got != "xxxx…" {
 		t.Fatalf("truncate = %q", got)
@@ -610,6 +668,8 @@ func TestTextHelpers(t *testing.T) {
 	}
 }
 
+// Given message slices with and without a system prompt, When stripSystem
+// runs, Then system messages are dropped and the rest is untouched.
 func TestStripSystem(t *testing.T) {
 	msgs := []messages.Message{
 		{Role: messages.RoleSystem, Content: "sys"},
@@ -624,6 +684,8 @@ func TestStripSystem(t *testing.T) {
 	}
 }
 
+// Given every built-in tool name, When toolColor maps it, Then it returns
+// without panicking.
 func TestToolColorFullCatalog(t *testing.T) {
 	for _, name := range []string{
 		"Bash", "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit",
@@ -633,6 +695,9 @@ func TestToolColorFullCatalog(t *testing.T) {
 	}
 }
 
+// Given a goal with cycle and token budgets, When goalFooter renders,
+// Then it shows the cycle progress and, once claimed, the pending
+// verification note.
 func TestGoalFooter(t *testing.T) {
 	g := &agent.Goal{Cycles: 1, MaxCycles: 5, TokensUsed: 1500, MaxTokens: 2000}
 	if got := goalFooter(g); !strings.Contains(got, "cycle 1/5") {
@@ -644,6 +709,9 @@ func TestGoalFooter(t *testing.T) {
 	}
 }
 
+// Given a closed and an open message channel, When the read command
+// runs, Then a closed channel yields nil and an open one yields the next
+// message.
 func TestReadCmd(t *testing.T) {
 	// A closed channel ends the read loop with a nil message.
 	ch := make(chan tea.Msg)
@@ -659,6 +727,8 @@ func TestReadCmd(t *testing.T) {
 	}
 }
 
+// Given a transcript pushed past its limit, When lines are appended, Then
+// only the newest transcriptLimit lines remain.
 func TestAppendTrimsTranscript(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	total := transcriptLimit + 2
@@ -670,6 +740,8 @@ func TestAppendTrimsTranscript(t *testing.T) {
 	}
 }
 
+// Given no pending interrupt, When resolvePending runs, Then it is a safe
+// no-op that creates nothing.
 func TestResolvePendingWithoutPendingInterrupt(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.resolvePending("y") // must be a safe no-op
@@ -678,6 +750,9 @@ func TestResolvePendingWithoutPendingInterrupt(t *testing.T) {
 	}
 }
 
+// Given an unknown interrupt value and a two-question ask, When
+// pendingPrompt renders, Then unknown values fall back to "Continue?" and
+// the ask shows its first question with the (1/2) counter.
 func TestPendingPromptDefaultAndMultiQuestion(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	m.pending = &interruptMsg{value: 42}
@@ -695,8 +770,10 @@ func TestPendingPromptDefaultAndMultiQuestion(t *testing.T) {
 	}
 }
 
-// TestShiftTabCyclesPermissionMode drives the composer parity binding: each
-// press advances config.PermissionMode through the shared cycle order.
+// Given a console model normalized to default permission mode, When
+// shift+tab is pressed twice, Then config.PermissionMode advances through
+// the shared cycle order (acceptEdits, then plan) and the hint names the
+// new mode.
 func TestShiftTabCyclesPermissionMode(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	// newConsoleModel's fixture starts the agent in ModeBypass without
@@ -719,8 +796,9 @@ func TestShiftTabCyclesPermissionMode(t *testing.T) {
 	}
 }
 
-// TestShiftTabIgnoredDuringCompletionMenu leaves the mode untouched while a
-// "/" or "@" completion menu is open, matching the web composer's guard.
+// Given an open "/" or "@" completion menu, When shift+tab is pressed,
+// Then the permission mode stays untouched, matching the web composer's
+// guard.
 func TestShiftTabIgnoredDuringCompletionMenu(t *testing.T) {
 	m := newConsoleModel(t, messages.AI("ok"))
 	if _, err := m.console.Execute(t.Context(), "permissions", []string{"default"}, &console.Session{}); err != nil {

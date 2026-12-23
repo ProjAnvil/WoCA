@@ -158,6 +158,12 @@ func createBackend(t *testing.T, f *fixture, name, endpoint, key string) string 
 	return ""
 }
 
+// Given a contract-http backend registered against a fake
+// executor-proxy over a real contract v2 backend, When the verify
+// probe runs, Then every contract step (create through archive)
+// passes with a total latency reported, the response never echoes the
+// stored key, and the success persists in the row's last_probe_*
+// columns.
 func TestSandboxVerifyGreen(t *testing.T) {
 	f := newFixture(t)
 	fake := fakesandbox.New()
@@ -212,13 +218,18 @@ func TestSandboxVerifyGreen(t *testing.T) {
 	}
 }
 
-// TestSandboxVerifyRoutesThroughProxy pins the reroute (spec §3.2): the
-// probe never talks to the backend's endpoint directly — it binds a
-// workspace through POST {endpoint}/internal/bindings with the fixed key
-// verify:<backend-id>, then runs create→…→destroy through the proxy with
-// that workspace stamped. Two probes of one backend bind the same key and
-// therefore reuse one workspace: repeated verifies must not accumulate
-// workspaces (the binding outlives each probe's destroy).
+// TestSandboxVerifyRoutesThroughProxy pins the reroute (spec §3.2):
+// the probe never talks to the backend's endpoint directly — it binds
+// a workspace through POST {endpoint}/internal/bindings with the
+// fixed key verify:<backend-id>, then runs create→…→destroy through
+// the proxy with that workspace stamped. Two probes of one backend
+// bind the same key and therefore reuse one workspace: repeated
+// verifies must not accumulate workspaces (the binding outlives each
+// probe's destroy). Given two probes against the recording proxy,
+// When each runs, Then each binds tenant "console" with the
+// per-backend key, both
+// creates carry the same minted ws-verify workspace in body and
+// header, and the proxy served the whole contract path.
 func TestSandboxVerifyRoutesThroughProxy(t *testing.T) {
 	f := newFixture(t)
 	fake := fakesandbox.New()
@@ -272,6 +283,10 @@ func TestSandboxVerifyRoutesThroughProxy(t *testing.T) {
 	// destroys (Close of the contract provider).
 }
 
+// Given a backend whose endpoint refuses connections, When the verify
+// probe runs, Then the response still returns 200 with ok=false, the
+// first (create) step reports the failure, and the failure persists
+// in the row's last_probe_* columns.
 func TestSandboxVerifyBadEndpoint(t *testing.T) {
 	f := newFixture(t)
 	// Port 1 on the loopback: connection refused — the first step (the
@@ -304,6 +319,10 @@ func TestSandboxVerifyBadEndpoint(t *testing.T) {
 	}
 }
 
+// Given a backend of a type that is registrable but has no runtime
+// provider, When the verify probe runs, Then it reports ok=false with
+// the first step failing on a provider-not-available error instead of
+// crashing.
 func TestSandboxVerifyUnregisteredType(t *testing.T) {
 	f := newFixture(t)
 	// e2b is in the type enum (registrable) but has no runtime provider:

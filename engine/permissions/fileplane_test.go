@@ -10,6 +10,12 @@ import (
 	"testing"
 )
 
+// Given path-shaped "Tool(glob)" rules on the file tools (including the
+// virtual FileWrite/FileRead planes), When Action resolves calls by their
+// PATH argument, Then globs match per the path semantics (** spans
+// segments, * stays inside one), paths are cleaned first, missing path
+// args never match, Bash keeps the JSON-serialized form, and file rules
+// do not leak to Bash.
 func TestFilePlaneRules(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -137,6 +143,9 @@ func TestFilePlaneRules(t *testing.T) {
 	}
 }
 
+// Given path glob patterns and paths, When pathGlobMatch compares them,
+// Then "**" spans zero or more segments and stays anchored at the whole
+// path while "*", "?", and "[...]"/"[!...]" stay within a segment.
 func TestPathGlobMatch(t *testing.T) {
 	cases := []struct {
 		glob, path string

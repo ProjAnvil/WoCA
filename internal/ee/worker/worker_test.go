@@ -64,8 +64,10 @@ func enqueueRun(t *testing.T, ledger *runstate.Ledger, runID, sessionID, prompt 
 	}
 }
 
-// The worker claims a queued run, executes it to completion, and finishes
-// the ledger row — the full claim→execute→finish cycle.
+// The worker claims a queued run, executes it to completion, and
+// finishes the ledger row — the full claim→execute→finish cycle.
+// Given one enqueued run, When the worker steps, Then the row ends
+// done owned by worker-test.
 func TestWorkerClaimsAndExecutes(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "worker reply")
 	enqueueRun(t, ledger, "r1", "s1", "hello")
@@ -86,7 +88,9 @@ func TestWorkerClaimsAndExecutes(t *testing.T) {
 	}
 }
 
-// Step on an empty queue returns nil (nothing to do).
+// Step on an empty queue returns nil (nothing to do). Given no
+// enqueued runs, When the worker steps, Then it returns without
+// error.
 func TestWorkerStepOnEmptyQueue(t *testing.T) {
 	w, _, _ := newWorkerFixture(t, "x")
 	if err := w.Step(t.Context()); err != nil {
@@ -94,7 +98,8 @@ func TestWorkerStepOnEmptyQueue(t *testing.T) {
 	}
 }
 
-// Multiple runs execute one per Step.
+// Multiple runs execute one per Step. Given two enqueued runs, When
+// the worker steps twice, Then both rows end done.
 func TestWorkerStepsThroughQueue(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "reply")
 	enqueueRun(t, ledger, "r1", "s1", "one")
@@ -113,7 +118,9 @@ func TestWorkerStepsThroughQueue(t *testing.T) {
 	}
 }
 
-// Run drives Step in a loop until the context is cancelled.
+// Run drives Step in a loop until the context is cancelled. Given an
+// enqueued run and the loop running, When the run completes and the
+// context cancels, Then the loop exits promptly.
 func TestWorkerRunLoop(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "loop reply")
 	enqueueRun(t, ledger, "r1", "s1", "hi")
@@ -144,6 +151,8 @@ func TestWorkerRunLoop(t *testing.T) {
 }
 
 // Events emitted during execution are mirrored into run_events.
+// Given an executed run, When its events are replayed, Then the
+// mirror is non-empty and includes done.
 func TestWorkerMirrorsEvents(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "mirror reply")
 	enqueueRun(t, ledger, "r1", "s1", "hello")
@@ -166,8 +175,10 @@ func TestWorkerMirrorsEvents(t *testing.T) {
 	}
 }
 
-// Heartbeat extends the lease while a run is in flight (the worker's lease
-// must not expire under active execution).
+// Heartbeat extends the lease while a run is in flight (the worker's
+// lease must not expire under active execution). Given a completed
+// run, When its row is read, Then the lease is released at finish
+// (LeaseExpiresAt zero).
 func TestWorkerHeartbeatDuringExecution(t *testing.T) {
 	w, ledger, _ := newWorkerFixture(t, "slow reply")
 	enqueueRun(t, ledger, "r1", "s1", "hello")
@@ -181,11 +192,14 @@ func TestWorkerHeartbeatDuringExecution(t *testing.T) {
 	}
 }
 
-// TestWithRunTenantRestoresClaimedTenant: the claimed run's tenant is
-// restored into the execution context via the canonical extraction pair
-// (tenancy.NewContext / tenancy.FromContext) — the identity the ledger's
-// tenant prologue reads to scope run_events writes. Runs without a tenant
-// (sqlite claims, 'local' rows) leave the context untouched.
+// TestWithRunTenantRestoresClaimedTenant: the claimed run's tenant
+// is restored into the execution context via the canonical extraction
+// pair (tenancy.NewContext / tenancy.FromContext) — the identity the
+// ledger's tenant prologue reads to scope run_events writes. Runs
+// without a tenant (sqlite claims, 'local' rows) leave the context
+// untouched. Given a tenant run, a tenantless run, and a nil run,
+// When withRunTenant wraps the context, Then only the tenant run
+// restores acme.
 func TestWithRunTenantRestoresClaimedTenant(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

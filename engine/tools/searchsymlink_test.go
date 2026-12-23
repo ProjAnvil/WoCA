@@ -39,6 +39,9 @@ func symlinkScopeFixture(t *testing.T) (ws string, reg *Registry) {
 	return ws, NewRegistry(ws)
 }
 
+// Given a workspace with an escaping symlink and an inside-resolving one,
+// When Glob searches through them,
+// Then the escaping link leaks nothing and the inside link stays reachable.
 func TestGlobExcludesSymlinksEscapingTheBase(t *testing.T) {
 	ws, reg := symlinkScopeFixture(t)
 	res := reg.Execute(t.Context(), "Glob", map[string]any{"pattern": "**/secret.txt"})
@@ -56,6 +59,9 @@ func TestGlobExcludesSymlinksEscapingTheBase(t *testing.T) {
 	_ = ws
 }
 
+// Given the symlink-scoped fixture,
+// When Grep searches for content inside and outside the base,
+// Then outside content is invisible and inside content is found.
 func TestGrepExcludesSymlinksEscapingTheBase(t *testing.T) {
 	_, reg := symlinkScopeFixture(t)
 	res := reg.Execute(t.Context(), "Grep", map[string]any{"pattern": "needle outside"})
@@ -71,6 +77,9 @@ func TestGrepExcludesSymlinksEscapingTheBase(t *testing.T) {
 	}
 }
 
+// Given the symlink-scoped fixture,
+// When ListDir lists the workspace root,
+// Then the escaping link is hidden and the inside entries remain listed.
 func TestListDirExcludesSymlinksEscapingTheBase(t *testing.T) {
 	_, reg := symlinkScopeFixture(t)
 	res := reg.Execute(t.Context(), "ListDir", map[string]any{})
@@ -82,7 +91,9 @@ func TestListDirExcludesSymlinksEscapingTheBase(t *testing.T) {
 	}
 }
 
-// Read of an explicitly named path is not scoped by the search filter.
+// Given an escaping symlink,
+// When Read opens an explicitly named path through it,
+// Then the read succeeds — the filter scopes search only.
 func TestReadThroughSymlinkStillWorks(t *testing.T) {
 	_, reg := symlinkScopeFixture(t)
 	res := reg.Execute(t.Context(), "Read", map[string]any{"file_path": "link/secret.txt"})

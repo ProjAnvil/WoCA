@@ -80,8 +80,9 @@ func newFakeSSEMCPServer(t *testing.T) string {
 	return srv.URL + "/sse"
 }
 
-// Acceptance (issue #2): a spec with Transport: MCPSSE and a URL connects,
-// initializes, and lists tools; tool names stay mcp__<server>__<tool>.
+// Given a spec with Transport MCPSSE and a URL (acceptance, issue #2),
+// When ConnectMCPStructured connects, Then it initializes, lists
+// tools, and tool names keep the mcp__<server>__<tool> form.
 func TestMCPSpecSSEConnects(t *testing.T) {
 	url := newFakeSSEMCPServer(t)
 	spec := MCPServerSpec{Name: "fake", Transport: MCPSSE, URL: url}
@@ -115,8 +116,10 @@ func TestMCPSpecSSEConnects(t *testing.T) {
 	}
 }
 
-// Acceptance (issue #2): Optional keeps the skip-on-failure behavior for a
-// dead SSE endpoint.
+// Given a dead SSE endpoint that is Optional and then required
+// (acceptance, issue #2), When ConnectMCPStructured dials it, Then the
+// Optional variant skips silently and the required variant fails the
+// connect.
 func TestMCPSpecSSEOptionalSkipsDeadEndpoint(t *testing.T) {
 	// A closed port: nothing listens.
 	dead := "http://127.0.0.1:1/sse"
@@ -138,8 +141,9 @@ func TestMCPSpecSSEOptionalSkipsDeadEndpoint(t *testing.T) {
 	}
 }
 
-// The legacy name=sse+url grammar routes to the SSE client (no silent
-// streamable degradation).
+// Given the legacy name=sse+url grammar, When ConnectMCP parses it,
+// Then it routes to the SSE client (no silent streamable degradation)
+// and the server's tools arrive.
 func TestConnectMCPLegacySSEMarker(t *testing.T) {
 	url := newFakeSSEMCPServer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

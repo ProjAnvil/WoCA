@@ -8,6 +8,10 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 )
 
+// Given model names with and without a trailing 8-digit date (including
+// non-digit tails, 9-digit tails, bare dates, and empty input),
+// When stripDateSuffix runs, Then exactly the true dated snapshots lose
+// their suffix and a strip that would empty the name is skipped.
 func TestStripDateSuffix(t *testing.T) {
 	cases := map[string]string{
 		"claude-opus-5-20260205":     "claude-opus-5",
@@ -28,6 +32,11 @@ func TestStripDateSuffix(t *testing.T) {
 	}
 }
 
+// Given claude model names — adaptive-family registry hits, dated
+// snapshots, prefix-table fallback aliases, budget-family claude models,
+// and non-claude names, When isAdaptiveThinkingModel classifies each,
+// Then adaptive families report true (via the models.dev profile or the
+// prefix table on a registry miss) and the rest report false.
 func TestIsAdaptiveThinkingModel(t *testing.T) {
 	cases := map[string]bool{
 		// models.dev registry hits (profile declares reasoning_effort_levels).
@@ -50,9 +59,11 @@ func TestIsAdaptiveThinkingModel(t *testing.T) {
 	}
 }
 
-// TestBuildModelRequiresFinishSignal: both provider branches pin the
-// finish-signal check on — the shared HTTP client would otherwise opt every
-// model out of the fork's own-API default.
+// Given a config for each provider branch (anthropic claude-sonnet-4-5,
+// openai gpt-4o), When BuildModel constructs the model — unwrapping any
+// wrapper to reach the capability interface — Then each built model
+// reports RequiresFinishSignal() == true: the shared HTTP client would
+// otherwise opt every model out of the fork's own-API default.
 func TestBuildModelRequiresFinishSignal(t *testing.T) {
 	type checker interface{ RequiresFinishSignal() bool }
 	for _, tc := range []struct {

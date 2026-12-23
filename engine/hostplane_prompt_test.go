@@ -73,9 +73,10 @@ data: {"type":"message_stop"}
 `, text)
 }
 
-// RED-GREEN TARGET (spec §3): StaticPrompt is used VERBATIM — the request
-// carries exactly the host's text, byte for byte, no harness banner, no
-// skill preamble.
+// TestStaticPromptVerbatim is the RED-GREEN TARGET (spec §3): Given
+// StaticPrompt with a marked host text, When the ask runs, Then the
+// request carries exactly that text, byte for byte — no harness banner,
+// no skill preamble.
 func TestStaticPromptVerbatim(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -108,8 +109,10 @@ func TestStaticPromptVerbatim(t *testing.T) {
 	}
 }
 
-// The host implementation is called once per turn with the run ctx and
-// the 1-based turn ordinal — never cached.
+// TestHostPromptPerTurnOrdinal: Given a host prompt function, When two
+// turns run, Then it is called once per turn with the run ctx and the
+// 1-based turn ordinal ([1 2]) — never cached — and each verbatim prompt
+// reaches the provider.
 func TestHostPromptPerTurnOrdinal(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -165,8 +168,11 @@ type hostPromptFunc func(ctx context.Context, req PromptRequest) string
 
 func (f hostPromptFunc) ForTurn(ctx context.Context, req PromptRequest) string { return f(ctx, req) }
 
-// AppendTo(DefaultPrompt, extra) keeps the cached native path (the v0.1
-// append semantics); anything else takes the verbatim override.
+// TestPromptBridgeRouting: Given AppendTo(DefaultPrompt, extra),
+// StaticPrompt, and WithSystemPrompt(string), When buildOptions routes
+// each, Then AppendTo keeps the cached native path (ExtraPrompt set, no
+// override — the v0.1 append semantics), anything else takes the
+// verbatim override, and WithSystemPrompt compiles to the append form.
 func TestPromptBridgeRouting(t *testing.T) {
 	o := Options{Model: DefaultAnthropic, Prompt: AppendTo(DefaultPrompt{}, "be brief")}
 	bo, err := o.buildOptions("go")
@@ -224,8 +230,10 @@ data: {"type":"message_stop"}
 	}))
 }
 
-// RED-GREEN TARGET (spec §6.4): the rounds cap surfaces as an ERROR
-// result with the max_rounds_reached subtype.
+// TestMaxToolRoundsErrorResult is the RED-GREEN TARGET (spec §6.4):
+// Given a model stuck in an endless tool loop under WithMaxToolRounds(3),
+// When the run exhausts the cap, Then the result is an ERROR with the
+// max_rounds_reached subtype.
 func TestMaxToolRoundsErrorResult(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -266,7 +274,9 @@ func TestMaxToolRoundsErrorResult(t *testing.T) {
 	}
 }
 
-// AgentSpec.Compile produces exactly the Options the spec describes.
+// TestAgentSpecCompile: Given an AgentSpec with model, prompt, tools,
+// permission, and limits, When Compile produces its options and they are
+// applied, Then the Options carry exactly what the spec describes.
 func TestAgentSpecCompile(t *testing.T) {
 	spec := AgentSpec{
 		Name:       "corpit-procurement",
@@ -284,7 +294,7 @@ func TestAgentSpecCompile(t *testing.T) {
 	if o.Model.Name != "glm-4.7" || o.Model.FallbackModel != "glm-4.6" {
 		t.Errorf("model: %+v", o.Model)
 	}
-	if _, ok := o.Prompt.(staticPrompt); !ok || o.Prompt.ForTurn(context.Background(), PromptRequest{}) != "full prompt" {
+	if _, ok := o.Prompt.(staticPrompt); !ok || o.Prompt.ForTurn(t.Context(), PromptRequest{}) != "full prompt" {
 		t.Errorf("prompt: %T", o.Prompt)
 	}
 	if len(o.Tools) != 1 || o.Tools[0].BuiltinName != "*" || len(o.Tools[0].Omit) != 1 || o.Tools[0].Omit[0] != "Bash" {

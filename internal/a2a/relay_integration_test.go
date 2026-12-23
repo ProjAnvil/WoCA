@@ -34,11 +34,11 @@ func (miniExec) Cancel(ctx context.Context, taskID string) iter.Seq2[enginea2a.T
 	return func(yield func(enginea2a.TaskEvent, error) bool) {}
 }
 
-// TestRoutingThroughRealRelay is the personal-relay end-to-end: two
-// machines' bridges on one relay, same peer group; the caller's Routing
-// executor misses locally, consults the relay directory, and delegates
-// through the relay's forwarding plane (login → park on the PEER's queue →
-// tunnel → machine-b's A2A face → reply).
+// Given two machines' bridges on one personal relay in the same peer
+// group, When the caller's Routing executor misses locally and consults
+// the relay directory, Then it delegates through the relay's forwarding
+// plane (login → park on the PEER's queue → tunnel → machine-b's A2A face
+// → reply) and completes with machine-b's reply.
 func TestRoutingThroughRealRelay(t *testing.T) {
 	ks, err := relay.OpenKeyStore(filepath.Join(t.TempDir(), "relay.db"))
 	if err != nil {

@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given a default registry over a temp workspace,
+// When Write, Read, Edit, Glob, Grep, and ListDir run on the same file,
+// Then each succeeds and the edit persists to disk.
 func TestFileAndSearchTools(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -49,6 +52,9 @@ func TestFileAndSearchTools(t *testing.T) {
 	}
 }
 
+// Given the TodoWrite tool on a default registry,
+// When one todo is written,
+// Then the echo names it and the store holds exactly one entry.
 func TestTodoWrite(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	tool, _ := reg.Get("TodoWrite")

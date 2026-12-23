@@ -94,10 +94,15 @@ func ringOrder(r *Run, want ...string) string {
 	return ""
 }
 
-// Case: user cancel in the parked window emits the synthesized tool_result
-// before the done frame (live tabs, reattach replay and the ledger mirror
-// all see the open card close) and persists the four-segment derived
-// history.
+// Given a user cancel in the parked window (the deterministic dangling
+// fixture: the model committed its tool call, the approval gate parked
+// before the tools superstep dispatched),
+// When the run closes and persists,
+// Then one synthesized tool_result (user-abort wording with elapsed) sits
+// between the tool_call and the terminal done with monotonic seqs, the
+// four-segment derived history lands (prompt, AI tool-call, synth result,
+// stop notice), and the emitted synth matches the persisted one byte for
+// byte modulo the masked elapsed digits.
 func TestCancelledRunWithDanglingToolCallSynthesizesResult(t *testing.T) {
 	s, ts := newWakeServer(t, newTestAgent(t), nil) // parks on AskUserQuestion under ModeDefault
 	saved := trackSaves(s)
@@ -208,8 +213,13 @@ func (m *blockingTextModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// Case: user cancel mid-stream persists the buffered partial text as a
-// trailing AI message; no tool call existed, so no synthesized events.
+// Given a user cancel mid-stream (the cancel lands after one text chunk,
+// before the model node commits its message, so the text exists only in the
+// delta buffer),
+// When the run closes and persists,
+// Then the buffered partial text is stored as a trailing AI message with
+// the user_stop notice, and — no tool call having existed — no synthesized
+// tool_result is ever emitted.
 func TestCancelledRunMidStreamPersistsPartialText(t *testing.T) {
 	a, err := agent.New(agent.Config{
 		Model:          &blockingTextModel{},
@@ -288,9 +298,13 @@ func newCancelPartialGoalServer(t *testing.T) (*Server, *httptest.Server) {
 	return newWakeServer(t, a, nil)
 }
 
-// Case: goal cancel in the parked window (human=nil formula): the
-// provisional GoalDelta message is the partial, the synth follows it, the
-// notice closes.
+// Given a goal cycle cancelled in its parked window (the execute cycle's
+// tool call committed as a provisional GoalDelta message, the inner graph
+// parked before the tools superstep),
+// When the run closes and persists (the human=nil formula),
+// Then the provisional GoalDelta is the partial, the synthesized user-abort
+// tool_result follows it keyed to call g1, and the user_stop notice closes
+// the transcript.
 func TestGoalCancelledRunPersistsPartialAndSynth(t *testing.T) {
 	s, ts := newCancelPartialGoalServer(t)
 	saved := trackSaves(s)

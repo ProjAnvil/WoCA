@@ -9,6 +9,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// Given a State with messages, plan mode, todos and tasks saved via
+// SaveState, When LoadState reads the file back, Then the loaded state
+// deep-equals the original.
 func TestSaveStateLoadStateRoundTrip(t *testing.T) {
 	want := State{
 		Messages: []messages.Message{
@@ -41,6 +44,8 @@ func TestSaveStateLoadStateRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a path with no file behind it, When LoadState runs, Then it
+// returns the zero State and no error.
 func TestLoadStateMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist.json")
 	got, err := LoadState(path)
@@ -52,6 +57,9 @@ func TestLoadStateMissingFile(t *testing.T) {
 	}
 }
 
+// Given a path whose nested parent directories do not exist, When
+// SaveState writes to it, Then the directories are created and the file
+// exists on disk.
 func TestSaveStateCreatesParentDirectories(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "dir", "state.json")
 	if err := SaveState(path, State{PlanMode: true}); err != nil {
@@ -62,6 +70,8 @@ func TestSaveStateCreatesParentDirectories(t *testing.T) {
 	}
 }
 
+// Given HOME pointing at a temp dir, When DefaultDir runs, Then it is
+// $HOME/.woca; given HOME empty, Then DefaultDir returns "".
 func TestDefaultDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -74,6 +84,9 @@ func TestDefaultDir(t *testing.T) {
 	}
 }
 
+// Given messages saved to a nested path, When Load reads them back, Then
+// count and contents round-trip; given a missing or malformed JSONL file,
+// Load errors; given a file blocking the parent dir, Save errors.
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "s.jsonl")
 	msgs := []messages.Message{
@@ -117,6 +130,10 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a populated State, When SaveState writes and LoadState reads it
+// back, Then plan mode, todos, tasks and messages survive; a missing file
+// loads empty without error, malformed JSON errors, an unwritable parent
+// and a directory path fail on SaveState.
 func TestSaveLoadStateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "state.json")
 	st := State{
@@ -162,8 +179,10 @@ func TestSaveLoadStateRoundTrip(t *testing.T) {
 	}
 }
 
-// Encode/Decode is the single JSONL codec: bytes produced by the legacy
-// file path and the blobstore path are identical.
+// Given two messages, When Encode produces the JSONL payload and Decode
+// reads it back, Then the bytes end with a newline and round-trip to the
+// originals — Encode/Decode is the single codec, so the legacy file path
+// and the blobstore path produce identical bytes.
 func TestEncodeDecodeRoundTrip(t *testing.T) {
 	msgs := []messages.Message{messages.Human("a"), messages.AI("b")}
 	data, err := Encode(msgs)

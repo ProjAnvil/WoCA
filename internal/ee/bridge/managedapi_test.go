@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// Given an empty WOCA_HOME, When the managed inventory is read, Then
+// skills and MCP come back as empty lists, not nils.
 func TestReadManagedInventoryEmpty(t *testing.T) {
 	t.Setenv("WOCA_HOME", t.TempDir())
 	inv := ReadManagedInventory()
@@ -21,8 +23,11 @@ func TestReadManagedInventoryEmpty(t *testing.T) {
 	}
 }
 
-// The inventory must mirror exactly what applyManaged materialized — the
-// same round trip the settings page relies on.
+// The inventory must mirror exactly what applyManaged materialized —
+// the same round trip the settings page relies on. Given managed
+// skills and MCP specs materialized, When the inventory is read, Then
+// the entries match what was written, name-sorted, with descriptions
+// and parsed MCP types, commands, and URLs intact.
 func TestReadManagedInventoryAfterApply(t *testing.T) {
 	t.Setenv("WOCA_HOME", t.TempDir())
 	if err := materializeManagedSkills(`[
@@ -59,6 +64,9 @@ func TestReadManagedInventoryAfterApply(t *testing.T) {
 	}
 }
 
+// Given an mcp.json holding one well-formed HTTP server and one
+// unknown-shaped entry, When the managed MCP file is read, Then only
+// the well-formed entry is returned.
 func TestReadManagedMCPUnknownShapeSkipped(t *testing.T) {
 	root := t.TempDir()
 	doc := `{"mcpServers":{
@@ -74,6 +82,10 @@ func TestReadManagedMCPUnknownShapeSkipped(t *testing.T) {
 	}
 }
 
+// Given the managed inventory routes mounted with a wrapped handler,
+// When /api/managed is requested, Then the wrapper runs once, the
+// route serves the JSON inventory as application/json, and the
+// un-wrapped registration also serves the same route.
 func TestManagedInventoryRoutes(t *testing.T) {
 	t.Setenv("WOCA_HOME", t.TempDir())
 	if err := materializeManagedSkills(`[{"name":"deploy","description":"ship","body":"b"}]`); err != nil {

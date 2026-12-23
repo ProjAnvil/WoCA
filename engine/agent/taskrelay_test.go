@@ -31,6 +31,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a ctx carrying a tool call id, a bare ctx, and a child ctx carrying
+// the parent's Task call id,
+// When toolCallIDFrom and specRunID read each,
+// Then the id round-trips, the bare ctx yields empty, and the per-child
+// suffix (design §3.2) buckets "/tA" separately from the bare run id.
 func TestToolCallIDContextRoundTrip(t *testing.T) {
 	ctx := withToolCallID(t.Context(), "call_42")
 	if got := toolCallIDFrom(ctx); got != "call_42" {
@@ -162,12 +167,14 @@ func writeCall(id, path, content string) messages.Message {
 	}}
 }
 
-// TestResumePathsStoreLastThread: the cross-process resume entry points must
-// store the resumed thread as LastThreadID. Adapted to the subgraph shape
-// (the relay rationale is gone; the pin now guards the resume pre-checks and
-// any future thread-keyed bookkeeping): the pause is a subagent child's
-// Write ask, raised on one agent instance and resumed on a fresh instance
-// over the same saver to mimic the process restart.
+// TestResumePathsStoreLastThread: given a pause that is a subagent child's
+// Write ask, raised on one agent instance and resumed on fresh instances
+// over the same saver (mimicking a process restart),
+// When Resume (the ResumeCheckpoint alias included) and ResumeStream run on
+// the fresh instances,
+// Then the cross-process resume entry points must store the resumed thread
+// as LastThreadID (adapted to the subgraph shape; the pin guards the resume
+// pre-checks and any future thread-keyed bookkeeping).
 func TestResumePathsStoreLastThread(t *testing.T) {
 	saver := lgcheckpoint.NewMemorySaver()
 	build := func() *Agent {

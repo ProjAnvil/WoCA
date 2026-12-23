@@ -1,7 +1,6 @@
 package config
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -41,12 +40,15 @@ func invokeOnce(t *testing.T, cfg Config) *[]map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Invoke(context.Background(), []messages.Message{messages.Human("hi")}); err != nil {
+	if _, err := m.Invoke(t.Context(), []messages.Message{messages.Human("hi")}); err != nil {
 		t.Fatalf("invoke: %v", err)
 	}
 	return bodies
 }
 
+// Given an anthropic config with ThinkingBudget 2048, When the built model
+// invokes against a captured endpoint, Then the request body carries
+// thinking enabled with budget_tokens 2048 alongside max_tokens 8192.
 func TestBuildModelSendsThinkingBudget(t *testing.T) {
 	bodies := invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", ThinkingBudget: 2048, MaxTokens: 8192})
 	if len(*bodies) != 1 {
@@ -62,6 +64,9 @@ func TestBuildModelSendsThinkingBudget(t *testing.T) {
 	}
 }
 
+// Given a thinking budget at or above MaxTokens (an invalid pairing for
+// the API), When BuildModel invokes, Then the wire max_tokens is raised to
+// budget + ThinkingOutputHeadroom (the escalation-path linkage).
 func TestBuildModelThinkingRaisesTightCap(t *testing.T) {
 	// An output cap at or below the budget is invalid for the API; BuildModel
 	// must raise it (the escalation-path linkage).
@@ -71,6 +76,8 @@ func TestBuildModelThinkingRaisesTightCap(t *testing.T) {
 	}
 }
 
+// Given an anthropic config with no thinking budget, When the built model
+// invokes, Then the request body carries no thinking field at all.
 func TestBuildModelNoThinkingByDefault(t *testing.T) {
 	bodies := invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", MaxTokens: 1000})
 	if _, present := (*bodies)[0]["thinking"]; present {
@@ -78,6 +85,10 @@ func TestBuildModelNoThinkingByDefault(t *testing.T) {
 	}
 }
 
+// Given configs with a sub-minimum budget, a 20000 budget, and a 2048
+// budget under an ample cap, When Normalize runs, Then budgets clamp to
+// MinThinkingBudget, MaxTokens becomes budget + headroom when the cap is
+// tight, and an ample cap is left unchanged.
 func TestNormalizeThinkingBudget(t *testing.T) {
 	n, err := Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 100, MaxTokens: 8192}.Normalize()
 	if err != nil {
@@ -96,6 +107,8 @@ func TestNormalizeThinkingBudget(t *testing.T) {
 	}
 }
 
+// Given an openai config with a thinking budget (the partner has no
+// thinking knob), When BuildModel runs, Then construction still succeeds.
 func TestBuildModelOpenAIIgnoresThinking(t *testing.T) {
 	// The openai partner has no thinking knob: building must still succeed.
 	m, err := BuildModel(Config{Provider: ProviderOpenAI, Model: "gpt-4o", ThinkingBudget: 4096})
@@ -104,6 +117,10 @@ func TestBuildModelOpenAIIgnoresThinking(t *testing.T) {
 	}
 }
 
+// Given a 60000 budget under a 64000 cap (the recovery path rebuilds at
+// the escalated cap with thinking on), When the model invokes, Then the
+// request carries max_tokens 64000 with the budget clamped to
+// MaxThinkingBudget, which the cap comfortably exceeds.
 func TestEscalatedCapKeepsThinking(t *testing.T) {
 	// The recovery path rebuilds at the escalated cap with thinking on; the
 	// budget clamps to MaxThinkingBudget, which the 64k cap comfortably
@@ -119,6 +136,14 @@ func TestEscalatedCapKeepsThinking(t *testing.T) {
 	}
 }
 
+// Given the thinking level ladder, its budget-to-level inverse, the
+// per-provider/model level tables, the claude-3 name patterns, and the
+// provider support notes, When ThinkingBudgetFor, ThinkingLevel,
+// ThinkingLevelsFor, isClaude3, and ThinkingSupportNote run over positive
+// and negative cases, Then off/low/medium/high map to their canonical
+// budgets and back, unknown levels fail, level tables match each family
+// (nil or empty where unsupported), claude-3 names are detected, and only
+// openai carries a reasoning_effort note.
 func TestThinkingLadder(t *testing.T) {
 	for _, c := range []struct {
 		level  string
@@ -201,6 +226,9 @@ func TestThinkingLadder(t *testing.T) {
 // non-default sampling. BuildModel must map the thinking level onto
 // WithEffort for them and fail fast on a configured temperature.
 
+// Given an adaptive-thinking family model with a medium thinking level,
+// When the built model invokes, Then the request maps the level onto
+// output_config.effort and carries no manually enabled thinking budget.
 func TestBuildModelAdaptiveFamilySendsEffortNotBudget(t *testing.T) {
 	bodies := invokeOnce(t, Config{
 		Provider: ProviderAnthropic, Model: "claude-sonnet-5-5-20261001",
@@ -218,6 +246,9 @@ func TestBuildModelAdaptiveFamilySendsEffortNotBudget(t *testing.T) {
 	}
 }
 
+// Given an adaptive-thinking family model with no thinking level,
+// When the built model invokes, Then the request carries neither
+// output_config nor an enabled thinking field.
 func TestBuildModelAdaptiveFamilyNoBudgetSendsNeither(t *testing.T) {
 	bodies := invokeOnce(t, Config{
 		Provider: ProviderAnthropic, Model: "claude-opus-5-20260929",
@@ -232,6 +263,9 @@ func TestBuildModelAdaptiveFamilyNoBudgetSendsNeither(t *testing.T) {
 	}
 }
 
+// Given a sampling-rejecting adaptive model built with a temperature,
+// When BuildModel runs, Then construction fails fast rather than sending
+// non-default sampling to the API.
 func TestBuildModelAdaptiveFamilyRejectsTemperature(t *testing.T) {
 	_, err := BuildModel(Config{
 		Provider: ProviderAnthropic, Model: "claude-fable-5-20261015",
@@ -242,6 +276,9 @@ func TestBuildModelAdaptiveFamilyRejectsTemperature(t *testing.T) {
 	}
 }
 
+// Given a thinking-capable non-adaptive claude (sonnet-4-5) with a 2048
+// budget, When the built model invokes, Then the request keeps the legacy
+// schema: thinking enabled with budget_tokens 2048.
 func TestBuildModelLegacyClaudeKeepsBudget(t *testing.T) {
 	// A thinking-capable non-adaptive claude keeps the budget_tokens schema.
 	bodies := invokeOnce(t, Config{

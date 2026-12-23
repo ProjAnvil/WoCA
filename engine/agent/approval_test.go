@@ -61,10 +61,13 @@ func collectPauses(t *testing.T, a *Agent, ctx context.Context, thread string, a
 	}
 }
 
-// R4 — revived: PreToolUse hooks fire exactly once per executed call. The
-// hooks node never interrupts, so the Write ask pausing the graph can no
-// longer re-run memo_probe's gate+hook loop. Batch [memo_probe (allow-ruled),
-// Write (asks)]; want exactly 1 hook fire and 1 execution across the pause.
+// TestReproR4PreToolUseHookRefiresOnResume — R4 revived: given a batch of
+// [memo_probe (allow-ruled), Write (asks)] with a PreToolUse hook on
+// memo_probe, and the hooks node never interrupting,
+// When the Write ask pauses the graph and the run is resumed,
+// Then PreToolUse hooks fire exactly once per executed call: exactly 1 hook
+// fire and 1 execution across the pause (the pause can no longer re-run
+// memo_probe's gate+hook loop).
 func TestReproR4PreToolUseHookRefiresOnResume(t *testing.T) {
 	workdir := t.TempDir()
 	var hookFires, n atomic.Int32
@@ -124,11 +127,13 @@ func TestReproR4PreToolUseHookRefiresOnResume(t *testing.T) {
 	}
 }
 
-// R5 — revived: the Task relay's EXECUTION-phase pause (the tools node
-// re-executes on every parent resume) must not re-fire the Task call's
-// PreToolUse hook; the hook ran once in the hooks superstep and the re-entry
-// skips it (decisions persist in graph state). One Task call relaying two
-// sequential child permission pauses → want exactly 1 hook fire.
+// TestReproR5ExecPhasePauseHookRefires — R5 revived: given one Task call
+// with a PreToolUse hook relaying two sequential child permission pauses,
+// and the tools node re-executing on every parent resume,
+// When both relay pauses are answered "y",
+// Then the EXECUTION-phase re-entries must not re-fire the Task call's hook
+// (it ran once in the hooks superstep; decisions persist in graph state) —
+// exactly 2 pauses, exactly 1 hook fire.
 func TestReproR5ExecPhasePauseHookRefires(t *testing.T) {
 	workdir := t.TempDir()
 	var hookFires atomic.Int32
@@ -191,12 +196,16 @@ func TestReproR5ExecPhasePauseHookRefires(t *testing.T) {
 	}
 }
 
-// N2a — revived/adapted: the archived defect needed the sequential gate to
-// re-derive mid-batch (plan approval flipped planMode off, then the Bash ask
-// consumed the plan's "y"). In the new topology the WHOLE batch evaluates in
-// one hooks pass: under plan=true the Bash is denied outright (never asked),
-// so only the ExitPlanMode ask exists and no answer can shift onto Bash.
-// Approving the plan flips the flag; the Bash NEVER executes this round.
+// TestReproN2aPlanApprovalAnswerShiftsOntoBash — N2a revived/adapted: given
+// a plan-mode batch of [ExitPlanMode, Bash] where the WHOLE batch evaluates
+// in one hooks pass (the archived defect needed the sequential gate to
+// re-derive mid-batch, letting the Bash ask consume the plan's "y"),
+// When the single envelope pauses and the answer allows the plan and denies
+// the Bash,
+// Then only the ExitPlanMode ask exists (under plan=true the Bash is denied
+// outright, never asked), so no answer can shift onto Bash: the plan flag
+// flips off, the Bash never executes, and its denial marker lands in the
+// transcript.
 func TestReproN2aPlanApprovalAnswerShiftsOntoBash(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -250,12 +259,14 @@ func TestReproN2aPlanApprovalAnswerShiftsOntoBash(t *testing.T) {
 	}
 }
 
-// N2b — revived/adapted: with decisions committed to graph state at
-// gate-evaluation time, a permission-mode switch WHILE PARKED cannot change
-// an asked call's outcome. Batch [Write a, Bash touch] in default mode; while
-// the single envelope is parked the user flips to acceptEdits (which would
-// auto-allow the Write on re-derivation), then answers Write=allow, Bash=deny.
-// Want: a.txt exists, n2b.txt does not — the Bash "n" lands on Bash.
+// TestReproN2bModeSwitchShiftsAnswers — N2b revived/adapted: given a
+// default-mode batch of [Write a, Bash touch] paused as ONE envelope, with
+// decisions committed to graph state at gate-evaluation time,
+// When the permission mode is switched to acceptEdits WHILE PARKED (which
+// would auto-allow the Write on re-derivation) and the answer is
+// Write=allow, Bash=deny,
+// Then the committed decisions are immune to the mode switch: a.txt exists,
+// n2b.txt does not — the Bash "n" lands on Bash.
 func TestReproN2bModeSwitchShiftsAnswers(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -308,9 +319,14 @@ func TestReproN2bModeSwitchShiftsAnswers(t *testing.T) {
 	logToolMsgs(t, "final", final)
 }
 
-// TestAskEnvelopeCarriesGrantKey: the ask envelope must precompute the
-// session-grant key (GrantKey) so an "allow for session" answer can bind to
-// the rule it creates.
+// TestAskEnvelopeCarriesGrantKey: given a default-mode Bash call
+// ("git push --force origin main") that pauses,
+// When the ask envelope is decoded and the run is resumed with "allow for
+// session",
+// Then the envelope precomputed the session-grant key so the grant can bind
+// to the rule it creates — the ask carries CallID/ToolName, SessionRuleKey
+// "bash:git push*", and Origin "main"; the grant mutator records the rule,
+// and an identical second call runs without asking.
 func TestAskEnvelopeCarriesGrantKey(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -388,9 +404,13 @@ func TestAskEnvelopeCarriesGrantKey(t *testing.T) {
 	}
 }
 
-// TestApprovalNodeResumesOnce: a batch with several asks surfaces exactly
-// ONE pause; one ApprovalAnswer answers all of them and the run completes
-// without further pauses.
+// TestApprovalNodeResumesOnce: given a batch with three asks (two Writes,
+// one Bash),
+// When the pause is answered by one ApprovalAnswer (allow, deny,
+// allow+grant),
+// Then exactly ONE pause surfaces, every decision lands (one.txt and
+// three.txt exist, two.txt does not), and the run completes without further
+// pauses.
 func TestApprovalNodeResumesOnce(t *testing.T) {
 	workdir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -501,11 +521,15 @@ func legacyCheckpointAgent(t *testing.T, dbPath, thread string, calls ...message
 	}
 }
 
-// TestLegacyToolsPauseMarkedInterrupted (audit C1, moved from Task 9): a
-// relay-era checkpoint (pending interrupt addressed to the tools node, no
-// decisions channel in state) must NEVER resume into ungated execution. The
-// new tools node detects the missing decisions and synthesizes interrupted
-// marker results for the whole batch.
+// TestLegacyToolsPauseMarkedInterrupted (audit C1, moved from Task 9):
+// given a relay-era checkpoint — a pending interrupt addressed to the tools
+// node with no decisions channel in state — resumed under bypass mode (so
+// without the guard the legacy batch would execute ungated),
+// When the thread is resumed,
+// Then it must NEVER resume into ungated execution: the new tools node
+// detects the missing decisions, synthesizes interrupted marker results for
+// the whole batch, no side effect lands, and the transcript carries the
+// "interrupted (pre-upgrade checkpoint)" marker.
 func TestLegacyToolsPauseMarkedInterrupted(t *testing.T) {
 	workdir := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")

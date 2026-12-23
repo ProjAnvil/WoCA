@@ -19,10 +19,11 @@ func (b *bindStub) BindTools(_ []tools.Tool) (language.ChatModel, error) {
 	return &bindStub{}, nil
 }
 
-// TestNamedModelKeepsNameThroughBindTools: the agent calls the BOUND copy
-// (agent.go binds tools before every run), and the name must survive that
-// hop — chat-span attributes (gen_ai.request.model) and the per-workspace
-// prompt caches key on it.
+// Given a stub model wrapped by withName, When BindTools returns the bound
+// copy (agent.go binds tools before every run), Then the bound copy keeps
+// Name() == claude-sonnet-4-5 and the inner adapter received exactly one
+// bind call — chat-span attributes (gen_ai.request.model) and the
+// per-workspace prompt caches key on that name.
 func TestNamedModelKeepsNameThroughBindTools(t *testing.T) {
 	stub := &bindStub{}
 	m := withName(stub, "claude-sonnet-4-5")
@@ -44,8 +45,9 @@ func TestNamedModelKeepsNameThroughBindTools(t *testing.T) {
 	}
 }
 
-// TestWithNamePassesThroughAlreadyNamed: a model that already reports a
-// stable name must not be double-wrapped.
+// Given a model that already reports a stable name, When withName is
+// called on it with a different name, Then the model is returned as-is —
+// never double-wrapped.
 func TestWithNamePassesThroughAlreadyNamed(t *testing.T) {
 	stub := &namedStub{}
 	if m := withName(stub, "other"); m != language.ChatModel(stub) {

@@ -22,6 +22,9 @@ import (
 // steering guards, the external-editor hint, and status-bar rendering
 // branches that only trigger on specific context shapes.
 
+// Given a sidebar model, When switchSession gets an empty id, the active
+// id, a disabled store, and a corrupt transcript, Then each is a no-op
+// and the corrupt load surfaces a hint while keeping the conversation.
 func TestSwitchSessionErrorPaths(t *testing.T) {
 	m := newSidebarModel(t)
 
@@ -53,6 +56,10 @@ func TestSwitchSessionErrorPaths(t *testing.T) {
 	}
 }
 
+// Given a transcript path that is a directory and then an index path that
+// is a directory, When saveActiveSession runs, Then the transcript
+// failure surfaces a hint and records no index entry, and the index
+// failure surfaces its own hint with the transcript still saved.
 func TestSaveActiveSessionWriteFailures(t *testing.T) {
 	// A transcript path that collides with a directory fails the save and
 	// surfaces as a hint.
@@ -87,6 +94,9 @@ func TestSaveActiveSessionWriteFailures(t *testing.T) {
 	}
 }
 
+// Given an agent with one in-progress todo and history, When
+// saveActiveSession runs, Then the todo sidecar is written with the
+// active form preserved.
 func TestTodosToSidecarMapping(t *testing.T) {
 	m := newSidebarModel(t)
 	// Drive a todo through the agent so the save exercises the mapping.
@@ -102,6 +112,8 @@ func TestTodosToSidecarMapping(t *testing.T) {
 	}
 }
 
+// Given VISUAL and EDITOR unset, When openEditorCmd runs, Then no process
+// starts and a $VISUAL hint renders.
 func TestOpenEditorCmdHintsWithoutEditor(t *testing.T) {
 	m := newSidebarModel(t)
 	t.Setenv("VISUAL", "")
@@ -114,6 +126,8 @@ func TestOpenEditorCmdHintsWithoutEditor(t *testing.T) {
 	}
 }
 
+// Given a model with no console attached, When modelsList and openModels
+// run, Then the list is nil and the picker renders the empty marker.
 func TestModelsListWithoutConsole(t *testing.T) {
 	m := New(nil, nil, configStub())
 	if got := m.modelsList(); got != nil {
@@ -125,6 +139,10 @@ func TestModelsListWithoutConsole(t *testing.T) {
 	}
 }
 
+// Given an idle model, a running model with pending steers, and a running
+// model without a cancel function, When interrupt runs, Then idle does
+// nothing, the running case cancels, flags resubmission, and renders its
+// marker, and the missing cancel only marks intent.
 func TestInterruptGuards(t *testing.T) {
 	// Idle interrupt is a no-op (no cancel function to call).
 	m := newSidebarModel(t)
@@ -156,6 +174,9 @@ func TestInterruptGuards(t *testing.T) {
 	}
 }
 
+// Given a model with a nil agent, When steer gets blank input and then
+// real input, Then blank input queues nothing and real input queues the
+// steer while clearing the input and cursor.
 func TestSteerGuards(t *testing.T) {
 	m := New(nil, nil, configStub()) // nil agent: the queue step is skipped
 	m.input = "   "
@@ -170,6 +191,10 @@ func TestSteerGuards(t *testing.T) {
 	}
 }
 
+// Given an empty draft and then a half-typed one, When holdDraft and
+// restoreDraft run, Then the empty draft is not held, the typed draft
+// parks and returns with the cursor at its end, and restoring without a
+// hold is a no-op.
 func TestHoldAndRestoreDraft(t *testing.T) {
 	m := New(nil, nil, configStub())
 	// An empty draft is not held.
@@ -195,6 +220,8 @@ func TestHoldAndRestoreDraft(t *testing.T) {
 	}
 }
 
+// Given a model with a nil agent, When refreshContext runs, Then it does
+// not panic and ctxInfo stays nil.
 func TestRefreshContextWithoutAgent(t *testing.T) {
 	m := New(nil, nil, configStub())
 	m.refreshContext() // must not panic; ctxInfo stays nil
@@ -203,6 +230,9 @@ func TestRefreshContextWithoutAgent(t *testing.T) {
 	}
 }
 
+// Given a nil context info and usage with neither window nor threshold,
+// When ctxFooter renders, Then nil yields an empty segment and unknown
+// limits omit the k figures.
 func TestCtxFooterUnknownLimits(t *testing.T) {
 	// No usage at all: empty segment.
 	if s := ctxFooter(nil); s != "" {
@@ -215,6 +245,10 @@ func TestCtxFooterUnknownLimits(t *testing.T) {
 	}
 }
 
+// Given a review of twelve blocks in a short window, When the selection
+// moves to the last block and then beyond the list, Then the view scrolls
+// to keep the selection visible, drops the top, and clamps the
+// out-of-range selection harmlessly.
 func TestReviewViewScrollsSelectionIntoWindow(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10}) // height-4 = 6 visible lines
@@ -237,6 +271,9 @@ func TestReviewViewScrollsSelectionIntoWindow(t *testing.T) {
 	}
 }
 
+// Given an envelope whose ask is an AskUserQuestion, When ctrl+c aborts,
+// Then the model quits and the ask is denied through the envelope's abort
+// path.
 func TestAskAbortOnEnvelopeAskUser(t *testing.T) {
 	// ctrl+c on an envelope's AskUserQuestion ask denies that ask (the
 	// envelope's abort path through askAbort).
@@ -259,6 +296,8 @@ func TestAskAbortOnEnvelopeAskUser(t *testing.T) {
 	}
 }
 
+// Given a non-envelope pending interrupt and an envelope walked past its
+// end, When apprAdvance runs, Then neither records a decision.
 func TestApprAdvanceOutsideEnvelopeIsNoop(t *testing.T) {
 	m := New(nil, nil, configStub())
 	m.pending = &interruptMsg{value: agent.PermissionRequest{ToolName: "Bash"}} // not an envelope
@@ -276,6 +315,10 @@ func TestApprAdvanceOutsideEnvelopeIsNoop(t *testing.T) {
 	}
 }
 
+// Given a history ending on a stop notice, one of only stop notices, and
+// a plain trailing prompt, When historyForRun runs, Then the notice folds
+// back to the previous real prompt, all-notice histories pass through,
+// and the plain prompt is kept.
 func TestHistoryForRunFoldsStopNotices(t *testing.T) {
 	m := newSidebarModel(t)
 	// History ending on a stop notice folds back to the previous real
@@ -312,6 +355,8 @@ func TestHistoryForRunFoldsStopNotices(t *testing.T) {
 	}
 }
 
+// Given a model with a nil agent, When isSkillName resolves a name, Then
+// nothing resolves as a skill.
 func TestIsSkillNameWithoutAgent(t *testing.T) {
 	m := New(nil, nil, configStub())
 	if m.isSkillName("anything") {
@@ -319,6 +364,8 @@ func TestIsSkillNameWithoutAgent(t *testing.T) {
 	}
 }
 
+// Given an interrupt handler, When it is invoked with an empty pause,
+// Then it returns an error instead of hanging.
 func TestInterruptHandlerRejectsEmptyPause(t *testing.T) {
 	ch := make(chan tea.Msg, 1)
 	handler := interruptHandler(ch)
@@ -327,6 +374,8 @@ func TestInterruptHandlerRejectsEmptyPause(t *testing.T) {
 	}
 }
 
+// Given an empty stream delta, When appendStreamText appends it, Then no
+// block is created.
 func TestAppendStreamTextSkipsEmpty(t *testing.T) {
 	m := New(nil, nil, configStub())
 	m.appendStreamText(blockAssistant, "")
@@ -335,6 +384,8 @@ func TestAppendStreamTextSkipsEmpty(t *testing.T) {
 	}
 }
 
+// Given an open palette with the selection at the top, When up is
+// pressed, Then the selection clamps at zero.
 func TestPaletteKeyUpClamps(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	m.openPalette()
@@ -344,6 +395,9 @@ func TestPaletteKeyUpClamps(t *testing.T) {
 	}
 }
 
+// Given usage at 90%, at 99%, and against a threshold-only window, When
+// ctxFooter renders, Then the warn and danger segments show their
+// percentages and the threshold backs the figure without a window.
 func TestCtxFooterThresholdColors(t *testing.T) {
 	// 90% of the window renders the warn segment with k figures.
 	s := ctxFooter(&agent.ContextInfo{EstimatedTotal: 90_000, ContextWindow: 100_000})
@@ -362,6 +416,9 @@ func TestCtxFooterThresholdColors(t *testing.T) {
 	}
 }
 
+// Given an open models picker with two presets, When up is pressed at the
+// top and the terminal shrinks to six rows, Then the selection clamps and
+// the picker still renders.
 func TestModelsPickerClampsAndTinyTerminal(t *testing.T) {
 	m, _ := newCatalogModel(t,
 		wocadb.ModelPreset{ID: "p1", Name: "A", Provider: "p", Model: "m-a"},
@@ -379,6 +436,8 @@ func TestModelsPickerClampsAndTinyTerminal(t *testing.T) {
 	}
 }
 
+// Given an index entry recorded without a workspace, When switchSession
+// switches to it, Then the session keeps its current workspace.
 func TestSwitchSessionKeepsWorkspaceWhenMetaLacksOne(t *testing.T) {
 	m := newSidebarModel(t)
 	if err := session.UpsertIndexEntry(m.sess.dir, session.Meta{

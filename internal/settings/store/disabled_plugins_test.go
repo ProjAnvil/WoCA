@@ -8,10 +8,14 @@ import (
 	"testing"
 )
 
-// disabled-plugins is the name-list setting (the builtin-skills pattern)
-// recording which installed plugins are skipped at load; plugins.
-// LoadFiltered consumes it. Empty (or absent) means all installed plugins
-// are enabled.
+// Given disabled-plugins — the name-list setting (the builtin-skills
+// pattern) recording which installed plugins plugins.LoadFiltered skips at
+// load, where empty (or absent) means all enabled — When it defaults,
+// applies, saves, and loads, Then the default is nil, settings.Apply
+// parses JSON name lists and rejects anything else, Save/Load round-trips
+// with KeyValue re-formatting the JSON array, an explicitly cleared list
+// persists (name lists save as at least "[]"), and the key is registered
+// at every required site (spelling, KeyNames, KeyHelp, Describe).
 func TestDisabledPluginsSetting(t *testing.T) {
 	st := openTest(t)
 

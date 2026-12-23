@@ -309,9 +309,11 @@ func taggedBlocks(msgs []messages.Message) int {
 	return n
 }
 
-// Scenario 1: a shell finishing while the session is idle starts one wake
-// run; its run_started is annotated auto/trigger and the notification text
-// reaches the persisted transcript.
+// Given a shell finishing while the session is idle (scenario 1),
+// When the driver starts the wake run,
+// Then exactly one auto-annotated run follows (run_started carries
+// auto/trigger; the user run carries no auto marker), the notification text
+// reaches the persisted transcript, and nothing further runs.
 func TestWakeDeliversIdleShellNotification(t *testing.T) {
 	// Cycle: the user run arms a 0.2s shell then answers; the wake run gets
 	// a plain reply (no re-arm — the chain stops here by scripting).
@@ -365,10 +367,12 @@ func TestWakeDeliversIdleShellNotification(t *testing.T) {
 	}
 }
 
-// Scenario 2: two shells armed in one tool round finish while the session is
-// busy (inside the run's final, rate-limited model call) — the observer must
-// not wake mid-run; the clean finish starts exactly ONE wake run whose single
-// Human message coalesces both notifications.
+// Given two shells armed in one tool round finishing while the session is
+// busy (scenario 2 — inside the run's final, rate-limited model call), the
+// observer must not wake mid-run,
+// When the clean finish lands,
+// Then exactly ONE wake run starts whose single Human message coalesces
+// both tagged notifications.
 func TestWakeCoalescesConcurrentCompletions(t *testing.T) {
 	a := newWakeAgent(t, 400*time.Millisecond,
 		bgShellCall("sleep 0.1 && echo bg-one", "sleep 0.1 && echo bg-two"),
@@ -411,8 +415,10 @@ func TestWakeCoalescesConcurrentCompletions(t *testing.T) {
 	}
 }
 
-// Scenario 3: auto-wake=off — the notification queues but nothing wakes;
-// the item is never drained.
+// Given auto-wake=off (scenario 3),
+// When a shell completion queues,
+// Then nothing wakes — one run total, the item stays queued, never
+// drained or delivered.
 func TestWakeDisabledBySettings(t *testing.T) {
 	st := wakeSettings(t, settings.KeyAutoWake, "false")
 	a := newWakeAgent(t, 0,
@@ -440,11 +446,14 @@ func TestWakeDisabledBySettings(t *testing.T) {
 	}
 }
 
-// Scenario 4: the chain budget. Every run re-arms a shell, so with
-// auto-wake-limit=2 exactly two wake runs follow the user run; the third
-// completion is capped (wake_capped on the global stream, item stays
-// queued). A user POST resets the budget, delivers the queued item, and
-// earns two more wake runs before the second cap.
+// Given the chain budget with every run re-arming a shell (scenario 4,
+// auto-wake-limit=2),
+// When completions accumulate, a user run lands and completions accumulate
+// again,
+// Then exactly two wake runs follow each budget, the third completion caps
+// (wake_capped on the global stream, item stays queued), the user POST
+// resets the budget and delivers the queued item, and the final state is
+// six runs with five delivered blocks and one queued item.
 func TestWakeChainCappedAndUserRunResets(t *testing.T) {
 	st := wakeSettings(t, settings.KeyAutoWakeLimit, "2")
 	a := newWakeAgent(t, 0,
@@ -521,8 +530,11 @@ func TestWakeChainCappedAndUserRunResets(t *testing.T) {
 	})
 }
 
-// Scenario 5: session affinity — a notification scoped to s2 never rides
-// along with s1's runs, whatever run drains s1's queue.
+// Given a notification scoped to s2 while s1's queue drains (scenario 5,
+// session affinity),
+// When s1's user run delivers its own item,
+// Then s2's item never rides along — it stays queued with no transcript or
+// run of its own, and never leaks into s1.
 func TestWakeSessionAffinity(t *testing.T) {
 	st := wakeSettings(t, settings.KeyAutoWake, "false") // isolate drain affinity
 	a := newWakeAgent(t, 0,
@@ -576,13 +588,14 @@ func TestWakeSessionAffinity(t *testing.T) {
 	}
 }
 
-// Scenario 6: workspace affinity — a session whose recorded workspace
-// differs from the server workdir has its wake run execute in the session's
-// workspace, exactly like the session's user runs. The wake driver has no
-// request to carry a workspace, so it must resolve it from the session
-// store; the memory engine's per-run retain (which keys off the run ctx's
-// workspace, cf. TestRunScopesMemoryToSessionWorkspace) makes the run's
-// workspace observable.
+// Given a session whose recorded workspace differs from the server workdir
+// (scenario 6, workspace affinity — the wake driver has no request to
+// carry one, so it must resolve it from the session store; the memory
+// engine's per-run retain makes the run's workspace observable),
+// When the wake run executes,
+// Then it runs in the session's workspace exactly like the user runs —
+// both retains key off it (before the fix the wake run fell back to the
+// server workdir).
 func TestWakeRunUsesSessionWorkspace(t *testing.T) {
 	f := &fakeMemEngine{}
 	a := newWakeAgent(t, 0,
@@ -682,11 +695,11 @@ func newWakeAgentReg(t *testing.T, perCallDelay time.Duration, reg *tools.Regist
 	return a
 }
 
-// Scenario D1: a user-initiated stop never wakes the session. The shell is
-// killed through the manager with StopByUser (the panel/REST origin); the
-// completion notification is attributed ("killed by the user") and queued
-// Quiet, so no wake run starts within the settle window, and the next USER
-// run delivers it at its start.
+// Given a shell killed through the manager with StopByUser (scenario D1 —
+// the panel/REST origin, the notification attributed and queued Quiet),
+// When the settle window and the next user run pass,
+// Then no wake run ever starts (wakeable count 0) and the next USER run
+// delivers the attributed notification at its start.
 func TestUserStoppedShellIsQuietUntilNextUserRun(t *testing.T) {
 	// Cycle: the user run arms a long shell and finishes; the follow-up user
 	// run receives the quiet notification at its start (no wake turn between).
@@ -746,12 +759,12 @@ func TestUserStoppedShellIsQuietUntilNextUserRun(t *testing.T) {
 	}
 }
 
-// Scenario D1 counterpart: a model-initiated KillShell keeps today's
-// behaviour — the attributed notification is queued wake-worthy and the
-// driver starts exactly one auto run that carries it. The final model call
-// is held open (perCallDelay) so the kill's completion queues while the run
-// is still busy — before its last queue drain has passed — and the clean
-// finish wakes, mirroring the coalescing scenario's timing.
+// Given a model-initiated KillShell whose completion queues while the run
+// is still busy (scenario D1 counterpart — the final model call held open,
+// mirroring the coalescing timing),
+// When the clean finish lands,
+// Then today's behaviour holds: the attributed notification is wake-worthy
+// and exactly one auto run carries it into the transcript.
 func TestModelKilledShellStillWakes(t *testing.T) {
 	reg := tools.NewRegistry(t.TempDir())
 	kill := messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{
@@ -797,14 +810,14 @@ func TestModelKilledShellStillWakes(t *testing.T) {
 	}
 }
 
-// Scenario R4 (carried fix): the lost-wakeup window between wakeAfterRun's
-// check and the admission release. run.onFinish fires BEFORE onDone releases
-// the gate, so a notification queued in between — here via the store's
-// release-timing test hook, which runs inside the completion callback after
-// the save but before the release — saw admission.busy and returned without
-// waking, and nothing re-checked: the item waited for the next user run.
-// The completion path re-checks once the gate is open, keeping the usual
-// chain/stall/cap/tombstone rules.
+// Given a notification queued inside the lost-wakeup window between
+// wakeAfterRun's check and the admission release (scenario R4, carried fix
+// — via the store's release-timing hook after the save but before the
+// release),
+// When the gate opens,
+// Then the completion path re-checks once (keeping the usual
+// chain/stall/cap/tombstone rules) and wakes the session exactly once —
+// delivering the item instead of leaving it for the next user run.
 func TestWakeRechecksAfterAdmissionRelease(t *testing.T) {
 	a := newWakeAgent(t, 0,
 		messages.AI("ok"),
@@ -859,23 +872,15 @@ func TestWakeRechecksAfterAdmissionRelease(t *testing.T) {
 	}
 }
 
-// Scenario stall (deferred from the wake-driver review, spec §1 item 3): a
-// wake run whose START fails requeues its drained items with their Quiet
-// flags intact and stalls the session's driver — one attempt, no retry
-// ladder — so neither the requeued wakeable item nor a late completion can
-// wake while stalled. A user run is the design's reset point
-// (resetWakeChain, runs.go's POST path): after it, the next wake
-// opportunity delivers everything — the requeued wakeable item wakes the
-// session, the requeued Quiet item only rides along (D1).
-//
-// The failed start is produced without racing: the session's admission gate
-// is filled directly through the admission seam (one holder plus a full
-// FIFO of waiters), so startRunWith fails at admission with errQueueFull —
-// the same error a runaway client earns. wakeAfterRun is driven
-// synchronously: it is exactly the seam a genuinely full session exercises
-// (a finishing run's wake attempt while its queued successors hold every
-// slot), and its wakeMu serialization means the stall is settled when it
-// returns.
+// Given a wake run whose START fails at a full admission gate (scenario
+// stall, spec §1 item 3 — the failed start produced without racing by
+// filling the gate through the admission seam, wakeAfterRun driven
+// synchronously),
+// When the drained items requeue and the user-run reset lands,
+// Then the items requeue with their Quiet flags intact, the driver stalls
+// (one attempt, no retry ladder — nothing wakes while stalled), and after
+// the reset the next opportunity delivers everything in one coalesced
+// message: the wakeable item triggers it, the Quiet one only rides along.
 func TestWakeFailedStartRequeuesQuietAndStallsUntilUserRun(t *testing.T) {
 	a := newWakeAgent(t, 0, messages.AI("noted"))
 	s, ts := newWakeServer(t, a, nil)

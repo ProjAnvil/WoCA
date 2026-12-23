@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+// Given a fake OAuth server whose token endpoint rejects twice with
+// authorization_pending before granting, When BeginDeviceFlow and
+// PollDeviceToken run, Then the device response carries the user code and
+// polling retries (at least 3 calls) until the access and refresh tokens
+// arrive.
 func TestDeviceFlow(t *testing.T) {
 	var tokenCalls atomic.Int32
 	mux := http.NewServeMux()
@@ -62,6 +67,11 @@ func TestDeviceFlow(t *testing.T) {
 	}
 }
 
+// Given device endpoints returning a 400 status, an undecodable body, an
+// unreachable transport, and a success server, When BeginDeviceFlow runs
+// against each, Then the status and decode failures surface with context,
+// the transport error propagates, and the successful request is a POST
+// whose form carries the configured scopes.
 func TestBeginDeviceFlowErrorsAndScopes(t *testing.T) {
 	ctx := context.Background()
 	// Non-200 status.
@@ -113,6 +123,12 @@ func TestBeginDeviceFlowErrorsAndScopes(t *testing.T) {
 
 func fmt_Fprint(w http.ResponseWriter, s string) { _, _ = w.Write([]byte(s)) }
 
+// Given an already-expired device response, a permanently pending server
+// under a cancelled context, a broken token transport, and an unknown
+// OAuth error, When PollDeviceToken runs, Then expiry exits immediately
+// with an "expired" error, cancellation surfaces the ctx error after
+// repeated pending polls with status callbacks, the transport failure
+// surfaces directly, and the unknown error aborts the poll.
 func TestPollDeviceTokenExpiryAndCancel(t *testing.T) {
 	ctx := context.Background()
 	// Expired response: the loop exits immediately.

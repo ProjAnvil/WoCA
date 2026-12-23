@@ -69,6 +69,9 @@ func main() {
 }
 `
 
+// Given a stored mcp_secure_token secret and an unreachable HTTP endpoint,
+// the token path builds an auth-capable client but initialization fails, so
+// no tools or clients come back.
 func TestConnectMCPWithToken(t *testing.T) {
 	home := isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
@@ -87,6 +90,8 @@ func TestConnectMCPWithToken(t *testing.T) {
 	}
 }
 
+// Given an --mcp spec whose command is not an http(s) endpoint, the auth
+// runner reports a configuration error.
 func TestNewMcpAuthRunnerNonHTTPSpec(t *testing.T) {
 	home := isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
@@ -104,6 +109,10 @@ func TestNewMcpAuthRunnerNonHTTPSpec(t *testing.T) {
 	}
 }
 
+// Given a fake OAuth server (discovery, dynamic registration, authorize
+// redirect with state, PKCE token exchange) and a stubbed browser that
+// fetches the redirect, the auth runner completes the flow and stores the
+// token as the mcp_srv_token secret.
 func TestNewMcpAuthRunnerFullFlow(t *testing.T) {
 	home := isolateEnv(t)
 	stubBrowserOpen(t, true)
@@ -126,6 +135,9 @@ func TestNewMcpAuthRunnerFullFlow(t *testing.T) {
 	}
 }
 
+// Given a real stdio MCP helper server, ConnectMCP returns one client and
+// its tools, RefreshMCPTools re-lists the tools for the between-turn
+// refresh, and a BuildAgent run wires the MCP tools into the agent.
 func TestConnectMCPRealServer(t *testing.T) {
 	bin := buildMCPHelperServer(t)
 	log := testLogger()
@@ -158,6 +170,8 @@ func TestConnectMCPRealServer(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a helper server that initializes fine but fails tools/list on
+// demand, ConnectMCP returns no tools and no clients.
 func TestConnectMCPListToolsFailure(t *testing.T) {
 	// The helper server initializes fine but fails tools/list on demand.
 	bin := buildMCPHelperServer(t)
@@ -168,6 +182,8 @@ func TestConnectMCPListToolsFailure(t *testing.T) {
 	}
 }
 
+// Given an unreadable (non-JSON) ~/.claude.json, SyncMCPConfig fails with
+// a parse error.
 func TestSyncMCPConfigBadClaudeJSON(t *testing.T) {
 	home := isolateEnv(t)
 	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte("not json"), 0o644); err != nil {
@@ -178,6 +194,8 @@ func TestSyncMCPConfigBadClaudeJSON(t *testing.T) {
 	}
 }
 
+// Given ~/.woca/mcp.json occupied by a directory, SyncMCPConfig fails on
+// the materialization write.
 func TestSyncMCPConfigWriteFailure(t *testing.T) {
 	home := isolateEnv(t)
 	root := filepath.Join(home, ".woca")

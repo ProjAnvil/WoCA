@@ -13,6 +13,12 @@ import (
 	"time"
 )
 
+// Given a live SSE stream held open by the bridge and a long poll parked
+// mid-wait, When the key is revoked and the revoker sweeps, Then the
+// in-flight poll answers 410 immediately, the SSE carries an injected
+// auth_revoked frame then closes, the bridge's respond handler unblocks,
+// post-revoke API calls get 401 and new polls 410 with code revoked, and
+// a second sweep is an idempotent no-op.
 func TestRevocationCascade(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -137,10 +143,10 @@ func TestRevocationCascade(t *testing.T) {
 	}
 }
 
-// TestParkedClientRevokedGets410 covers design §5.3: a client request
-// parked (not yet picked by the bridge) when the key is revoked must be
-// released WITH the revoked signal — 410 {"code":"revoked"} — never the
-// bare 200 net/http auto-emits when a handler writes nothing.
+// Given a client request parked and not yet picked by the bridge (design
+// §5.3), When the key is revoked and the revoker sweeps, Then the parked
+// client is released with 410 {"code":"revoked"} — never the bare 200
+// net/http auto-emits when a handler writes nothing.
 func TestParkedClientRevokedGets410(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -191,6 +197,9 @@ func TestParkedClientRevokedGets410(t *testing.T) {
 	}
 }
 
+// Given two events written to an audit log, When it is closed, reopened,
+// and a third event appended, Then every line is complete JSON with ts and
+// event, and the reopen appends without truncating (design §5.4).
 func TestAuditLogAppend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	a, err := NewAuditLog(path)
@@ -239,6 +248,9 @@ func TestAuditLogAppend(t *testing.T) {
 	}
 }
 
+// Given an auth service wired to an audit log, When a failed and then a
+// successful login occur, Then login_failed and login_ok events are
+// recorded and the full key value never leaks into the log.
 func TestLoginAuditEvents(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	auditLog, err := NewAuditLog(path)
@@ -270,6 +282,8 @@ func TestLoginAuditEvents(t *testing.T) {
 	}
 }
 
+// Given a revoker whose key store has been closed, When Sweep runs, Then
+// it returns an error.
 func TestRevokerSweepStoreError(t *testing.T) {
 	ks := openTestKeyStore(t)
 	auditLog, err := NewAuditLog("")
@@ -285,6 +299,9 @@ func TestRevokerSweepStoreError(t *testing.T) {
 	}
 }
 
+// Given a Revoker watching on a 5ms interval, When a key is revoked in the
+// store (as a separate CLI process would), Then the watch sweeps it, and
+// cancelling the watch context ends the loop.
 func TestRevokerWatch(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()

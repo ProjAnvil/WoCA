@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// Given a freshly created crypto key, When a plaintext is encrypted and
+// decrypted, Then the ciphertext differs from the plaintext and the
+// original string comes back.
 func TestCryptoRoundTrip(t *testing.T) {
 	c, err := LoadOrCreateCrypto(filepath.Join(t.TempDir(), "k"))
 	if err != nil {
@@ -27,6 +30,8 @@ func TestCryptoRoundTrip(t *testing.T) {
 	}
 }
 
+// Given the same plaintext encrypted twice, When the ciphertexts are
+// compared, Then they differ (fresh nonce per encryption).
 func TestCryptoDistinctCiphertexts(t *testing.T) {
 	c, _ := LoadOrCreateCrypto(filepath.Join(t.TempDir(), "k"))
 	a, _ := c.Encrypt("same")
@@ -36,6 +41,8 @@ func TestCryptoDistinctCiphertexts(t *testing.T) {
 	}
 }
 
+// Given a ciphertext produced under one key, When a different key
+// decrypts it, Then decryption fails.
 func TestCryptoWrongKeyFails(t *testing.T) {
 	dir := t.TempDir()
 	c1, _ := LoadOrCreateCrypto(filepath.Join(dir, "k1"))
@@ -46,6 +53,9 @@ func TestCryptoWrongKeyFails(t *testing.T) {
 	}
 }
 
+// Given a key file created on disk, When its mode and reload behavior are
+// checked, Then the permissions are 0600 and a second load reuses the
+// same key (its ciphertexts decrypt).
 func TestCryptoKeyFilePermissions(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "k")
@@ -70,6 +80,11 @@ func TestCryptoKeyFilePermissions(t *testing.T) {
 	}
 }
 
+// Given the crypto key lifecycle, When KeyPath, LoadOrCreateCrypto, and
+// the error branches run, Then the path follows $HOME/.woca/secret.key, a
+// persisted key reloads to the same crypto (cross-instance round trip),
+// an empty path falls back to the default location, short/tampered inputs
+// and unwritable or directory key paths fail, all without panic.
 func TestCryptoLifecycle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

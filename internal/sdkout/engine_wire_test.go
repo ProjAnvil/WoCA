@@ -13,8 +13,10 @@ import (
 	"github.com/projanvil/woca/internal/sdkout"
 )
 
-// TestWireParityWithSdkout locks the Go SDK wire format to sdkout's
-// stream-json lines (consumed by eval/woca_agent.py).
+// Given the same transcript, usage and model fed to sdkout's json writer
+// and to engine.ResultEvent's WireJSON, When both outputs are decoded,
+// Then the key sets match key for key — the Go SDK wire format locked to
+// sdkout's stream-json lines (consumed by eval/woca_agent.py).
 func TestWireParityWithSdkout(t *testing.T) {
 	var buf strings.Builder
 	w, err := sdkout.New(sdkout.FormatJSON, &buf)
@@ -60,8 +62,10 @@ func TestWireParityWithSdkout(t *testing.T) {
 	}
 }
 
-// TestWireParityWithSdkoutError locks the error-path wire format: subtype,
-// is_error and error must match sdkout's result envelope key for key.
+// Given a failed run rendered by sdkout's json writer and by
+// engine.ResultEvent's WireJSON, When both outputs are decoded, Then the
+// error-path wire format matches key for key — subtype, is_error and
+// error must equal sdkout's result envelope.
 func TestWireParityWithSdkoutError(t *testing.T) {
 	var buf strings.Builder
 	w, err := sdkout.New(sdkout.FormatJSON, &buf)

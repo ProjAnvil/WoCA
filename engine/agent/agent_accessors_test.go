@@ -14,6 +14,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given an agent built with one fake model and a second fake model at hand,
+// When SetModel swaps in the second and a message is invoked (and SetModel
+// is called with nil),
+// Then the runtime replies come from the second model, and SetModel(nil)
+// errors.
 func TestSetModelSwapsRuntimeModel(t *testing.T) {
 	first := language.NewFakeChatModel(language.WithResponses(messages.AI("from first")))
 	a, err := New(Config{
@@ -45,6 +50,10 @@ func TestSetModelSwapsRuntimeModel(t *testing.T) {
 	}
 }
 
+// Given a freshly constructed agent with a default registry,
+// When ToolNames, CompactThreshold, and Skills are read,
+// Then ToolNames is non-empty, sorted, and contains Read, while
+// CompactThreshold defaults to 0 and Skills to empty.
 func TestToolNamesAndSkills(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	a, err := New(Config{
@@ -115,6 +124,11 @@ func bigHistory() []messages.Message {
 	return out
 }
 
+// Given an agent whose summarizer always fails,
+// When CompactHistory is called maxCompactFails times and then once more,
+// Then each failure increments compactFails and the tripped breaker holds
+// the count there — further auto-compaction is a no-op even though the
+// summarizer would be invoked again.
 func TestCompactBreakerTripsAndForces(t *testing.T) {
 	a := newCompactAgent(t, failingSummarizer{language.NewFakeChatModel()})
 	history := bigHistory()
@@ -135,6 +149,11 @@ func TestCompactBreakerTripsAndForces(t *testing.T) {
 	}
 }
 
+// Given an agent whose breaker is already tripped by maxCompactFails
+// summarizer failures,
+// When ForceCompact runs against the still-failing summarizer,
+// Then it still attempts (and reports) the failure, returns the history
+// unchanged, and leaves compactFails ungrown.
 func TestForceCompactIgnoresBreaker(t *testing.T) {
 	a := newCompactAgent(t, failingSummarizer{language.NewFakeChatModel()})
 	history := bigConversation()
@@ -152,6 +171,11 @@ func TestForceCompactIgnoresBreaker(t *testing.T) {
 	}
 }
 
+// Given an agent whose breaker accumulated two failures and a second agent
+// with a working summarizer,
+// When the first fails twice more and the second compacts successfully,
+// Then the successful compaction shrinks the history and resets the failure
+// count to 0, while failures keep counting on the first.
 func TestCompactResetsBreakerOnSuccess(t *testing.T) {
 	good := language.NewFakeChatModel(language.WithResponses(messages.AI("summary of the conversation")))
 	a := newCompactAgent(t, failingSummarizer{language.NewFakeChatModel()})

@@ -44,6 +44,13 @@ func newScopedAgent(t *testing.T, dir string, cfgExtras func(*Config)) *Agent {
 	return a
 }
 
+// TestSkillsFollowRunWorkspace: given a startup skill set and a SkillsFor
+// loader (the base set loads at startup; SkillsFor covers runs in other
+// workspaces),
+// When the Skill tool resolves in a run workspace and in the base,
+// Then each workspace resolves and expands its own skill — the base run
+// never sees the other workspace's and keeps its startup skill — and
+// repeated resolution is cached per workspace.
 func TestSkillsFollowRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -88,6 +95,11 @@ func TestSkillsFollowRunWorkspace(t *testing.T) {
 	}
 }
 
+// TestAgentDefinitionsFollowRunWorkspace: given startup agent definitions
+// and an AgentsFor loader,
+// When agentsFor resolves under a run workspace and the base,
+// Then the workspace gets its own definitions and the base keeps the
+// startup set.
 func TestAgentDefinitionsFollowRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -107,6 +119,11 @@ func TestAgentDefinitionsFollowRunWorkspace(t *testing.T) {
 	}
 }
 
+// TestHooksFollowRunWorkspace: given a HooksFor loader (cwd the
+// discriminator) and a base agent without one,
+// When hooksFor resolves repeatedly per workspace,
+// Then each workspace caches its own runner (same pointer), which differs
+// from the base runner, and without HooksFor the startup runner applies.
 func TestHooksFollowRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -135,6 +152,11 @@ func TestHooksFollowRunWorkspace(t *testing.T) {
 	}
 }
 
+// TestSystemPromptTracksModelName: given a SystemPromptFor builder and
+// model swaps between named models,
+// When NewState builds state after each swap,
+// Then the prompt rebuilds on the next run without explicit invalidation —
+// the cache key includes the model name.
 func TestSystemPromptTracksModelName(t *testing.T) {
 	base := t.TempDir()
 	a := newScopedAgent(t, base, func(c *Config) {

@@ -70,8 +70,12 @@ func newTranslate() (*Translate, *recordingExec) {
 	return &Translate{Inner: inner, HostRoot: "/host/ws", SandboxRoot: "/workspace"}, inner
 }
 
+// Given a Translate wrapping a recording executor with host/sandbox roots,
+// When ReadFile, WriteFile, MkdirAll, Stat, and Grep are called under the
+// host root, Then each forwarded path is rewritten from /host/ws/... to
+// /workspace/....
 func TestTranslateRequestPathsToSandbox(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tx, inner := newTranslate()
 
 	if _, err := tx.ReadFile(ctx, "/host/ws/a/b.txt"); err != nil {
@@ -107,8 +111,11 @@ func TestTranslateRequestPathsToSandbox(t *testing.T) {
 	}
 }
 
+// Given Exec and Start requests with a host-rooted Dir, When either is
+// forwarded to the inner executor, Then Dir is rewritten to its sandbox
+// counterpart.
 func TestTranslateExecDir(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tx, inner := newTranslate()
 
 	req := ExecRequest{Name: "bash", Args: []string{"-c", "ls"}, Dir: "/host/ws/pkg"}
@@ -129,8 +136,11 @@ func TestTranslateExecDir(t *testing.T) {
 	}
 }
 
+// Given canned sandbox-rooted matches from the inner executor, When Glob
+// is called with a host-rooted pattern, Then the forwarded pattern is
+// rewritten inward and every match is rewritten back to a host path.
 func TestTranslateGlobRoundTrip(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tx, inner := newTranslate()
 	inner.globMatches = []string{"/workspace/x.go", "/workspace/sub/y.go"}
 
@@ -149,8 +159,11 @@ func TestTranslateGlobRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a canned sandbox-rooted GrepMatch, When Grep is invoked on a
+// host root, Then the match path is rewritten back to the host form
+// while Line and Text pass through unchanged.
 func TestTranslateGrepMatchesBack(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tx, inner := newTranslate()
 	inner.grepMatches = []GrepMatch{
 		{Path: "/workspace/sub/y.go", Line: 3, Text: "x"},
@@ -168,8 +181,10 @@ func TestTranslateGrepMatchesBack(t *testing.T) {
 	}
 }
 
+// Given a request for a path outside HostRoot, When it is forwarded,
+// Then the path passes through unchanged (no rewrite applies).
 func TestTranslatePassthroughOutsideRoot(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	tx, inner := newTranslate()
 
 	if _, err := tx.ReadFile(ctx, "/etc/hosts"); err != nil {
@@ -180,8 +195,11 @@ func TestTranslatePassthroughOutsideRoot(t *testing.T) {
 	}
 }
 
+// Given a Translate with no roots configured, When a request is
+// forwarded, Then it behaves as identity mapping and the path arrives
+// unchanged.
 func TestTranslateEmptyRootsIdentity(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	inner := &recordingExec{}
 	tx := &Translate{Inner: inner} // no roots configured: no mapping
 
@@ -193,6 +211,8 @@ func TestTranslateEmptyRootsIdentity(t *testing.T) {
 	}
 }
 
+// TestTranslateImplementsExecutor: Given the wrapper type, When checked
+// against the interface, Then *Translate satisfies Executor.
 func TestTranslateImplementsExecutor(t *testing.T) {
 	var _ Executor = (*Translate)(nil)
 }

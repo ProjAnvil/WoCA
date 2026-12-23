@@ -10,6 +10,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given an idle server, When GET /api/stats is served,
+// Then it answers 200 with the counter payload zeroed (no active or queued
+// runs).
 func TestHandleStats(t *testing.T) {
 	a := newTestAgent(t) // server_test.go:32
 	s := New(Config{Agent: a, Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})

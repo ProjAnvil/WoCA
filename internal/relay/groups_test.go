@@ -9,8 +9,10 @@ import (
 	"testing"
 )
 
-// TestGroupStoreRoundTrip pins the group CRUD surface keys and directories
-// ride on.
+// Given fresh keys, When group membership is set, read, and cleared, Then
+// GroupOf and GroupMembers track it, KeyByUserID resolves the directory's
+// routing id, and ungrouping removes the member — the CRUD surface keys
+// and directories ride on.
 func TestGroupStoreRoundTrip(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ka, _, err := ks.CreateKey(t.Context(), "machine-a")
@@ -51,8 +53,10 @@ func TestGroupStoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestPeerDirectoryEndpoint: an ungrouped session sees itself; a grouped
-// session sees the group with liveness.
+// Given two keys grouped together and a logged-in member session, When the
+// directory endpoint is fetched, Then it lists both agents with self true
+// only on the caller and an online field present on each (offline here —
+// no bridge polls exist; the shape is what this pins).
 func TestPeerDirectoryEndpoint(t *testing.T) {
 	tr := newTestRelay(t)
 	kb, _, err := tr.ks.CreateKey(t.Context(), "machine-b")
@@ -110,9 +114,10 @@ func TestPeerDirectoryEndpoint(t *testing.T) {
 	}
 }
 
-// TestPeerRoutingTrustBoundary pins the same-group rule: a grouped member
-// may target its group peers, an ungrouped key may not target anyone but
-// itself, and an unknown id is refused.
+// Given an ungrouped key, When resolvePeer runs, Then only its own user id
+// resolves and unknown or cross-group ids are refused; once both keys join
+// the same group, Then the group peer resolves to its key id (the
+// same-group rule).
 func TestPeerRoutingTrustBoundary(t *testing.T) {
 	ks, err := OpenKeyStore(filepath.Join(t.TempDir(), "relay.db"))
 	if err != nil {

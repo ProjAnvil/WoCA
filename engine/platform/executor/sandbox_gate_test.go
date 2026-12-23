@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// Given a *Sandbox, a *Local, and a nil executor, When IsSandbox checks
+// each, Then only the *Sandbox reports true.
 func TestIsSandbox(t *testing.T) {
 	if !IsSandbox(&Sandbox{}) {
 		t.Error("IsSandbox(*Sandbox) = false, want true")
@@ -18,6 +20,9 @@ func TestIsSandbox(t *testing.T) {
 	}
 }
 
+// Given Translate wrappers around a Sandbox and a Local, When IsSandbox
+// (both the free function and the method) checks them, Then the sandbox
+// inner yields true and the local inner yields false — delegation works.
 func TestIsSandboxThroughTranslate(t *testing.T) {
 	sbx := &Translate{Inner: &Sandbox{}, HostRoot: "/h", SandboxRoot: "/workspace"}
 	if !IsSandbox(sbx) {
@@ -32,6 +37,8 @@ func TestIsSandboxThroughTranslate(t *testing.T) {
 	}
 }
 
+// TestErrSandboxUnsupported: Given the sentinel, When compared with
+// itself via errors.Is, Then it matches.
 func TestErrSandboxUnsupported(t *testing.T) {
 	if !errors.Is(ErrSandboxUnsupported, ErrSandboxUnsupported) {
 		t.Fatal("unreachable")

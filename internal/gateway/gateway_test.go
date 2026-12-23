@@ -26,6 +26,12 @@ func (h *okHandler) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
 	h.tc, h.ok = tenancy.FromContext(r.Context())
 }
 
+// Given each authn provider and request shape in the table, When the
+// Authenticate middleware serves the request, Then local provider passes
+// API routes injecting the local tenant context, static provider accepts a
+// (case-insensitive) Bearer token injecting its context and rejects bad
+// tokens and non-Bearer schemes with 401, and exempt paths (health, SPA)
+// pass through without a tenancy context.
 func TestAuthenticate(t *testing.T) {
 	tenantCtx := tenancy.Context{TenantID: "t1", UserID: "u1", Scopes: []string{authz.ScopeRunsRead}}
 
@@ -126,6 +132,9 @@ func TestAuthenticate(t *testing.T) {
 	}
 }
 
+// Given a static provider and a wrong Bearer token, When authentication
+// rejects the API request, Then the response carries a "Bearer"
+// WWW-Authenticate header.
 func TestAuthenticateWWWAuthenticateHeader(t *testing.T) {
 	srv := httptest.NewServer(Authenticate(authn.NewStatic("tok", tenancy.Context{TenantID: "t"}), nil, nil)(http.NotFoundHandler()))
 	defer srv.Close()
@@ -142,6 +151,10 @@ func TestAuthenticateWWWAuthenticateHeader(t *testing.T) {
 	}
 }
 
+// Given the tenancy contexts in the table, When RequireScope guards a
+// handler, Then a granted scope passes, a missing scope is denied with 403
+// before the handler, and a request with no tenancy context at all (the
+// middleware-order bug) is also denied.
 func TestRequireScope(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -197,8 +210,10 @@ func TestRequireScope(t *testing.T) {
 	}
 }
 
-// TestChainLocalProvider: the full chain in personal mode must pass every
-// request — the regression guard for "same code path, relaxed policy".
+// Given the full middleware chain (scope check then authentication) with
+// the local provider, When a settings write passes through in personal
+// mode, Then every layer allows it and the handler sees the local tenancy
+// context — the regression guard for "same code path, relaxed policy".
 func TestChainLocalProvider(t *testing.T) {
 	h := &okHandler{}
 	handler := http.Handler(h)
@@ -220,6 +235,12 @@ func TestChainLocalProvider(t *testing.T) {
 	}
 }
 
+// Given the RequireLocalTenant middleware, When requests arrive, Then
+// non-API paths and /api/health pass regardless of tenancy; API paths are
+// 403 without a tenancy context or with a foreign tenant and 200 with the
+// local tenant; a declared exempt prefix (session-lifecycle surface)
+// passes for foreign tenants only when the deployment form declares it,
+// and stays gated when undeclared.
 func TestRequireLocalTenantGatesAPI(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := RequireLocalTenant()(next)
@@ -279,12 +300,11 @@ func TestRequireLocalTenantGatesAPI(t *testing.T) {
 	}
 }
 
-// TestCoreStaysVocabularyFree is the knowledge-level companion of
-// check-editions: import-direction checks cannot see route names and
-// cookie strings baked into core, so this pins the contract directly —
-// the middleware package must not mention any edition's surface
-// vocabulary. Bootstrap exchanges and cookie names are declared by the
-// deployment forms that own them.
+// Given the middleware package's own source (import-direction checks
+// cannot see route names and cookie strings baked into core), When the
+// file is scanned for edition surface vocabulary, Then no banned token
+// appears — bootstrap exchanges and cookie names belong to the deployment
+// forms that own them.
 func TestCoreStaysVocabularyFree(t *testing.T) {
 	src, err := os.ReadFile("gateway.go")
 	if err != nil {

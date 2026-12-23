@@ -7,7 +7,6 @@ package agent
 // whose plan references a node that no longer exists refuses to resume.
 
 import (
-	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -47,6 +46,13 @@ func newRegistryAgent(t *testing.T, agentsFor func(workdir string) []agents.Defi
 
 var hex4 = regexp.MustCompile(`^[0-9a-f]{4}$`)
 
+// TestDefFingerprintStableAndSensitive (Task 6, the content-addressed
+// subagent child registry, graph-native HITL design §3.2): given defs that
+// are content-identical (tool order aside), hashed twice, and edited in
+// prompt/name/tools,
+// When defFingerprint hashes each,
+// Then the hash is pure — 4 lowercase hex chars, stable across rebuilds and
+// processes (tool-order insensitive) — and every content edit changes it.
 func TestDefFingerprintStableAndSensitive(t *testing.T) {
 	base := agents.Definition{Name: "reviewer", Prompt: "You review code.", Tools: []string{"Read", "Grep", "Bash"}}
 	// A separately constructed def with the same content (tools in a
@@ -81,6 +87,12 @@ func TestDefFingerprintStableAndSensitive(t *testing.T) {
 	}
 }
 
+// TestSubagentNodeNameSanitizes: given def names with punctuation, non-
+// ASCII runes, and same-name/different-content pairs,
+// When subagentNodeName renders,
+// Then the sanitized segment keeps only [a-zA-Z0-9-_] (non-ASCII
+// collapses), and same-name/different-content defs map to distinct nodes
+// (the §3.2 rule).
 func TestSubagentNodeNameSanitizes(t *testing.T) {
 	def := agents.Definition{Name: "data miner!!", Prompt: "p"}
 	node := subagentNodeName(def)
@@ -110,6 +122,11 @@ func TestSubagentNodeNameSanitizes(t *testing.T) {
 	}
 }
 
+// TestChildRegistryRegistersDistinctNodesPerContent: given two workspaces
+// resolving same-name defs with different content,
+// When both resolve and the graph rebuilds,
+// Then the nodes stay distinct and each registered child is a subagent
+// carrying its own def prompt.
 func TestChildRegistryRegistersDistinctNodesPerContent(t *testing.T) {
 	ws1, ws2 := t.TempDir(), t.TempDir()
 	shared := agents.Definition{Name: "reviewer", Prompt: "You review code.", Tools: []string{"Read", "Grep"}}
@@ -139,6 +156,14 @@ func TestChildRegistryRegistersDistinctNodesPerContent(t *testing.T) {
 	}
 }
 
+// TestRebuildDropsRemovedDefsKeepsOthersStable: given a def set where one
+// def is edited and another removed (the cache Set as the hook point — a
+// resolver hit would return the stale cached list),
+// When the graph rebuilds and again,
+// Then the edited def's old node and the removed def's node disappear, the
+// new node appears, the surviving set is exactly the current defs plus the
+// synthetic general def (always registered), and repeated rebuilds keep
+// node names stable (content addressing).
 func TestRebuildDropsRemovedDefsKeepsOthersStable(t *testing.T) {
 	ws := t.TempDir()
 	defA1 := agents.Definition{Name: "alpha", Prompt: "v1"}
@@ -184,6 +209,9 @@ func TestRebuildDropsRemovedDefsKeepsOthersStable(t *testing.T) {
 	}
 }
 
+// Given a workspace def set Set without an explicit flush,
+// When the debounce timer (250ms) lands,
+// Then the rebuild registers the node by itself.
 func TestWSAgentSetSchedulesDebouncedRebuild(t *testing.T) {
 	ws := t.TempDir()
 	def := agents.Definition{Name: "gamma", Prompt: "g"}
@@ -203,6 +231,10 @@ func TestWSAgentSetSchedulesDebouncedRebuild(t *testing.T) {
 	}
 }
 
+// Given an agent with zero user defs,
+// When the graph compiles and one invoke runs,
+// Then the synthetic general def is still registered (foreground Task calls
+// without subagent_type fan out to it) and the run completes.
 func TestZeroDefsGraphCompilesAndRuns(t *testing.T) {
 	a := newRegistryAgent(t, nil)
 	// Zero user defs still register the synthetic general def (Task 7:
@@ -222,6 +254,9 @@ func TestZeroDefsGraphCompilesAndRuns(t *testing.T) {
 	}
 }
 
+// Given startup agent definitions in Config,
+// When New constructs,
+// Then the startup defs register at construction time.
 func TestStartupAgentDefinitionsRegisterAtNew(t *testing.T) {
 	def := agents.Definition{Name: "explorer", Prompt: "explore things"}
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
@@ -258,6 +293,13 @@ func pauseAtSubagentNode(t *testing.T, a *Agent, thread, node string) {
 	}
 }
 
+// TestResumeAfterDefEditErrorsNamingDef: given a run paused with work
+// planned in a subagent node (the exact durable state a Task-7 Send pause
+// persists) whose def is then edited or removed on disk,
+// When the resume pre-check and Resume run,
+// Then the paused run refuses to resume — the pre-edit check passes (the
+// node is live) but after the edit both the edit and removal error naming
+// the def and the missing node.
 func TestResumeAfterDefEditErrorsNamingDef(t *testing.T) {
 	ws := t.TempDir()
 	def := agents.Definition{Name: "reviewer", Prompt: "You review code."}
@@ -265,7 +307,7 @@ func TestResumeAfterDefEditErrorsNamingDef(t *testing.T) {
 	current := []agents.Definition{def}
 	a := newRegistryAgent(t, func(string) []agents.Definition { return current })
 
-	ctx := WithRunWorkspace(context.Background(), ws)
+	ctx := WithRunWorkspace(t.Context(), ws)
 	a.agentsFor(ctx)
 	a.flushGraphRebuild()
 	node := subagentNodeName(def)
@@ -306,10 +348,12 @@ func TestResumeAfterDefEditErrorsNamingDef(t *testing.T) {
 	}
 }
 
-// TestDefEditDoesNotBlockMainGraphResume is the negative control: a def
-// edited under a pause whose plan references NO subagent node (an ordinary
-// approval pause) resumes normally — the missing-node check must never
-// over-fire on main-graph pauses.
+// TestDefEditDoesNotBlockMainGraphResume is the negative control: given a
+// def edited under a pause whose plan references NO subagent node (an
+// ordinary approval pause),
+// When the run resumes,
+// Then it completes normally — the missing-node check must never over-fire
+// on main-graph pauses.
 func TestDefEditDoesNotBlockMainGraphResume(t *testing.T) {
 	ws := t.TempDir()
 	def := agents.Definition{Name: "reviewer", Prompt: "p1"}

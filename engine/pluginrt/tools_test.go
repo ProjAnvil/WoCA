@@ -99,6 +99,10 @@ func invoke(t *testing.T, tl coretools.Tool, args map[string]any) (string, error
 	return res.Content, err
 }
 
+// Given a browser runtime adopting a fake pinchtab, BrowserNavigate rejects
+// a missing url, renders navigation plus text/snapshot sections with the
+// default max_chars, forwards an explicit max_chars, and degrades silently
+// when the text and snapshot endpoints fail.
 func TestBrowserNavigateTool(t *testing.T) {
 	fake := &fakePinch{}
 	b := adoptedBrowser(t, fake)
@@ -143,6 +147,8 @@ func TestBrowserNavigateTool(t *testing.T) {
 	}
 }
 
+// Given a fake pinchtab whose /navigate returns HTTP 500, BrowserNavigate
+// surfaces the server's error message.
 func TestBrowserNavigateToolAPIError(t *testing.T) {
 	fake := &fakePinch{fail: map[string]bool{"/navigate": true}}
 	b := adoptedBrowser(t, fake)
@@ -153,6 +159,8 @@ func TestBrowserNavigateToolAPIError(t *testing.T) {
 	}
 }
 
+// Given a fake pinchtab, BrowserSnapshot returns the accessibility tree
+// verbatim and surfaces the error when the endpoint fails.
 func TestBrowserSnapshotTool(t *testing.T) {
 	fake := &fakePinch{}
 	b := adoptedBrowser(t, fake)
@@ -169,6 +177,9 @@ func TestBrowserSnapshotTool(t *testing.T) {
 	}
 }
 
+// Given a fake pinchtab, BrowserText renders the page title, url, and body
+// with the 12000-char default, forwards explicit max_chars and raw mode as
+// query params, and surfaces endpoint failures.
 func TestBrowserTextTool(t *testing.T) {
 	fake := &fakePinch{}
 	b := adoptedBrowser(t, fake)
@@ -200,6 +211,9 @@ func TestBrowserTextTool(t *testing.T) {
 	}
 }
 
+// Given a fake pinchtab, BrowserAction rejects incomplete or unknown action
+// kinds, performs click/fill/press with a post-action snapshot in the
+// output, and degrades to the bare confirmation when the snapshot fails.
 func TestBrowserActionTool(t *testing.T) {
 	fake := &fakePinch{}
 	b := adoptedBrowser(t, fake)
@@ -237,6 +251,8 @@ func TestBrowserActionTool(t *testing.T) {
 	}
 }
 
+// Given a browser runtime with no binary installed, invoking a browser tool
+// surfaces the not-installed guidance error.
 func TestBrowserToolsRequireInstall(t *testing.T) {
 	// Without a binary the tools surface the not-installed sentinel.
 	b := NewBrowserRuntime(t.TempDir(), zerolog.Nop())
@@ -255,6 +271,10 @@ func fakePDFEnv(t *testing.T) *PythonRuntime {
 	return py
 }
 
+// Given a stamped fake pdf env, PdfRead rejects missing file and bad op,
+// forwards text-mode args (password, pages, max_chars) to pdf.py, renders
+// metadata ops, and surfaces JSON error payloads, invalid JSON, and script
+// failures as tool errors.
 func TestPdfReadTool(t *testing.T) {
 	py := fakePDFEnv(t)
 	read := toolByName(t, pdfTools(py, t.TempDir()), "PdfRead")
@@ -326,6 +346,9 @@ func TestPdfReadTool(t *testing.T) {
 	}
 }
 
+// Given a stamped fake pdf env, PdfWrite rejects per-op argument violations,
+// forwards merge args (files, output, password) to pdf.py, runs the
+// split/rotate/encrypt/decrypt ops, and surfaces JSON error payloads.
 func TestPdfWriteTool(t *testing.T) {
 	py := fakePDFEnv(t)
 	write := toolByName(t, pdfTools(py, t.TempDir()), "PdfWrite")
@@ -384,6 +407,9 @@ func TestPdfWriteTool(t *testing.T) {
 	}
 }
 
+// Given a pdf.py emitting only {"ok":true} with no expected fields, PdfRead
+// renders an empty result without erroring or panicking (schema drift
+// degrades).
 func TestPdfToolsSchemaDriftDegrades(t *testing.T) {
 	// ok=true with no text/pages fields must render empty, not panic.
 	py := fakePDFEnv(t)
@@ -404,6 +430,9 @@ func TestPdfToolsSchemaDriftDegrades(t *testing.T) {
 	}
 }
 
+// Given unknown, pdf, and office python plugins, pythonTools returns no
+// tools for the unknown plugin, PdfRead+PdfWrite for pdf, and the four
+// office tools for office.
 func TestPythonToolsDispatch(t *testing.T) {
 	py := fakePDFEnv(t)
 	if got := pythonTools(Builtin{Name: "unimplemented", Kind: "python"}, py, ""); got != nil {
@@ -419,6 +448,8 @@ func TestPythonToolsDispatch(t *testing.T) {
 	}
 }
 
+// Given a fake pinchtab whose /action returns HTTP 500, BrowserAction
+// surfaces the server's error message.
 func TestBrowserActionToolAPIError(t *testing.T) {
 	fake := &fakePinch{fail: map[string]bool{"/action": true}}
 	b := adoptedBrowser(t, fake)
@@ -429,6 +460,8 @@ func TestBrowserActionToolAPIError(t *testing.T) {
 	}
 }
 
+// Given a silent script exit (no stdout, no stderr), PdfRead and PdfWrite
+// fall back to the exec error ("run pdf.py:") in the returned error.
 func TestPdfToolsRunFailureWithoutDiagnostics(t *testing.T) {
 	// A silent exit (no stdout, no stderr) falls back to the exec error.
 	py := fakePDFEnv(t)
@@ -470,6 +503,9 @@ func lastInterpreterArgs(t *testing.T, path string, n int) []string {
 	return lines[len(lines)-n:]
 }
 
+// Given a stamped fake office env, OfficeRead rejects a missing file,
+// forwards read args (file, max_chars) to office.py, renders the markdown
+// body, and surfaces JSON error payloads and invalid JSON as tool errors.
 func TestOfficeReadTool(t *testing.T) {
 	py := fakeOfficeEnv(t)
 	read := toolByName(t, officeTools(py, t.TempDir()), "OfficeRead")
@@ -512,6 +548,9 @@ func TestOfficeReadTool(t *testing.T) {
 	}
 }
 
+// Given an office.py emitting only {"ok":true} with no expected fields,
+// OfficeRead renders an empty body without erroring or panicking (schema
+// drift degrades).
 func TestOfficeReadSchemaDriftDegrades(t *testing.T) {
 	// ok=true with no format/markdown fields must render an empty body.
 	py := fakeOfficeEnv(t)
@@ -529,6 +568,9 @@ func TestOfficeReadSchemaDriftDegrades(t *testing.T) {
 	}
 }
 
+// Given a stamped fake office env, DocxWrite rejects missing/incomplete
+// blocks, forwards an --output and JSON --spec (title, heading, bullets,
+// table) to office.py's docx-write op, and surfaces JSON error payloads.
 func TestDocxWriteTool(t *testing.T) {
 	py := fakeOfficeEnv(t)
 	write := toolByName(t, officeTools(py, t.TempDir()), "DocxWrite")
@@ -585,6 +627,9 @@ func TestDocxWriteTool(t *testing.T) {
 	}
 }
 
+// Given a stamped fake office env, XlsxWrite rejects missing sheets or rows,
+// and forwards an --output and JSON --spec (sheet name, header_row, row
+// values) to office.py's xlsx-write op.
 func TestXlsxWriteTool(t *testing.T) {
 	py := fakeOfficeEnv(t)
 	write := toolByName(t, officeTools(py, t.TempDir()), "XlsxWrite")
@@ -624,6 +669,9 @@ func TestXlsxWriteTool(t *testing.T) {
 	}
 }
 
+// Given a stamped fake office env, PptxWrite rejects missing slides, and
+// forwards an --output and JSON --spec (deck title, bullets, levels, notes)
+// to office.py's pptx-write op.
 func TestPptxWriteTool(t *testing.T) {
 	py := fakeOfficeEnv(t)
 	write := toolByName(t, officeTools(py, t.TempDir()), "PptxWrite")

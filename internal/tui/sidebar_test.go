@@ -47,6 +47,11 @@ func withSideRows(t *testing.T, m *Model, n int) (newChat, ws, first, last, acti
 	return newChat, ws, first, last, active
 }
 
+// Given a focused sidebar with rows, When down/j, up/k, left/h, right/l,
+// space, esc, tab, and ctrl+k run, Then walking clamps at both ends,
+// collapse and expand pin the header under the cursor, session and
+// new-chat rows ignore collapse keys, esc and tab release focus, and
+// ctrl+k falls through to the palette.
 func TestSidebarKeyNavigation(t *testing.T) {
 	m := newSidebarModel(t)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -142,6 +147,10 @@ func TestSidebarKeyNavigation(t *testing.T) {
 	}
 }
 
+// Given sidebar rows of each kind, When sidebarActivate runs on an
+// out-of-range cursor, the active row, a workspace header, and a session
+// row, Then the outcomes are no-op, focus release, collapse toggle, and a
+// conversation switch respectively.
 func TestSidebarActivateRows(t *testing.T) {
 	m := newSidebarModel(t)
 	_, ws, first, _, active := withSideRows(t, m, 2)
@@ -191,6 +200,10 @@ func TestSidebarActivateRows(t *testing.T) {
 	}
 }
 
+// Given a sidebar over a session with history, When the new-chat row
+// activates, Then the conversation resets under a fresh id in the same
+// workspace, focus releases, and the abandoned conversation persisted
+// with its title.
 func TestSidebarActivateNewChatRow(t *testing.T) {
 	m := newSidebarModel(t)
 	oldID := m.sess.id
@@ -214,6 +227,9 @@ func TestSidebarActivateNewChatRow(t *testing.T) {
 	}
 }
 
+// Given the cursor on a workspace row, a session row, the new-chat row,
+// and out of range, When cursorWorkspace resolves, Then the first two
+// resolve their group and the last two fall back to the active workspace.
 func TestCursorWorkspaceResolution(t *testing.T) {
 	m := newSidebarModel(t)
 	_, ws, first, _, _ := withSideRows(t, m, 1)
@@ -240,9 +256,9 @@ func TestCursorWorkspaceResolution(t *testing.T) {
 	}
 }
 
-// TestSidebarKeyNewChatUsesCursorWorkspace drives the n key through Update:
-// the fresh chat opens in the workspace under the cursor, not the active
-// one.
+// Given the cursor on another workspace's header, When the n key opens a
+// fresh chat, Then it opens in the workspace under the cursor, not the
+// active one, and the focus releases.
 func TestSidebarKeyNewChatUsesCursorWorkspace(t *testing.T) {
 	m := newSidebarModel(t)
 	if err := session.UpsertIndexEntry(m.sess.dir, session.Meta{
@@ -269,6 +285,9 @@ func TestSidebarKeyNewChatUsesCursorWorkspace(t *testing.T) {
 	}
 }
 
+// Given twenty-one sidebar rows in a short pane, When sidebarView renders
+// with the active row selected, Then at most maxRows entries show and the
+// active row's title stays visible.
 func TestSidebarViewScrollsLongLists(t *testing.T) {
 	m := newSidebarModel(t)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 8}) // maxRows = 5
@@ -291,6 +310,10 @@ func TestSidebarViewScrollsLongLists(t *testing.T) {
 	}
 }
 
+// Given collapsed, expanded, selected, active, inactive, and over-long
+// rows, When renderSideRow renders, Then collapsed headers show the caret
+// and count, expanded ones the caret without an empty count, active
+// sessions carry the marker, and long titles truncate with an ellipsis.
 func TestRenderSideRowStyles(t *testing.T) {
 	m := newSidebarModel(t)
 	// Collapsed workspace header renders the ▸ caret and the count.
@@ -322,6 +345,9 @@ func TestRenderSideRowStyles(t *testing.T) {
 	}
 }
 
+// Given short, long, zero-width, and multi-byte inputs, When
+// truncateRunesTo cuts to a width, Then short strings pass through, long
+// ones ellipsize, zero width empties, and multi-byte runes stay valid.
 func TestTruncateRunesTo(t *testing.T) {
 	if got := truncateRunesTo("abc", 5); got != "abc" {
 		t.Fatalf("short string = %q", got)
@@ -338,6 +364,9 @@ func TestTruncateRunesTo(t *testing.T) {
 	}
 }
 
+// Given an index entry with a blank title and workspace name, When the
+// sidebar rows build, Then the title defaults to "New session" and the
+// workspace name to the directory basename.
 func TestBuildSideRowsDefaultsBlankTitles(t *testing.T) {
 	m := newSidebarModel(t)
 	if err := session.UpsertIndexEntry(m.sess.dir, session.Meta{
@@ -364,6 +393,8 @@ func TestBuildSideRowsDefaultsBlankTitles(t *testing.T) {
 	}
 }
 
+// Given a 45-column terminal with sidebar rows, When the view renders,
+// Then the sidebar is hidden and the composer still renders.
 func TestViewNarrowFallbackDropsSidebar(t *testing.T) {
 	m := newSidebarModel(t)
 	_, _, _, _, _ = withSideRows(t, m, 1)

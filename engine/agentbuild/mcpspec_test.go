@@ -58,10 +58,10 @@ func fakeStreamableServer(t *testing.T, delay time.Duration) (*httptest.Server, 
 	return srv, &initialises
 }
 
-// TestConnectMCPStructuredDialsInParallel: two servers whose initialize
-// each sleeps 400ms connect in well under the 800ms a sequential loop
-// would take, and the assembled clients keep spec order regardless of
-// completion order.
+// Given two servers whose initialize each sleeps 400ms, When
+// ConnectMCPStructured dials them, Then both connect well under the
+// 800ms a sequential loop would take and the clients keep spec order
+// regardless of completion order.
 func TestConnectMCPStructuredDialsInParallel(t *testing.T) {
 	srvA, initA := fakeStreamableServer(t, 400*time.Millisecond)
 	srvB, initB := fakeStreamableServer(t, 400*time.Millisecond)
@@ -93,9 +93,10 @@ func TestConnectMCPStructuredDialsInParallel(t *testing.T) {
 	}
 }
 
-// TestConnectMCPStructuredConnectTimeout: a server that never answers is
-// bounded by the spec's ConnectTimeout — a hard failure for a required
-// server, a skip for an Optional one.
+// Given a server that never answers, When ConnectMCPStructured dials
+// it, Then the spec's ConnectTimeout bounds the attempt — a hard
+// failure naming the spec for a required server, a skip for an
+// Optional one alongside a healthy server.
 func TestConnectMCPStructuredConnectTimeout(t *testing.T) {
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -191,9 +192,10 @@ func waitPidGone(t *testing.T, pidFile string, within time.Duration) {
 	t.Fatalf("pid %d still alive after %v", pid, within)
 }
 
-// TestConnectMCPStructuredHardFailureClosesConnectedServers: when one
-// spec fails hard, the clients the batch already opened are closed —
-// their stdio processes must not survive the failed build.
+// Given a batch where one spec fails hard after another already
+// connected, When ConnectMCPStructured fails, Then the clients it
+// opened are closed — their stdio processes must not survive the
+// failed build.
 func TestConnectMCPStructuredHardFailureClosesConnectedServers(t *testing.T) {
 	script, pidFile := writeStdioResponder(t)
 	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +217,9 @@ func TestConnectMCPStructuredHardFailureClosesConnectedServers(t *testing.T) {
 	waitPidGone(t, pidFile, 5*time.Second)
 }
 
-// TestMCPSpecConnectTimeoutZeroUsesCallerContext guards the zero-value
-// contract: without ConnectTimeout the caller's deadline governs.
+// Given a spec without ConnectTimeout and a caller ctx with a deadline,
+// When the handshake against a slow server runs, Then the caller's
+// deadline governs and bounds the connect.
 func TestMCPSpecConnectTimeoutZeroUsesCallerContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()

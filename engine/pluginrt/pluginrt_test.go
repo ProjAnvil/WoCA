@@ -18,6 +18,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given the builtin catalog, Builtins exposes browser (golang/pinchtab, four
+// browser tools) plus pdf and office (python runtime, declared scripts,
+// tools, and non-empty requirements).
 func TestBuiltinsCatalog(t *testing.T) {
 	builtins := Builtins()
 	if len(builtins) < 2 {
@@ -74,6 +77,9 @@ func TestBuiltinsCatalog(t *testing.T) {
 	}
 }
 
+// Given a manager and enabled plugins browser, pdf, office (plus an unknown
+// name), Tools returns exactly the ten expected tool objects and ignores the
+// unknown plugin.
 func TestToolsForEnabledPlugins(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	tools := m.Tools([]string{"browser", "pdf", "office", "ghost"})
@@ -94,6 +100,8 @@ func TestToolsForEnabledPlugins(t *testing.T) {
 	}
 }
 
+// Given an empty runtime home, Ready reports false and Run fails with
+// ErrNotInstalled.
 func TestPythonRuntimeNotReady(t *testing.T) {
 	py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
 	if py.Ready("pdf") {
@@ -105,6 +113,9 @@ func TestPythonRuntimeNotReady(t *testing.T) {
 	}
 }
 
+// Given the pdf builtin, materializePlugin writes the embedded script into
+// the plugin home with matching content; a tampered on-disk copy is
+// rewritten from the embed FS on the next call.
 func TestPythonRuntimeMaterializesEmbeddedScripts(t *testing.T) {
 	runtimes, home := t.TempDir(), t.TempDir()
 	py := NewPythonRuntime(runtimes, home, zerolog.Nop())
@@ -137,6 +148,9 @@ func TestPythonRuntimeMaterializesEmbeddedScripts(t *testing.T) {
 	}
 }
 
+// Given the pdf builtin's declared scripts, a script path absent from that
+// declaration list is treated as undeclared (the guard Run relies on to
+// reject undeclared scripts).
 func TestPythonRuntimeRunRejectsUndeclaredScript(t *testing.T) {
 	// Ready() would fail first, so exercise the declaration check through a
 	// stamped-but-fake environment: construct via a venv python stand-in and
@@ -158,6 +172,9 @@ func TestPythonRuntimeRunRejectsUndeclaredScript(t *testing.T) {
 	}
 }
 
+// Given a server serving known bytes, fetchVerified with the matching sha256
+// lands the exact payload; with a wrong digest it fails with a checksum
+// mismatch and leaves no destination file behind.
 func TestFetchVerifiedChecksSha(t *testing.T) {
 	payload := []byte("hello runtime")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -186,6 +203,9 @@ func TestFetchVerifiedChecksSha(t *testing.T) {
 	}
 }
 
+// Given a stub pinchtab server, pinchClient sends "Bearer <token>" auth and
+// health, navigate, text, snapshot, and action each hit their endpoint and
+// decode the expected response fields.
 func TestPinchClientAPI(t *testing.T) {
 	var gotAuth string
 	var gotPaths []string
@@ -238,6 +258,8 @@ func TestPinchClientAPI(t *testing.T) {
 	}
 }
 
+// Given a server answering navigate with a {"code","error"} payload, the
+// client surfaces the server's message in the returned error.
 func TestPinchClientNavigateErrorPayload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// pinchtab answers navigation blocks as {"code":…,"error":…}.
@@ -251,6 +273,9 @@ func TestPinchClientNavigateErrorPayload(t *testing.T) {
 	}
 }
 
+// Given a fresh manager, Statuses marks pdf enabled and not_installed and
+// leaves browser disabled; Install rejects unknown plugins and refuses a
+// second install while a run is already in flight.
 func TestManagerStatusesAndInstallGuards(t *testing.T) {
 	m := NewManager(t.TempDir(), t.TempDir(), zerolog.Nop())
 	statuses := m.Statuses([]string{"pdf"})
@@ -280,6 +305,9 @@ func TestManagerStatusesAndInstallGuards(t *testing.T) {
 	}
 }
 
+// Given a fresh browser runtime, loadConfig generates a 64-char token bound
+// to a loopback port, keeps token and port stable across reloads, and
+// persists config.json with 0600 permissions.
 func TestBrowserRuntimeConfigIsolation(t *testing.T) {
 	dir := t.TempDir()
 	b := NewBrowserRuntime(dir, zerolog.Nop())
@@ -314,6 +342,8 @@ func TestBrowserRuntimeConfigIsolation(t *testing.T) {
 	}
 }
 
+// Given the current platform, uv and pinchtab asset names, and both checksum
+// tables all resolve without an unsupported-platform error.
 func TestAssetNameMapping(t *testing.T) {
 	if _, err := uvAssetNames(); err != nil {
 		t.Fatalf("uv asset for this platform: %v", err)
@@ -329,6 +359,9 @@ func TestAssetNameMapping(t *testing.T) {
 	}
 }
 
+// Given concurrent Client calls on the missing-binary path, all callers get
+// ErrBrowserNotInstalled quickly and consistently; after Stop, a late spawn
+// is discarded and later clients see ErrBrowserStopped.
 func TestBrowserClientStopSemantics(t *testing.T) {
 	b := NewBrowserRuntime(t.TempDir(), zerolog.Nop())
 	ctx := t.Context()
@@ -357,6 +390,7 @@ func TestBrowserClientStopSemantics(t *testing.T) {
 	}
 }
 
+// Given a stopped runtime, setClient refuses to commit a new client.
 func TestSetClientAfterStopRejected(t *testing.T) {
 	b := NewBrowserRuntime(t.TempDir(), zerolog.Nop())
 	b.Stop()
@@ -365,6 +399,8 @@ func TestSetClientAfterStopRejected(t *testing.T) {
 	}
 }
 
+// Given a url.Error, isTransportError classifies it as transport; given a
+// formatted pinchtab API error, it does not.
 func TestIsTransportError(t *testing.T) {
 	ue := &url.Error{Op: "Post", URL: "http://127.0.0.1:1/x", Err: errors.New("connection refused")}
 	if !isTransportError(ue) {

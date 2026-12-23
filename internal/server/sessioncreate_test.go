@@ -12,13 +12,13 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// TestCreateSessionPersistsImmediately is the regression test for the
-// vanishing workspace: creating a session must persist it (empty transcript
-// plus index metadata) right away. The sidebar groups sessions by workspace,
-// so an unpersisted session means a freshly added workspace disappears on the
-// next page refresh (GET /api/sessions reads only the persisted index) —
-// before this fix the session first materialized on disk when its initial
-// run completed.
+// Given a session created with a workspace (the vanishing-workspace
+// regression: before the fix the session first materialized on disk when
+// its initial run completed, so the sidebar's workspace group vanished on
+// refresh since GET /api/sessions reads only the persisted index),
+// When the session is listed immediately and the server restarted,
+// Then the create persists the session right away — listed before any run
+// and surviving the restart with its workspace intact.
 func TestCreateSessionPersistsImmediately(t *testing.T) {
 	dir := t.TempDir()
 	newServe := func(t *testing.T) *httptest.Server {
@@ -75,9 +75,11 @@ func TestCreateSessionPersistsImmediately(t *testing.T) {
 	}
 }
 
-// TestCreateSessionWithoutWorkspacePersists covers the default-group case:
-// no workspace in the request still persists under the server workdir so the
-// auto-created first session does not multiply on every refresh.
+// Given a session created with no workspace in the request (the
+// default-group case),
+// When it is created and listed,
+// Then it persists under the server workdir so the auto-created first
+// session does not multiply on every refresh.
 func TestCreateSessionWithoutWorkspacePersists(t *testing.T) {
 	dir := t.TempDir()
 	s := New(Config{

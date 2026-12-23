@@ -64,6 +64,10 @@ func getPlugins(t *testing.T, ts *httptest.Server) pluginrt.Status {
 	return payload.Plugins[0]
 }
 
+// Given no plugin manager hook (the built-in catalog only),
+// When GET /api/plugins lists the catalog,
+// Then every entry carries name and kind, states default to not_installed,
+// and nothing is enabled.
 func TestPluginsCatalogWithoutManager(t *testing.T) {
 	ts := newPluginsServer(t, nil, nil)
 	first := getPlugins(t, ts)
@@ -78,6 +82,10 @@ func TestPluginsCatalogWithoutManager(t *testing.T) {
 	}
 }
 
+// Given the plugin selection endpoint,
+// When an unknown name is PUT and then a known one (pdf),
+// Then the unknown is rejected with 400 rather than silently stored, and
+// the accepted selection persists so the catalog reports pdf enabled.
 func TestPluginsPutSelection(t *testing.T) {
 	ts := newPluginsServer(t, nil, nil)
 
@@ -122,6 +130,12 @@ func TestPluginsPutSelection(t *testing.T) {
 	}
 }
 
+// Given servers with no install hook, a working hook, and requests for a
+// ghost plugin,
+// When the install and reinstall endpoints are posted,
+// Then no hook is 503, an unknown plugin is 404 even with the hook, the
+// happy path kicks the install as 202 without running it inline, and the
+// /reinstall variant relays the reinstall flag (upgrade path).
 func TestPluginsInstallEndpoint(t *testing.T) {
 	// No hook: 503.
 	ts := newPluginsServer(t, nil, nil)
@@ -178,6 +192,9 @@ func TestPluginsInstallEndpoint(t *testing.T) {
 	}
 }
 
+// Given a plugin status hook reporting one installing plugin,
+// When GET /api/plugins is served,
+// Then the hook's live state and log are relayed verbatim.
 func TestPluginsStatusHook(t *testing.T) {
 	ts := newPluginsServer(t, func(enabled []string) []pluginrt.Status {
 		return []pluginrt.Status{{
@@ -201,6 +218,12 @@ func TestPluginsStatusHook(t *testing.T) {
 	}
 }
 
+// Given servers without a settings store, with an empty status hook, and
+// with malformed PUT bodies,
+// When the catalog is listed and selections are PUT,
+// Then the catalog still lists with empty enabled flags, PUT without a
+// store is 503, an empty hook serializes as [] not null, and malformed
+// bodies answer 400.
 func TestPluginsDegradedAndValidation(t *testing.T) {
 	// Without a settings store the catalog still lists; the enabled flags
 	// just stay empty.
@@ -259,6 +282,10 @@ func TestPluginsDegradedAndValidation(t *testing.T) {
 	}
 }
 
+// Given a server with an agent wired and an install hook that fails,
+// When a selection is PUT and a failing install is posted,
+// Then the PUT succeeds 200 refreshing the agent's tool binding inline, and
+// the install hook error surfaces as 409 (conflict with the runtime state).
 func TestPluginsPutWithAgentAndInstallError(t *testing.T) {
 	// A PUT with an agent wired refreshes its tool binding inline.
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
@@ -299,6 +326,9 @@ func TestPluginsPutWithAgentAndInstallError(t *testing.T) {
 	}
 }
 
+// Given a settings database closed underneath the server,
+// When a plugin selection is PUT,
+// Then the save fails with 500 and the selection stays unchanged.
 func TestPluginsPutSaveFailureAfterClose(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {

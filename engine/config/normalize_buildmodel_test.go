@@ -6,6 +6,10 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 )
 
+// Given a config with an unknown provider, When Normalize runs and
+// BuildModel is attempted with the same provider, Then Normalize passes
+// the provider and model through unchanged (a host-injected ChatModel
+// makes the string informational) while BuildModel rejects it.
 func TestNormalizeUnknownProvider(t *testing.T) {
 	// Normalize passes unknown providers through (a host-injected ChatModel
 	// makes the string informational); BuildModel, the consumer, rejects.
@@ -21,6 +25,10 @@ func TestNormalizeUnknownProvider(t *testing.T) {
 	}
 }
 
+// Given a minimal openai config with no optional fields, When Normalize
+// fills the defaults, Then MaxTokens becomes 8192 and the provider, model,
+// default permission mode, unset recursion limit, and "." work dir are
+// preserved.
 func TestNormalizeDefaultMaxTokens(t *testing.T) {
 	n, err := (Config{Provider: ProviderOpenAI, Model: "gpt-4o"}).Normalize()
 	if err != nil {
@@ -35,6 +43,9 @@ func TestNormalizeDefaultMaxTokens(t *testing.T) {
 	}
 }
 
+// Given an anthropic config whose thinking budget exceeds the maximum,
+// When Normalize runs, Then the budget clamps to MaxThinkingBudget and
+// MaxTokens is raised to budget + ThinkingOutputHeadroom.
 func TestNormalizeClampsHighThinkingBudget(t *testing.T) {
 	n, err := Config{Provider: ProviderAnthropic, Model: "claude-x", ThinkingBudget: 500000, MaxTokens: 8192}.Normalize()
 	if err != nil {
@@ -48,6 +59,10 @@ func TestNormalizeClampsHighThinkingBudget(t *testing.T) {
 	}
 }
 
+// Given provider/model pairs outside any adaptive-thinking family — a
+// non-claude model behind anthropic, a vendor model keyed by name, and a
+// claude behind an unknown provider, When ThinkingLevelsFor is consulted,
+// Then every negative pattern reports nil.
 func TestThinkingLevelsForNegativePatterns(t *testing.T) {
 	if got := ThinkingLevelsFor(ProviderAnthropic, "gpt-4o"); got != nil {
 		t.Errorf("anthropic non-claude = %v", got)
@@ -61,6 +76,8 @@ func TestThinkingLevelsForNegativePatterns(t *testing.T) {
 	}
 }
 
+// Given an openai config with a temperature set, When BuildModel runs,
+// Then construction succeeds.
 func TestBuildModelTemperatureOption(t *testing.T) {
 	m, err := BuildModel(Config{Provider: ProviderOpenAI, Model: "gpt-4o", Temperature: 0.7})
 	if err != nil || m == nil {
@@ -68,6 +85,9 @@ func TestBuildModelTemperatureOption(t *testing.T) {
 	}
 }
 
+// Given an anthropic config with a sub-minimum thinking budget, When the
+// built model invokes against a captured endpoint, Then the wire request's
+// budget_tokens is clamped to MinThinkingBudget before it reaches the API.
 func TestBuildModelThinkingBudgetClamp(t *testing.T) {
 	// A sub-minimum budget is clamped before it reaches the wire.
 	bodies := invokeOnce(t, Config{Provider: ProviderAnthropic, Model: "claude-test", ThinkingBudget: 10, MaxTokens: 9000})
@@ -77,6 +97,10 @@ func TestBuildModelThinkingBudgetClamp(t *testing.T) {
 	}
 }
 
+// Given the default environment and then WOCA_KEEPALIVE_MODELS=1,
+// When modelHTTPClient builds a client, Then keep-alives are disabled by
+// default (a non-nil client) and the env override opts back into the
+// shared keep-alive client (nil).
 func TestModelHTTPClientKeepaliveEnv(t *testing.T) {
 	if c := modelHTTPClient(); c == nil {
 		t.Fatal("default client must disable keep-alives, not be nil")
@@ -87,6 +111,9 @@ func TestModelHTTPClientKeepaliveEnv(t *testing.T) {
 	}
 }
 
+// Given a namedModel that already carries a name, When withName is called
+// with a replacement, Then the model is still a namedModel reporting the
+// original name — never rewrapped.
 func TestWithNamePassthrough(t *testing.T) {
 	inner := namedModel{ChatModel: language.NewFakeChatModel(), name: "original"}
 	got := withName(inner, "replacement")

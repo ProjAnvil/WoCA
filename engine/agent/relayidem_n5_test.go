@@ -33,9 +33,13 @@ func (askGuard) AfterTool(context.Context, ToolCallInfo, ToolResultInfo) ToolPos
 	return ToolPostDecision{}
 }
 
-// N5 — a guard escalates memo_probe to ToolAsk; the user answers "n"; the gate
-// loop lacks a `continue`, so the allow-ruled gate re-sets run[i]=true.
-// Want: memo_probe must not execute.
+// TestReproN5GuardAskDenialOverridden — consent claim N5 of the relay
+// idempotency analysis (2026-11-08), revived from the archive: given a guard
+// escalating memo_probe to ToolAsk (despite its allow rule) and the user
+// answering "n" — the old gate loop lacked a `continue`, so the allow-ruled
+// gate re-set run[i]=true —
+// When the resumed stream completes,
+// Then the guard-escalated ask is final: memo_probe must not execute.
 func TestReproN5GuardAskDenialOverridden(t *testing.T) {
 	var n atomic.Int32
 	model := language.NewFakeChatModel(

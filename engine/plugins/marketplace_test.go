@@ -29,6 +29,10 @@ func makeMarketplace(t *testing.T) string {
 	return dir
 }
 
+// Given a local marketplace listing a toolkit plugin, When
+// "toolkit@<market>" is installed, reinstalled, and loaded, Then the
+// plugin lands under its marketplace name with namespaced skills, loads
+// from the installed root, and reinstall replaces cleanly.
 func TestInstallFromLocalMarketplace(t *testing.T) {
 	fixture := makeMarketplace(t)
 	root := filepath.Join(t.TempDir(), "plugins")
@@ -63,6 +67,9 @@ func TestInstallFromLocalMarketplace(t *testing.T) {
 	}
 }
 
+// Given a marketplace ref naming a plugin that is not listed, When
+// Install runs, Then the error names the requested and available plugins
+// and nothing is left behind in the install root.
 func TestInstallMarketplaceUnknownPlugin(t *testing.T) {
 	fixture := makeMarketplace(t)
 	root := filepath.Join(t.TempDir(), "plugins")
@@ -79,6 +86,9 @@ func TestInstallMarketplaceUnknownPlugin(t *testing.T) {
 	}
 }
 
+// Given a plain plugin directory (no marketplace.json) used as a
+// marketplace ref, When Install runs, Then it errors about the missing
+// marketplace.json.
 func TestInstallMarketplaceMissingMarketplaceJSON(t *testing.T) {
 	// A plain plugin directory: a fine Install source, but not a marketplace.
 	src := makePlugin(t, t.TempDir(), "acme")
@@ -90,6 +100,10 @@ func TestInstallMarketplaceMissingMarketplaceJSON(t *testing.T) {
 	}
 }
 
+// Given relative, GitHub-object, absolute, URL, and malformed marketplace
+// sources, When resolveMarketplaceSource resolves each, Then relative
+// paths map under the market dir, the GitHub object becomes a clone URL,
+// and unsupported shapes error.
 func TestMarketplaceSourceResolution(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "market")
 	cases := []struct {
@@ -133,6 +147,10 @@ func TestMarketplaceSourceResolution(t *testing.T) {
 	}
 }
 
+// Given "<name>@<source>" strings, git URLs with @ signs, plain paths,
+// and invalid name@ prefixes, When splitMarketplaceRef splits each,
+// Then only genuine marketplace refs split and the rest pass through
+// unchanged or fail.
 func TestSplitMarketplaceRef(t *testing.T) {
 	cases := []struct {
 		src    string
@@ -166,6 +184,10 @@ func TestSplitMarketplaceRef(t *testing.T) {
 	}
 }
 
+// Given two plugins and a disabled set naming one, When LoadFiltered
+// and LoadWithSkipped run (with an empty set as a control), Then the
+// disabled plugin is skipped and observable in the skipped set, and
+// LoadFiltered with nil loads everything.
 func TestLoadFilteredSkipsDisabled(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "toolkit")
@@ -195,8 +217,10 @@ func TestLoadFilteredSkipsDisabled(t *testing.T) {
 	}
 }
 
-// A disabled name matches the manifest name too, not just the directory
-// name: /plugins shows manifest names.
+// Given a plugin whose directory and manifest names differ and a
+// disabled-broken variant, When LoadWithSkipped disables by either
+// name, Then both names match, and a disabled broken manifest is
+// skipped silently while an enabled one would report an error.
 func TestLoadFilteredMatchesManifestName(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "tkdir")

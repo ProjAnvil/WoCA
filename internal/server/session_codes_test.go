@@ -48,9 +48,12 @@ func fillSessionQueue(t *testing.T, ts *httptest.Server, sid string) (holderRun 
 	return holderRun
 }
 
-// Run creation on a full session queue answers the coded 409 (S-B-0200), not
-// a bare status — same for the goal start's queue-full (it used to answer
-// 500 with no code).
+// Given a session whose admission queue is full (api-standard §1: codes
+// are the stable error identity, and these surfaces used to answer bare
+// statuses or a code-less 500),
+// When a run is created and a goal started,
+// Then both answer 409 carrying the coded envelope S-B-0200 — not a bare
+// status.
 func TestSessionQueueFullAnswersCodedConflict(t *testing.T) {
 	dir := t.TempDir()
 	_, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -86,10 +89,13 @@ func TestSessionQueueFullAnswersCodedConflict(t *testing.T) {
 	}
 }
 
-// The gated truncate's two refusals are coded too: queue-full (S-B-0200) and
-// the abandoned-after-queuing 503 (S-B-0201) — the waiter's client went away
-// before promotion, so the refusal cannot reach it, but the envelope must
-// still be the standard one (recorder-driven, like the 503 regression).
+// Given the gated truncate's two refusals — a full queue and a waiter
+// abandoned after queuing (the client went away before promotion, so the
+// refusal cannot reach it; recorder-driven like the 503 regression),
+// When truncate is posted against the full queue and an abandoned waiter's
+// ctx is cancelled mid-queue,
+// Then the refusals answer the coded envelopes 409 S-B-0200 and 503
+// S-B-0201 — the standard one either way.
 func TestTruncateRefusalsAreCoded(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)

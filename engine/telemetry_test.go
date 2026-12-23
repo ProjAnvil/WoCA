@@ -26,6 +26,9 @@ func (c *captureSink) snapshot() []Span {
 	return append([]Span(nil), c.spans...)
 }
 
+// Given a telemetry sink injected with WithTelemetry, When a model turn
+// runs, Then the sink receives an llm span carrying the model attribute
+// and the run/session tags.
 func TestWithTelemetryReceivesModelSpan(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -71,8 +74,9 @@ func TestWithTelemetryReceivesModelSpan(t *testing.T) {
 	}
 }
 
-// TestInstallTelemetryIdempotent: installing the same sink twice must not
-// re-chain the process default (identity-deduped, so no double recording).
+// TestInstallTelemetryIdempotent: Given the same sink installed twice,
+// When installTelemetry runs again, Then it is a no-op — the process
+// default is identity-deduped, so no double recording.
 func TestInstallTelemetryIdempotent(t *testing.T) {
 	t.Cleanup(func() { tracing.SetDefault(nil) })
 	cap := &captureSink{}

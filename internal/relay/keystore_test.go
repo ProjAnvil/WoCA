@@ -20,6 +20,8 @@ func openTestKeyStore(t *testing.T) *KeyStore {
 	return ks
 }
 
+// Given GenerateKey, When a key is minted, Then it carries the wcr_ prefix
+// and 43 base64url chars (32 raw bytes) and two mints never collide.
 func TestGenerateKey(t *testing.T) {
 	a, err := GenerateKey()
 	if err != nil {
@@ -41,6 +43,12 @@ func TestGenerateKey(t *testing.T) {
 	}
 }
 
+// Given a fresh key store, When a key is created, looked up, and revoked,
+// Then the stored prefix is the raw key's first 8 chars, lookup by raw key
+// returns the row with a hash-derived user id, unknown and malformed
+// tokens give ErrKeyUnknown, duplicate names are rejected, revocation
+// stamps revoked_at and turns later lookups into ErrKeyRevoked, repeat or
+// unknown revokes are ok=false no-ops, and ListKeys counts every key.
 func TestKeyStoreCreateLookupRevoke(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()
@@ -103,6 +111,8 @@ func TestKeyStoreCreateLookupRevoke(t *testing.T) {
 	}
 }
 
+// Given a created key and a closed store, When the database reopens at the
+// same path, Then LookupKey still resolves the key.
 func TestKeyStoreReopenPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "relay.db")
 	ks, err := OpenKeyStore(path)
@@ -126,12 +136,16 @@ func TestKeyStoreReopenPersists(t *testing.T) {
 	}
 }
 
+// Given a zero Key, When UserID is called, Then it returns empty.
 func TestKeyUserIDEmptyHash(t *testing.T) {
 	if got := (Key{}).UserID(); got != "" {
 		t.Fatalf("zero-hash UserID = %q, want empty", got)
 	}
 }
 
+// Given hostile open targets — an empty path, a file as parent directory,
+// a directory as the DB path, a newer schema version — When OpenKeyStore
+// runs, Then each case fails closed.
 func TestOpenKeyStoreErrors(t *testing.T) {
 	t.Run("empty path", func(t *testing.T) {
 		if _, err := OpenKeyStore(""); err == nil {
@@ -181,6 +195,9 @@ func openTestKeyStoreAt(t *testing.T, path string) *KeyStore {
 	return ks
 }
 
+// Given a key store closed after one key, When create, list, revoke,
+// list-revoked, key-by-id, create-session, and session-resolve run, Then
+// every operation fails with a store error instead of succeeding.
 func TestKeyStoreOpsOnClosedDB(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()
@@ -213,6 +230,8 @@ func TestKeyStoreOpsOnClosedDB(t *testing.T) {
 	}
 }
 
+// Given a created key, When KeyByID fetches it, Then the row matches; an
+// unknown id fails.
 func TestKeyByID(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()
@@ -232,6 +251,8 @@ func TestKeyByID(t *testing.T) {
 	}
 }
 
+// Given an empty name and a 129-char name, When CreateKey runs, Then both
+// are rejected.
 func TestCreateKeyNameValidation(t *testing.T) {
 	ks := openTestKeyStore(t)
 	ctx := context.Background()

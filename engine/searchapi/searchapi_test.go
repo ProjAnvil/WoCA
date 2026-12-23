@@ -1,7 +1,6 @@
 package searchapi
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"testing"
 )
 
+// Given an endpoint with a {q} placeholder, When a query with spaces and
+// specials is searched, Then it substitutes into the path URL-escaped.
 func TestSearchPlaceholderQueryEncoding(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +22,7 @@ func TestSearchPlaceholderQueryEncoding(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL + "/search?q={q}"})
-	if _, err := c.Search(context.Background(), "hello world & more"); err != nil {
+	if _, err := c.Search(t.Context(), "hello world & more"); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	want := "/search?q=" + url.QueryEscape("hello world & more")
@@ -30,6 +31,8 @@ func TestSearchPlaceholderQueryEncoding(t *testing.T) {
 	}
 }
 
+// Given a bare endpoint URL without a placeholder, When Search runs,
+// Then the query is appended as a q= parameter.
 func TestSearchAppendsQueryParam(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +43,7 @@ func TestSearchAppendsQueryParam(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL})
-	if _, err := c.Search(context.Background(), "golang"); err != nil {
+	if _, err := c.Search(t.Context(), "golang"); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if gotPath != "/?q=golang" {
@@ -48,6 +51,8 @@ func TestSearchAppendsQueryParam(t *testing.T) {
 	}
 }
 
+// Given a client configured with an API key, When Search runs,
+// Then the request carries a Bearer Authorization header.
 func TestSearchAuthorizationHeader(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +63,7 @@ func TestSearchAuthorizationHeader(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL, APIKey: "secret-key"})
-	if _, err := c.Search(context.Background(), "q"); err != nil {
+	if _, err := c.Search(t.Context(), "q"); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if gotAuth != "Bearer secret-key" {
@@ -66,6 +71,8 @@ func TestSearchAuthorizationHeader(t *testing.T) {
 	}
 }
 
+// Given a client with no API key, When Search runs,
+// Then no Authorization header is sent.
 func TestSearchNoAuthorizationHeaderWithoutKey(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +83,7 @@ func TestSearchNoAuthorizationHeaderWithoutKey(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL})
-	if _, err := c.Search(context.Background(), "q"); err != nil {
+	if _, err := c.Search(t.Context(), "q"); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if gotAuth != "" {
@@ -84,6 +91,9 @@ func TestSearchNoAuthorizationHeaderWithoutKey(t *testing.T) {
 	}
 }
 
+// Given a server returning results whose second uses "description"
+// instead of "snippet", When Search parses them, Then both decode into
+// Results with the description filling the snippet.
 func TestSearchParsesResults(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -97,7 +107,7 @@ func TestSearchParsesResults(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL})
-	results, err := c.Search(context.Background(), "q")
+	results, err := c.Search(t.Context(), "q")
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -115,6 +125,8 @@ func TestSearchParsesResults(t *testing.T) {
 	}
 }
 
+// Given a server returning results under "items", When Search parses
+// them, Then the alias is accepted like "results".
 func TestSearchAcceptsItemsAlias(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -127,7 +139,7 @@ func TestSearchAcceptsItemsAlias(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL})
-	results, err := c.Search(context.Background(), "q")
+	results, err := c.Search(t.Context(), "q")
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -139,6 +151,8 @@ func TestSearchAcceptsItemsAlias(t *testing.T) {
 	}
 }
 
+// Given a server returning five results and MaxResults 2, When Search
+// runs, Then only two results come back.
 func TestSearchTruncatesToMaxResults(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -153,7 +167,7 @@ func TestSearchTruncatesToMaxResults(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL, MaxResults: 2})
-	results, err := c.Search(context.Background(), "q")
+	results, err := c.Search(t.Context(), "q")
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
@@ -162,6 +176,8 @@ func TestSearchTruncatesToMaxResults(t *testing.T) {
 	}
 }
 
+// Given a server responding 500, When Search runs,
+// Then an error mentioning HTTP 500 is returned.
 func TestSearchNon200ReturnsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
@@ -169,13 +185,15 @@ func TestSearchNon200ReturnsError(t *testing.T) {
 	defer srv.Close()
 
 	c := New(Config{Endpoint: srv.URL})
-	if _, err := c.Search(context.Background(), "q"); err == nil {
+	if _, err := c.Search(t.Context(), "q"); err == nil {
 		t.Fatal("expected error, got nil")
 	} else if !strings.Contains(err.Error(), "HTTP 500") {
 		t.Fatalf("error = %q, want it to contain %q", err.Error(), "HTTP 500")
 	}
 }
 
+// Given two results, When Format renders them,
+// Then they are numbered with URL and snippet indented lines.
 func TestFormat(t *testing.T) {
 	results := []Result{
 		{Title: "First", URL: "https://a.example", Snippet: "one"},
@@ -188,14 +206,19 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+// Given nil results, When Format renders them,
+// Then the output is empty.
 func TestFormatEmpty(t *testing.T) {
 	if got := Format(nil); got != "" {
 		t.Fatalf("Format(nil) = %q, want empty", got)
 	}
 }
 
+// Given a non-200 status, an undecodable body, a dead transport, and a
+// bad endpoint URL, When Search runs against each, Then every failure
+// surfaces as an error.
 func TestSearchErrorPaths(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Non-200 status.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -229,6 +252,9 @@ func TestSearchErrorPaths(t *testing.T) {
 	}
 }
 
+// Given an authorized client and a placeholder endpoint, When a query
+// with spaces is searched, Then the request carries the Bearer key and
+// the results decode.
 func TestSearchAuthorizedSuccess(t *testing.T) {
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +263,7 @@ func TestSearchAuthorizedSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(Config{Endpoint: srv.URL + "/s?q={q}", APIKey: "sk-test"})
-	res, err := c.Search(context.Background(), "hello world")
+	res, err := c.Search(t.Context(), "hello world")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,6 +22,10 @@ func withPermissiveWebURL(t *testing.T) {
 	t.Cleanup(func() { webURLValidate = orig })
 }
 
+// Given an httptest server serving a 200 body plus a /missing path,
+// When fetchHTTP is called against both,
+// Then the 200 body is returned verbatim and the 404 surfaces as an
+// "HTTP 404" error.
 func TestFetchHTTPSuccessAndHTTPStatus(t *testing.T) {
 	withPermissiveWebURL(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +49,8 @@ func TestFetchHTTPSuccessAndHTTPStatus(t *testing.T) {
 	}
 }
 
+// Given a URL containing a control character, When fetchHTTP builds the
+// request, Then it errors before any dialing.
 func TestFetchHTTPInvalidURL(t *testing.T) {
 	withPermissiveWebURL(t)
 	// A control character makes http.NewRequest fail before any dialing.
@@ -53,6 +59,9 @@ func TestFetchHTTPInvalidURL(t *testing.T) {
 	}
 }
 
+// Given a server whose Content-Length exceeds the bytes it writes,
+// When fetchHTTP reads the body,
+// Then the mid-body read failure surfaces as an error.
 func TestFetchHTTPTruncatedBody(t *testing.T) {
 	withPermissiveWebURL(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +74,8 @@ func TestFetchHTTPTruncatedBody(t *testing.T) {
 	}
 }
 
+// Given a closed loopback port, When fetchHTTP dials it, Then the
+// connection failure surfaces as an error.
 func TestFetchHTTPConnectionRefused(t *testing.T) {
 	withPermissiveWebURL(t)
 	// Port 1 on loopback is closed; the dial fails without leaving the host.
@@ -73,6 +84,11 @@ func TestFetchHTTPConnectionRefused(t *testing.T) {
 	}
 }
 
+// Given HTML with script/style tags, whitespace runs, an empty string, and
+// an overlong body,
+// When stripHTML processes each,
+// Then tags are stripped, whitespace collapses, empty stays empty, and the
+// long output is capped at maxWebChars+3 with a "..." suffix.
 func TestStripHTML(t *testing.T) {
 	if got := stripHTML("<script>var x=1;</script><style>a{}</style><p>Hi <b>there</b></p>"); got != "Hi there" {
 		t.Fatalf("stripHTML tags = %q", got)
@@ -90,6 +106,10 @@ func TestStripHTML(t *testing.T) {
 	}
 }
 
+// Given a registry whose WebFetch tool targets an httptest server,
+// When a page, an all-whitespace page, and an SSRF-blocked URL are fetched,
+// Then HTML renders to text, the empty page yields "(empty page)", and the
+// blocked fetch surfaces as a fetch error.
 func TestWebFetchTool(t *testing.T) {
 	orig := webURLValidate
 	withPermissiveWebURL(t)
@@ -152,6 +172,10 @@ func (s *stubProvider) Search(_ context.Context, _ string, _ int) ([]websearch.R
 	return s.results, s.err
 }
 
+// Given a router backed by a stub provider holding one result,
+// When the WebSearch tool runs a query,
+// Then the rendered content includes the title, URL, and snippet, and the
+// provider is called exactly once.
 func TestWebSearchToolRendersResults(t *testing.T) {
 	p := &stubProvider{id: "stub", results: []websearch.Result{
 		{Title: "Go Documentation", URL: "https://go.dev/doc", Snippet: "The official docs"},
@@ -174,9 +198,10 @@ func TestWebSearchToolRendersResults(t *testing.T) {
 	}
 }
 
-// TestWebSearchToolEmptyIsNotAnError: a search that genuinely finds nothing is
-// a success, and the model must be told so in words it cannot confuse with a
-// failure.
+// Given a stub provider that genuinely finds no results,
+// When the WebSearch tool runs a query,
+// Then the search is a success and the model is told so in the no-results
+// wording it cannot confuse with a failure.
 func TestWebSearchToolEmptyIsNotAnError(t *testing.T) {
 	tool := newWebSearchTool(websearch.NewRouter(websearch.RouterOptions{
 		Providers:   []websearch.Provider{&stubProvider{id: "stub"}},
@@ -191,9 +216,10 @@ func TestWebSearchToolEmptyIsNotAnError(t *testing.T) {
 	}
 }
 
-// TestWebSearchToolRateLimitIsNeverNoResults is the regression guard for the
-// bug this refactor fixes: a throttled backend used to render as an empty
-// result set, which makes models conclude the information does not exist.
+// Given a stub provider returning a RateLimitError,
+// When the WebSearch tool runs a query,
+// Then the invoke errors with the actionable rate-limit wording and never
+// renders the throttling as the no-results text (regression guard).
 func TestWebSearchToolRateLimitIsNeverNoResults(t *testing.T) {
 	tool := newWebSearchTool(websearch.NewRouter(websearch.RouterOptions{
 		Providers:   []websearch.Provider{&stubProvider{id: "stub", err: &websearch.RateLimitError{Provider: "stub"}}},
@@ -211,6 +237,9 @@ func TestWebSearchToolRateLimitIsNeverNoResults(t *testing.T) {
 	}
 }
 
+// Given a router configured with no providers,
+// When the WebSearch tool runs a query,
+// Then the error says no search backend is configured.
 func TestWebSearchToolNoBackend(t *testing.T) {
 	tool := newWebSearchTool(websearch.NewRouter(websearch.RouterOptions{MinInterval: time.Millisecond}))
 	_, err := tool.Invoke(t.Context(), map[string]any{"query": "golang"})
@@ -222,8 +251,11 @@ func TestWebSearchToolNoBackend(t *testing.T) {
 	}
 }
 
-// TestWebSearchToolWithProvidersIsExclusive: --search-api means "use this and
-// nothing else", so a hard failure must not be papered over by another backend.
+// Given a tool built from one explicitly configured failing provider,
+// When a query is invoked,
+// Then the hard failure surfaces as an error and only that provider is
+// consulted — no other backend papers over it ("use this and nothing
+// else").
 func TestWebSearchToolWithProvidersIsExclusive(t *testing.T) {
 	failing := &stubProvider{id: "configured", err: context.DeadlineExceeded}
 	tool := WebSearchToolWithProviders(failing)
@@ -235,6 +267,10 @@ func TestWebSearchToolWithProvidersIsExclusive(t *testing.T) {
 	}
 }
 
+// Given a rate-limited first provider and a working second,
+// When the WebSearch tool runs a query,
+// Then the failover succeeds and the output carries the second provider's
+// result.
 func TestWebSearchToolFailsOverToSecondProvider(t *testing.T) {
 	first := &stubProvider{id: "first", err: &websearch.RateLimitError{Provider: "first"}}
 	second := &stubProvider{id: "second", results: []websearch.Result{
@@ -250,8 +286,11 @@ func TestWebSearchToolFailsOverToSecondProvider(t *testing.T) {
 	}
 }
 
-// TestSetWebSearchConfigRebuildsChain: the settings page is the source of
-// truth, so rebuilding the chain must actually replace it.
+// Given SetWebSearchConfig as the source of truth for the chain,
+// When the config names only an unconfigured backend and then a reachable
+// SearXNG instance,
+// Then the chain is first empty and the rebuild replaces it outright with
+// the three providers.
 func TestSetWebSearchConfigRebuildsChain(t *testing.T) {
 	t.Cleanup(func() { SetWebSearchConfig(websearch.Config{}) })
 
@@ -273,13 +312,12 @@ func TestSetWebSearchConfigRebuildsChain(t *testing.T) {
 	}
 }
 
-// TestWebSearchToolResolvesRouterPerCall is the live-reload guarantee.
-//
-// The tool set is built once per agent, so if WebSearch captured its router at
-// construction a settings edit could never reach it. A nil router means
-// "resolve per call", which this proves without touching the network: the tool
-// is built while a populated chain is active, the chain is then emptied, and
-// the very same tool object must report no backend.
+// Given a WebSearch tool built (nil router) while a populated chain is
+// active,
+// When the chain is emptied behind it and the same tool object invokes a
+// query,
+// Then the router is resolved per call and the invoke reports ErrNoBackend
+// — the live-reload guarantee, no network touched.
 func TestWebSearchToolResolvesRouterPerCall(t *testing.T) {
 	t.Cleanup(func() { SetWebSearchConfig(websearch.Config{}) })
 
@@ -295,6 +333,9 @@ func TestWebSearchToolResolvesRouterPerCall(t *testing.T) {
 	}
 }
 
+// Given a stub provider that fails the search,
+// When the WebSearch tool runs a query,
+// Then the error wraps and names the query text.
 func TestWebSearchToolWrapsQueryInError(t *testing.T) {
 	tool := newWebSearchTool(websearch.NewRouter(websearch.RouterOptions{
 		Providers:   []websearch.Provider{&stubProvider{id: "stub", err: context.DeadlineExceeded}},

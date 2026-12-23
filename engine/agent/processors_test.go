@@ -53,6 +53,10 @@ func toolResultBy(out []messages.Message, id string) string {
 	return ""
 }
 
+// Given a ToolGuard whose BeforeTool denies with a reason,
+// When the model calls a tool in bypass mode,
+// Then the tool result carries the guard's deny reason and the guard saw
+// the call.
 func TestToolGuardDenies(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -80,8 +84,11 @@ func TestToolGuardDenies(t *testing.T) {
 	}
 }
 
-// TestToolGuardAsk: an Ask verdict escalates to the permission prompt even
-// in bypass mode — the guard explicitly defers to the human.
+// TestToolGuardAsk: given a ToolGuard whose BeforeTool asks,
+// When the model calls a tool in bypass mode and the run resumes with "y",
+// Then the Ask verdict escalates to the permission prompt even in bypass —
+// the guard explicitly defers to the human — and after approval the tool
+// really runs.
 func TestToolGuardAsk(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -117,6 +124,10 @@ func TestToolGuardAsk(t *testing.T) {
 	}
 }
 
+// Given a ToolGuard that allows before and attaches feedback after,
+// When the tool runs,
+// Then the tool result carries the tool output plus the guard's audit note
+// and the after-hook saw the result.
 func TestToolGuardAfterToolFeedback(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -167,6 +178,10 @@ func (h *funcModelHook) AfterModel(_ context.Context, turn *ModelTurn, reply *Mo
 	return h.after
 }
 
+// Given a ModelHook whose BeforeModel prepends context,
+// When the run invokes the model,
+// Then the injected context reaches the model request but never leaks into
+// the persisted transcript, and the hook saw the turn's prompt.
 func TestModelHookPrependContext(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("done")))
 	rec := &recordingModel{FakeChatModel: model}
@@ -206,6 +221,10 @@ func TestModelHookPrependContext(t *testing.T) {
 	}
 }
 
+// Given a ModelHook whose BeforeModel supplies a canned reply,
+// When the run invokes,
+// Then the model is never called (skipped) and the final message is the
+// canned reply.
 func TestModelHookSkipsCall(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("real reply")))
 	rec := &recordingModel{FakeChatModel: model}
@@ -230,6 +249,10 @@ func TestModelHookSkipsCall(t *testing.T) {
 	}
 }
 
+// Given a ModelHook whose AfterModel returns a replacement reply,
+// When the run completes,
+// Then the final message carries the replaced text while the hook saw the
+// original reply.
 func TestModelHookReplacesReply(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("original")))
 	h := &funcModelHook{after: &ModelReply{Text: "replaced"}}
@@ -253,9 +276,12 @@ func TestModelHookReplacesReply(t *testing.T) {
 	}
 }
 
-// TestModelHookReplacementKeepsToolCalls: AfterModel replaces the reply
-// TEXT; the model's tool intents are structural and survive the
-// replacement (gate them with a ToolGuard instead).
+// TestModelHookReplacementKeepsToolCalls: given an AfterModel replacement
+// over a tool-calling round,
+// When the run completes,
+// Then AfterModel replaces only the reply TEXT — the model's tool intents
+// are structural and survive (gate them with a ToolGuard instead): the tool
+// ran and the final text is the replacement.
 func TestModelHookReplacementKeepsToolCalls(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -311,6 +337,10 @@ func (w *countingWrapper) WrapModel(m language.ChatModel) language.ChatModel {
 	return &countedModel{ChatModel: m, w: w}
 }
 
+// Given a counting ModelWrapper on a two-round (tool call + final) run,
+// When the run completes,
+// Then both model rounds pass the wrapper (2 streams) and the factory was
+// applied.
 func TestModelWrapperCountsRequests(t *testing.T) {
 	fake := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -346,9 +376,12 @@ func TestModelWrapperCountsRequests(t *testing.T) {
 	}
 }
 
-// TestModelWrapperSurvivesSetModel: the factory is re-applied on every tool
-// rebind, so wrappers survive model swaps (the adapters' BindTools returns
-// a bare bound copy that would otherwise drop them).
+// TestModelWrapperSurvivesSetModel: given a wrapper installed on one model
+// and a SetModel swap to another,
+// When runs before and after the swap complete,
+// Then the factory is re-applied on every tool rebind so wrappers survive
+// model swaps (the adapters' BindTools returns a bare bound copy that would
+// otherwise drop them) — the swapped model answers through the wrapper.
 func TestModelWrapperSurvivesSetModel(t *testing.T) {
 	fake1 := language.NewFakeChatModel(language.WithResponses(messages.AI("from one")))
 	fake2 := language.NewFakeChatModel(language.WithResponses(messages.AI("from two")))
@@ -436,6 +469,11 @@ func (w *cacheWrapper) WrapModel(m language.ChatModel) language.ChatModel {
 	return &cachedModel{ChatModel: m, w: w}
 }
 
+// Given a caching ModelWrapper over two identical runs,
+// When both runs complete,
+// Then the second is served from the cache — the inner model is called once
+// (call-level wrap power BeforeModel/AfterModel cannot serve without
+// calling the model).
 func TestModelWrapperCacheShortCircuit(t *testing.T) {
 	fake := language.NewFakeChatModel(language.WithResponses(messages.AI("expensive answer")))
 	w := &cacheWrapper{cache: map[string]string{}}

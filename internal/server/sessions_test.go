@@ -221,10 +221,11 @@ func tenantRequest(t *testing.T, method, url, tenant, body string) (int, string)
 	return resp.StatusCode, string(b)
 }
 
-// TestBindingErrorsLeakNoTopology: transport failures against the binding
-// proxy are sanitized on the wire — the raw net/http error carries the
-// proxy's internal URL, which must reach the log only, never a remote
-// tenant's response body (createSession and dispatch paths alike).
+// Given transport failures against a dead binding proxy (the raw net/http
+// error carries the proxy's internal URL — it must reach the log only),
+// When session creation and dispatch run over the dead endpoint,
+// Then both answer 503 with sanitized bodies that never leak the proxy's
+// host or the /internal/bindings path to the remote tenant.
 func TestBindingErrorsLeakNoTopology(t *testing.T) {
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unreachable", http.StatusBadGateway)
@@ -252,10 +253,13 @@ func TestBindingErrorsLeakNoTopology(t *testing.T) {
 	}
 }
 
-// TestBindingRequiresEnabledSandbox: the binding path demands the
-// enabled-backend probe too — an endpoint wired while no backend is
-// enabled must not bind (otherwise a session could bind and then have its
-// runs 403'd at the sandbox gate: the inconsistent window).
+// Given a binding endpoint wired while no sandbox backend is enabled (the
+// binding path demands the enabled-backend probe too — binding anyway
+// would let a session bind and then 403 at the sandbox gate, the
+// inconsistent window),
+// When a session is created,
+// Then the personal path still succeeds 200, the session binds nothing, and
+// the proxy never sees a bind call.
 func TestBindingRequiresEnabledSandbox(t *testing.T) {
 	proxy := newFakeBindingsProxy(t)
 	s, _, _, srv := newSandboxPlaneServer(t, sandboxPlaneOpts{
@@ -274,11 +278,12 @@ func TestBindingRequiresEnabledSandbox(t *testing.T) {
 	}
 }
 
-// TestVolumeTreeAndPreviewRefuseEscapingSymlinks: the EE workspace tree and
-// preview resolve through an os.Root jail — a symlink inside the volume
-// that points outside is skipped by the tree and refused by the preview
-// (openroot-grade, aligned with /api/filesystem), while a symlink that
-// stays inside the volume keeps resolving.
+// Given a bound volume holding a file, an escaping symlink and an internal
+// one (the EE tree and preview resolve through an os.Root jail,
+// openroot-grade and aligned with /api/filesystem),
+// When the tree and preview are served per session,
+// Then the escaping link is skipped by the tree and refused by the preview,
+// while the internal symlink keeps resolving and reading through.
 func TestVolumeTreeAndPreviewRefuseEscapingSymlinks(t *testing.T) {
 	root := t.TempDir()
 	proxy := newFakeBindingsProxy(t)
@@ -368,9 +373,12 @@ func TestVolumeTreeAndPreviewRefuseEscapingSymlinks(t *testing.T) {
 	}
 }
 
-// TestCreateSessionBindsWorkspaceIdentity: same tenant + same workspace
-// path converge on one sandbox workspace id; a different tenant on the same
-// path gets a different one (the source key is tenant-scoped).
+// Given sessions created by the same and by different tenants on one
+// workspace path,
+// When each binds through the allocate-or-bind API,
+// Then same tenant+path converge on one stable sandbox workspace id, a
+// different tenant gets a distinct one (the source key is tenant-scoped),
+// and the proxy saw tenant-scoped keys over the normalized path.
 func TestCreateSessionBindsWorkspaceIdentity(t *testing.T) {
 	proxy := newFakeBindingsProxy(t)
 	s, _, _, srv := newSandboxPlaneServer(t, sandboxPlaneOpts{endpoint: proxy.urlStr})
@@ -404,9 +412,11 @@ func TestCreateSessionBindsWorkspaceIdentity(t *testing.T) {
 	}
 }
 
-// TestCreateSessionBindingUnavailableFailsClosed: an unreachable proxy
-// fails session creation with 503 — no fallback, and nothing persists (an
-// unbound session could never run off-host).
+// Given an unreachable binding proxy (an unbound session could never run
+// off-host),
+// When a session is created,
+// Then creation fails 503 with no fallback, nothing persists, and the
+// index stays empty.
 func TestCreateSessionBindingUnavailableFailsClosed(t *testing.T) {
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unreachable", http.StatusBadGateway)
@@ -427,8 +437,11 @@ func TestCreateSessionBindingUnavailableFailsClosed(t *testing.T) {
 	}
 }
 
-// TestDispatchedRunInheritsWorkspaceID: a run dispatched for a bound session
-// carries the session's workspace identity into runs.workspace_id.
+// Given a run dispatched for a bound session,
+// When the run row is read back,
+// Then it inherits the session's workspace identity into
+// runs.workspace_id without an extra allocate-or-bind call (inherit, not
+// re-bind).
 func TestDispatchedRunInheritsWorkspaceID(t *testing.T) {
 	proxy := newFakeBindingsProxy(t)
 	s, _, db, srv := newSandboxPlaneServer(t, sandboxPlaneOpts{endpoint: proxy.urlStr})
@@ -456,10 +469,13 @@ func TestDispatchedRunInheritsWorkspaceID(t *testing.T) {
 	}
 }
 
-// TestDispatchedRunBackfillsLegacySession: a session persisted by a
-// pre-binding build (index meta without workspace_id) backfills exactly
-// once through the same allocate-or-bind API, the run row carries the
-// identity, and the session meta records it for the next run.
+// Given a legacy session persisted by a pre-binding build (index meta
+// without workspace_id) served by a sandbox-plane server over the same
+// session dir,
+// When a run is dispatched for it,
+// Then the session backfills exactly once through the allocate-or-bind API
+// keyed on its recorded workspace, the run row carries the identity, and
+// the session meta records it for the next run.
 func TestDispatchedRunBackfillsLegacySession(t *testing.T) {
 	dir := t.TempDir()
 	ws := filepath.Join(t.TempDir(), "legacy-proj")
@@ -508,12 +524,12 @@ func TestDispatchedRunBackfillsLegacySession(t *testing.T) {
 	}
 }
 
-// TestWorkspaceVolumeResolution: with a WorkspaceRoot the workspace surfaces
-// resolve session → workspace id → <root>/<id>, refuse requests that name
-// no bound session (never falling back to host paths), and refuse a
-// corrupted identity that would escape the volume (/etc-class targets).
-// The personal posture (no root) is unchanged: ?workspace= resolves as
-// before.
+// Given a WorkspaceRoot with the bound session's file in the volume,
+// When the tree, preview, session-less, host-path and corrupted-identity
+// requests are served,
+// Then the surfaces resolve session → workspace id → <root>/<id>, refuse
+// requests naming no bound session (never falling back to host paths), and
+// refuse an identity escaping the volume (/etc-class targets).
 func TestWorkspaceVolumeResolution(t *testing.T) {
 	root := t.TempDir()
 	proxy := newFakeBindingsProxy(t)
@@ -602,9 +618,11 @@ func TestWorkspaceVolumeResolution(t *testing.T) {
 	}
 }
 
-// TestPersonalEditionWorkspaceUnchanged: without a WorkspaceRoot the
-// workspace surface keeps the personal resolution (?workspace=, else the
-// workdir) — the regression net for the resolution-chain change.
+// Given a server without a WorkspaceRoot (the regression net for the
+// resolution-chain change),
+// When the workspace surface is queried with ?workspace=,
+// Then it keeps the personal resolution — 200 with the tree, else the
+// workdir.
 func TestPersonalEditionWorkspaceUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	s := New(Config{
@@ -631,9 +649,11 @@ func TestPersonalEditionWorkspaceUnchanged(t *testing.T) {
 	}
 }
 
-// TestPersonalSessionsNeverBind: a local tenant never allocates a binding,
-// even when the sandbox endpoint is wired — the personal edition has no
-// tenant plane to scope a source key with.
+// Given a local tenant on a server with the sandbox endpoint wired (the
+// personal edition has no tenant plane to scope a source key with),
+// When a session is created,
+// Then it succeeds 200 but never allocates a binding — no workspace id, no
+// bind calls.
 func TestPersonalSessionsNeverBind(t *testing.T) {
 	proxy := newFakeBindingsProxy(t)
 	personal := New(Config{

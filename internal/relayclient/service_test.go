@@ -13,6 +13,10 @@ func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
 func newGetRequest(path string) *http.Request { return httptest.NewRequest(http.MethodGet, path, nil) }
 func contains(s, sub string) bool             { return strings.Contains(s, sub) }
 
+// Given a service with saved config pointing at a fake relay, When Run
+// starts and Disconnect is later called, Then the tunnel polls, reports
+// connected/configured with the key prefix, and disconnect clears
+// connected.
 func TestServiceRunStartsAndStopsTunnel(t *testing.T) {
 	relay := newFakeRelay(t)
 	st := openTestSettings(t)
@@ -33,6 +37,8 @@ func TestServiceRunStartsAndStopsTunnel(t *testing.T) {
 	waitFor(t, "disconnect", func() bool { return !svc.Status().Connected })
 }
 
+// Given a fresh service with no config, When Status is read, Then it
+// reports neither configured nor connected.
 func TestServiceStatusWithoutConfig(t *testing.T) {
 	svc := NewService()
 	if got := svc.Status(); got.Configured || got.Connected {
@@ -40,6 +46,8 @@ func TestServiceStatusWithoutConfig(t *testing.T) {
 	}
 }
 
+// Given a service whose settings hold no relay config, When Run executes,
+// Then it returns promptly as a no-op.
 func TestServiceRunWithoutConfigIsNoop(t *testing.T) {
 	st := openTestSettings(t)
 	svc := NewService()
@@ -57,6 +65,9 @@ func TestServiceRunWithoutConfigIsNoop(t *testing.T) {
 	}
 }
 
+// Given a service with saved config, When the status handler serves a
+// request, Then it answers 200 JSON with configured true and the key
+// prefix.
 func TestServiceStatusHandler(t *testing.T) {
 	st := openTestSettings(t)
 	if err := SaveConfig(st, "https://relay.example.com", "wcr_test"); err != nil {
@@ -77,12 +88,12 @@ func TestServiceStatusHandler(t *testing.T) {
 	}
 }
 
-// TestLocalSurfaceRejectsRemote guards the loopback-trust posture (design
-// §3.2/§6.4): the tunnel forwards every /api/* request to the full handler,
-// so without this check a session-authenticated remote client could POST
-// /api/relay/disconnect and kill the bridge's own tunnel. The marker header
-// is forgery-proof — execute() strips every X-Woca-* from parked requests
-// before injecting it itself.
+// Given requests carrying the remote marker (forgery-proof: execute()
+// strips every X-Woca-* from parked requests before injecting it itself),
+// When the status and disconnect handlers serve them, Then both answer
+// 403 — the loopback-trust posture (design §3.2/§6.4) keeping a remote
+// client from killing the bridge's own tunnel — while a local request
+// without the marker still disconnects with 204.
 func TestLocalSurfaceRejectsRemote(t *testing.T) {
 	svc := NewService()
 
@@ -110,6 +121,9 @@ func TestLocalSurfaceRejectsRemote(t *testing.T) {
 	}
 }
 
+// Given Run started before any handler is wired, When no handler arrives
+// for 150ms, Then Run is still waiting; once SetHandler lands, Then
+// polling begins and status reports connected.
 func TestServiceRunWaitsForHandler(t *testing.T) {
 	relay := newFakeRelay(t)
 	st := openTestSettings(t)
@@ -138,6 +152,8 @@ func TestServiceRunWaitsForHandler(t *testing.T) {
 	}
 }
 
+// Given Run waiting for a handler that never arrives, When the context is
+// cancelled, Then Run returns instead of waiting forever.
 func TestServiceRunHandlerWaitCancel(t *testing.T) {
 	st := openTestSettings(t)
 	if err := SaveConfig(st, "http://127.0.0.1:1", "wcr_test"); err != nil {
@@ -161,6 +177,8 @@ func TestServiceRunHandlerWaitCancel(t *testing.T) {
 	}
 }
 
+// Given a saved full-length key, When the service reports status, Then the
+// prefix is truncated to its first 8 chars.
 func TestServiceStatusTruncatesKeyPrefix(t *testing.T) {
 	st := openTestSettings(t)
 	if err := SaveConfig(st, "https://relay.example.com", "wcr_abcdefghijklmnop"); err != nil {
@@ -173,6 +191,9 @@ func TestServiceStatusTruncatesKeyPrefix(t *testing.T) {
 	}
 }
 
+// Given a tunnel whose polls answer 410 revoked, When Run returns
+// terminally, Then the last status snapshot still reports the terminal
+// state: not connected, revoked with "key revoked", still configured.
 func TestServiceStatusAfterTerminalRun(t *testing.T) {
 	relay := newFakeRelay(t)
 	relay.setPollCode(http.StatusGone) // revoked: terminal

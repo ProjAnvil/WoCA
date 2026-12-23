@@ -19,9 +19,11 @@ import (
 // unchanged. The agent-side wiring tests (run-start prepend, toolsNode
 // attach, observer, released interplay) stayed in internal/agent.
 
-// TestAddDrainCount moved from internal/agent/queue_test.go
-// (TestQueueDrainSemantics): Add drops whitespace-only text, Count mirrors
-// the buffered total, Drain returns items in arrival order and clears.
+// TestAddDrainCount: given a buffer fed two valid and one whitespace-only
+// input (moved from internal/agent/queue_test.go as TestQueueDrainSemantics),
+// When Count and Drain are called,
+// Then Add dropped the whitespace-only text, Count mirrors the buffered
+// total, and Drain returns items in arrival order and clears.
 func TestAddDrainCount(t *testing.T) {
 	b := &Buffer{}
 	b.Add("first")
@@ -42,8 +44,10 @@ func TestAddDrainCount(t *testing.T) {
 	}
 }
 
-// TestAddConcurrent moved from internal/agent/queue_test.go
-// (TestQueueInputConcurrent): concurrent Add is safe and loses nothing.
+// TestAddConcurrent: given 32 goroutines Adding to one buffer concurrently
+// (moved from internal/agent/queue_test.go as TestQueueInputConcurrent),
+// When they all finish,
+// Then concurrent Add is safe and loses nothing — Count reports 32.
 func TestAddConcurrent(t *testing.T) {
 	b := &Buffer{}
 	var wg sync.WaitGroup
@@ -58,10 +62,15 @@ func TestAddConcurrent(t *testing.T) {
 	}
 }
 
-// TestSessionDrainSemantics moved from internal/agent/queue_test.go
-// (TestQueueSessionDrainSemantics): draining for session "a" returns the
-// unscoped items plus "a"'s own and leaves other sessions' items buffered;
-// the count for a session mirrors what a run in that session would drain.
+// TestSessionDrainSemantics: given a buffer holding unscoped, session-a,
+// and session-b items (moved from internal/agent/queue_test.go as
+// TestQueueSessionDrainSemantics),
+// When per-session counts are read and the buffer is drained for "a" and
+// then unscoped,
+// Then draining for session "a" returns the unscoped items plus "a"'s own
+// and leaves other sessions' items buffered, the count for a session mirrors
+// what a run in that session would drain, and the unscoped drain takes
+// everything left across sessions.
 func TestSessionDrainSemantics(t *testing.T) {
 	b := &Buffer{}
 	b.Add("unscoped")                                                        // Session ""
@@ -98,9 +107,12 @@ func TestSessionDrainSemantics(t *testing.T) {
 	}
 }
 
-// TestDrainUnscopedReturnsEverything moved from internal/agent/queue_test.go
-// (TestQueueDrainUnscopedReturnsEverything): drain("") — an unscoped run
-// such as the TUI — takes every buffered item regardless of session.
+// TestDrainUnscopedReturnsEverything: given a buffer with items from
+// multiple sessions (moved from internal/agent/queue_test.go as
+// TestQueueDrainUnscopedReturnsEverything),
+// When drain("") is called — an unscoped run such as the TUI —
+// Then it takes every buffered item regardless of session and the buffer
+// empties.
 func TestDrainUnscopedReturnsEverything(t *testing.T) {
 	b := &Buffer{}
 	b.Add("unscoped")
@@ -116,14 +128,17 @@ func TestDrainUnscopedReturnsEverything(t *testing.T) {
 	}
 }
 
-// TestAddTaggedRejectsReleasedUnderLock moved from internal/agent/
-// activity_test.go (TestQueueAddTaggedRejectsReleasedUnderLock). It pins the
-// primitive's atomicity contract (round-1 review fix): the released decision
-// is made INSIDE the buffer's critical section, so both serial orderings
-// around a mark+drop leave nothing behind — an item appended before the drop
-// is removed by it, and an item arriving after the drop is refused outright.
-// The genuinely concurrent interleaving stays in internal/agent
-// (TestReleasedDropAtomicWithQueueing), which races the agent's wiring.
+// TestAddTaggedRejectsReleasedUnderLock: given a released predicate consulted
+// INSIDE the buffer's critical section (moved from internal/agent/
+// activity_test.go; the genuinely concurrent interleaving stays in
+// internal/agent as TestReleasedDropAtomicWithQueueing),
+// When both serial orderings around a mark+drop run — an item appended
+// before the mark followed by DropScope, and an append attempted after the
+// mark —
+// Then nothing is left behind (the primitive's atomicity contract, round-1
+// review fix): the pre-mark item is removed by the drop, post-mark appends
+// are refused outright, blank text still drops, and unscoped items never
+// consult the predicate.
 func TestAddTaggedRejectsReleasedUnderLock(t *testing.T) {
 	b := &Buffer{}
 	marked := false
@@ -158,10 +173,12 @@ func TestAddTaggedRejectsReleasedUnderLock(t *testing.T) {
 	}
 }
 
-// TestWakeableCountExcludesQuiet pins the D1 half of the count surface:
-// WakeableCount counts only the non-Quiet items a run in session would
-// drain, while Count still sees Quiet items (they are delivered, they just
-// never trigger a run).
+// TestWakeableCountExcludesQuiet: given a session holding one loud item and
+// one Quiet item plus an unscoped item (the D1 half of the count surface),
+// When WakeableCount and Count are read per session,
+// Then WakeableCount counts only the non-Quiet items a run in session would
+// drain, while Count still sees Quiet items — they are delivered, they just
+// never trigger a run.
 func TestWakeableCountExcludesQuiet(t *testing.T) {
 	b := &Buffer{}
 	b.AddTagged(nil, QueuedInput{Text: "loud", Tag: "t", Session: "a"})
@@ -178,9 +195,12 @@ func TestWakeableCountExcludesQuiet(t *testing.T) {
 	}
 }
 
-// TestTaggedCountCountsTaggedOnly pins the pending-notification count the
-// activity seam surfaces report: tagged items only, Quiet included, session
-// visibility applied.
+// TestTaggedCountCountsTaggedOnly: given tagged (loud and Quiet), untagged,
+// and unscoped items in a session,
+// When TaggedCount — the pending-notification count the activity seam
+// surfaces report — is read,
+// Then it counts tagged items only, Quiet included, session visibility
+// applied.
 func TestTaggedCountCountsTaggedOnly(t *testing.T) {
 	b := &Buffer{}
 	b.AddTagged(nil, QueuedInput{Text: "notif", Tag: "bg", Session: "a"})
@@ -195,10 +215,13 @@ func TestTaggedCountCountsTaggedOnly(t *testing.T) {
 	}
 }
 
-// TestFormatAndCoalesce pins the rendering byte-for-byte: the default
-// queued-user-input wrapper with trimmed text, custom tags passed through,
-// and Coalesce joining each item's block with a blank line (empty input
-// yields an empty Human message).
+// TestFormatAndCoalesce: given queued inputs with the default tag, a custom
+// tag, and a nil slice,
+// When Format and Coalesce render them,
+// Then the rendering is pinned byte-for-byte: the default queued-user-input
+// wrapper with trimmed text, custom tags passed through, Coalesce joining
+// each item's block with a blank line, and empty input yielding an empty
+// Human message.
 func TestFormatAndCoalesce(t *testing.T) {
 	got := Format(QueuedInput{Text: "  hello \n"})
 	if got.Role != messages.RoleHuman || got.Content != "<queued-user-input>\nhello\n</queued-user-input>" {
@@ -222,8 +245,10 @@ func TestFormatAndCoalesce(t *testing.T) {
 	}
 }
 
-// TestSessionFrom pins the ctx read: a run-scoped ctx yields its session id,
-// a bare ctx yields "" (unscoped delivery — the TUI/REPL case).
+// TestSessionFrom: given a bare context and a run-scoped context,
+// When SessionFrom reads each,
+// Then the run-scoped ctx yields its session id and the bare ctx yields ""
+// (unscoped delivery — the TUI/REPL case).
 func TestSessionFrom(t *testing.T) {
 	if got := SessionFrom(t.Context()); got != "" {
 		t.Fatalf("SessionFrom(bare ctx) = %q, want \"\"", got)

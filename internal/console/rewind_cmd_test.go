@@ -10,6 +10,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given a full console and a one-turn session, When /rewind, /branch,
+// /web, and /team run in their no-argument and not-started forms, Then
+// rewind and branch list instead of erroring, web status reports the
+// manager and off reports not running, a missing web manager errors, and
+// team completes.
 func TestRewindBranchAndWebCommands(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()
@@ -47,6 +52,11 @@ func TestRewindBranchAndWebCommands(t *testing.T) {
 	}
 }
 
+// Given an empty session and a two-turn session, When /rewind lists and
+// rewinds to turns 2, 1, 9, and 0, Then empty history reports nothing to
+// rewind, listing shows both turns, rewind 2 keeps the first exchange,
+// rewind 1 clears, out-of-range turns error, and branch without history
+// is tolerated.
 func TestRewindTurnSelection(t *testing.T) {
 	c, _ := newAgentConsole(t, nil)
 	ctx := t.Context()

@@ -87,9 +87,13 @@ func armCompletionNotification(t *testing.T, s *Server, sid, text string) {
 	}
 }
 
-// Clean goal completion: the notification queued in the completion window is
-// delivered by exactly one wake run (auto-annotated), and nothing beyond it
-// starts.
+// Given a notification queued inside the completion window (after onFinish,
+// before the admission release — the only wake seam a goal run has, gated on
+// ranClean),
+// When a goal run completes clean,
+// Then the post-release re-check delivers it via exactly one auto-annotated
+// wake run whose transcript carries the notification, and nothing beyond
+// that wake run starts.
 func TestGoalCompletionRechecksWakeAfterGateRelease(t *testing.T) {
 	a := newGoalWakeAgent(t, 0, "noted")
 	s, ts := newWakeServer(t, a, nil)
@@ -137,9 +141,12 @@ func TestGoalCompletionRechecksWakeAfterGateRelease(t *testing.T) {
 	}
 }
 
-// Cancelled goal completion: the same completion-window notification stays
-// queued — the ranClean rule keeps a cancelled round from handing the session
-// back to the wake driver, so the item waits for the next user run.
+// Given the same completion-window notification queued while a goal run is
+// cancelled mid-assess,
+// When the cancelled completion persists its derived history,
+// Then the notification stays queued (the ranClean rule keeps a cancelled
+// round from handing the session back to the wake driver) and no wake run
+// starts — the item waits for the next user run.
 func TestCancelledGoalRunDoesNotWake(t *testing.T) {
 	a := newGoalWakeAgent(t, 300*time.Millisecond, "")
 	s, ts := newWakeServer(t, a, nil)

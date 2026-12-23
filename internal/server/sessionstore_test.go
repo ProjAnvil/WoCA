@@ -14,6 +14,11 @@ import (
 	"github.com/projanvil/woca/internal/session"
 )
 
+// Given a saved transcript and a fresh store over the same dir (a server
+// restart),
+// When it is loaded, along with a missing session and an unpersisted store,
+// Then the restart resolves the transcript from disk, and missing sessions
+// and mem-only stores return nil.
 func TestSessionStoreLoadFromDisk(t *testing.T) {
 	dir := t.TempDir()
 	st := newSessionStore(dir)
@@ -37,6 +42,11 @@ func TestSessionStoreLoadFromDisk(t *testing.T) {
 	}
 }
 
+// Given persistence disabled and a session dir whose parent is a regular
+// file,
+// When saves run,
+// Then the mem-only store keeps saves in memory without error, and the
+// unusable dir surfaces the save error.
 func TestSessionStoreSaveErrors(t *testing.T) {
 	// Persistence disabled: saves stay in memory and never error.
 	mem := newSessionStore("")
@@ -54,6 +64,12 @@ func TestSessionStoreSaveErrors(t *testing.T) {
 	}
 }
 
+// Given mem-only stores, a corrupt index file, a metadata-only update over
+// existing workspace metadata, and a delete,
+// When the index is loaded and mutated,
+// Then the mem-only index is empty, the corrupt file degrades to empty, a
+// workspace-less update preserves the previous workspace, and delete drops
+// the entry.
 func TestSessionStoreIndexVariants(t *testing.T) {
 	// Mem-only stores have an empty index.
 	if idx := newSessionStore("").loadIndex(); len(idx) != 0 {
@@ -89,6 +105,10 @@ func TestSessionStoreIndexVariants(t *testing.T) {
 	}
 }
 
+// Given mem-only delete and index writes onto an unusable dir,
+// When they run,
+// Then the mem delete drops the transcript with the tombstone applying, and
+// the best-effort index write neither panics nor errors.
 func TestSessionStoreDeleteVariants(t *testing.T) {
 	// Mem-only delete: no disk work, but the tombstone still applies.
 	mem := newSessionStore("")
@@ -109,6 +129,10 @@ func TestSessionStoreDeleteVariants(t *testing.T) {
 	bad.recordMeta(sessionMeta{ID: "x", Workspace: "/w"})
 }
 
+// Given empty, blank, root, dot and nested workspace paths,
+// When workspaceDisplayName derives the label,
+// Then blanks yield the uncategorized fallback, "/" and "." pass through,
+// and a nested path shows its last segment.
 func TestWorkspaceDisplayNameEdges(t *testing.T) {
 	cases := map[string]string{
 		"":             "Uncategorized workspace",
@@ -124,6 +148,12 @@ func TestWorkspaceDisplayNameEdges(t *testing.T) {
 	}
 }
 
+// Given goal sidecars saved, missing, corrupt, deleted, mem-only, and
+// failing to write,
+// When loadGoal and saveGoal run against each,
+// Then the saved goal loads, missing and corrupt degrade to nil, saveGoal
+// with nil removes the file, mem-only stores never persist, and write
+// failures are swallowed.
 func TestSessionStoreGoalSidecar(t *testing.T) {
 	dir := t.TempDir()
 	st := newSessionStore(dir)
@@ -166,6 +196,12 @@ func TestSessionStoreGoalSidecar(t *testing.T) {
 	bad.saveGoal("x", &agent.Goal{Objective: "y"})
 }
 
+// Given a nonexistent dir, a dir that is a regular file, a corrupt
+// transcript, an AI-only transcript and a very long first human message,
+// When list runs,
+// Then the missing and unusable dirs list empty without error (list is
+// index-only), the corrupt transcript is skipped, the AI-only session
+// falls back to the default title, and the long title truncates.
 func TestSessionStoreListVariants(t *testing.T) {
 	// A nonexistent dir lists nothing (restart before first save).
 	missing := newSessionStore(filepath.Join(t.TempDir(), "nope"))
@@ -220,8 +256,11 @@ func TestSessionStoreListVariants(t *testing.T) {
 	}
 }
 
-// list() reads only the in-memory index: sessions still list after their
-// on-disk .jsonl is deleted (proving zero JSONL reads).
+// Given a saved session whose on-disk .jsonl is deleted (list reads only
+// the in-memory index — zero JSONL reads),
+// When the sessions are listed,
+// Then the session still lists from the index with its message count and
+// title.
 func TestSessionStoreListReadsIndexOnly(t *testing.T) {
 	dir := t.TempDir()
 	s := newSessionStore(dir)
@@ -247,8 +286,10 @@ func TestSessionStoreListReadsIndexOnly(t *testing.T) {
 	}
 }
 
-// Concurrent recordMeta calls (via save) must not interleave or race
-// (-race guards this).
+// Given eight concurrent saves over three sessions (-race guards the
+// recordMeta interleave),
+// When they finish and the store is listed,
+// Then exactly the three sessions are indexed.
 func TestSessionStoreConcurrentSave(t *testing.T) {
 	dir := t.TempDir()
 	s := newSessionStore(dir)
@@ -266,8 +307,10 @@ func TestSessionStoreConcurrentSave(t *testing.T) {
 	}
 }
 
-// Startup reconciliation: a leftover .jsonl in the directory that is not in
-// the index should be absorbed when a new store starts.
+// Given a leftover .jsonl in the directory that is not in the index
+// (startup reconciliation),
+// When a new store starts and lists,
+// Then the legacy transcript is absorbed with its title and message count.
 func TestSessionStoreStartupReconcile(t *testing.T) {
 	dir := t.TempDir()
 	legacy := []messages.Message{{Role: messages.RoleHuman, Content: "legacy chat"}}
@@ -284,9 +327,12 @@ func TestSessionStoreStartupReconcile(t *testing.T) {
 	}
 }
 
-// Startup reconciliation prunes zombie entries: a crash window can leave
-// index.json holding an entry whose transcript was deleted (delete's flush
-// never reached disk), and list would show a session whose load is nil.
+// Given index.json holding a zombie entry whose transcript was lost in a
+// crash window (delete's flush never reached disk — list would show a
+// session whose load is nil),
+// When a new store reconciles at startup,
+// Then the zombie is pruned (unresolvable, gone from the written-back
+// index) and the live entry survives.
 func TestSessionStoreStartupReconcilePrunesZombies(t *testing.T) {
 	dir := t.TempDir()
 	s := newSessionStore(dir)

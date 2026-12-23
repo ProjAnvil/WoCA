@@ -24,10 +24,12 @@ func (errTransport) send([]byte) error                         { return errors.N
 func (errTransport) close() error                              { return nil }
 func (errTransport) setNotifier(func(string, json.RawMessage)) {}
 
-// MCP stdio servers run as host processes spawned at build time — they
-// cannot follow a per-run sandbox (design §4.5 / §10.2 M-8), so the tool
-// Invoke refuses up front with an explicit error instead of silently
-// talking to a host process during a sandboxed run.
+// TestAsToolSandboxGate: MCP stdio servers run as host processes spawned
+// at build time — they cannot follow a per-run sandbox (design §4.5 /
+// §10.2 M-8) — so Given an MCP tool invoked under an injected sandbox,
+// When Invoke runs, Then it refuses up front with an explicit error
+// instead of silently talking to a host process; without the injection
+// the gate stays open and the call proceeds to the client.
 func TestAsToolSandboxGate(t *testing.T) {
 	c := newClient("srv", errTransport{})
 	tool := c.AsTool("srv", Tool{Name: "echo", Description: "echo", InputSchema: schema.Object(map[string]schema.Schema{})})
@@ -38,7 +40,7 @@ func TestAsToolSandboxGate(t *testing.T) {
 	}
 	defer func() { _ = sbx.Close() }()
 
-	ctx := runexec.WithRunExecutor(context.Background(), sbx)
+	ctx := runexec.WithRunExecutor(t.Context(), sbx)
 	_, err = tool.Invoke(ctx, map[string]any{})
 	if err == nil || !strings.Contains(err.Error(), "MCP stdio servers are not available during sandboxed runs") {
 		t.Fatalf("sandboxed invoke err = %v", err)
@@ -46,7 +48,7 @@ func TestAsToolSandboxGate(t *testing.T) {
 
 	// Local ctx (no injection): the gate stays open; the call proceeds to
 	// the client (and fails on the unconnected client, not on the gate).
-	if _, err := tool.Invoke(context.Background(), map[string]any{}); err == nil || strings.Contains(err.Error(), "sandboxed runs") {
+	if _, err := tool.Invoke(t.Context(), map[string]any{}); err == nil || strings.Contains(err.Error(), "sandboxed runs") {
 		t.Fatalf("local invoke err = %v (gate must not fire)", err)
 	}
 }

@@ -28,9 +28,12 @@ func (c *ctxRecordingBlobs) List(context.Context, string) ([]string, error) { re
 
 type callerCtxKey struct{}
 
-// The blob load path must honor the caller's context: an already-cancelled
-// request context must reach the blob Get (cancellation and values alike),
-// not be replaced with context.Background().
+// Given a blob-store fake recording the context each call receives,
+// When a blob load runs with an already-cancelled caller context carrying a
+// value,
+// Then that exact context reaches the blob Get — the caller's value and
+// cancellation preserved, not replaced with context.Background() — and the
+// missing blob yields nil.
 func TestLoadBlobHonorsCallerContext(t *testing.T) {
 	s := newSessionStore("")
 	blobs := &ctxRecordingBlobs{}

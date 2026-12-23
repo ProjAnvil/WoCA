@@ -144,10 +144,12 @@ func (f *sseFakeServer) lastPost() (*http.Request, []byte) {
 	return f.lastReq, f.body
 }
 
-// The full handshake over the legacy transport: endpoint event resolves the
-// relative message URI, initialize and tools/list round-trip through message
-// events, auth headers reach both the stream and the POSTs, and named
-// non-message events (keep-alives) are skipped.
+// TestSSETransport covers the full handshake over the legacy transport:
+// Given the fake SSE server, When the client initializes, lists tools, and
+// calls one, Then the endpoint event's relative message URI resolves,
+// requests round-trip through message events, auth headers reach both the
+// stream and the POSTs, and named non-message events (keep-alives) are
+// skipped.
 func TestSSETransport(t *testing.T) {
 	f := newSSEFakeServer(t)
 	c := NewSSEAuthHeaders("fake", f.srv.URL+"/sse",
@@ -188,9 +190,10 @@ func TestSSETransport(t *testing.T) {
 	}
 }
 
-// Stream death fails later requests instead of hanging them: the response
-// in flight is delivered, then the stream ends and the next request is
-// refused.
+// TestSSEStreamDeathFailsPending: stream death fails later requests
+// instead of hanging them — Given a server that ends the stream after the
+// next batch, When the in-flight response is delivered and the next
+// request goes out, Then the request is refused with a stream error.
 func TestSSEStreamDeathFailsPending(t *testing.T) {
 	f := newSSEFakeServer(t)
 	f.dropStreamAfterNext()
@@ -210,8 +213,9 @@ func TestSSEStreamDeathFailsPending(t *testing.T) {
 	}
 }
 
-// A cross-origin endpoint announcement is rejected (same-origin rule, as
-// the TypeScript SDK and mcp-go enforce).
+// TestSSEEndpointCrossOriginRejected: Given an endpoint event announcing a
+// different origin, When Initialize runs, Then the announcement is
+// rejected (same-origin rule, as the TypeScript SDK and mcp-go enforce).
 func TestSSEEndpointCrossOriginRejected(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -235,16 +239,20 @@ func TestSSEEndpointCrossOriginRejected(t *testing.T) {
 	}
 }
 
-// The constructor runs the same SSRF gate as the streamable transport.
+// TestSSESSRF: Given a private-address endpoint, When NewSSE runs, Then
+// the constructor refuses it (the same SSRF gate as the streamable
+// transport).
 func TestSSESSRF(t *testing.T) {
 	if c := NewSSE("x", "http://10.0.0.5/sse"); c != nil {
 		t.Fatal("private-address SSE endpoint accepted")
 	}
 }
 
-// Event-stream parsing edges: CRLF line endings, a JSON-RPC payload split
-// across multiple `data:` lines (joined per the SSE grammar), and unnamed
-// events carrying notifications (the default message type).
+// TestSSEEventParsing covers event-stream parsing edges: Given CRLF line
+// endings, a JSON-RPC payload split across multiple `data:` lines, and an
+// unnamed event carrying a notification, When the stream is parsed,
+// Then the multi-line payload is joined per the SSE grammar (initialize
+// succeeds), and the unnamed event dispatches as the default message type.
 func TestSSEEventParsing(t *testing.T) {
 	stream := make(chan []string, 8) // raw lines of one event each
 	mux := http.NewServeMux()
@@ -318,7 +326,9 @@ func TestSSEEventParsing(t *testing.T) {
 	}
 }
 
-// A POST rejected with a non-2xx status surfaces the status and body.
+// TestSSEPostError: Given a message endpoint answering 500, When the
+// client POSTs during initialize, Then the status (500) surfaces in the
+// error.
 func TestSSEPostError(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sse", func(w http.ResponseWriter, r *http.Request) {
@@ -347,8 +357,10 @@ func TestSSEPostError(t *testing.T) {
 	}
 }
 
-// A request whose response never arrives (the stream dies mid-flight)
-// fails on stream end instead of hanging until the context expires.
+// TestSSEInFlightRequestFailsOnStreamDeath: Given a request whose response
+// never arrives (the stream dies mid-flight), When the stream ends,
+// Then the in-flight request fails on stream end instead of hanging until
+// the context expires.
 func TestSSEInFlightRequestFailsOnStreamDeath(t *testing.T) {
 	kill := make(chan struct{})
 	postSeen := make(chan string, 4)

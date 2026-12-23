@@ -47,6 +47,9 @@ func makePlugin(t *testing.T, root, name string) string {
 	return dir
 }
 
+// Given a plugin tree with a manifest, one skill, and one agent, When
+// LoadPlugin runs, Then the manifest parses and the skill is namespaced
+// (acme-deploy) while the agent keeps its bare name.
 func TestLoadPlugin(t *testing.T) {
 	src := makePlugin(t, t.TempDir(), "acme")
 	p, err := LoadPlugin(src)
@@ -64,6 +67,9 @@ func TestLoadPlugin(t *testing.T) {
 	}
 }
 
+// Given a plugin root holding a good plugin, stray/dot dirs without
+// plugin.json, and a broken manifest, When Load runs, Then non-plugin
+// dirs are skipped silently and only the broken manifest is reported.
 func TestLoadRootSkipsNonPlugins(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "good")
@@ -84,6 +90,8 @@ func TestLoadRootSkipsNonPlugins(t *testing.T) {
 	}
 }
 
+// Given a nonexistent plugin root, When Load runs,
+// Then it returns no plugins and no errors quietly.
 func TestLoadMissingRoot(t *testing.T) {
 	list, errs := Load(filepath.Join(t.TempDir(), "nope"))
 	if list != nil || errs != nil {
@@ -91,6 +99,9 @@ func TestLoadMissingRoot(t *testing.T) {
 	}
 }
 
+// Given a local plugin tree and an install root, When Install runs and
+// is repeated, Then the plugin lands under its name, loads with its
+// skills/agents, and a reinstall replaces it cleanly.
 func TestInstallFromLocalPath(t *testing.T) {
 	srcRoot := t.TempDir()
 	src := makePlugin(t, srcRoot, "acme")
@@ -113,6 +124,8 @@ func TestInstallFromLocalPath(t *testing.T) {
 	}
 }
 
+// Given a source dir without plugin.json, When Install runs,
+// Then it fails.
 func TestInstallRejectsMissingManifest(t *testing.T) {
 	src := t.TempDir()
 	os.WriteFile(filepath.Join(src, "README"), []byte("not a plugin"), 0o644)
@@ -121,6 +134,9 @@ func TestInstallRejectsMissingManifest(t *testing.T) {
 	}
 }
 
+// Given an installed plugin, When Uninstall removes it and then targets
+// a name with path separators, Then the plugin disappears from Load and
+// the traversal attempt is rejected.
 func TestUninstall(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "acme")
@@ -136,9 +152,10 @@ func TestUninstall(t *testing.T) {
 	}
 }
 
-// The plugin root is shared with the built-in capability plugins: runtimes/
-// and per-plugin environment dirs (venvs, stamps) have no plugin.json and
-// must be skipped silently, not reported as broken plugins.
+// Given a plugin root shared with built-in capability plugins (runtimes/
+// and per-plugin env dirs with no plugin.json), When Load runs, Then
+// those dirs are skipped silently — not reported as broken plugins —
+// while the real plugin still loads.
 func TestLoadSkipsNonPluginDirs(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "deploy")
@@ -160,6 +177,11 @@ func TestLoadSkipsNonPluginDirs(t *testing.T) {
 	}
 }
 
+// Given HOME and install sources of every degenerate shape (empty-name
+// git URL, unreachable clone, missing/blocked/invalid local paths, an
+// unwritable root), When DefaultRoot and Install run, Then DefaultRoot
+// is ~/.woca/plugins, each bad source fails cleanly, and a valid plugin
+// installs to the source's basename.
 func TestDefaultRootAndInstallEdgeCases(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -223,9 +245,11 @@ func TestDefaultRootAndInstallEdgeCases(t *testing.T) {
 	}
 }
 
-// TestLoadPluginContributions: a woca manifest declaring a hooks file, an
-// MCP file and a commands dir — all three resolve, and ${...PLUGIN_ROOT}
-// placeholders are substituted with the plugin install path.
+// Given a manifest declaring a hooks file, an MCP file, and a commands
+// dir, When LoadPlugin loads them, Then all three resolve,
+// ${CLAUDE_PLUGIN_ROOT} placeholders are substituted with the install
+// path, command bodies are rewritten to {arguments}-style placeholders,
+// and only placeholders actually present become args.
 func TestLoadPluginContributions(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "p1")
@@ -283,9 +307,10 @@ func TestLoadPluginContributions(t *testing.T) {
 	}
 }
 
-// A broken contribution must never yield a partial silent load: the plugin
-// is skipped and its error collected (same treatment as a broken
-// manifest), while intact plugins still load.
+// Given a root with one good plugin and one whose contribution is broken,
+// When Load runs, Then the broken plugin is skipped with its error
+// collected (same treatment as a broken manifest) and the good one still
+// loads.
 func TestLoadPluginBrokenContributionIsCollected(t *testing.T) {
 	root := t.TempDir()
 	makePlugin(t, root, "good")
@@ -300,6 +325,9 @@ func TestLoadPluginBrokenContributionIsCollected(t *testing.T) {
 	}
 }
 
+// Given manifests with wrong-shaped or unresolvable hooks, MCP, and
+// commands contributions, When LoadPlugin runs each, Then every broken
+// contribution fails the load.
 func TestLoadPluginContributionErrors(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -339,8 +367,11 @@ func TestLoadPluginContributionErrors(t *testing.T) {
 	}
 }
 
-// TestManifestPolymorphicShapes: Claude spellings (skills, agents,
-// commands) and path arrays for every contribution field.
+// Given a manifest using the Claude spellings (skills, agents, commands)
+// and path arrays for hooks/mcp_servers, When LoadPlugin loads it,
+// Then the aliases map to the woca fields, multiple hooks files merge
+// with the Claude timeout alias normalized, and commands namespace and
+// rewrite their placeholders.
 func TestManifestPolymorphicShapes(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "poly")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{
@@ -404,8 +435,9 @@ func TestManifestPolymorphicShapes(t *testing.T) {
 	}
 }
 
-// TestContributionDefaults: with no contribution fields declared,
-// hooks/hooks.json, .mcp.json and commands/ are discovered by default.
+// Given a manifest with no contribution fields declared, When LoadPlugin
+// runs, Then hooks/hooks.json, .mcp.json, and commands/ are discovered
+// by default.
 func TestContributionDefaults(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "defaults")
 	writePluginFile(t, filepath.Join(dir, "plugin.json"), `{"name":"defaults"}`)

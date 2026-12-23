@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// Given every category,
+// When ReadOnly and Safe are queried,
+// Then the flags match the per-category table.
 func TestCategoryFlags(t *testing.T) {
 	cases := []struct {
 		c             Category
@@ -29,6 +32,8 @@ func TestCategoryFlags(t *testing.T) {
 	}
 }
 
+// Given an unknown tool name and "Read", When CategoryOf resolves each,
+// Then the unknown fails closed to CatShell and Read maps to CatRead.
 func TestCategoryOfUnknownDefaultsToShell(t *testing.T) {
 	if got := CategoryOf("DefinitelyNotATool"); got != CatShell {
 		t.Fatalf("CategoryOf(unknown) = %v, want CatShell", got)
@@ -38,6 +43,10 @@ func TestCategoryOfUnknownDefaultsToShell(t *testing.T) {
 	}
 }
 
+// Given tools with nil args and Bash with missing or non-string commands,
+// When IsReadOnly classifies each,
+// Then writes and shell tools unknown to the map are not read-only,
+// degraded Bash inputs fail closed, and Grep is read-only.
 func TestIsReadOnlyInputSensitive(t *testing.T) {
 	if IsReadOnly("Write", nil) {
 		t.Error("Write must not be read-only")
@@ -57,6 +66,10 @@ func TestIsReadOnlyInputSensitive(t *testing.T) {
 	}
 }
 
+// Given registries built with empty and set workdirs,
+// When Dir and All are consulted,
+// Then an empty workdir falls back to ".", All preserves registration
+// order (Bash first), and the expected default tools are present.
 func TestRegistryDefaultWorkdirAndAccessors(t *testing.T) {
 	// Empty workdir falls back to "." (resolved against the test cwd).
 	reg := NewRegistry("")
@@ -87,6 +100,11 @@ func TestRegistryDefaultWorkdirAndAccessors(t *testing.T) {
 	}
 }
 
+// Given Register with nil, a duplicate registration, and Execute calls on
+// unknown, failing, and succeeding tools,
+// When each runs,
+// Then nil is a no-op, re-registration replaces without duplicating the
+// order entry, and errors become result content rather than errors.
 func TestRegistryRegisterAndExecute(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 
@@ -125,12 +143,18 @@ func TestRegistryRegisterAndExecute(t *testing.T) {
 	}
 }
 
+// Given an unsorted string slice, When sortedEntries runs, Then it returns
+// the sorted order.
 func TestSortedEntries(t *testing.T) {
 	if got := sortedEntries([]string{"c", "a", "b"}); strings.Join(got, ",") != "a,b,c" {
 		t.Fatalf("sortedEntries = %v", got)
 	}
 }
 
+// Given a Dir built from an empty workdir,
+// When Enter is called with an empty worktree and Exit without a prior
+// Enter,
+// Then the base stays ".", and Exit reports no worktree.
 func TestDirEmptyWorkdirAndEnter(t *testing.T) {
 	d := NewDir("")
 	if got := d.Base(); got != "." {
@@ -146,6 +170,9 @@ func TestDirEmptyWorkdirAndEnter(t *testing.T) {
 	}
 }
 
+// Given unreadable file and directory entries in the search path,
+// When Grep walks the tree,
+// Then the unreadable entries are skipped without failing the search.
 func TestGrepUnreadableEntriesSkipped(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: permissions do not block reads")

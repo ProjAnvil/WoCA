@@ -96,8 +96,11 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestBindAllocateIdempotentUnderConcurrency: concurrent allocate-or-bind
-// calls over one source_key all observe the same workspace (one row).
+// TestBindAllocateIdempotentUnderConcurrency: concurrent
+// allocate-or-bind calls over one source_key all observe the same
+// workspace (one row). Given 16 concurrent binds of one source key,
+// When they all resolve, Then every response carries the same
+// workspace and executor and the table holds exactly one row.
 func TestBindAllocateIdempotentUnderConcurrency(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -137,7 +140,9 @@ func TestBindAllocateIdempotentUnderConcurrency(t *testing.T) {
 }
 
 // TestBindTenantIsolation: same source path under two tenants is two
-// workspaces — the tenant scoping of source keys.
+// workspaces — the tenant scoping of source keys. Given two tenants
+// binding the same source path, When each binds, Then they get
+// distinct workspaces.
 func TestBindTenantIsolation(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -150,8 +155,11 @@ func TestBindTenantIsolation(t *testing.T) {
 	}
 }
 
-// TestBindPlacementPolicy: load ASC first, then binding count ASC, then
-// executor_id — deterministic across ties.
+// TestBindPlacementPolicy: load ASC first, then binding count ASC,
+// then executor_id — deterministic across ties. Given executors at
+// varied loads and binding counts, When four allocations run, Then
+// the tie-breaking order picks exec-a, exec-b, exec-a, and the
+// load-dropped exec-c in turn.
 func TestBindPlacementPolicy(t *testing.T) {
 	db := openTestDB(t)
 	const addr = "http://127.0.0.1:9"
@@ -179,7 +187,9 @@ func TestBindPlacementPolicy(t *testing.T) {
 	}
 }
 
-// TestBindSkipsStaleExecutors: only fresh executor-role acks are candidates.
+// TestBindSkipsStaleExecutors: only fresh executor-role acks are
+// candidates. Given a stale and a live (but loaded) executor, When a
+// bind allocates, Then the stale one is excluded.
 func TestBindSkipsStaleExecutors(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-stale", "http://127.0.0.1:9", 0, 20*time.Second)
@@ -190,8 +200,10 @@ func TestBindSkipsStaleExecutors(t *testing.T) {
 	}
 }
 
-// TestBindNoHealthyExecutor: no fresh executor ack (a fresh worker ack does
-// not qualify) → 503 with Retry-After.
+// TestBindNoHealthyExecutor: no fresh executor ack (a fresh worker
+// ack does not qualify) → 503 with Retry-After. Given only a stale
+// executor and a fresh worker, When a bind allocates, Then it gets
+// 503 with Retry-After and an executor reason.
 func TestBindNoHealthyExecutor(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-dead", "http://127.0.0.1:9", 0, 30*time.Second)
@@ -212,7 +224,9 @@ func TestBindNoHealthyExecutor(t *testing.T) {
 	}
 }
 
-// TestBindInputValidation: malformed bodies and empty fields are 400s.
+// TestBindInputValidation: malformed bodies and empty fields are
+// 400s. Given malformed JSON, empty tenant, and empty source binds,
+// When each is posted, Then each gets 400.
 func TestBindInputValidation(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -232,8 +246,11 @@ func TestBindInputValidation(t *testing.T) {
 	}
 }
 
-// TestBindReusesExistingBinding: an existing source key answers without
-// re-placement (and without needing any healthy executor at all).
+// TestBindReusesExistingBinding: an existing source key answers
+// without re-placement (and without needing any healthy executor at
+// all). Given a bound source key whose executor later goes stale,
+// When the same key binds again, Then the original workspace comes
+// back with 200.
 func TestBindReusesExistingBinding(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -250,9 +267,12 @@ func TestBindReusesExistingBinding(t *testing.T) {
 	}
 }
 
-// TestDegradedScanFlipsAndRecovers: ack out of window → degraded → requests
-// 503 with a body naming the condition and the recovery; ack back in window
-// → active → forwarding resumes.
+// TestDegradedScanFlipsAndRecovers: ack out of window → degraded →
+// requests 503 with a body naming the condition and the recovery; ack
+// back in window → active → forwarding resumes. Given a healthy
+// binding whose executor stops heartbeating and then recovers, When
+// scans run around the outage, Then the state flips active →
+// degraded → active with 200, 503+Retry-After, 200 forwards.
 func TestDegradedScanFlipsAndRecovers(t *testing.T) {
 	db := openTestDB(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +339,10 @@ func TestDegradedScanFlipsAndRecovers(t *testing.T) {
 	}
 }
 
-// TestDegradedScanLoop: Run drives the scan on its ticker.
+// TestDegradedScanLoop: Run drives the scan on its ticker. Given a
+// binding on a fast scan loop, When the executor's ack goes stale and
+// returns, Then the loop flips the state degraded and back to active
+// without manual scans.
 func TestDegradedScanLoop(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -345,7 +368,11 @@ func TestDegradedScanLoop(t *testing.T) {
 	})
 }
 
-// TestRouteFailures: missing header, unknown workspace, stale executor ack.
+// TestRouteFailures: missing header, unknown workspace, stale
+// executor ack. Given forwards with a blank header, a ghost
+// workspace, and an out-of-window executor ack, When each is routed,
+// Then all get 503 with Retry-After and bodies naming the specific
+// failure — the stale ack fails closed even before the scan flips.
 func TestRouteFailures(t *testing.T) {
 	db := openTestDB(t)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -395,6 +422,8 @@ func TestRouteFailures(t *testing.T) {
 }
 
 // TestUnknownRoute404: surfaces outside the contract answer 404.
+// Given a path outside the proxy contract, When it is requested, Then
+// it gets 404.
 func TestUnknownRoute404(t *testing.T) {
 	db := openTestDB(t)
 	h := newProxyHandler(t, db, Limits{})
@@ -405,8 +434,11 @@ func TestUnknownRoute404(t *testing.T) {
 	}
 }
 
-// TestDatabaseFailuresFailClosed: bind, forward and scan all fail closed
-// when the database breaks mid-flight.
+// TestDatabaseFailuresFailClosed: bind, forward and scan all fail
+// closed when the database breaks mid-flight. Given a proxy whose
+// database closes after one successful bind, When bind, forward, and
+// scanOnce run against the broken handle, Then bind and forward get
+// 5xx/503 and the scan errors without panicking.
 func TestDatabaseFailuresFailClosed(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:9", 0, 0)
@@ -439,7 +471,9 @@ func TestDatabaseFailuresFailClosed(t *testing.T) {
 	p.scanOnce() // must not panic on read failure
 }
 
-// TestProxyWithoutDatabase: a nil DB fail-closes every surface.
+// TestProxyWithoutDatabase: a nil DB fail-closes every surface. Given
+// a proxy built with no database, When bind and forward run, Then
+// both get 503.
 func TestProxyWithoutDatabase(t *testing.T) {
 	h := New(Config{Limits: Limits{}, Logger: zerolog.Nop()}).Handler()
 	req := httptest.NewRequest(http.MethodPost, "/internal/bindings", strings.NewReader(`{"tenant_id":"t","source_key":"t|/s"}`))
@@ -458,9 +492,12 @@ func TestProxyWithoutDatabase(t *testing.T) {
 	}
 }
 
-// TestQueueTimeoutConfigWarn: a queue timeout at or beyond the sandbox
-// client's default backend timeout (120s) draws a WARN — the proxy cannot
-// observe the real backend timeout, so it can only flag the dangerous side.
+// TestQueueTimeoutConfigWarn: a queue timeout at or beyond the
+// sandbox client's default backend timeout (120s) draws a WARN — the
+// proxy cannot observe the real backend timeout, so it can only flag
+// the dangerous side. Given queue timeouts of 130s and 30s, When the
+// proxy is constructed, Then only the 130s config logs the
+// queue-timeout warning.
 func TestQueueTimeoutConfigWarn(t *testing.T) {
 	db := openTestDB(t)
 	var buf bytes.Buffer

@@ -12,6 +12,10 @@ func tenantDB(t *testing.T) string {
 	return "sqlite:" + filepath.Join(t.TempDir(), "tenant.db")
 }
 
+// Given a fresh sqlite tenant DB, When tenant create runs twice with
+// the same name (distinct ids), list runs, create-user runs, and issue
+// targets an unknown tenant, Then all succeed except the unknown-
+// tenant issue, which fails.
 func TestTenantCmdLifecycle(t *testing.T) {
 	isolateEnv(t)
 	db := tenantDB(t)
@@ -34,6 +38,10 @@ func TestTenantCmdLifecycle(t *testing.T) {
 	}
 }
 
+// Given a created tenant whose id is resolved through the store, When
+// create-user, issue with an unknown user, issue with --name (creating
+// the user), and keys run, Then all succeed except the unknown-user
+// issue, which fails.
 func TestTenantIssueAndListKeys(t *testing.T) {
 	isolateEnv(t)
 	db := tenantDB(t)
@@ -68,6 +76,8 @@ func TestTenantIssueAndListKeys(t *testing.T) {
 	}
 }
 
+// Given --db none, When tenant list runs, Then it fails because the
+// tenant command requires a database.
 func TestTenantCmdRequiresDB(t *testing.T) {
 	isolateEnv(t)
 	if err := execCmd(t, "tenant", "list", "--db", "none"); err == nil {

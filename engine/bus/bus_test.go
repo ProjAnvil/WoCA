@@ -2,6 +2,10 @@ package bus
 
 import "testing"
 
+// Given messages addressed to several recipients including the sender
+// itself, When Drain empties a recipient's queue, Then it yields only
+// that recipient's messages in order, leaves the rest, and a "*"
+// recipient matches any drainer.
 func TestSendAndDrain(t *testing.T) {
 	b := New()
 	b.Send("alice", "bob", "hello")

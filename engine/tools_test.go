@@ -67,9 +67,11 @@ data: {"type":"message_stop"}
 	}))
 }
 
-// TestQueryWithTools verifies WithTools host tools reach the agent's toolset:
-// the model's tool_use round invokes the injected tool and its result is
-// observable on the event stream.
+// TestQueryWithTools verifies WithTools host tools reach the agent's
+// toolset: Given a declared host tool and a model that calls it,
+// When the turn runs, Then the tool_use round invokes the injected tool
+// exactly once, its result is observable on the event stream, and the
+// follow-up text finishes the run.
 func TestQueryWithTools(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

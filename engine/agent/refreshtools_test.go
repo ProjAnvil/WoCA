@@ -9,8 +9,12 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 )
 
-// Fake slow MCP: the tool round must not block; no second refresh within the
-// TTL; rebinding takes effect once the background refresh completes.
+// TestMaybeRefreshToolsNonBlocking (fake slow MCP): given a refreshTools
+// hook that blocks until released,
+// When maybeRefreshTools runs, then runs again within the TTL,
+// Then the tool round must not block — it returns immediately — the first
+// refresh completes in the background (singleflight stores refreshLast on
+// arrival), and no second refresh triggers within the TTL.
 func TestMaybeRefreshToolsNonBlocking(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -44,8 +48,11 @@ func TestMaybeRefreshToolsNonBlocking(t *testing.T) {
 	}
 }
 
-// RefreshToolsNow bypasses the TTL and deduplicates against in-flight
-// refreshes (singleflight).
+// TestRefreshToolsNowBypassesTTL: given two immediate RefreshToolsNow
+// calls,
+// When both run,
+// Then the TTL is bypassed — 2 hook calls (still deduplicated against
+// in-flight refreshes by the singleflight).
 func TestRefreshToolsNowBypassesTTL(t *testing.T) {
 	var calls atomic.Int32
 	a := newRunAgent(t, t.TempDir(), nil)
@@ -57,9 +64,12 @@ func TestRefreshToolsNowBypassesTTL(t *testing.T) {
 	}
 }
 
-// Background flights must have a timeout: a hung MCP client (no internal
-// timeout) must not stall the flight forever — otherwise a synchronous
-// RefreshToolsNow joining the same singleflight key blocks forever.
+// TestMaybeRefreshToolsFlightTimeout: given a hung MCP client (no internal
+// timeout) and a shortened flight timeout,
+// When maybeRefreshTools starts the flight and a synchronous
+// RefreshToolsNow joins the same singleflight key,
+// Then background flights must have a timeout — the hung hook is released
+// by it, the joined caller is not blocked forever, and the flight completes.
 func TestMaybeRefreshToolsFlightTimeout(t *testing.T) {
 	old := refreshFlightTimeout
 	refreshFlightTimeout = 50 * time.Millisecond

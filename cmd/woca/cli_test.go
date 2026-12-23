@@ -21,12 +21,17 @@ func execCmd(t *testing.T, args ...string) error {
 	return root.Execute()
 }
 
+// Given the root command, When the version subcommand runs, Then it
+// succeeds.
 func TestRootVersionCmd(t *testing.T) {
 	if err := execCmd(t, "version"); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// Given the tui subcommand and the root run path each invoked with a
+// bogus --log-level, When both execute, Then each fails with the
+// log-level error before doing anything else.
 func TestRootBadLogLevel(t *testing.T) {
 	// The tui command validates the log level before doing anything else.
 	if err := execCmd(t, "tui", "--log-level", "bogus"); err == nil {
@@ -38,12 +43,15 @@ func TestRootBadLogLevel(t *testing.T) {
 	}
 }
 
+// Given the root command, When --help runs, Then it succeeds.
 func TestRootHelp(t *testing.T) {
 	if err := execCmd(t, "--help"); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// Given an isolated environment with no OAuth env configured, When
+// login runs, Then it fails for the missing configuration.
 func TestLoginMissingEnv(t *testing.T) {
 	isolateEnv(t)
 	if err := login(t.Context()); err == nil {
@@ -51,6 +59,10 @@ func TestLoginMissingEnv(t *testing.T) {
 	}
 }
 
+// Given stub device and token endpoints where the token poll answers
+// authorization_pending once before issuing tokens, When login runs
+// the device flow to completion, Then it succeeds and
+// ~/.woca/credentials.json stores the issued access token.
 func TestLoginDeviceFlow(t *testing.T) {
 	home := isolateEnv(t)
 	var tokenCalls atomic.Int32
@@ -94,6 +106,10 @@ func TestLoginDeviceFlow(t *testing.T) {
 	}
 }
 
+// Given an isolated settings DB, When config list, get (plain and a
+// secret key that prints masked), and set (provider and a secret) run,
+// Then each succeeds, while setting an unknown key and calling get
+// without an argument fail.
 func TestConfigCmds(t *testing.T) {
 	home := isolateEnv(t)
 	db := filepath.Join(home, "woca.db")
@@ -124,6 +140,8 @@ func TestConfigCmds(t *testing.T) {
 	}
 }
 
+// Given --db none, When config list, get, and set each run, Then all
+// fail with the disabled-database error.
 func TestConfigCmdsDBNone(t *testing.T) {
 	isolateEnv(t)
 	for _, args := range [][]string{
@@ -137,6 +155,10 @@ func TestConfigCmdsDBNone(t *testing.T) {
 	}
 }
 
+// Given an empty plugin root, a minimal local plugin with a manifest,
+// and an invalid plugin name, When plugin list, install, list, remove,
+// an invalid-name remove, and a missing-path install run, Then the
+// first four succeed and the last two fail.
 func TestPluginCmds(t *testing.T) {
 	home := isolateEnv(t)
 
@@ -171,6 +193,8 @@ func TestPluginCmds(t *testing.T) {
 	}
 }
 
+// Given no daemon running, When web status and web stop run, Then both
+// succeed.
 func TestWebCmdsIdle(t *testing.T) {
 	isolateEnv(t)
 	if err := execCmd(t, "web", "status"); err != nil {
@@ -181,6 +205,9 @@ func TestWebCmdsIdle(t *testing.T) {
 	}
 }
 
+// Given HOME pointed at a regular file so the daemon data dir cannot
+// be created, When web start and web restart run, Then both fail
+// before spawning anything.
 func TestWebStartSpawnFailure(t *testing.T) {
 	// HOME points at a regular file so the daemon data dir cannot be created;
 	// start/restart fail before spawning anything.
@@ -198,6 +225,10 @@ func TestWebStartSpawnFailure(t *testing.T) {
 	}
 }
 
+// Given mcp auth invoked with a wrong arg count, against a disabled
+// database, and against an unreachable server URL, When each runs,
+// Then they fail with the ExactArgs error, the disabled-db error, and
+// the OAuth flow failure respectively.
 func TestMcpAuthCmd(t *testing.T) {
 	home := isolateEnv(t)
 	db := filepath.Join(home, "woca.db")
@@ -215,6 +246,9 @@ func TestMcpAuthCmd(t *testing.T) {
 	}
 }
 
+// Given a freshly built root command, When its name and persistent
+// flags are inspected, Then the name is woca and all eight expected
+// persistent flags are present.
 func TestNewRootCmdPersistentFlags(t *testing.T) {
 	root := newRootCmd()
 	if root.Name() != "woca" {
@@ -231,6 +265,9 @@ func TestNewRootCmdPersistentFlags(t *testing.T) {
 	}
 }
 
+// Given a valid log level but an invalid provider, When tui runs, Then
+// the console wiring succeeds, buildAgent fails, and the command
+// returns before the TUI starts.
 func TestTuiCmdBuildAgentError(t *testing.T) {
 	isolateEnv(t)
 	// Valid log level but an invalid Provider: the command wires the
@@ -240,6 +277,9 @@ func TestTuiCmdBuildAgentError(t *testing.T) {
 	}
 }
 
+// Given a plugin root holding one broken plugin (invalid manifest) and
+// one good plugin with a skill and an agent, When plugin list runs,
+// Then it succeeds rendering both plugins.
 func TestPluginListWithContent(t *testing.T) {
 	home := isolateEnv(t)
 	root := filepath.Join(home, ".woca", "plugins")

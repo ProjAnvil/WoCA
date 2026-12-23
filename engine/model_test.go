@@ -11,9 +11,9 @@ import (
 	"github.com/projanvil/woca/engine"
 )
 
-// TestQueryWithChatModel pins the host-model seam: WithChatModel supplies
-// the agent's model verbatim, so a scripted fake answers the turn without
-// any provider configuration.
+// TestQueryWithChatModel pins the host-model seam: Given WithChatModel
+// with a scripted fake, When Query runs a turn, Then the host model is
+// supplied verbatim and answers — no provider configuration needed.
 func TestQueryWithChatModel(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -48,11 +48,11 @@ func TestQueryWithChatModel(t *testing.T) {
 	}
 }
 
-// TestWithChatModelAcceptsUnknownProvider pins issue #1 item 7: a
-// host-injected ChatModel makes the provider string informational (prompt
-// labels, the fallback build), so an unknown provider passes validation —
-// BuildModel, the only consumer of the string on the engine-build path,
-// keeps rejecting it.
+// TestWithChatModelAcceptsUnknownProvider pins issue #1 item 7: Given a
+// host-injected ChatModel under an unknown provider ("ollama"), When
+// Query builds, Then validation passes — the provider string is
+// informational (prompt labels, the fallback build) — while BuildModel,
+// its only consumer on the engine-build path, keeps rejecting it.
 func TestWithChatModelAcceptsUnknownProvider(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

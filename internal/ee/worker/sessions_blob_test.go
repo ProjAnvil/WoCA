@@ -9,6 +9,10 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given a file-backed session store, When a transcript is saved and
+// loaded back, Then the store is created, the transcript lands as
+// id.jsonl in the shared JSONL layout, and the messages round-trip
+// with their texts.
 func TestFileSessionsRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	s := NewFileSessions(dir, zerolog.Nop())
@@ -34,6 +38,8 @@ func TestFileSessionsRoundtrip(t *testing.T) {
 	}
 }
 
+// Given a store with no such session, When an unknown id is loaded,
+// Then the result is nil.
 func TestFileSessionsLoadUnknown(t *testing.T) {
 	s := NewFileSessions(t.TempDir(), zerolog.Nop())
 	if s == nil {
@@ -44,12 +50,16 @@ func TestFileSessionsLoadUnknown(t *testing.T) {
 	}
 }
 
+// Given an empty directory argument, When NewFileSessions runs, Then
+// it returns nil (persistence disabled).
 func TestFileSessionsEmptyDirDisables(t *testing.T) {
 	if s := NewFileSessions("", zerolog.Nop()); s != nil {
 		t.Fatalf(`NewFileSessions("") = %v, want nil (persistence disabled)`, s)
 	}
 }
 
+// Given a directory path that lives under a regular file, When
+// NewFileSessions runs, Then it returns nil (persistence disabled).
 func TestFileSessionsUnusableDirDisables(t *testing.T) {
 	block := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(block, []byte("x"), 0o644); err != nil {

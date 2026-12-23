@@ -18,6 +18,10 @@ func mkdirs(t *testing.T, dirs ...string) {
 	}
 }
 
+// Given a jail root containing two dirs and a file, When List runs on the
+// root and an inner dir, Then only directories are listed in sorted order
+// with resolved writable paths, the root reports no parent, and the inner
+// dir's parent resolves to the root.
 func TestListDirectoryOnly(t *testing.T) {
 	base := t.TempDir()
 	mkdirs(t, filepath.Join(base, "alpha", "inner"), filepath.Join(base, "beta"))
@@ -54,6 +58,8 @@ func TestListDirectoryOnly(t *testing.T) {
 	}
 }
 
+// Given a jailed browser, When List runs with an empty path, Then the
+// jail roots come back as Roots and the first root's contents are listed.
 func TestListEmptyPathShowsRoots(t *testing.T) {
 	base := t.TempDir()
 	s := New([]string{base}, false)
@@ -69,6 +75,12 @@ func TestListEmptyPathShowsRoots(t *testing.T) {
 	}
 }
 
+// Given a jail and a directory outside it, When List receives in-jail
+// traversal, exiting traversal, a fully outside path, a prefix-similar
+// path (the classic string-check bug) and a symlink pointing out, Then
+// in-jail traversal cleans back to the root and succeeds while every
+// escape form returns ErrForbidden, the symlink leaks into no listing,
+// and listing through it is forbidden.
 func TestJailBlocksTraversalAndEscape(t *testing.T) {
 	base := t.TempDir()
 	outside := t.TempDir()
@@ -111,6 +123,11 @@ func TestJailBlocksTraversalAndEscape(t *testing.T) {
 	}
 }
 
+// Given a jailed browser, When Mkdir runs with a fresh name, an existing
+// name, malformed names (empty, dot, traversal, separators, overlong), an
+// outside parent and a file parent, Then creation succeeds, the duplicate
+// yields ErrExists, bad names yield ErrBadName, the outside parent yields
+// ErrForbidden and the file parent yields ErrNotDir.
 func TestMkdirSemantics(t *testing.T) {
 	base := t.TempDir()
 	s := New([]string{base}, false)
@@ -147,6 +164,9 @@ func TestMkdirSemantics(t *testing.T) {
 const strings200 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
 	"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
+// Given an existing in-jail dir, a missing in-jail path and a path
+// outside the jail, When Validate runs, Then only the existing dir
+// reports exists/dir/writable.
 func TestValidate(t *testing.T) {
 	base := t.TempDir()
 	mkdirs(t, filepath.Join(base, "d"))
@@ -163,6 +183,9 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// Given a watch on a temp dir with the poller's baseline taken, When a
+// directory is created inside it, Then a change event arrives on the
+// watch channel.
 func TestWatchEmitsOnChange(t *testing.T) {
 	base := t.TempDir()
 	s := New([]string{base}, false)
@@ -184,6 +207,8 @@ func TestWatchEmitsOnChange(t *testing.T) {
 	cancel()
 }
 
+// Given an empty path and a directory outside the jail, When Watch runs,
+// Then it rejects them with ErrNotDir and ErrForbidden respectively.
 func TestWatchRejectsEmptyAndForbidden(t *testing.T) {
 	base := t.TempDir()
 	s := New([]string{base}, false)
@@ -195,6 +220,8 @@ func TestWatchRejectsEmptyAndForbidden(t *testing.T) {
 	}
 }
 
+// Given permissive mode with no configured roots, When List runs on a
+// temp dir and on the filesystem root, Then both succeed.
 func TestPermissiveJailsToFilesystemRoot(t *testing.T) {
 	s := New(nil, true)
 	if _, err := s.List(t.TempDir()); err != nil {
@@ -205,6 +232,8 @@ func TestPermissiveJailsToFilesystemRoot(t *testing.T) {
 	}
 }
 
+// Given jailed mode with no configured roots, When Roots runs, Then the
+// home fallback yields at least one root.
 func TestDefaultRootsFallBackToHome(t *testing.T) {
 	s := New(nil, false)
 	roots := s.Roots()

@@ -11,9 +11,10 @@ import (
 	"github.com/projanvil/woca/engine"
 )
 
-// TestEngineDefaultMemory pins the embedded default: an engine built with no
-// memory wiring still carries a working in-memory engine (the /memory tool
-// surface answers from it), and WithoutMemory opts out.
+// TestEngineDefaultMemory pins the embedded default: Given an engine
+// built with no memory wiring, When the memory engine is described,
+// Then a working in-memory engine is present (the /memory tool surface
+// answers from it); given WithoutMemory, Then no engine is wired at all.
 func TestEngineDefaultMemory(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

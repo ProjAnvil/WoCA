@@ -183,7 +183,14 @@ func newCloudAccess(t *testing.T, st *settingsstore.Store) *CloudAccess {
 }
 
 // TestCloudAccessLifecycle: configure → enroll → status reflects the
-// registration; the one-time token is consumed; reset wipes the identity.
+// registration; the one-time token is consumed; reset wipes the
+// identity. Given a mini control plane and a fresh settings store,
+// When the manager is configured and run, Then the snapshot reports
+// enrolled with a bridge ID and config version from settings, the
+// managed config lands as the overlay, the identity persists in the
+// settings database with its private key as a secret, and the
+// one-time token is consumed; and When reset runs, Then the snapshot
+// clears and every identity key is wiped.
 func TestCloudAccessLifecycle(t *testing.T) {
 	s := newStack(t)
 	st := newBridgeSettings(t)
@@ -238,7 +245,12 @@ func TestCloudAccessLifecycle(t *testing.T) {
 
 // TestCloudAccessTunnelE2E: with the handler and the auth gate on, the
 // scenario-four data plane serves client traffic through the edge —
-// cookies included, RemoteAddr never loopback.
+// cookies included, RemoteAddr never loopback. Given an enrolled
+// bridge serving an echo route, When a client logs in at the edge and
+// calls through the tunnel, Then the echo comes back 200 once serving
+// starts, the credential never leaks to the bridge (empty cookie),
+// the propagated RemoteAddr is non-empty, and the tunnel status shows
+// it served traffic.
 func TestCloudAccessTunnelE2E(t *testing.T) {
 	s := newStack(t)
 	st := newBridgeSettings(t)
@@ -296,8 +308,9 @@ func TestCloudAccessTunnelE2E(t *testing.T) {
 	}
 }
 
-// TestCloudAccessTunnelGateOff: a local-trust bridge never opens the data
-// plane, even fully enrolled.
+// TestCloudAccessTunnelGateOff: a local-trust bridge never opens the
+// data plane, even fully enrolled. Given a bridge whose gate returns
+// false, When it enrolls and runs, Then the tunnel stays not-serving.
 func TestCloudAccessTunnelGateOff(t *testing.T) {
 	s := newStack(t)
 	st := newBridgeSettings(t)
@@ -318,7 +331,10 @@ func TestCloudAccessTunnelGateOff(t *testing.T) {
 }
 
 // TestCloudAccessEnvPrecedence: the environment pins the URL; a
-// conflicting page write is refused with the conflict surfaced.
+// conflicting page write is refused with the conflict surfaced. Given
+// WOCA_EDGE_URL set in the environment, When a conflicting URL write
+// is attempted, Then Configure fails and the snapshot keeps the
+// environment URL with URLSource "env".
 func TestCloudAccessEnvPrecedence(t *testing.T) {
 	s := newStack(t)
 	st := newBridgeSettings(t)
@@ -336,7 +352,10 @@ func TestCloudAccessEnvPrecedence(t *testing.T) {
 }
 
 // TestCloudAccessLegacyMigration: the v1.4 file state imports into the
-// settings database and the file disappears.
+// settings database and the file disappears. Given a legacy
+// bridge-gateway.json on disk, When the manager migrates and runs,
+// Then the bridge ID lands in the settings database, the private key
+// migrates into secrets, and the legacy file is removed.
 func TestCloudAccessLegacyMigration(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -376,7 +395,11 @@ func TestCloudAccessLegacyMigration(t *testing.T) {
 }
 
 // TestSpkiTOFU: the first TLS handshake pins the edge certificate; a
-// different certificate under the same URL is a hard failure.
+// different certificate under the same URL is a hard failure. Given a
+// self-signed edge with chain validation off, When enrollment
+// completes, Then the SPKI pin is stored; and When a client pulls
+// from a different-certificated server, Then the pull fails on the
+// pin mismatch instead of silently trusting the new certificate.
 func TestSpkiTOFU(t *testing.T) {
 	clearCloudEnv(t)
 	t.Setenv("WOCA_EDGE_INSECURE", "1") // self-signed test edges: chain validation off, pinning on
@@ -492,9 +515,13 @@ func waitForCond(t *testing.T, d time.Duration, ok func() bool) {
 	t.Fatal("condition not met in time")
 }
 
-// TestEmptyConfigNeverClearsOverlay (§3.2 red line): a 200 whose settings
-// map is empty must keep the previous managed overlay intact — the exact
-// incident shape the design calls out (Claude Code #70181).
+// TestEmptyConfigNeverClearsOverlay (§3.2 red line): a 200 whose
+// settings map is empty must keep the previous managed overlay intact
+// — the exact incident shape the design calls out (Claude Code
+// #70181). Given an enrolled bridge with a populated managed overlay,
+// When the config plane pushes a new version with an empty settings
+// map, Then the overlay keeps exactly its previous fields and the
+// empty package is not adopted silently.
 func TestEmptyConfigNeverClearsOverlay(t *testing.T) {
 	s := newStack(t)
 	st := newBridgeSettings(t)
@@ -541,8 +568,12 @@ func stringSliceEqual(a, b []string) bool {
 
 // TestLayerViolationRejectedAndAudited (§3.3): a config-plane push that
 // tries to write bridge-local infrastructure keys (edge.*) rejects the
-// whole package and lands in the audit trail; innocuous unknown keys are
-// still stripped per §3.2.
+// whole package and lands in the audit trail; innocuous unknown keys
+// are still stripped per §3.2. Given a managed store with an audit
+// sink, When a push carries an unknown key, Then it is reported,
+// stripped without audit, and the rest applies; and When a push
+// carries an edge.* key, Then applyManaged fails with
+// ErrLayerViolation, nothing applies, and the violation is audited.
 func TestLayerViolationRejectedAndAudited(t *testing.T) {
 	st := newBridgeSettings(t)
 	st.SetManaged(settings.Settings{Provider: "openai"})
@@ -579,9 +610,13 @@ func TestLayerViolationRejectedAndAudited(t *testing.T) {
 	}
 }
 
-// TestPullWaitRidesPinnedTransport: the long-poll path enforces the TOFU
-// pin exactly like the initial pull — a rotated certificate on the same
-// URL must fail even mid-loop.
+// TestPullWaitRidesPinnedTransport: the long-poll path enforces the
+// TOFU pin exactly like the initial pull — a rotated certificate on
+// the same URL must fail even mid-loop. Given a pinned TLS edge with
+// its client, When PullWait runs against the pinned edge it succeeds;
+// and When a client sharing the pin source long-polls a
+// different-certificate server, Then PullWait rejects the pin
+// mismatch.
 func TestPullWaitRidesPinnedTransport(t *testing.T) {
 	clearCloudEnv(t)
 	t.Setenv("WOCA_EDGE_INSECURE", "1")
@@ -653,12 +688,15 @@ func TestPullWaitRidesPinnedTransport(t *testing.T) {
 	}
 }
 
-// TestCloudAccessLegacyMigrationNewerFileSupersedesDeadIdentity: after a
-// stack rebuild the database can hold residue whose token has expired; a
-// fresh CLI enrollment (a strictly later expiry in the legacy file) must
-// win and replace it — otherwise the operator's one-time token is
-// swallowed, its private key deleted with the file, and the server keeps
-// an orphan registration nobody can authenticate as.
+// TestCloudAccessLegacyMigrationNewerFileSupersedesDeadIdentity: after
+// a stack rebuild the database can hold residue whose token has
+// expired; a fresh CLI enrollment (a strictly later expiry in the
+// legacy file) must win and replace it — otherwise the operator's
+// one-time token is swallowed, its private key deleted with the file,
+// and the server keeps an orphan registration nobody can authenticate
+// as. Given dead database residue and a legacy file with a later
+// expiry, When migration runs, Then the file's fresh identity wins,
+// the file is removed, and the migrated private key is the file's.
 func TestCloudAccessLegacyMigrationNewerFileSupersedesDeadIdentity(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -717,8 +755,10 @@ func TestCloudAccessLegacyMigrationNewerFileSupersedesDeadIdentity(t *testing.T)
 }
 
 // TestCloudAccessLegacyMigrationStaleFileLoses: the file is the older
-// generation; a live database identity with a later expiry wins and the
-// file is discarded (the original residue protection).
+// generation; a live database identity with a later expiry wins and
+// the file is discarded (the original residue protection). Given a
+// live stored identity and a stale legacy file, When migration runs,
+// Then the stored identity is kept and the file is removed.
 func TestCloudAccessLegacyMigrationStaleFileLoses(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -27,6 +27,10 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a fresh admission gate whose first enter is granted immediately,
+// When two more enters queue behind it and the gate is released twice,
+// Then the queued waiters get positions 1 and 2, are promoted in FIFO order
+// (w1 then w2), and the remaining waiter receives a position update of 1.
 func TestAdmissionFIFO(t *testing.T) {
 	a := newAdmission()
 	defer a.stop()
@@ -68,6 +72,10 @@ func TestAdmissionFIFO(t *testing.T) {
 	}
 }
 
+// Given a queued run whose session gate is held,
+// When the run's own context is cancelled before promotion,
+// Then wait returns promoted=false with the user_stop cause and the queue
+// stats show no remaining waiters.
 func TestAdmissionCancelWhileQueued(t *testing.T) {
 	a := newAdmission()
 	defer a.stop()
@@ -93,9 +101,10 @@ func TestAdmissionCancelWhileQueued(t *testing.T) {
 	}
 }
 
-// admission.stop() aborts queued waiters with the server_stop cause — the
-// queued-cancel branches need to distinguish a user stop (ctx cancelled)
-// from the server shutting the queue down (stopCh closed).
+// Given a queued waiter (the queued-cancel branches must distinguish a user
+// stop — ctx cancelled — from the server shutting the queue down),
+// When admission.stop() closes stopCh,
+// Then wait aborts the waiter with promoted=false and the server_stop cause.
 func TestAdmissionStopReportsServerStop(t *testing.T) {
 	a := newAdmission()
 	a.enter("s1", nil) // hold the gate
@@ -110,6 +119,9 @@ func TestAdmissionStopReportsServerStop(t *testing.T) {
 	}
 }
 
+// Given a session gate held by an in-flight enter,
+// When maxQueuedPerSession further enters arrive plus one overflow enter,
+// Then every fill enter succeeds and the overflow enter is rejected.
 func TestAdmissionQueueFull(t *testing.T) {
 	a := newAdmission()
 	defer a.stop()
@@ -124,6 +136,9 @@ func TestAdmissionQueueFull(t *testing.T) {
 	}
 }
 
+// Given session s1 holding its admission gate,
+// When session s2 enters,
+// Then s2 is granted immediately, not blocked by s1's gate.
 func TestAdmissionIndependentSessions(t *testing.T) {
 	a := newAdmission()
 	defer a.stop()
@@ -226,8 +241,11 @@ func (l delayLimiter) Acquire(ctx context.Context, _ bool) (bool, error) {
 	}
 }
 
-// Two runs in the same session serialize: run2's history must contain run1's
-// already-persisted reply.
+// Given two runs POSTed back-to-back into the same session (run1 in flight,
+// run2 queued at position 1),
+// When both runs complete and both transcripts are persisted,
+// Then the session's history contains run1's already-persisted reply — the
+// gate serializes the runs.
 func TestSessionGateSerializesRuns(t *testing.T) {
 	a := newScriptedAgent(t, "reply-1", "reply-2")
 	s := New(Config{Agent: a, Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})
@@ -282,11 +300,11 @@ func TestSessionGateSerializesRuns(t *testing.T) {
 	}
 }
 
-// Smoke assertions (kept from final review): with 3 back-to-back runs in one
-// session, queue_position is 0/1/2; the mid-flight /api/stats must report
-// active_runs=1 (run1 holding the gate), queued_runs=2, and
-// session_queue_depths containing that session with depth 2; finally all
-// three runs reach a terminal state and the queue drains.
+// Given 3 back-to-back runs POSTed into one session,
+// When their queue_position values and the mid-flight /api/stats are checked,
+// Then the positions are 0/1/2, active_runs=1 (run1 holding the gate) with
+// queued_runs=2 and session_queue_depths showing that session at depth 2;
+// finally all three runs reach a terminal state and the queue drains empty.
 func TestSessionGateThreeRunsStatsMidFlight(t *testing.T) {
 	a := newScriptedAgent(t, "reply-1", "reply-2", "reply-3")
 	s := New(Config{Agent: a, Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})
@@ -376,8 +394,11 @@ func TestSessionGateThreeRunsStatsMidFlight(t *testing.T) {
 	}
 }
 
-// Release-timing assertion (spec §8): the session gate must be released only
-// after the transcript is persisted.
+// Given a run queued behind a same-session run that is still in flight
+// (release-timing, spec §8),
+// When the in-flight run finishes,
+// Then the queued run does not start (no delta arrives) until the earlier
+// run's transcript save lands — the gate is released only after persist.
 func TestSessionGateReleasesAfterPersist(t *testing.T) {
 	a := newScriptedAgent(t, "reply-1", "reply-2")
 	s := New(Config{Agent: a, Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})
@@ -413,7 +434,10 @@ func TestSessionGateReleasesAfterPersist(t *testing.T) {
 	}
 }
 
-// Depth overflow: with the gate held, the 9th queued POST returns 409.
+// Given a session gate held by a blocked run and maxQueuedPerSession queued
+// POSTs accepted at positions 1..N (depth overflow),
+// When one more same-session POST arrives,
+// Then the overflowing POST is rejected with 409 Conflict.
 func TestSessionGateQueueFull409(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)

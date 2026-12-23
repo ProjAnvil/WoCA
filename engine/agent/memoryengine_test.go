@@ -156,6 +156,13 @@ func (f *fakeEngine) recordedConsolidates() int {
 	return f.consolidates
 }
 
+// Given a prefetch over a fake engine with a timestamped hit and one
+// without,
+// When beginMemoryPrefetch runs and attachments are taken,
+// Then the engine Recall gets the last human query in the configured
+// workspace, each attachment renders <relevant-memory> with layer/type/
+// score and a relative age (omitted for the timestampless hit), and a
+// second take is empty (dedup).
 func TestPrefetchUsesEngineRecall(t *testing.T) {
 	f := &fakeEngine{hits: []memory.Hit{{
 		ID: "h1", Layer: "L2_semantic", Type: "fact",
@@ -201,6 +208,9 @@ func TestPrefetchUsesEngineRecall(t *testing.T) {
 	}
 }
 
+// Given a runtime whose settings set LadyMTopK=12,
+// When the prefetch fires,
+// Then the engine Recall is called with that topK.
 func TestPrefetchEngineTopKFromSettings(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{
@@ -224,6 +234,11 @@ func TestPrefetchEngineTopKFromSettings(t *testing.T) {
 	}
 }
 
+// Given an agent with no explicit workspace, then an override, then an
+// empty set,
+// When memoryWorkspace resolves,
+// Then it defaults to the workdir, honors the override, and ignores empty
+// sets.
 func TestMemoryWorkspaceDefaultsToWorkdir(t *testing.T) {
 	a := &Agent{workdir: "/ws/default"}
 	if ws := a.memoryWorkspace(); ws != "/ws/default" {
@@ -239,6 +254,10 @@ func TestMemoryWorkspaceDefaultsToWorkdir(t *testing.T) {
 	}
 }
 
+// Given an engine whose Recall errors,
+// When the prefetch runs,
+// Then exactly one Recall executes and no attachments are produced — the
+// error skips silently.
 func TestEngineRecallErrorSkipsSilently(t *testing.T) {
 	f := &fakeEngine{err: true}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}
@@ -252,6 +271,11 @@ func TestEngineRecallErrorSkipsSilently(t *testing.T) {
 	}
 }
 
+// Given strings at, under, and over byte limits with multibyte runes,
+// mixed widths, and negative n,
+// When clampUTF8 clamps each,
+// Then boundaries never split a rune (backing off as needed, possibly to
+// empty), the result never exceeds n, and negative n yields "".
 func TestClampUTF8(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -281,9 +305,12 @@ func TestClampUTF8(t *testing.T) {
 	}
 }
 
-// TestMemoryRuntimeStandalone pins the component contract: prefetch and
-// retention work on the runtime alone, with the workspace handed in and no
-// Agent involved.
+// TestMemoryRuntimeStandalone pins the component contract: given a
+// memoryRuntime alone with the workspace handed in (no Agent involved),
+// When Begin and RetainRun run,
+// Then prefetch recalls and serves the attachment, retention records the
+// episode (Q/A observation) without writing facts directly, and the engine
+// swap is visible through the same snapshot path.
 func TestMemoryRuntimeStandalone(t *testing.T) {
 	f := &fakeEngine{hits: []memory.Hit{{ID: "h1", Layer: "L2", Type: "fact", Summary: "auth uses oauth2", Score: 0.9}}}
 	m := memoryRuntime{engine: f}

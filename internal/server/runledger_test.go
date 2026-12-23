@@ -75,6 +75,11 @@ func startAndAwaitRun(t *testing.T, s *Server, srv *httptest.Server, ledger *run
 	return ""
 }
 
+// Given a run started on a server with a run ledger,
+// When the run completes and a second run for the same session starts,
+// Then the row reaches terminal done with a checkpoint thread id, the
+// owner is this instance's worker id, and the terminal row no longer holds
+// the per-session slot (the second run enqueues cleanly).
 func TestRunLedgerRecordsRunLifecycle(t *testing.T) {
 	a := newScriptedAgent(t, "ledger-reply")
 	ledger := openRunLedger(t)
@@ -106,6 +111,10 @@ func TestRunLedgerRecordsRunLifecycle(t *testing.T) {
 	startAndAwaitRun(t, s, srv, ledger, "sess-ledger-1", "second", "done")
 }
 
+// Given another instance simulated as holding a session (a foreign active
+// ledger row),
+// When a run is created for that session,
+// Then it terminates with the cross-instance error instead of executing.
 func TestRunLedgerRejectsCrossInstanceActiveRun(t *testing.T) {
 	a := newScriptedAgent(t, "busy-reply")
 	ledger := openRunLedger(t)
@@ -206,6 +215,10 @@ func readSSE(t *testing.T, resp *http.Response, stop <-chan struct{}) []sseFrame
 	}
 }
 
+// Given a completed run on a ledger-backed server,
+// When its ledger events are replayed,
+// Then they mirror the run with dense seqs and include run_started, delta
+// and done.
 func TestRunEventsMirrorToLedger(t *testing.T) {
 	a := newScriptedAgent(t, "mirror-reply")
 	ledger := openRunLedger(t)
@@ -239,10 +252,13 @@ func TestRunEventsMirrorToLedger(t *testing.T) {
 	}
 }
 
-// TestCrossInstanceSSEResume proves the Phase 2 acceptance shape: the run
-// executes on server A while a client attached to server B (same database,
-// no in-memory run) follows the stream live, and Last-Event-ID resume from
-// B continues exactly after the cursor.
+// Given a run executing on server A (Phase 2 acceptance shape) and a
+// client attached to server B over the same database with no in-memory
+// run,
+// When B follows the stream live and then resumes with a mid-stream
+// Last-Event-ID cursor,
+// Then B sees the terminal done live and the resume continues exactly after
+// the cursor.
 func TestCrossInstanceSSEResume(t *testing.T) {
 	a := newScriptedAgent(t, "cross-reply")
 	ledger := openRunLedger(t)
@@ -322,8 +338,13 @@ func followSSE(t *testing.T, url, lastEventID string) []sseFrame {
 	return readSSE(t, resp, stop)
 }
 
-// dbSessionState degrades instead of failing on store errors, and snapshot
-// paths handle both live and nil stores.
+// Given a dbSessionState over a sqlite store (degrade, never fail, on
+// store errors; snapshot paths handle live and nil stores),
+// When Set/ClearIfRun/Delete/Snapshot run normally and then over a closed
+// store,
+// Then the happy paths behave (matching-run clear, no clearing of deleted
+// or mismatched sessions, empty snapshots) and every closed-store path
+// degrades without panicking.
 func TestSessionStateDegradesOnStoreErrors(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "ss.db"))
 	if err != nil {
@@ -352,7 +373,12 @@ func TestSessionStateDegradesOnStoreErrors(t *testing.T) {
 	_ = st.Snapshot(t.Context())                              // empty on error
 }
 
-// The in-memory state store covers the same interface contract.
+// Given the in-memory session state store covering the same interface
+// contract,
+// When Set, Snapshot, and ClearIfRun run against matching, mismatching and
+// cleared runs,
+// Then the snapshot reflects the set session, only the matching run
+// clears, and the snapshot empties afterwards.
 func TestMemSessionStateContract(t *testing.T) {
 	st := newMemSessionState()
 	st.Set(t.Context(), wocadb.SessionState{SessionID: "s1", Status: wocadb.SessionRunning, RunID: "r1"})

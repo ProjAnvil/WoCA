@@ -37,9 +37,11 @@ func drain(t *testing.T, evs <-chan engine.Event) *engine.Result {
 	return res
 }
 
-// TestEngineSessionsShareAssembly pins the engine form: New assembles once,
-// sessions carry independent transcripts over the shared parts, and closing
-// one session leaves the engine runnable for the others.
+// TestEngineSessionsShareAssembly pins the engine form: Given two
+// sessions on one assembly, When each takes turns and one is closed,
+// Then New assembled once (transcripts stay independent), the surviving
+// session keeps its own history, and closing one session leaves the
+// engine runnable for the others.
 func TestEngineSessionsShareAssembly(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -104,8 +106,9 @@ func TestEngineSessionsShareAssembly(t *testing.T) {
 	}
 }
 
-// TestEngineConcurrentSessions runs two sessions' turns at the same time on
-// one engine — the sharing posture the serve form already proves.
+// TestEngineConcurrentSessions: Given two sessions on one engine,
+// When both take a turn at the same time, Then both complete without
+// error — the sharing posture the serve form already proves.
 func TestEngineConcurrentSessions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

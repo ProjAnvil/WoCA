@@ -199,9 +199,11 @@ func newSeam(t *testing.T, tasks *fakeTasks, crons *fakeCrons, q *fakeQueue) (*S
 	}), todos, shells
 }
 
-// The Subagents slice (graph-native HITL §3.7): the snapshot carries the
-// registry's session-filtered runs verbatim, and an unknown session — or a
-// registry with nothing for the session — renders [], never null.
+// TestSnapshotCarriesSubagents (graph-native HITL §3.7): given a registry
+// with runs for two sessions, When the seam takes a session snapshot, Then
+// the Subagents slice carries that session's runs verbatim, and an unknown
+// session — or a registry with nothing for the session — renders [], never
+// null.
 func TestSnapshotCarriesSubagents(t *testing.T) {
 	s, _, _ := newSeam(t, nil, nil, nil)
 	ended := time.Unix(2500, 0).UTC()
@@ -232,6 +234,13 @@ func TestSnapshotCarriesSubagents(t *testing.T) {
 	}
 }
 
+// Given a session with todos, a running task, a cron, and queued items,
+// When the seam snapshots that session, an unknown session, and a session
+// with a cleared todo list,
+// Then the owned snapshot aggregates every manager with a non-zero todos
+// timestamp, the unknown session yields an empty snapshot whose slices are
+// all non-nil with only TodosKnown false, and the cleared list renders
+// empty but known.
 func TestSnapshotAggregatesAndNormalizes(t *testing.T) {
 	s, todos, _ := newSeam(t, &fakeTasks{list: []BackgroundTaskInfo{
 		{ID: "task-1", Session: "sess-1", Status: TaskRunning},
@@ -279,6 +288,12 @@ func TestSnapshotAggregatesAndNormalizes(t *testing.T) {
 	}
 }
 
+// Given a finished shell whose output is longer than the tail bounds,
+// When ShellTail is called with a tight bound, an unset (<=0) bound, an
+// over-cap bound, a foreign session, and an unknown id,
+// Then the tight bound truncates the tail, unset and over-cap requests are
+// served under the default/cap bounds, and foreign-or-unknown cases map to
+// ErrNotFound.
 func TestShellTailClampsAndMapsNotFound(t *testing.T) {
 	s, _, shells := newSeam(t, nil, nil, nil)
 	ctx := tracing.WithRun(t.Context(), "run-t", "sess-t")
@@ -311,6 +326,12 @@ func TestShellTailClampsAndMapsNotFound(t *testing.T) {
 	}
 }
 
+// Given a shell that already finished,
+// When KillShell targets it, a foreign session targets it, and an unknown
+// id is killed,
+// Then the finished kill reports already-finished with status unchanged
+// (the kill-race rule, PM §4.6), and foreign-or-unknown ids map to
+// ErrNotFound.
 func TestKillShellPassesThroughRaceAndMapsNotFound(t *testing.T) {
 	s, _, shells := newSeam(t, nil, nil, nil)
 	ctx := tracing.WithRun(t.Context(), "run-k", "sess-k")
@@ -336,6 +357,11 @@ func TestKillShellPassesThroughRaceAndMapsNotFound(t *testing.T) {
 	}
 }
 
+// Given a fake tasks manager holding one running task owned by sess-1,
+// When TaskTail and StopTask are called by the owner, a foreign session,
+// and with an unknown id,
+// Then the owner gets the tail and a user-attributed stop that is already
+// done on re-stop, while foreign and unknown ids map to ErrNotFound.
 func TestTaskTailAndStopMapNotFound(t *testing.T) {
 	tasks := &fakeTasks{list: []BackgroundTaskInfo{
 		{ID: "task-1", Session: "sess-1", Status: TaskRunning},
@@ -368,6 +394,11 @@ func TestTaskTailAndStopMapNotFound(t *testing.T) {
 	}
 }
 
+// Given one session-owned cron and one unscoped cron,
+// When DeleteCron is called by the owner, again by the owner, by another
+// session against the unscoped entry, and with an unknown id,
+// Then only the owner's first delete succeeds and every other case maps to
+// ErrNotFound.
 func TestDeleteCronMapsNotFound(t *testing.T) {
 	s, _, _ := newSeam(t, nil, &fakeCrons{entries: []CronInfo{
 		{ID: "cron-1", Session: "sess-1"},
@@ -389,6 +420,16 @@ func TestDeleteCronMapsNotFound(t *testing.T) {
 	}
 }
 
+// Given a session owning a live shell, a finished shell, a running task, a
+// cron, todos, and queued items — with foreign-session counterparts for
+// each —
+// When Release runs for that session,
+// Then the report counts one kill, one user-attributed task stop, one cron
+// delete, and a todos drop; the queue scope and session manager records go
+// entirely (finished shell included) while foreign ones stay untouched;
+// Released turns true and the observer is silenced for the session but
+// still fires for others and the unscoped ""; and re-releases, unknown
+// sessions, and the unscoped session answer with zero reports.
 func TestReleaseOrchestratesAndSilences(t *testing.T) {
 	tasks := &fakeTasks{list: []BackgroundTaskInfo{
 		{ID: "task-live", Session: "sess-rel", Status: TaskRunning},
@@ -508,6 +549,9 @@ func TestReleaseOrchestratesAndSilences(t *testing.T) {
 	}
 }
 
+// Given a seam with an installed observer,
+// When events are emitted before and after the observer is set to nil,
+// Then only the pre-uninstall emit reaches the recorder.
 func TestObserverSwapAndUninstall(t *testing.T) {
 	s, _, _ := newSeam(t, nil, nil, nil)
 	rec := &recorder{}

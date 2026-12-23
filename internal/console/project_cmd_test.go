@@ -18,6 +18,9 @@ import (
 	"github.com/projanvil/woca/internal/webgui"
 )
 
+// Given a console over a bare workdir, When /init runs, Then it returns a
+// prompt targeting AGENTS.md for the driver to submit and leaves the
+// history untouched.
 func TestInitReturnsPrompt(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{}
@@ -36,6 +39,8 @@ func TestInitReturnsPrompt(t *testing.T) {
 	}
 }
 
+// Given a workdir that already has a CLAUDE.md, When /init runs, Then the
+// returned prompt targets CLAUDE.md and never AGENTS.md.
 func TestInitPrefersExistingClaudeMD(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	dir := c.deps.Cfg.WorkDir
@@ -83,6 +88,9 @@ func newUsageConsole(t *testing.T, um messages.UsageMetadata, model string) *Con
 	return c
 }
 
+// Given a console with no usage and then one whose turn recorded sonnet
+// token usage, When /cost runs, Then it reports no usage first and later
+// the request count, token breakdowns, and the estimated cost.
 func TestCostEmptyAndAccumulated(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "cost", nil, &Session{})
@@ -116,6 +124,8 @@ func TestCostEmptyAndAccumulated(t *testing.T) {
 	}
 }
 
+// Given usage recorded against a model missing from the pricing table,
+// When /cost runs, Then the estimate is marked unknown.
 func TestCostUnknownModel(t *testing.T) {
 	c := newUsageConsole(t, messages.UsageMetadata{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}, "mystery-model")
 	res, err := c.Execute(t.Context(), "cost", nil, &Session{})
@@ -127,6 +137,8 @@ func TestCostUnknownModel(t *testing.T) {
 	}
 }
 
+// Given usage already recorded, When /clear runs and /cost is queried,
+// Then the accumulated usage survives the clear.
 func TestCostSurvivesClear(t *testing.T) {
 	c := newUsageConsole(t, messages.UsageMetadata{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}, "claude-sonnet-4-5")
 	if _, err := c.Execute(t.Context(), "clear", nil, &Session{History: []messages.Message{messages.Human("x")}}); err != nil {
@@ -141,6 +153,10 @@ func TestCostSurvivesClear(t *testing.T) {
 	}
 }
 
+// Given a history of two human turns, When /rewind lists and rewinds to
+// turn 2 and an out-of-range index follows, Then the list numbers the
+// turns, rewinding truncates back before the chosen turn, rewind past the
+// end errors, and tagged attachments are neither listed nor counted.
 func TestRewindListsAndTruncates(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{
@@ -182,6 +198,8 @@ func TestRewindListsAndTruncates(t *testing.T) {
 	}
 }
 
+// Given a one-turn conversation, When /rewind targets turn 1, Then the
+// history empties and the result flags Clear.
 func TestRewindToStartClears(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	s := &Session{History: []messages.Message{messages.Human("only"), messages.AI("reply")}}
@@ -194,6 +212,10 @@ func TestRewindToStartClears(t *testing.T) {
 	}
 }
 
+// Given a session with history, When /branch saves under a name, Then the
+// command advertises --resume, exactly one resumable session file with
+// the full history lands in the session dir, and the live history is
+// untouched.
 func TestBranchSavesResumableSession(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.SessionDir = filepath.Join(t.TempDir(), "sessions")
@@ -221,6 +243,7 @@ func TestBranchSavesResumableSession(t *testing.T) {
 	}
 }
 
+// Given an empty conversation, When /branch runs, Then it errors.
 func TestBranchEmptyFails(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	c.deps.SessionDir = filepath.Join(t.TempDir(), "sessions")

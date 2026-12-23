@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// Given Version set to a known string, When the banner is rendered, Then
+// it contains the "woca <version>" line and the block art.
 func TestBanner(t *testing.T) {
 	old := Version
 	Version = "9.9.9-test"
@@ -23,6 +25,10 @@ func TestBanner(t *testing.T) {
 	}
 }
 
+// Given a fresh Reporter, When a start succeeds, Then the output has a
+// ready line naming the component and its detail; when the start function
+// fails, Then that error is returned and the output has a "✗ <name>"
+// failed line carrying the error text.
 func TestStartReadyAndFailed(t *testing.T) {
 	r := New(&bytes.Buffer{})
 	if err := r.Start("agent assembly", func() (string, error) { return "deepseek-v4-pro", nil }); err != nil {
@@ -43,6 +49,11 @@ func TestStartReadyAndFailed(t *testing.T) {
 	}
 }
 
+// Given a reporter with two started components, one note, and one
+// registered stop action, When Shutdown runs, Then components stop in
+// reverse start order with the stop action executed once, the shutdown
+// framing is printed, and notes stay out of the report; when Shutdown runs
+// a second time, Then nothing more is printed.
 func TestShutdownReverseOrderAndIdempotent(t *testing.T) {
 	r := New(&bytes.Buffer{})
 	_ = r.Start("first", func() (string, error) { return "a", nil })

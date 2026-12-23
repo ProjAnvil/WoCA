@@ -14,6 +14,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Given an isolated env, seeded settings and a fake OpenAI backend, When
+// Serve runs until its short-lived context expires, Then it returns
+// without error (the full personal-edition serve path succeeds).
 func TestServeFunc(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -26,6 +29,8 @@ func TestServeFunc(t *testing.T) {
 	}
 }
 
+// Given an options struct with a bogus log level, When Serve runs, Then
+// it fails with the log-level error.
 func TestServeBadLogLevel(t *testing.T) {
 	opts := assembly.Options{Options: agentbuild.Options{LogLevel: "bogus"}}
 	if err := Serve(t.Context(), opts, "127.0.0.1:0", true, ""); err == nil {
@@ -33,6 +38,9 @@ func TestServeBadLogLevel(t *testing.T) {
 	}
 }
 
+// Given registered flags and a serve command wired to Serve with
+// --no-browser and full provider args, When the command executes under a
+// short-lived context, Then the RunE wiring succeeds end to end.
 func TestServeCmdNoBrowser(t *testing.T) {
 	// Cover the serveCmd RunE wiring (flag → Serve) with an immediate cancel.
 	home := isolateEnv(t)
@@ -77,6 +85,10 @@ func (f *fakeObs) Wrap(h http.Handler) http.Handler {
 }
 func (f *fakeObs) Shutdown(context.Context) error { f.shutdowned++; return nil }
 
+// Given an edition whose observability seam is a recording fake, When
+// ServeWithEdition runs a full serve cycle, Then Install runs once, Wrap
+// covers both the startup placeholder and the final handler, and Shutdown
+// runs exactly once.
 func TestServeWithObservabilitySeam(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -99,6 +111,8 @@ func TestServeWithObservabilitySeam(t *testing.T) {
 	}
 }
 
+// Given an observability seam whose Install fails, When ServeWithEdition
+// runs, Then Serve aborts with the install error and Shutdown never runs.
 func TestServeWithObsInstallError(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

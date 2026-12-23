@@ -9,10 +9,14 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// The MaxTurns round budget must always outrun the compiled recursion
-// limit: --max-turns is the authoritative cap. (SWE-bench postmortem: the
-// old fixed 100-step default fired at 25 rounds while --max-turns 50 sat
-// unused.)
+// TestRecursionLimitDerivedFromMaxTurns: given unset, set, explicit-high,
+// and explicit-low combinations of MaxTurns and RecursionLimit,
+// When New compiles the agent,
+// Then the MaxTurns round budget always outruns the compiled recursion
+// limit — --max-turns is the authoritative cap (default 200; the floor
+// lifts any explicit lower value while a higher explicit recursion wins).
+// (SWE-bench postmortem: the old fixed 100-step default fired at 25 rounds
+// while --max-turns 50 sat unused.)
 func TestRecursionLimitDerivedFromMaxTurns(t *testing.T) {
 	build := func(maxTurns, recursion int) *Agent {
 		a, err := New(Config{

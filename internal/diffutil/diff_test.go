@@ -10,6 +10,8 @@ func script(t *testing.T, a, b string) []Op {
 	return Diff(SplitLines(a), SplitLines(b))
 }
 
+// Given identical texts, When Diff and Unified run, Then only context ops
+// come back and Unified renders an empty diff.
 func TestDiffIdentical(t *testing.T) {
 	ops := script(t, "a\nb\nc\n", "a\nb\nc\n")
 	if len(ops) != 3 || ops[0].Kind != '=' {
@@ -20,6 +22,9 @@ func TestDiffIdentical(t *testing.T) {
 	}
 }
 
+// Given a modified middle line and one appended line, When Diff and
+// Counts run, Then the ops render as context, -two/+TWO modify, append,
+// and counts report 2 added / 1 removed.
 func TestDiffInsertDeleteModify(t *testing.T) {
 	// middle line modified + one appended
 	ops := script(t, "one\ntwo\nthree\n", "one\nTWO\nthree\nfour\n")
@@ -37,6 +42,8 @@ func TestDiffInsertDeleteModify(t *testing.T) {
 	}
 }
 
+// Given an empty old side, When Diff runs, Then everything is added;
+// given an empty new side, Then everything is removed.
 func TestDiffEmptySides(t *testing.T) {
 	// created file: everything added.
 	ops := script(t, "", "x\ny\n")
@@ -50,6 +57,10 @@ func TestDiffEmptySides(t *testing.T) {
 	}
 }
 
+// Given a single changed line surrounded by ten context lines on each
+// side, When Unified renders with 3 context lines, Then the a/ b/ file
+// headers appear, exactly one hunk header, the -old/+new change lines,
+// and 3+3 context lines.
 func TestUnifiedHunkHeadersAndContext(t *testing.T) {
 	before := strings.Repeat("ctx\n", 10) + "old\n" + strings.Repeat("ctx\n", 10)
 	after := strings.Repeat("ctx\n", 10) + "new\n" + strings.Repeat("ctx\n", 10)
@@ -70,6 +81,8 @@ func TestUnifiedHunkHeadersAndContext(t *testing.T) {
 	}
 }
 
+// Given two changes separated by twenty unchanged lines, When Unified
+// renders, Then the distance splits them into two hunks.
 func TestUnifiedSplitsDistantChanges(t *testing.T) {
 	before := "a\n" + strings.Repeat("fill\n", 20) + "b\n"
 	after := "A\n" + strings.Repeat("fill\n", 20) + "B\n"
@@ -79,6 +92,9 @@ func TestUnifiedSplitsDistantChanges(t *testing.T) {
 	}
 }
 
+// Given two completely different 3000-line files exceeding maxDepth, When
+// Diff runs, Then the replace-all fallback stays bounded and reports 3000
+// added and 3000 removed.
 func TestDiffLargeInputsFallback(t *testing.T) {
 	// Two completely different 3000-line files exceed maxDepth: the
 	// replace-all fallback keeps the result bounded and correct.

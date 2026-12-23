@@ -1,14 +1,18 @@
 package quota
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
+// Given stubbed balance endpoints returning mixed-unit infos, an
+// unavailable flag, empty/partial infos, a 429, garbage JSON, and a dead
+// transport, When Fetch resolves DeepSeek balance, Then valid balances
+// render as "CNY 110.35 · 0.5", degraded shapes yield reasons, and
+// status/decode/transport failures error.
 func TestDeepSeekBalanceMatrix(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	old := deepSeekBalanceURL
 	defer func() { deepSeekBalanceURL = old }()
 

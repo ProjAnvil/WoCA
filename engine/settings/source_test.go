@@ -2,9 +2,10 @@ package settings
 
 import "testing"
 
-// TestNonePosture pins the no-store Source: every read reports absence,
-// Load returns the defaults, writes succeed as no-ops — the nil-free
-// posture the engine core normalizes to.
+// Given the no-store None Source, When every read, write, and managed
+// setter runs, Then reads report absence, Load returns the defaults,
+// secret writes persist nothing, Save is a no-op, and SetManaged never
+// leaks an overlay — the nil-free posture the engine core normalizes to.
 func TestNonePosture(t *testing.T) {
 	var src Source = None{}
 

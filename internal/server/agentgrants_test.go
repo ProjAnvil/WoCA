@@ -40,9 +40,13 @@ func newGrantsServer(t *testing.T) (*Server, string) {
 	return s, ts.URL
 }
 
-// Task 11: the session-grants surface backing the web grants panel —
-// GET lists a session's granted rule keys, DELETE revokes one, and both
-// route through the agent's SessionPolicySource mutators (§3.3).
+// Given a session whose policy store holds two grants (Task 11: the grants
+// surface behind the web panel, routed through the agent's
+// SessionPolicySource mutators, §3.3),
+// When the grants are listed, one is deleted, and a keyless delete is sent,
+// Then GET returns only that session's grants sorted, the DELETE revokes
+// just that key (other sessions keep theirs), and the missing-key delete is
+// a 400.
 func TestAgentGrantsListAndRevoke(t *testing.T) {
 	s, base := newGrantsServer(t)
 

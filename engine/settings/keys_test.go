@@ -5,6 +5,10 @@ import (
 	"testing"
 )
 
+// Given every valid key/value pair plus a sweep of invalid ones, When
+// Apply populates Settings, Then all valid scalars, bools, enums, and
+// JSON lists land in the struct and every invalid value (bad enum,
+// out-of-range number, secret key, non-JSON list, unknown key) errors.
 func TestApplyAllKeysAndErrors(t *testing.T) {
 	valid := [][2]string{
 		{KeyProvider, "anthropic"},
@@ -92,6 +96,8 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 	}
 }
 
+// Given the registered key names, When KeyHelp runs, Then every key has
+// real help text and an unknown key reports "unknown key".
 func TestKeyHelpAndNames(t *testing.T) {
 	names := KeyNames()
 	if len(names) == 0 {
@@ -108,6 +114,9 @@ func TestKeyHelpAndNames(t *testing.T) {
 	}
 }
 
+// Given API-key and connection-string keys plus a plain one, When
+// SecretFor classifies them, Then the secrets are flagged and the model
+// key is not.
 func TestSecretFor(t *testing.T) {
 	for _, k := range []string{KeyAnthropicAPIKey, KeyOpenAIAPIKey, KeyPostgresURL, KeyLadyMEmbeddingAPIKey} {
 		if _, ok := SecretFor(k); !ok {
@@ -119,6 +128,8 @@ func TestSecretFor(t *testing.T) {
 	}
 }
 
+// Given a fully populated Settings struct, When KeyValue renders every
+// non-secret key, Then none render empty and an unknown key is empty.
 func TestKeyValueAllKeys(t *testing.T) {
 	cfg := Settings{
 		Provider: "openai", Model: "m", MaxTokens: 5, Temperature: 1.5, ThinkingBudget: 7,
@@ -151,6 +162,11 @@ func TestKeyValueAllKeys(t *testing.T) {
 	}
 }
 
+// Given default settings and the parse helpers, When Describe,
+// ParseNameList, ParseBool, and FormatNameList run, Then Describe shows
+// the database/provider/memory lines with masked secrets, name lists
+// round-trip with parse errors on garbage, and bools accept the
+// true/false/1/0/on/off/y/n spellings.
 func TestDescribeAndParseHelpers(t *testing.T) {
 	cfg := Default()
 	out := Describe(cfg, func(name string) bool { return name == SecretOpenAIAPIKey }, "test.db")
@@ -192,9 +208,10 @@ func TestDescribeAndParseHelpers(t *testing.T) {
 	}
 }
 
-// sandbox-archive-max-bytes bounds the worker's workspace archive
-// round-trip in both directions (design §10.3 m-7): positive integers
-// only, default 512 MiB when unset.
+// Given sandbox-archive-max-bytes values (design §10.3 m-7), When Apply
+// and Normalize run, Then positive integers are accepted, zero/negative/
+// non-numeric values are rejected, KeyValue echoes the value, and an
+// unset setting normalizes to the 512 MiB default.
 func TestSandboxArchiveMaxBytes(t *testing.T) {
 	var cfg Settings
 	if err := Apply(&cfg, KeySandboxArchiveMaxBytes, "536870912"); err != nil {
@@ -225,8 +242,9 @@ func TestSandboxArchiveMaxBytes(t *testing.T) {
 	}
 }
 
-// Local VM sandbox keys: the enable flag round-trips as a bool, the image
-// rejects embedded whitespace (a single OCI reference only).
+// Given the local VM sandbox keys, When Apply and KeyValue run, Then
+// the enable flag round-trips as a bool and rejects non-bools, and the
+// image accepts a single OCI reference but rejects embedded whitespace.
 func TestLocalSandboxKeys(t *testing.T) {
 	var cfg Settings
 	if err := Apply(&cfg, KeyLocalSandboxEnabled, "true"); err != nil {
@@ -255,9 +273,9 @@ func TestLocalSandboxKeys(t *testing.T) {
 	}
 }
 
-// The provider key accepts exactly the two wire standards (issue WoCA#6
-// cleanup): the glm/deepseek leftovers from the vendor-gateway era are
-// gone — a gateway is a standard provider plus base-url.
+// Given the vendor-gateway-era provider names (issue WoCA#6 cleanup),
+// When Apply sets KeyProvider to them, Then both are rejected — a
+// gateway is a standard provider plus base-url, not a provider value.
 func TestProviderKeyRejectsGatewayNames(t *testing.T) {
 	for _, v := range []string{"glm", "deepseek"} {
 		var cfg Settings

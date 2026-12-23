@@ -77,10 +77,13 @@ func (s *modernHTTPServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// TestStreamableModernHeaders: the stateless era mirrors the required
-// metadata headers on every POST, mirrors x-mcp-header tool parameters into
-// Mcp-Param-* headers (Base64 sentinel for unsafe values), never threads a
-// session id, and excludes tools with invalid annotations.
+// TestStreamableModernHeaders: Given a stateless 2026-07-28 server, When
+// the client initializes, lists tools, and calls one, Then every POST
+// mirrors the required metadata headers (MCP-Protocol-Version, Mcp-Method,
+// Mcp-Name), mirrors x-mcp-header tool parameters into Mcp-Param-* headers
+// (Base64 sentinel for unsafe values, nested paths included, unannotated
+// params untouched), never threads a session id, and tools with invalid
+// annotations are excluded.
 func TestStreamableModernHeaders(t *testing.T) {
 	s := &modernHTTPServer{}
 	srv := httptest.NewServer(http.HandlerFunc(s.serve))
@@ -172,8 +175,11 @@ func TestStreamableModernHeaders(t *testing.T) {
 	}
 }
 
-// TestStreamableModernListen: Listen POSTs subscriptions/listen and streams
-// the acknowledged filter and change notifications; a GET must never occur.
+// TestStreamableModernListen: Given a server streaming the acknowledged
+// filter and a change notification over subscriptions/listen, When Listen
+// runs, Then the acknowledgment arrives before the change notification
+// (SSE comment keep-alives ignored), Listen returns after cancel, and a
+// GET must never occur.
 func TestStreamableModernListen(t *testing.T) {
 	s := &modernHTTPServer{
 		onListen: func(w http.ResponseWriter, r *http.Request, id int64) bool {
@@ -236,9 +242,10 @@ done:
 	}
 }
 
-// TestStreamable400NonModernBodyFallsBack: a 400 whose body is not a
-// recognized modern JSON-RPC error identifies a legacy server; the client
-// completes the initialize handshake instead.
+// TestStreamable400NonModernBodyFallsBack: Given a probe answered 400
+// with a body that is not a recognized modern JSON-RPC error, When
+// Initialize runs, Then the body identifies a legacy server and the client
+// completes the initialize handshake instead (discover then initialize).
 func TestStreamable400NonModernBodyFallsBack(t *testing.T) {
 	var methods []string
 	var mu sync.Mutex
@@ -280,7 +287,11 @@ func TestStreamable400NonModernBodyFallsBack(t *testing.T) {
 	}
 }
 
-// TestParamHeaderValidation covers the x-mcp-header constraint matrix.
+// TestParamHeaderValidation covers the x-mcp-header constraint matrix:
+// Given schemas with valid top-level and nested annotations plus invalid
+// ones (wrong type, untyped, under items or oneOf, empty or non-token
+// names, case-insensitive duplicates), When validateParamHeaders runs,
+// Then only the valid shapes pass.
 func TestParamHeaderValidation(t *testing.T) {
 	prop := func(typ, hdr string) map[string]any {
 		m := map[string]any{"type": typ}
@@ -318,7 +329,12 @@ func TestParamHeaderValidation(t *testing.T) {
 	}
 }
 
-// TestParamHeaderValuesAndEncoding covers extraction and header encoding.
+// TestParamHeaderValuesAndEncoding covers extraction and header encoding:
+// Given header specs over flat and nested paths, When paramHeaderValues
+// extracts from arguments, Then values trim into headers, whitespace
+// forces the Base64 sentinel, absent paths omit the header, empty specs
+// yield nil — and encodeHeaderValue passes plain ASCII while escaping
+// sentinel lookalikes.
 func TestParamHeaderValuesAndEncoding(t *testing.T) {
 	specs := []paramHeader{
 		{path: []string{"region"}, header: "Region"},

@@ -35,6 +35,11 @@ func fixedClock(t0 time.Time) (func() time.Time, func(d time.Duration)) {
 	return func() time.Time { return now }, func(d time.Duration) { now = now.Add(d) }
 }
 
+// Given a service on a fixed clock, When Add runs with a cron spec and a
+// one-shot due time, Then the cron schedules the next matching minute
+// after creation and the one-shot schedules exactly at its due time; given
+// an empty session, an empty prompt, an invalid spec, or @once without a
+// due time, Then Add rejects each.
 func TestServiceAddComputesSchedule(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local)
@@ -72,6 +77,11 @@ func TestServiceAddComputesSchedule(t *testing.T) {
 	}
 }
 
+// Given an added cron task, When Update edits it after the clock
+// advanced, Then name and prompt change and the next fire recomputes from
+// the advanced now (the missed occurrence is skipped, not replayed);
+// disabling keeps the row, enabling reschedules from now; Delete removes
+// it and Get then yields ErrNotFound.
 func TestServiceUpdateAndToggle(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local)
@@ -121,6 +131,11 @@ func TestServiceUpdateAndToggle(t *testing.T) {
 	}
 }
 
+// Given a cron task and a one-shot added at t0, When FireDue runs before
+// and after they become due, Then nothing fires at creation time, each
+// fires exactly once when due, the cron re-arms at its next slot and stays
+// enabled, the one-shot is disabled with its fire recorded, and a second
+// pass delivers nothing newly due.
 func TestFireDueLifecycle(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 30, 0, time.Local)
@@ -173,6 +188,11 @@ func TestFireDueLifecycle(t *testing.T) {
 	}
 }
 
+// Given a fire function that fails with ErrSessionGone for the cron task
+// and transiently for the one-shot, When FireDue runs, Then zero
+// deliveries are reported, ErrSessionGone disables the cron task without
+// recording a fire, and the transient error leaves the one-shot armed
+// across retry passes.
 func TestFireDueFailureSemantics(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 30, 0, time.Local)
@@ -229,7 +249,9 @@ func TestFireDueFailureSemantics(t *testing.T) {
 	}
 }
 
-// Two loops over one database deliver each due task exactly once.
+// Given two service loops sharing one database and ten due tasks, When
+// both loops race FireDue at the same fixed claim time, Then each task is
+// delivered exactly once (ten distinct deliveries).
 func TestFireDueConcurrentLoops(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 30, 0, time.Local)
@@ -274,6 +296,11 @@ func TestFireDueConcurrentLoops(t *testing.T) {
 	}
 }
 
+// Given a service whose id minter is a counter, When two tasks are added,
+// Then ids are distinct and List returns both; Update/SetEnabled on a
+// missing id yield ErrNotFound, empty-prompt and bad-spec updates fail,
+// and enabling a corrupted zero-due @once row surfaces the validation
+// error instead of arming the epoch.
 func TestServiceListAndErrorPaths(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local)
@@ -332,8 +359,9 @@ func TestServiceListAndErrorPaths(t *testing.T) {
 	}
 }
 
-// A corrupted cron row (spec no longer parses) is disabled by FireDue
-// instead of looping forever.
+// Given a cron task whose stored spec no longer parses, When FireDue runs
+// past its due time, Then the fire still delivers once and the corrupted
+// row is disabled instead of looping forever.
 func TestFireDueCorruptedSpecDisables(t *testing.T) {
 	backend := openBackend(t)
 	t0 := time.Date(2026, 12, 6, 9, 0, 0, 0, time.Local)

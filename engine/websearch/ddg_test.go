@@ -38,6 +38,9 @@ func ddgHTMLPage() string {
 </body></html>`
 }
 
+// Given a DuckDuckGo HTML page shaped like the real endpoint, When the
+// parser extracts results, Then it yields two results with titles,
+// unwrapped redirect URLs, and tag-stripped snippets.
 func TestDDGHTMLParsesResults(t *testing.T) {
 	p := NewDDGHTML(DDGOptions{})
 	got := p.parse([]byte(ddgHTMLPage()))
@@ -55,9 +58,9 @@ func TestDDGHTMLParsesResults(t *testing.T) {
 	}
 }
 
-// TestDDGParseFallsBackToIndexPairing: if the result container class changes,
-// the parser must still pair titles and snippets by document order instead of
-// returning nothing (which would read as "no results").
+// Given a page whose result container class is gone (markup drift), When
+// the parser runs, Then it still pairs titles and snippets by document
+// order — an unpaired title gets an empty snippet, not zero results.
 func TestDDGParseFallsBackToIndexPairing(t *testing.T) {
 	page := `<html><body>
 <a class="result__a" href="https://example.org/a">Alpha</a>
@@ -77,6 +80,9 @@ func TestDDGParseFallsBackToIndexPairing(t *testing.T) {
 	}
 }
 
+// Given an HTML Lite table of result links and snippet cells, When the
+// lite parser runs, Then each row pair yields a result with title,
+// snippet, and URL.
 func TestDDGLiteParsesResults(t *testing.T) {
 	page := `<html><body><table>
 <tr><td><a class="result-link" href="https://x/1">One</a></td></tr>
@@ -94,11 +100,10 @@ func TestDDGLiteParsesResults(t *testing.T) {
 	}
 }
 
-// TestDDGSearchBlockedPageIsNotNoResults is the P0 regression.
-//
-// DuckDuckGo answers untrusted clients with HTTP 200 and a challenge page. The
-// old regex parser found no result anchors and reported "No results found",
-// which tells the model the information does not exist and invites invention.
+// P0 regression. Given DuckDuckGo answering HTTP 200 with a challenge
+// page, When Search runs, Then it returns a failover-able ErrRateLimited
+// naming the provider — not a nil-error "No results found" that would
+// tell the model the information does not exist.
 func TestDDGSearchBlockedPageIsNotNoResults(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -122,6 +127,8 @@ func TestDDGSearchBlockedPageIsNotNoResults(t *testing.T) {
 	}
 }
 
+// Given the endpoint answering HTTP 202, When Search runs, Then the
+// throttling-style status classifies as ErrRateLimited.
 func TestDDGSearchHTTP202IsRateLimited(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -136,6 +143,8 @@ func TestDDGSearchHTTP202IsRateLimited(t *testing.T) {
 	}
 }
 
+// Given a 429 with Retry-After: 45, When Search runs, Then the
+// *RateLimitError carries RetryAfter of 45s.
 func TestDDGSearchRetryAfterPropagates(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -155,8 +164,9 @@ func TestDDGSearchRetryAfterPropagates(t *testing.T) {
 	}
 }
 
-// TestDDGSearchServerErrorIsNotFailover: a 500 is the backend's problem, not a
-// licence to silently hop to another provider.
+// Given a 500 from the endpoint, When Search runs, Then it errors that
+// is neither ErrRateLimited nor failover-able — a 500 is the backend's
+// problem, not a licence to silently hop providers.
 func TestDDGSearchServerErrorIsNotFailover(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -177,8 +187,9 @@ func TestDDGSearchServerErrorIsNotFailover(t *testing.T) {
 	}
 }
 
-// TestDDGSearchEmptyIsSuccess: a genuinely empty result set is success, not an
-// error. This is the other half of the P0 distinction.
+// Other half of the P0 distinction. Given a page with genuinely no
+// results, When Search runs, Then it returns an empty slice with nil
+// error — an empty result set is success, not failure.
 func TestDDGSearchEmptyIsSuccess(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -196,6 +207,8 @@ func TestDDGSearchEmptyIsSuccess(t *testing.T) {
 	}
 }
 
+// Given a search over a stub server, When the request lands, Then the
+// query travels in the q parameter.
 func TestDDGSearchSendsQuery(t *testing.T) {
 	withPermissiveEndpoints(t)
 	var gotQuery string
@@ -214,6 +227,9 @@ func TestDDGSearchSendsQuery(t *testing.T) {
 	}
 }
 
+// Given limits of 3, 0, and 1000 against a page of 25 results, When
+// Search runs, Then 3 is honored, 0 means the default, and 1000 clamps
+// to the hard cap.
 func TestDDGSearchClampsLimit(t *testing.T) {
 	withPermissiveEndpoints(t)
 	var b strings.Builder
@@ -248,6 +264,10 @@ func TestDDGSearchClampsLimit(t *testing.T) {
 	}
 }
 
+// Given both DDG constructors (and one with an empty Endpoint), When
+// IDs and availability are checked, Then each carries its pinned id, is
+// available without configuration, and an empty Endpoint falls back to
+// the built-in default rather than disabling the provider.
 func TestDDGProviderIdentity(t *testing.T) {
 	withPermissiveEndpoints(t)
 	html := NewDDGHTML(DDGOptions{})
@@ -266,8 +286,9 @@ func TestDDGProviderIdentity(t *testing.T) {
 	}
 }
 
-// TestDDGEndpointIsSSRFGated: a configured endpoint pointing at a metadata
-// service must be rejected, not dialled.
+// Given configured endpoints pointing at a link-local metadata service
+// and at loopback, When availability is checked, Then the SSRF gate
+// rejects both rather than letting them be dialled.
 func TestDDGEndpointIsSSRFGated(t *testing.T) {
 	if NewDDGHTML(DDGOptions{Endpoint: "http://169.254.169.254/latest/meta-data/"}).Available() {
 		t.Fatal("endpoint validator must reject link-local metadata addresses")
@@ -277,6 +298,8 @@ func TestDDGEndpointIsSSRFGated(t *testing.T) {
 	}
 }
 
+// Given an already-canceled context, When Search runs, Then it returns
+// an error instead of issuing the request.
 func TestDDGSearchContextCancelled(t *testing.T) {
 	withPermissiveEndpoints(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -292,6 +315,10 @@ func TestDDGSearchContextCancelled(t *testing.T) {
 	}
 }
 
+// Given plain URLs, redirect wrappers (including a double-encoded and a
+// malformed uddg), and a non-URL string, When unwrapDDGURL runs, Then
+// redirects unwrap to the destination, degraded encodings unwrap as far
+// as possible, and anything else passes through unchanged.
 func TestUnwrapDDGURL(t *testing.T) {
 	cases := []struct{ href, want string }{
 		{"https://example.com/page", "https://example.com/page"},
@@ -311,6 +338,9 @@ func TestUnwrapDDGURL(t *testing.T) {
 	}
 }
 
+// Given whitespace-run input and an empty string, When collapseSpace
+// runs, Then all whitespace collapses to single spaces and empty stays
+// empty.
 func TestCollapseSpace(t *testing.T) {
 	if got := collapseSpace("  a\n\t b   c  "); got != "a b c" {
 		t.Fatalf("collapseSpace = %q", got)

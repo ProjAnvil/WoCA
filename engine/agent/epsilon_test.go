@@ -115,11 +115,16 @@ func epsilonCheckpointGraph(t *testing.T, dbPath, thread string, calls []message
 	return cg.InvokeWithOptions(t.Context(), map[string]any{"messages": msgs}, lggraph.Options{ThreadID: thread})
 }
 
-// R2 — crash face, cross-process. Process 1 dies mid-tools-superstep after
-// the probe's side effect landed but before any result persisted; process 2
-// (fresh agent, same sqlite file) resumes. Want: interrupted markers for the
-// whole batch, the probe counter frozen at its pre-crash value, no tombstone,
-// and the run finished (not re-paused).
+// TestReproR2CrashFaceCrossProcessMarkers — R2, the CRASH face,
+// cross-process (Task 9 ε-min, design §3.5): given process 1 dying
+// mid-tools-superstep after the probe's side effect landed but before any
+// result persisted (crafted by failing the node — tool results persist only
+// at superstep commit; the aborted run saves nothing),
+// When process 2 (fresh agent, same sqlite file) resumes,
+// Then the whole batch gets interrupted markers with ZERO re-execution —
+// the probe counter frozen at its pre-crash value, the committed approval
+// never reused as consent to execute, no tombstone, and the run finished
+// (not re-paused).
 func TestReproR2CrashFaceCrossProcessMarkers(t *testing.T) {
 	workdir := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "checkpoints.db")
@@ -190,12 +195,16 @@ func TestReproR2CrashFaceCrossProcessMarkers(t *testing.T) {
 	}
 }
 
-// R3 — legacy face, cross-process, streaming entry. Process 1 pauses on the
-// relay-era SubagentInterrupt envelope after the counting tool executed once
-// (its result rode the relay's in-memory batch memo and died with process
-// 1); process 2 resumes through ResumeStream. Want: interrupted markers for
-// the whole unanswered batch, the counter frozen at 1, no tombstone, and the
-// stream finishing without a pause.
+// TestReproR3LegacySubagentPauseCrossProcessMarkers — R3, the LEGACY face,
+// cross-process, streaming entry: given process 1 pausing on the relay-era
+// SubagentInterrupt envelope (decisions committed — the Task-5/6
+// intermediate shape whose plain resume would fall into runTask's "routed
+// to the tools node" tombstone) after the counting tool executed once, its
+// result lost with the relay's in-memory batch memo,
+// When process 2 resumes through ResumeStream,
+// Then the whole unanswered batch gets interrupted markers with ZERO
+// re-execution — the counter frozen at 1, no tombstone, and the stream
+// finishing without a pause.
 func TestReproR3LegacySubagentPauseCrossProcessMarkers(t *testing.T) {
 	workdir := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "checkpoints.db")

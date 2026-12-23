@@ -16,9 +16,10 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 )
 
-// TestExtractZipMemberOpenFails corrupts the LOCAL file header of a zip
-// member while keeping the central directory intact: OpenReader succeeds but
-// the member's Open fails, covering extractZipMembers' f.Open error branch.
+// Given a zip whose member's LOCAL file header is corrupted while the
+// central directory stays intact (OpenReader succeeds, the member's Open
+// fails), When extractArchiveMembers runs, Then it surfaces the f.Open
+// error branch as an invalid-zip failure.
 func TestExtractZipMemberOpenFails(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -50,10 +51,10 @@ func TestExtractZipMemberOpenFails(t *testing.T) {
 	}
 }
 
-// TestPythonRunStartFailsOnNonExecutableVenv: a Ready-stamped environment
-// whose venv interpreter lost its execute bit makes the subprocess Start fail
-// deterministically (fork/exec permission denied), covering Run's Start error
-// return without touching the network.
+// Given a Ready-stamped environment whose venv interpreter lost its execute
+// bit, When Run starts the subprocess, Then fork/exec fails deterministically
+// (permission denied) and Run returns the Start error without touching the
+// network.
 func TestPythonRunStartFailsOnNonExecutableVenv(t *testing.T) {
 	py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
 	stampPythonEnv(t, py, "pdf", nil)
@@ -81,8 +82,9 @@ func (f failingRunUVExec) Exec(ctx context.Context, req executor.ExecRequest) (e
 	return executor.ExecResult{}, fmt.Errorf("simulated start failure")
 }
 
-// TestPythonInstallRunUVStartFailure covers runUV's Exec error return: the
-// version probe succeeds, then `uv python install` cannot start.
+// Given an executor that answers the uv --version probe but fails every
+// other Exec, When Install reaches the `uv python install` step, Then
+// runUV's Exec error surfaces as the install failure.
 func TestPythonInstallRunUVStartFailure(t *testing.T) {
 	py := NewPythonRuntimeWithExecutor(t.TempDir(), t.TempDir(), zerolog.Nop(), failingRunUVExec{executor.NewLocal()})
 	if err := os.MkdirAll(filepath.Dir(py.uvBin()), 0o755); err != nil {

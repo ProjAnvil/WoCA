@@ -56,8 +56,11 @@ func newWriteCallModel() *writeCallModel {
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}))}
 }
 
-// RED-GREEN TARGET: the pause survives the session (process); the
-// rehydrated session lists the card and ResumeFromCheckpoint drives the
+// TestRehydrateResumeFromCheckpoint is the RED-GREEN TARGET: Given a
+// session that parks at a Write approval and dies unresumed, When a fresh
+// session pinned onto the same thread (WithThreadID + the shared saver)
+// rehydrates — the pause survives the process — Then it lists the pending
+// card from the checkpoint and ResumeFromCheckpoint drives the
 // continuation to a successful terminal result.
 func TestRehydrateResumeFromCheckpoint(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -136,8 +139,12 @@ func TestRehydrateResumeFromCheckpoint(t *testing.T) {
 	}
 }
 
-// The negative paths: no paused checkpoint, wrong answer key, and the
-// live park belongs to Resume.
+// TestRehydrateNegativePaths covers the negative paths: Given a session
+// with no paused checkpoint, When PendingInterrupts and
+// ResumeFromCheckpoint run, Then the list is empty and the resume errors;
+// Given a live park, When a concurrent checkpoint resume or a wrong-key
+// Resume runs, Then the checkpoint resume is refused as "in progress"
+// (the live pause belongs to Resume) and the wrong key errors.
 func TestRehydrateNegativePaths(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

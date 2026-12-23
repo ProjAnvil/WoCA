@@ -6,6 +6,10 @@ import (
 	"testing"
 )
 
+// Given darwin/linux/windows platforms and start results of success or
+// failure, When openBrowserOnOS opens a URL with specials, Then the
+// platform's exact command is invoked once and the start error
+// propagates.
 func TestOpenBrowserCommand(t *testing.T) {
 	t.Parallel()
 	const url = "http://127.0.0.1:1/x?message=hello world&next=/a;b"
@@ -55,6 +59,8 @@ func TestOpenBrowserCommand(t *testing.T) {
 	}
 }
 
+// Given an unsupported platform, When openBrowserOnOS runs,
+// Then it errors without ever invoking the start function.
 func TestOpenBrowserUnsupported(t *testing.T) {
 	t.Parallel()
 	calls := 0

@@ -155,9 +155,14 @@ func sseEventsBounded(t *testing.T, rawURL string) []string {
 	return nil
 }
 
-// TestDispatchTenantEndToEndOnPostgres: tenant POST /run (dispatch form) →
-// worker claims and executes → the same tenant's SSE stream replays the
-// worker's events to the terminal frame.
+// TestDispatchTenantEndToEndOnPostgres: tenant POST /run (dispatch
+// form) → worker claims and executes → the same tenant's SSE stream
+// replays the worker's events to the terminal frame. Given a
+// tenant-authenticated off-host dispatch on real PostgreSQL with RLS
+// binding, When the tenantless worker claims and executes, Then the
+// session_state busy row appears in the owning tenant's snapshot and
+// not the local one, the tenant's SSE stream carries delta and done,
+// and runs.tenant_id stays acme.
 func TestDispatchTenantEndToEndOnPostgres(t *testing.T) {
 	db, ledger := openTenantPGDB(t)
 

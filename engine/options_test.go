@@ -10,6 +10,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given an Options struct with model, workdir, generation parameters,
+// permission, limits, MCP servers, prompt, and checkpoint fields set,
+// When buildOptions translates them, Then every field lands on the built
+// agentbuild.Options verbatim (including the derived defaults: log level
+// "error" and the auto-compact threshold).
 func TestBuildOptionsTranslatesFields(t *testing.T) {
 	o := Options{
 		Model: ModelSpec{Name: "claude-sonnet-4-5", Provider: "anthropic", APIKey: "k",
@@ -50,7 +55,9 @@ func TestBuildOptionsTranslatesFields(t *testing.T) {
 	}
 }
 
-// MaxToolRounds compiles to supersteps through the exported factor.
+// TestMaxToolRoundsCompiles: Given MaxToolRounds 6 in the limits spec,
+// When buildOptions compiles, Then MaxToolRounds reaches the built
+// options through the exported factor.
 func TestMaxToolRoundsCompiles(t *testing.T) {
 	o := Options{Model: DefaultAnthropic, Limits: LimitsSpec{MaxToolRounds: 6}}
 	bo, err := o.buildOptions("go")
@@ -62,8 +69,11 @@ func TestMaxToolRoundsCompiles(t *testing.T) {
 	}
 }
 
-// The zero value is the CLI's default posture: auto-compaction derives its
-// threshold from the model's context window. It can be pinned or turned off.
+// TestAutoCompactOptions: Given the zero value, a pinned threshold, the
+// opt-out, and opt-out over a pin, When buildOptions compiles, Then
+// auto-compaction derives its threshold from the model's context window
+// by default (the CLI posture), honors a pin, and WithoutAutoCompact
+// disables it — winning over a pin.
 func TestAutoCompactOptions(t *testing.T) {
 	cases := []struct {
 		name string
@@ -93,9 +103,13 @@ func TestAutoCompactOptions(t *testing.T) {
 	}
 }
 
+// Given the default (headless) interrupt handler over permission, ask-
+// user, plan, and unknown pause values, When it answers each, Then
+// permission and plan pauses auto-deny ("n"), ask-user is refused with
+// empty answers, and an unknown interrupt type errors.
 func TestDefaultInterruptHandlerAutoDenies(t *testing.T) {
 	h := (Options{}).interruptHandler()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	v, err := h(ctx, []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash", Reason: "r"}}})
 	if err != nil || v != "n" {
@@ -119,14 +133,16 @@ func TestDefaultInterruptHandlerAutoDenies(t *testing.T) {
 	}
 }
 
-// The named InterruptHandler contract carries the run ctx verbatim.
+// TestInterruptHandlerReceivesCtx: Given a named handler and a sentinel
+// run ctx, When interruptHandler dispatches a pause, Then the handler
+// receives the run ctx verbatim.
 func TestInterruptHandlerReceivesCtx(t *testing.T) {
 	var gotCtx context.Context
 	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		gotCtx = ctx
 		return "y", nil
 	}}}
-	sentinel := context.WithValue(context.Background(), struct{}{}, "run")
+	sentinel := context.WithValue(t.Context(), struct{}{}, "run")
 	_, err := o.interruptHandler()(sentinel, []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -136,9 +152,11 @@ func TestInterruptHandlerReceivesCtx(t *testing.T) {
 	}
 }
 
-// TestInterruptFromApprovalEnvelope pins the "approvals" kind: every ask
-// rides with its grant key and per-ask payloads, the headless default denies
-// every ask, and a custom handler's ApprovalAnswer translates back.
+// TestInterruptFromApprovalEnvelope pins the "approvals" kind: Given an
+// ApprovalRequest with bash, ask-user, and plan asks, When interruptFrom
+// views it and handlers answer, Then every ask rides with its grant key
+// and per-ask payloads, the headless default denies every ask, and a
+// custom handler's ApprovalAnswer translates back per decision.
 func TestInterruptFromApprovalEnvelope(t *testing.T) {
 	in := agent.ApprovalRequest{Asks: []agent.Ask{
 		{CallID: "b1", ToolName: "Bash", ToolArgs: map[string]any{"command": "make"},
@@ -165,7 +183,7 @@ func TestInterruptFromApprovalEnvelope(t *testing.T) {
 		t.Fatalf("plan ask = %+v", asks[2])
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Headless default: deny every ask.
 	v, err := (Options{}).interruptHandler()(ctx, []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
@@ -205,6 +223,9 @@ func TestInterruptFromApprovalEnvelope(t *testing.T) {
 	}
 }
 
+// Given a custom handler over a permission pause, When interruptHandler
+// dispatches, Then the custom handler wins — it sees the typed
+// "permission" interrupt and its error propagates.
 func TestCustomInterruptHandlerWins(t *testing.T) {
 	sentinel := errors.New("denied by user code")
 	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
@@ -213,12 +234,15 @@ func TestCustomInterruptHandlerWins(t *testing.T) {
 		}
 		return nil, sentinel
 	}}}
-	_, err := o.interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
+	_, err := o.interruptHandler()(t.Context(), []agent.PauseCard{{NS: "ns-t", Value: agent.PermissionRequest{ToolName: "Bash"}}})
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("got %v", err)
 	}
 }
 
+// Given a custom handler returning AskUserAnswer over an ask-user pause,
+// When interruptHandler dispatches, Then the view is typed "ask_user" and
+// the answer translates back to the agent's AskUserAnswer.
 func TestCustomInterruptHandlerTranslatesAskUserAnswer(t *testing.T) {
 	o := Options{Interrupts: InterruptSpec{Handler: func(ctx context.Context, i Interrupt) (any, error) {
 		if i.Kind != "ask_user" {
@@ -226,7 +250,7 @@ func TestCustomInterruptHandlerTranslatesAskUserAnswer(t *testing.T) {
 		}
 		return AskUserAnswer{Answers: []string{"a", "b"}}, nil
 	}}}
-	v, err := o.interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
+	v, err := o.interruptHandler()(t.Context(), []agent.PauseCard{{NS: "ns-t", Value: agent.AskUserRequest{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +263,10 @@ func TestCustomInterruptHandlerTranslatesAskUserAnswer(t *testing.T) {
 	}
 }
 
+// Given a subagent's permission pause, When interruptFrom views it and
+// the default handler answers, Then the view is "subagent_permission"
+// carrying the subagent name and inner permission, and the headless
+// default auto-denies.
 func TestInterruptFromSubagentPermission(t *testing.T) {
 	in := agent.SubagentInterrupt{
 		Subagent: "reviewer",
@@ -261,16 +289,17 @@ func TestInterruptFromSubagentPermission(t *testing.T) {
 	}
 
 	// The default headless handler auto-denies subagent permission pauses.
-	v, err := (Options{}).interruptHandler()(context.Background(), []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
+	v, err := (Options{}).interruptHandler()(t.Context(), []agent.PauseCard{{NS: "ns-t", ID: "id-t", Value: in}})
 	if err != nil || v != "n" {
 		t.Fatalf("default handler = %v, %v", v, err)
 	}
 }
 
-// TestInterruptMultiCardAggregate: a several-card pause reaches the handler
-// as ONE "multi" Interrupt carrying every card with its NS key; a ListAnswer
-// translates into the NS-keyed map resume, and the headless default denies
-// every ask of every card.
+// TestInterruptMultiCardAggregate: Given a several-card pause, When the
+// handler is invoked, Then it reaches it as ONE "multi" Interrupt
+// carrying every card with its NS key; a ListAnswer translates into the
+// NS-keyed map resume; a single card keeps the plain single-kind view;
+// and the headless default denies every ask of every card.
 func TestInterruptMultiCardAggregate(t *testing.T) {
 	cards := []agent.PauseCard{
 		{NS: "approval:se1", ID: "i1", Value: agent.ApprovalRequest{Asks: []agent.Ask{
@@ -280,7 +309,7 @@ func TestInterruptMultiCardAggregate(t *testing.T) {
 			{CallID: "w1", ToolName: "Write", Origin: "researcher"},
 		}}},
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// The aggregate view.
 	var seen Interrupt

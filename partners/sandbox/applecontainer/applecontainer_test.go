@@ -59,6 +59,8 @@ func (f *recordingCLI) flat() []string {
 	return out
 }
 
+// Given a platform gate that reports an unsupported platform, When Probe
+// runs, Then it reports unsupported with a non-empty reason.
 func TestProbeUnsupportedPlatform(t *testing.T) {
 	old := localVMPlatformGate
 	localVMPlatformGate = func() string { return "the local sandbox requires macOS" }
@@ -69,6 +71,9 @@ func TestProbeUnsupportedPlatform(t *testing.T) {
 	}
 }
 
+// Given a supported platform but a container CLI path that does not exist,
+// When Probe runs, Then it reports unsupported with an actionable reason
+// naming the brew install command.
 func TestProbeMissingCLI(t *testing.T) {
 	withSupportedGate(t)
 	t.Setenv("WOCA_CONTAINER_CLI", "/nonexistent/container-cli")
@@ -81,6 +86,9 @@ func TestProbeMissingCLI(t *testing.T) {
 	}
 }
 
+// Given a fake container CLI reporting version 2.0.0, When Probe runs,
+// Then it rejects the unsupported major version with a "not supported"
+// reason.
 func TestProbeRejectsUnsupportedMajor(t *testing.T) {
 	withSupportedGate(t)
 	f := newRecordingCLI(t, `echo "container CLI version 2.0.0"; exit 0`)
@@ -90,6 +98,8 @@ func TestProbeRejectsUnsupportedMajor(t *testing.T) {
 	}
 }
 
+// Given a fake container CLI reporting version 1.8.0, When Probe runs,
+// Then it reports supported with CLIVersion 1.8.0.
 func TestProbeSupported(t *testing.T) {
 	withSupportedGate(t)
 	f := newRecordingCLI(t, `echo "container CLI version 1.8.0 (build: release)"; exit 0`)
@@ -99,6 +109,9 @@ func TestProbeSupported(t *testing.T) {
 	}
 }
 
+// Given a New config with an empty host root and one with a relative host
+// root, When New runs on each, Then both configs are rejected with an
+// error.
 func TestLocalVMNewValidates(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Fatal("expected error for empty host root")
@@ -108,6 +121,10 @@ func TestLocalVMNewValidates(t *testing.T) {
 	}
 }
 
+// Given a local VM rooted at a temp dir, When file operations run outside
+// and inside the workspace root, Then reads, writes, and stats outside are
+// jailed with errors, the VM reports IsSandbox, and writes inside the root
+// round trip through the bind mount.
 func TestLocalVMJailsFilePlane(t *testing.T) {
 	withSupportedGate(t)
 	root := t.TempDir()
@@ -163,6 +180,12 @@ esac
 exit 1
 `
 
+// Given a recording CLI whose passthrough driver propagates exit codes and
+// streams, When commands exec with streams, env vars, and an
+// outside-workspace dir, Then the exit code and both streams come back,
+// the provisioning flags (bind mount, --network none, workdir) and the
+// -e env pair appear in the CLI calls, and the outside dir is refused
+// before any CLI exec.
 func TestLocalVMExecProvisionsFlagsAndExitCode(t *testing.T) {
 	withSupportedGate(t)
 	f := newRecordingCLI(t, passthroughDriver)
@@ -214,6 +237,10 @@ func TestLocalVMExecProvisionsFlagsAndExitCode(t *testing.T) {
 	}
 }
 
+// Given a local VM that has exec'd once, When Close runs twice and a
+// further exec is attempted, Then the teardown issues kill and rm, the
+// second Close is idempotent, and post-close exec refuses instead of
+// resurrecting the container.
 func TestLocalVMCloseTearsDown(t *testing.T) {
 	withSupportedGate(t)
 	f := newRecordingCLI(t, passthroughDriver)
@@ -243,6 +270,9 @@ func TestLocalVMCloseTearsDown(t *testing.T) {
 	}
 }
 
+// Given a started process running tr a-z A-Z through the passthrough
+// driver, When stdin is written and closed and stdout is read, Then the
+// input round trips uppercased and Wait reports success.
 func TestLocalVMStartStdinRoundTrip(t *testing.T) {
 	withSupportedGate(t)
 	f := newRecordingCLI(t, passthroughDriver)
@@ -295,9 +325,13 @@ func lastIndexStr(list []string, want string) int {
 var _ = sync.Mutex{}
 
 // TestLocalVMRealCLISmoke drives the executor against the real container
-// CLI (probe, provisioning, exec streams/exit code, cwd, teardown). It
-// skips unless WOCA_SANDBOX_SMOKE=1: the run needs the CLI installed, the
-// system service up, and a first-run image pull.
+// CLI. It skips unless WOCA_SANDBOX_SMOKE=1: the run needs the CLI
+// installed, the system service up, and a first-run image pull.
+//
+// Given the real CLI, When probe, provisioning, exec, and teardown run,
+// Then the probe reports supported, exec propagates the exit code and both
+// streams, guest writes on the bind mount are host-readable, network
+// egress stays off by default, and a workspace dir cwd maps to /workspace.
 func TestLocalVMRealCLISmoke(t *testing.T) {
 	if os.Getenv("WOCA_SANDBOX_SMOKE") != "1" {
 		t.Skip("set WOCA_SANDBOX_SMOKE=1 to run the real-CLI smoke")

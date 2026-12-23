@@ -92,6 +92,11 @@ func drain(seq iter.Seq2[enginea2a.TaskEvent, error]) ([]enginea2a.TaskEvent, er
 	return events, firstErr
 }
 
+// Given a fake host with two workspaces whose session is running and flips
+// to idle (with a reply) just after the first poll, When the in-process
+// executor handles a delegation for /srv/lib, Then exactly one delegation
+// is queued and the events run submitted (with a context ID), working, and
+// completed, carrying the status message and a "/srv/lib|"-prefixed task ID.
 func TestInprocDelegationFlow(t *testing.T) {
 	host := newFakeHost("/srv/app", "/srv/lib")
 	host.statuses["sess-1"] = "running"
@@ -135,6 +140,10 @@ func TestInprocDelegationFlow(t *testing.T) {
 	}
 }
 
+// Given an in-process executor over a fake host, When a first delegation
+// completes and a second delegation reuses its context ID, Then the same
+// session serves both (the host holds only one session) and the context ID
+// is stable across responses.
 func TestInprocContextReuse(t *testing.T) {
 	host := newFakeHost("/srv/a", "/srv/b")
 	exec := NewInproc(host, zerolog.Nop())
@@ -164,6 +173,9 @@ func TestInprocContextReuse(t *testing.T) {
 	}
 }
 
+// Given a host whose session status is "awaiting", When the in-process
+// executor handles a delegation, Then the final task state is
+// input-required with a non-empty status message.
 func TestInprocInputRequired(t *testing.T) {
 	host := newFakeHost("/srv/a")
 	host.statuses["sess-1"] = "awaiting"
@@ -184,6 +196,10 @@ func TestInprocInputRequired(t *testing.T) {
 	}
 }
 
+// Given an in-process executor, When a request names no workspace, Then it
+// fails with "unknown workspace" and yields no events; when the workspace
+// is given as display name or path ("a" or "/srv/a"), Then both spellings
+// resolve and the task ID carries the "/srv/a|" prefix.
 func TestInprocMissingWorkspace(t *testing.T) {
 	host := newFakeHost("/srv/a")
 	exec := NewInproc(host, zerolog.Nop())
@@ -210,6 +226,9 @@ func TestInprocMissingWorkspace(t *testing.T) {
 	}
 }
 
+// Given a request with context ID "c1", When the executor handles it for
+// workspace /srv/a, Then the task ID is the "workspace|context" pair
+// "/srv/a|c1" (the shape Cancel parses back apart).
 func TestTaskIDShape(t *testing.T) {
 	// The task id is workspace|context — Cancel parses it back apart.
 	host := newFakeHost("/srv/a")
@@ -227,6 +246,10 @@ func TestTaskIDShape(t *testing.T) {
 	}
 }
 
+// Given a caller and a multi-line message, When delegationTitle renders
+// them, Then the title is "caller: first line" only; when the caller is
+// empty and the message is long, Then the title is truncated to at most 49
+// runes.
 func TestDelegationTitle(t *testing.T) {
 	got := delegationTitle("workspace:app", "do the thing\nand more")
 	if got != "workspace:app: do the thing" {
@@ -238,6 +261,10 @@ func TestDelegationTitle(t *testing.T) {
 	}
 }
 
+// Given a registry over a host with two workspaces, When Match runs with
+// an empty filter, Then every workspace gets a card with the default
+// "workspace" skill; when filtered by "lib" or "nope", Then exactly the
+// matching card (or none) is returned.
 func TestRegistryDefaultsAndMatch(t *testing.T) {
 	host := newFakeHost("/srv/app", "/srv/lib")
 	reg := NewRegistry(host)
@@ -262,6 +289,11 @@ func TestRegistryDefaultsAndMatch(t *testing.T) {
 	}
 }
 
+// Given a fleet executor with an empty capability, When a task arrives,
+// Then it is refused with no events; given a stored capability but no
+// workspace selector, Then the refusal names metadata.workspace; given a
+// selector that resolves, Then the task forwards to the in-process
+// executor and completes.
 func TestFleetExecutorRequiresWorkspace(t *testing.T) {
 	cap0 := &enginea2a.Capability{}
 	// Empty capability: refused before any task.

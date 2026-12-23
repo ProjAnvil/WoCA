@@ -15,6 +15,10 @@ func openTestDB(t *testing.T) *DB {
 	return db
 }
 
+// Given a session state row, When SetSessionState upserts a new status
+// and run id, Then the single row reflects both; ClearSessionState with a
+// stale run id is a no-op while the matching id removes the row;
+// DeleteSessionState is an idempotent unconditional delete.
 func TestSessionStateLifecycle(t *testing.T) {
 	db := openTestDB(t)
 

@@ -45,10 +45,12 @@ func newCatalogModel(t *testing.T, presets ...wocadb.ModelPreset) (*Model, *int)
 	return m, &switched
 }
 
-// TestModelPickerOpensOnBareModel seeds a catalog and checks that a bare
-// /model opens the picker instead of printing the text listing, that the
-// fuzzy filter narrows it, and that enter switches through the
-// ModelFactory (config updated, transcript confirms).
+// Given a seeded catalog, When a bare /model opens the picker, the fuzzy
+// filter narrows it, and enter picks a model, Then the picker replaces the
+// text listing (no marker for an out-of-catalog current model), the
+// filter narrows to the match, and enter closes the picker, switches
+// through the ModelFactory, updates the config, and confirms in the
+// transcript.
 func TestModelPickerOpensOnBareModel(t *testing.T) {
 	m, switched := newCatalogModel(t,
 		wocadb.ModelPreset{ID: "p1", Name: "GLM flagship", Provider: "glm", Model: "glm-5"},
@@ -96,8 +98,8 @@ func TestModelPickerOpensOnBareModel(t *testing.T) {
 	}
 }
 
-// TestModelBareWithoutCatalogFallsBack checks that with no catalog a bare
-// /model keeps the console text listing (no empty picker).
+// Given a console with no model catalog, When a bare /model runs, Then no
+// picker opens and the console's legacy text hint is printed.
 func TestModelBareWithoutCatalogFallsBack(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	cfg := config.Config{Model: "old-model"}
@@ -116,8 +118,8 @@ func TestModelBareWithoutCatalogFallsBack(t *testing.T) {
 	}
 }
 
-// TestModelPickerMarksCurrent checks the current-model marker after a
-// switch lands in the catalog.
+// Given a catalog whose entry the model was switched to, When a bare
+// /model reopens the picker, Then the current model carries the * marker.
 func TestModelPickerMarksCurrent(t *testing.T) {
 	m, _ := newCatalogModel(t,
 		wocadb.ModelPreset{ID: "p1", Name: "GLM flagship", Provider: "glm", Model: "glm-5"},

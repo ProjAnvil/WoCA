@@ -31,6 +31,8 @@ func readLines(t *testing.T, path string) []Event {
 	return out
 }
 
+// Given a disabled store with context set, When Log and DumpMessages
+// run, Then no files are written to the log root.
 func TestStoreDisabledWritesNothing(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, false)
@@ -42,6 +44,10 @@ func TestStoreDisabledWritesNothing(t *testing.T) {
 	}
 }
 
+// Given an enabled store with workspace/session/run context, When Log
+// and DumpMessages run, Then the main log and session trace exist, every
+// trace line carries workspace/session/run tags, and the message dump
+// lands as full transcript JSON with its state summary.
 func TestStoreSessionTraceAndDump(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)
@@ -98,6 +104,9 @@ func TestStoreSessionTraceAndDump(t *testing.T) {
 	}
 }
 
+// Given a rotatingWriter with maxBytes 64 and keep 3, When enough
+// chunks are written to rotate several times, Then trace.log.1 through
+// .3 exist, no .4 is kept, and the active file remains appendable.
 func TestRotatingWriterKeepsNewest(t *testing.T) {
 	dir := t.TempDir()
 	w := &rotatingWriter{
@@ -125,6 +134,9 @@ func TestRotatingWriterKeepsNewest(t *testing.T) {
 	}
 }
 
+// Given node events whose values/update carry messages, When ObserveNode
+// logs start and end phases, Then messages are summarized as counts and
+// per-message entries including tool calls.
 func TestObserveNodeSummarizesUpdates(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)
@@ -160,6 +172,9 @@ func TestObserveNodeSummarizesUpdates(t *testing.T) {
 	}
 }
 
+// Given a workspace path with unsafe characters, When workspaceDir maps
+// it, Then the same input maps consistently, the name is sanitized, and
+// different workspaces do not collide.
 func TestWorkspaceDirSanitized(t *testing.T) {
 	a := workspaceDir("/home/u/My Project!")
 	b := workspaceDir("/home/u/My Project!")
@@ -174,6 +189,9 @@ func TestWorkspaceDirSanitized(t *testing.T) {
 	}
 }
 
+// Given degenerate workspaces ("/", "", "//") and an over-long one, When
+// workspaceDir maps them, Then degenerate inputs fall back to the
+// ws-default- base and long bases are clipped to 32 runes.
 func TestWorkspaceDirDegenerateBases(t *testing.T) {
 	for _, ws := range []string{"/", "", "//"} {
 		if got := workspaceDir(ws); !strings.HasPrefix(got, "ws-default-") {
@@ -188,6 +206,8 @@ func TestWorkspaceDirDegenerateBases(t *testing.T) {
 	}
 }
 
+// Given a Log event whose data cannot be marshaled, When it is logged,
+// Then nothing reaches the log file.
 func TestLogUnmarshalableDataIsDropped(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)
@@ -198,6 +218,10 @@ func TestLogUnmarshalableDataIsDropped(t *testing.T) {
 	}
 }
 
+// Given a dump without a run id, unmarshalable state, an unwritable log
+// root, and a directory occupying the tmp path, When DumpMessages runs,
+// Then each failure mode is skipped or tolerated without panicking or
+// clobbering.
 func TestDumpMessagesGuardsAndFailures(t *testing.T) {
 	t.Run("incomplete context is skipped", func(t *testing.T) {
 		dir := t.TempDir()
@@ -244,6 +268,10 @@ func TestDumpMessagesGuardsAndFailures(t *testing.T) {
 	})
 }
 
+// Given an error-phase node event and end-phase events whose updates are
+// Command values (value and pointer forms), When ObserveNode logs them,
+// Then the error text and both command updates are summarized into the
+// trace.
 func TestObserveNodeErrorAndCommands(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)
@@ -267,6 +295,10 @@ func TestObserveNodeErrorAndCommands(t *testing.T) {
 	}
 }
 
+// Given messages with ids, tool call ids, usage, and long content, When
+// summarizeMessages summarizes them, Then each field is captured, long
+// content is truncated with an ellipsis, and lists beyond the cap end
+// with a truncated marker entry.
 func TestSummarizeMessagesFields(t *testing.T) {
 	msgs := []messages.Message{
 		{Role: messages.RoleHuman, Content: "short"},
@@ -307,6 +339,8 @@ func TestSummarizeMessagesFields(t *testing.T) {
 	}
 }
 
+// Given a usage report with cache read/creation details, When LogUsage
+// runs, Then the event carries cache_read and cache_write fields.
 func TestLogUsageTokenDetails(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)
@@ -328,6 +362,9 @@ func TestLogUsageTokenDetails(t *testing.T) {
 	}
 }
 
+// Given a writer whose parent path is a regular file and one whose log
+// path is a directory, When writes are attempted, Then both fail with
+// an error instead of panicking.
 func TestRotatingWriterOpenFailures(t *testing.T) {
 	t.Run("parent is a regular file", func(t *testing.T) {
 		blocker := filepath.Join(t.TempDir(), "blocker")
@@ -352,6 +389,10 @@ func TestRotatingWriterOpenFailures(t *testing.T) {
 	})
 }
 
+// Given a store toggled at runtime and a nil store, When SetEnabled,
+// LockOpen, and logging methods run, Then enable/disable works, a
+// locked-open store ignores disable attempts, and every method on a nil
+// store is a safe no-op.
 func TestStoreToggleAndContext(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, false)
@@ -399,6 +440,9 @@ func TestStoreToggleAndContext(t *testing.T) {
 	}
 }
 
+// Given an enabled store receiving a dump, a node event, and usage
+// (including zero usage), When they run, Then non-empty log files are
+// written and zero usage is skipped.
 func TestDumpAndUsageWhenEnabled(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, true)
@@ -438,6 +482,9 @@ func TestDumpAndUsageWhenEnabled(t *testing.T) {
 	}
 }
 
+// Given an enabled store with maxBytes 64 and keep 2, When enough events
+// are logged to trip size rotation, Then at least one rotated file
+// exists alongside the primary.
 func TestRotationBySize(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, true)
@@ -469,7 +516,9 @@ func TestRotationBySize(t *testing.T) {
 	}
 }
 
-// Edge-case sweep: nil/empty inputs to logging and formatting paths.
+// Given an enabled store and nil/empty inputs to the logging, dumping,
+// summarizing, and workspaceDir paths, When each is exercised, Then none
+// panics.
 func TestObslogEdgeCases(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, true)

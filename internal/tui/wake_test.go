@@ -19,10 +19,11 @@ import (
 // a run over the coalesced queue. All tests drive Update directly and stay
 // bounded — no tea.Program is run.
 
-// TestWakeDrivesIdleNotificationIntoRun covers the full path: QueueNotification
-// signals notifyCh, the signal wakes the idle session into a tagged Human
-// turn plus a run, a second signal while running is a no-op, and a clean
-// runDone with an empty queue returns the session to idle.
+// Given a queued notification, When QueueNotification signals notifyCh,
+// the Update loop wakes, and a clean runDone arrives, Then the signal
+// carries the tagged item, the idle session starts a run over the
+// coalesced queue with a banner, a second signal while running is a
+// no-op, and the empty-queue finish returns the session to idle.
 func TestWakeDrivesIdleNotificationIntoRun(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("noted"), messages.AI("noted again"))
 	m := New(a, nil, config.Config{})
@@ -75,9 +76,10 @@ func TestWakeDrivesIdleNotificationIntoRun(t *testing.T) {
 	}
 }
 
-// TestWakeAfterRunDoneRecoversLateNotifications covers the runDone re-check:
-// a notification that lands mid-run after its last tool round stays queued,
-// and the clean finish wakes the session instead of waiting for a user turn.
+// Given a notification landing mid-run after the last tool round, When
+// the clean runDone re-checks the queue, Then the running turn is not
+// disturbed and the leftover item wakes the session into a tagged turn
+// instead of waiting for a user.
 func TestWakeAfterRunDoneRecoversLateNotifications(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("one"), messages.AI("two"))
 	m := New(a, nil, config.Config{})
@@ -109,9 +111,9 @@ func TestWakeAfterRunDoneRecoversLateNotifications(t *testing.T) {
 	}
 }
 
-// TestWakeSkippedAfterInterruptedRun pins the safety rail: the user stopped
-// the agent, so a queued notification never restarts it — the item stays
-// queued for the next user turn.
+// Given a queued notification and an interrupted run, When the canceled
+// runDone arrives, Then the session stays idle, the item stays queued for
+// the next user turn, and no history is appended.
 func TestWakeSkippedAfterInterruptedRun(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	m := New(a, nil, config.Config{})
@@ -133,9 +135,9 @@ func TestWakeSkippedAfterInterruptedRun(t *testing.T) {
 	}
 }
 
-// TestWakeArmNotificationsYieldsQueuedSignal drives the armNotifications
-// command directly, the way the runtime would: it parks on notifyCh and
-// yields the next queued notification as a notificationQueued message.
+// Given the armNotifications command parked on notifyCh, When a
+// notification is queued the way the runtime would, Then the command
+// yields it as a notificationQueued message.
 func TestWakeArmNotificationsYieldsQueuedSignal(t *testing.T) {
 	a := newFakeAgent(t)
 	m := New(a, nil, config.Config{})
@@ -162,10 +164,10 @@ func TestWakeArmNotificationsYieldsQueuedSignal(t *testing.T) {
 	}
 }
 
-// TestQuietNotificationDoesNotWakeIdleSession pins D1 on the TUI surface: a
-// Quiet item (a user stop) still signals the Update loop, but neither the
-// signal nor the clean-finish re-check may start a run for it — the item
-// stays queued for the next user turn.
+// Given a Quiet item (a user stop) signaled to the Update loop, When the
+// signal and a clean runDone re-check arrive, Then neither starts a run,
+// the item stays queued for the next user turn, and no wakeable items
+// remain.
 func TestQuietNotificationDoesNotWakeIdleSession(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 	m := New(a, nil, config.Config{})

@@ -2,6 +2,12 @@ package agent
 
 import "testing"
 
+// Given a task list,
+// When Create, Get, Update, and List run — including an update on a missing
+// id —
+// Then creation starts pending with an id, get and partial update
+// round-trip, the list reflects the record, and the missing-id update is
+// not ok.
 func TestTaskListCRUD(t *testing.T) {
 	l := newTaskList()
 

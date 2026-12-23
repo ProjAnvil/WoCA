@@ -14,12 +14,17 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
+// Given a nil database handle, When New runs, Then it is rejected with an
+// error.
 func TestNewRejectsNilDB(t *testing.T) {
 	if _, err := New(nil); err == nil {
 		t.Fatal("nil database should be rejected")
 	}
 }
 
+// Given a ledger, When PutEvent, Enqueue, Claim, Append and Start are
+// called with invalid inputs (empty kind, missing run/session/worker ids),
+// Then each call is rejected with an error.
 func TestLedgerValidationErrors(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -44,7 +49,10 @@ func TestLedgerValidationErrors(t *testing.T) {
 	}
 }
 
-// TestRowAndReplayAccessors: Row hit/miss and Replay's default limit.
+// Given a started run with two appended events, When Row queries an
+// existing and an unknown id, Then the hit returns the running row with
+// its owner and the miss reports not-found; When Replay uses a limit of
+// 0, Then the default cap applies and returns everything.
 func TestRowAndReplayAccessors(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -74,6 +82,8 @@ func TestRowAndReplayAccessors(t *testing.T) {
 	}
 }
 
+// Given a session already running a run, When Start runs a second run on
+// it, Then the unique constraint surfaces as ErrActiveRun.
 func TestStartDuplicateSessionSurfacesConstraint(t *testing.T) {
 	l := openLedger(t)
 	ctx := context.Background()
@@ -86,7 +96,8 @@ func TestStartDuplicateSessionSurfacesConstraint(t *testing.T) {
 	}
 }
 
-// TestClaimOnClosedDB: the sqlite claim transaction surfaces the pool error.
+// Given a ledger over a closed sqlite database, When Claim runs, Then the
+// claim transaction surfaces the pool error.
 func TestClaimOnClosedDB(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "c.db"))
 	if err != nil {
@@ -104,9 +115,10 @@ func TestClaimOnClosedDB(t *testing.T) {
 	}
 }
 
-// TestTenantTxPrologue: a postgres-dialect ledger over sqlite exercises the
-// tenant transaction prologue — BeginTx failure on a closed pool, and the
-// set_config rejection (sqlite has no such function).
+// Given a postgres-dialect ledger over sqlite, When the tenant-carrying
+// PutEvent/Replay/Row paths run, Then the tenant transaction prologue
+// surfaces both failures: BeginTx on a closed pool, and the set_config
+// rejection (sqlite has no such function).
 func TestTenantTxPrologue(t *testing.T) {
 	newPg := func(t *testing.T) (*Ledger, *wocadb.DB) {
 		t.Helper()
@@ -150,6 +162,8 @@ func TestTenantTxPrologue(t *testing.T) {
 	})
 }
 
+// Given sqlite and postgres dialect ledgers, When the placeholder helper
+// renders positions, Then sqlite yields "?" and postgres yields "$n".
 func TestPlaceholderDialects(t *testing.T) {
 	sqlite := &Ledger{dialect: wocadb.DialectSQLite}
 	if got := sqlite.ph(0); got != "?" {
@@ -161,6 +175,9 @@ func TestPlaceholderDialects(t *testing.T) {
 	}
 }
 
+// Given nil, sqlite/postgres unique-violation messages, and an unrelated
+// error, When isUniqueViolation classifies them, Then only the violation
+// strings report true.
 func TestIsUniqueViolation(t *testing.T) {
 	if isUniqueViolation(nil) {
 		t.Fatal("nil error is not a violation")

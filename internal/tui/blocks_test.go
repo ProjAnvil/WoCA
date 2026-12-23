@@ -7,6 +7,8 @@ import (
 	"github.com/projanvil/woca/engine/config"
 )
 
+// Given each blockKind value, When String runs, Then it returns the
+// stable label for every kind.
 func TestBlockKindString(t *testing.T) {
 	cases := map[blockKind]string{
 		blockUser:      "user",
@@ -22,6 +24,9 @@ func TestBlockKindString(t *testing.T) {
 	}
 }
 
+// Given a model pushed past the block limit, When blocks are added, Then
+// the list holds exactly blocksLimit entries with the oldest scrolled
+// out.
 func TestAddBlockTrimsToLimit(t *testing.T) {
 	m := New(nil, nil, configStub())
 	for i := range blocksLimit + 5 {
@@ -35,6 +40,9 @@ func TestAddBlockTrimsToLimit(t *testing.T) {
 	}
 }
 
+// Given Edit-style, Write-style, and uncountable tool args, When
+// diffStats runs, Then the diff pair counts added/removed lines, the
+// content key counts added lines only, and uncountable args yield zero.
 func TestDiffStats(t *testing.T) {
 	added, removed := diffStats(map[string]any{
 		"old_string": "a\nb",
@@ -55,6 +63,9 @@ func TestDiffStats(t *testing.T) {
 	}
 }
 
+// Given non-editing, editing, and count-free tool blocks, When
+// reviewToolStats renders, Then Bash and empty Write carry no stats and
+// an Edit pair shows its +/− counts.
 func TestReviewToolStats(t *testing.T) {
 	// Non-editing tools carry no stats.
 	if s := reviewToolStats(&block{tool: "Bash"}); s != "" {
@@ -73,6 +84,9 @@ func TestReviewToolStats(t *testing.T) {
 	}
 }
 
+// Given multi-line and single-line strings, When firstLine and restLines
+// split them, Then firstLine returns the head, restLines the tail, and a
+// single line yields no rest.
 func TestRestLinesAndFirstLine(t *testing.T) {
 	if got := firstLine("one\ntwo\nthree"); got != "one" {
 		t.Fatalf("firstLine = %q", got)
@@ -85,8 +99,10 @@ func TestRestLinesAndFirstLine(t *testing.T) {
 	}
 }
 
-// TestReviewLinesRendersEveryBlock drives reviewLinesWithStarts over one
-// block of each kind and checks the folded and expanded renderings.
+// Given one block of each kind, When reviewLinesWithStarts renders folded
+// and expanded passes plus edge cases (blank result, empty review, empty
+// prompt), Then each pass shows its fold summaries, diffs, selection
+// marker, and placeholders.
 func TestReviewLinesRendersEveryBlock(t *testing.T) {
 	m := New(nil, nil, configStub())
 	m.blocks = []block{
@@ -154,6 +170,9 @@ func TestReviewLinesRendersEveryBlock(t *testing.T) {
 	}
 }
 
+// Given successive stream chunks of the same kind and then a different
+// kind, When appendStreamText appends, Then same-kind chunks join one
+// block and the different kind starts a new block.
 func TestAppendStreamTextJoinsAndStarts(t *testing.T) {
 	m := New(nil, nil, configStub())
 	m.appendStreamText(blockAssistant, "one")

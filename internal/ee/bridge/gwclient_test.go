@@ -54,6 +54,12 @@ func newGWPair(t *testing.T, version string, cfg map[string]string) (*entrygw.St
 	return store, ts.URL, st, home
 }
 
+// Given an entry gateway serving a config version and a client with an
+// enrollment token, When the client enrolls, pulls, and the payload is
+// applied, Then the managed overlay wins over defaults and locks its
+// fields, secrets land in the encrypted store, writes to managed
+// fields are rejected, and an unchanged version keeps the client
+// non-stale.
 func TestGatewayClientEnrollPullApply(t *testing.T) {
 	store, url, st, home := newGWPair(t, "gen-1", map[string]string{
 		"provider":          "openai",
@@ -104,12 +110,15 @@ func TestGatewayClientEnrollPullApply(t *testing.T) {
 	}
 }
 
-// TestGatewayClientStorageMemoryDelivery: the private-cloud storage domain
-// rides the package — split postgres coordinates and the remote ladyM
-// endpoint land in the overlay, their passwords in the encrypted store,
-// and the enterprise plugin set locks builtin-plugins. Without this wire
-// a "backend: postgres / engine: remote" delivery leaves the bridge with
-// nowhere to connect.
+// TestGatewayClientStorageMemoryDelivery: the private-cloud storage
+// domain rides the package — without this wire a "backend: postgres /
+// engine: remote" delivery leaves the bridge with nowhere to connect.
+// Given a gateway delivering checkpoint, ladyM, plugin, subagent, and
+// langfuse keys, When the client enrolls, pulls, and applies, Then the
+// split postgres coordinates and the remote ladyM endpoint land in
+// the overlay, their passwords land in the encrypted store, the
+// managed fields include them all, and an overlay-only change moves
+// the generation fingerprint.
 func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	store, url, st, home := newGWPair(t, "gen-1", map[string]string{
 		"checkpoint-backend":       "postgres",
@@ -188,6 +197,10 @@ func TestGatewayClientStorageMemoryDelivery(t *testing.T) {
 	}
 }
 
+// Given a client enrolled and pulled against a live gateway, When the
+// same state resumes against a dead endpoint, Then pulls fail and are
+// flagged stale while the managed overlay (the cache) survives
+// untouched and keeps rejecting writes to managed fields.
 func TestGatewayClientStaleKeepsCache(t *testing.T) {
 	store, url, st, home := newGWPair(t, "gen-1", map[string]string{"provider": "openai"})
 	state := filepath.Join(home, "bridge-gateway.json")
@@ -231,8 +244,11 @@ func TestGatewayClientStaleKeepsCache(t *testing.T) {
 }
 
 // TestGatewayClientInsecureSelfSigned: with the development toggle the
-// channel enrolls against a self-signed HTTPS gateway (integration posture);
-// without it the same handshake fails.
+// channel enrolls against a self-signed HTTPS gateway (integration
+// posture); without it the same handshake fails. Given a self-signed
+// HTTPS gateway, When a verifying client enrolls, Then the handshake
+// fails; and When a fresh client with the insecure toggle enrolls and
+// pulls, Then both succeed.
 func TestGatewayClientInsecureSelfSigned(t *testing.T) {
 	gwdb, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gw.db"))
 	if err != nil {

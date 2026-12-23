@@ -11,10 +11,12 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Cancellation with a connection stuck pre-request (accepted, never sent a
-// byte) must still be a clean stop: the 3s grace window elapses, the server
-// force-closes, and ServeStarted reports nil — a shutdown-deadline error is
-// not a serve failure.
+// Given a connection stuck pre-request (accepted, never sent a byte —
+// StateNew, which Shutdown waits on),
+// When the context is cancelled,
+// Then the 3s grace window elapses, the server force-closes, and
+// ServeStarted reports nil — a shutdown-deadline error is not a serve
+// failure.
 func TestServeStartedCancelWithStuckConn(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), WorkDir: t.TempDir()})
 
@@ -52,8 +54,10 @@ func TestServeStartedCancelWithStuckConn(t *testing.T) {
 	}
 }
 
-// Cancellation with an in-flight slow request returns once the grace window
-// elapses instead of blocking on the handler, and still reports nil.
+// Given an in-flight request blocked on its own context,
+// When cancellation lands,
+// Then ServeStarted returns once the grace window elapses instead of
+// blocking on the handler, and still reports nil.
 func TestServeStartedCancelWithSlowRequest(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), WorkDir: t.TempDir()})
 

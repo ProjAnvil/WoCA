@@ -103,8 +103,12 @@ func blockedBackend(t *testing.T) (addr string, unblock func()) {
 	return srv.URL, func() { once.Do(func() { close(block) }) }
 }
 
-// TestForwardAuthorizationPassthrough: the Authorization header reaches the
-// executor verbatim; without it the proxy refuses before forwarding.
+// TestForwardAuthorizationPassthrough: the Authorization header reaches
+// the executor verbatim; without it the proxy refuses before
+// forwarding. Given a bound workspace, When a forward is sent without
+// and then with Authorization, Then the missing header gets 401 and
+// the authorized forward arrives at the backend verbatim with path
+// and workspace header unchanged.
 func TestForwardAuthorizationPassthrough(t *testing.T) {
 	db := openTestDB(t)
 	var log hitLog
@@ -147,8 +151,9 @@ func TestForwardAuthorizationPassthrough(t *testing.T) {
 	}
 }
 
-// TestForwardBackendUnreachable: a dead executor address surfaces as 502,
-// not a hang.
+// TestForwardBackendUnreachable: a dead executor address surfaces as
+// 502, not a hang. Given a bound workspace whose executor listens on
+// nothing, When a forward is sent, Then it gets 502.
 func TestForwardBackendUnreachable(t *testing.T) {
 	db := openTestDB(t)
 	seedAck(t, db, "exec-1", "http://127.0.0.1:1", 0, 0) // nothing listens
@@ -166,10 +171,14 @@ func TestForwardBackendUnreachable(t *testing.T) {
 	}
 }
 
-// TestCreateBodyBufferedAndRouted: the create body is small JSON — the proxy
-// buffers it to find the workspace field when the header is absent, and
-// resets the body so the executor receives it intact. The header wins over
-// the body field. Oversized and malformed create bodies are rejected.
+// TestCreateBodyBufferedAndRouted: the create body is small JSON —
+// the proxy buffers it to find the workspace field when the header is
+// absent, and resets the body so the executor receives it intact. The
+// header wins over the body field. Oversized and malformed create
+// bodies are rejected. Given creates routed via body, via header, and
+// three bad bodies, When each is posted, Then each valid create lands
+// on its bound executor with the body intact while oversized gets
+// 413, malformed 400, and header-less empty 503.
 func TestCreateBodyBufferedAndRouted(t *testing.T) {
 	db := openTestDB(t)
 	var (
@@ -270,10 +279,12 @@ func TestCreateBodyBufferedAndRouted(t *testing.T) {
 	}
 }
 
-// TestStreamForwardingDoesNotBuffer: a tar.gz upload (PUT archive) streams
-// chunk-by-chunk — the backend receives chunk N while the client is still
-// writing N+1. A body-buffering proxy deadlocks the barrier and the test
-// fails on the timeout.
+// TestStreamForwardingDoesNotBuffer: a tar.gz upload (PUT archive)
+// streams chunk-by-chunk — the backend receives chunk N while the
+// client is still writing N+1. A body-buffering proxy deadlocks the
+// barrier and the test fails on the timeout. Given an 8-chunk piped
+// upload, When each chunk is written, Then the backend consumes each
+// before the next write and the upload completes with all bytes.
 func TestStreamForwardingDoesNotBuffer(t *testing.T) {
 	db := openTestDB(t)
 	const (
@@ -351,8 +362,10 @@ func TestStreamForwardingDoesNotBuffer(t *testing.T) {
 }
 
 // TestStreamResponseNotBuffered: the download direction (GET archive)
-// flushes chunk-by-chunk — the client reads chunk 1 while the backend is
-// still writing chunk 2.
+// flushes chunk-by-chunk — the client reads chunk 1 while the backend
+// is still writing chunk 2. Given a backend that holds chunk 2 until
+// the client reads chunk 1, When the download streams, Then the first
+// chunk arrives promptly and the remaining bytes complete after.
 func TestStreamResponseNotBuffered(t *testing.T) {
 	db := openTestDB(t)
 	const (
@@ -418,8 +431,11 @@ func TestStreamResponseNotBuffered(t *testing.T) {
 	}
 }
 
-// TestQueueFullSheds503: concurrency 1 + queue 1 — the third request sheds
-// with 503 while the first two eventually complete.
+// TestQueueFullSheds503: concurrency 1 + queue 1 — the third request
+// sheds with 503 while the first two eventually complete. Given an
+// occupied executor and a full queue, When a third request arrives,
+// Then it gets 503 naming queue-full with Retry-After, and unblocking
+// drains the executor.
 func TestQueueFullSheds503(t *testing.T) {
 	db := openTestDB(t)
 	backendAddr, unblock := blockedBackend(t)
@@ -464,8 +480,11 @@ func TestQueueFullSheds503(t *testing.T) {
 	waitFor(t, "executor drains", func() bool { return p.queues.get("exec-1").inUse() == 0 })
 }
 
-// TestQueueTimeout503: a queued request outstays QueueTimeout → 503 naming
-// the wait, while the in-flight request finishes normally.
+// TestQueueTimeout503: a queued request outstays QueueTimeout → 503
+// naming the wait, while the in-flight request finishes normally.
+// Given a 150ms QueueTimeout and one occupied slot, When a queued
+// request waits out the timeout, Then it gets 503 "queue wait" in
+// about QueueTimeout and the in-flight request completes.
 func TestQueueTimeout503(t *testing.T) {
 	db := openTestDB(t)
 	backendAddr, unblock := blockedBackend(t)
@@ -511,12 +530,16 @@ func (p *Proxy) queuesFor(t *testing.T, executor string) *execQueue {
 	return q
 }
 
-// TestClientDisconnectReleasesQueueSlot: a cancelled queued request gives
-// its queue position back — the tenant's quota is not leaked, the executor
-// drains, and a foreign tenant queues unaffected. The disconnecting request
-// is body-less (GET): net/http only arms its connection-close detection
-// once a request body is consumed, so a body-carrying queued request would
-// only reclaim via the queue timeout (a bounded, documented behavior).
+// TestClientDisconnectReleasesQueueSlot: a cancelled queued request
+// gives its queue position back — the tenant's quota is not leaked,
+// the executor drains, and a foreign tenant queues unaffected. The
+// disconnecting request is body-less (GET): net/http only arms its
+// connection-close detection once a request body is consumed, so a
+// body-carrying queued request would only reclaim via the queue
+// timeout (a bounded, documented behavior). Given a queued GET whose
+// client cancels, When the cancel lands, Then the position frees,
+// tenant-a can still fill its quota of 2, over-quota requests get
+// 503 while tenant-b queues, and everything drains after unblock.
 func TestClientDisconnectReleasesQueueSlot(t *testing.T) {
 	db := openTestDB(t)
 	backendAddr, unblock := blockedBackend(t)

@@ -5,6 +5,10 @@ import (
 	"testing"
 )
 
+// Given loopback, private, link-local, and IPv4-compatible/NAT64 IPv6
+// spellings,
+// When validateWebURL checks each,
+// Then every URL is blocked with an error mentioning "blocked".
 func TestValidateWebURLBlocksSSRF(t *testing.T) {
 	blocked := []string{
 		"http://127.0.0.1/",
@@ -36,6 +40,8 @@ func TestValidateWebURLBlocksSSRF(t *testing.T) {
 	}
 }
 
+// Given public https URLs, When validateWebURL checks each, Then none are
+// blocked.
 func TestValidateWebURLAllowsSafeHost(t *testing.T) {
 	safe := []string{
 		"https://example.com/",
@@ -51,6 +57,10 @@ func TestValidateWebURLAllowsSafeHost(t *testing.T) {
 	}
 }
 
+// Given loopback, link-local, and IPv4-compatible IPv6 URLs,
+// When fetchHTTP is called on each,
+// Then the validation step rejects every one with a "blocked" error before
+// any network request is made.
 func TestFetchHTTPBlocksSSRFBeforeNetwork(t *testing.T) {
 	// fetchHTTP must reject loopback/private URLs at the validation step and
 	// return before any network request is made.

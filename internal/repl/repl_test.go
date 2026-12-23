@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given a table of input lines, When Parse runs, Then plain text becomes
+// a trimmed prompt, "!" prefixes a shell action, "/" prefixes a command
+// with args, and /exit and /quit become quit actions.
 func TestParse(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -38,6 +41,9 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// Given a history holding "a" then "b", When Prev and Next navigate, Then
+// Prev yields b then a and refuses past the oldest, and Next returns b
+// then signals a fresh empty line past the newest.
 func TestHistoryNavigation(t *testing.T) {
 	h := &History{}
 	h.Add("a")
@@ -64,6 +70,8 @@ func TestHistoryNavigation(t *testing.T) {
 	}
 }
 
+// Given the same entry added twice to a history, When Prev navigates,
+// Then a single deduplicated entry comes back.
 func TestHistoryDedupConsecutive(t *testing.T) {
 	h := &History{}
 	h.Add("a")
@@ -86,6 +94,9 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+// Given three lines piped into the editor, When ReadLine runs until EOF,
+// Then all three lines come back in order (regression: a per-call
+// bufio.Reader used to swallow every buffered line after the first).
 func TestEditorReadsAllPipedLines(t *testing.T) {
 	// Regression: a per-call bufio.Reader used to swallow every buffered line
 	// after the first, so piped multi-line input only ever executed line one.
@@ -113,6 +124,9 @@ func TestEditorReadsAllPipedLines(t *testing.T) {
 	}
 }
 
+// Given edge-case lines (blank/whitespace, bare "/", "//odd", "/q",
+// extra-space commands, plain text), When Parse runs, Then each maps to
+// the expected kind and text and command args split on whitespace.
 func TestParseEdgeCases(t *testing.T) {
 	for _, c := range []struct {
 		line string
@@ -140,6 +154,10 @@ func TestParseEdgeCases(t *testing.T) {
 	}
 }
 
+// Given an empty history, then entries including a consecutive duplicate,
+// When Prev/Next navigate, Then empty history refuses both directions,
+// the duplicate is dropped, up/down step through both entries, and Next
+// past the newest signals a fresh line once before refusing.
 func TestHistoryNavigationEdges(t *testing.T) {
 	h := &History{}
 	if _, ok := h.Prev(); ok {
@@ -176,6 +194,11 @@ func TestHistoryNavigationEdges(t *testing.T) {
 	}
 }
 
+// Given handleEscape driven by a scripted byte reader, When arrow
+// sequences and failure inputs arrive, Then up-arrow pulls the history
+// entry and redraws, down-arrow after up restores the fresh line, down at
+// the fresh end leaves the buffer, a non-'[' second byte and a nil
+// history are consumed silently, and read errors propagate.
 func TestHandleEscapeDirect(t *testing.T) {
 	newRead := func(bytes ...byte) func() (byte, error) {
 		i := 0

@@ -31,6 +31,8 @@ func tempDB(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "relay.db")
 }
 
+// Given the relay root, key, and serve commands, When --help runs on
+// each, Then all succeed.
 func TestRootHelp(t *testing.T) {
 	if err := execRelayCmd(t, "--help"); err != nil {
 		t.Fatal(err)
@@ -43,6 +45,10 @@ func TestRootHelp(t *testing.T) {
 	}
 }
 
+// Given WOCA_RELAY_DB set, unset with HOME set, and HOME empty, When
+// defaultDBPath resolves, Then it returns the env override, the
+// ~/.woca-relay/relay.db default, and the bare relative fallback
+// respectively.
 func TestDefaultDBPath(t *testing.T) {
 	t.Setenv("WOCA_RELAY_DB", "/custom/relay.db")
 	if got := defaultDBPath(); got != "/custom/relay.db" {
@@ -64,6 +70,9 @@ func TestDefaultDBPath(t *testing.T) {
 	}
 }
 
+// Given the db path under a regular file, When openKeys runs and the
+// key list CLI runs against it, Then the open fails with a nil store
+// and the CLI surfaces the "relay:" error instead of panicking.
 func TestOpenKeysError(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
@@ -83,6 +92,8 @@ func TestOpenKeysError(t *testing.T) {
 	}
 }
 
+// Given os.Args set to a --help invocation, When main runs, Then it
+// returns without exiting.
 func TestMainSuccess(t *testing.T) {
 	// main() on a successful invocation returns without exiting.
 	old := os.Args
@@ -91,6 +102,9 @@ func TestMainSuccess(t *testing.T) {
 	main()
 }
 
+// Given a helper subprocess (standard helper-process pattern) whose db
+// path sits under a regular file, When main runs and fails, Then it
+// prints the error and exits with code 1.
 func TestMainFailureExits(t *testing.T) {
 	// main() on a failed invocation prints the error and exits 1 — run as
 	// a subprocess so the exit does not kill the test binary (the standard

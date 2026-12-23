@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// Given a proxy root with --db none, When it executes, Then it fails
+// because the proxy requires the shared database.
 func TestProxyNoDB(t *testing.T) {
 	root := newProxyRoot()
 	root.SetArgs([]string{"--db", "none"})
@@ -18,6 +20,8 @@ func TestProxyNoDB(t *testing.T) {
 	}
 }
 
+// Given a proxy root with --log-level bogus, When it executes, Then
+// the bogus log level is rejected with an error.
 func TestProxyBadLogLevel(t *testing.T) {
 	root := newProxyRoot()
 	root.SetArgs([]string{"--log-level", "bogus"})

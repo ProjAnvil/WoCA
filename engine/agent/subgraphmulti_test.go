@@ -103,10 +103,11 @@ func pauseByFile(t *testing.T, intrs []lgtypes.Interrupt) map[string]string {
 	return byFile
 }
 
-// TestPartialMapAnswerRepausesRemainder: two children pause in one
-// superstep; answering ONLY one child's NS resumes that child and re-pauses
-// with EXACTLY the other child's interrupt (fork-native partial-map
-// semantics, design §3.4).
+// TestPartialMapAnswerRepausesRemainder: given two children pausing in one
+// superstep,
+// When ONLY one child's NS is answered,
+// Then that child resumes and the run re-pauses with EXACTLY the other
+// child's interrupt (fork-native partial-map semantics, design §3.4).
 func TestPartialMapAnswerRepausesRemainder(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := New(Config{
@@ -281,12 +282,14 @@ func countLogLines(t *testing.T, path, marker string) int {
 
 // TestCrossInstanceSubgraphResume (a fair cross-process simulation: a fresh
 // Agent with its own saver handle over the same sqlite file; same binary,
-// so OS-level serialization is exercised only through the sqlite serde): agent A pauses on two gated children (plus
-// a third child that completes inside the same superstep) over a durable
-// sqlite saver; a NEW agent over the same database file resumes the pause
-// with the NS-keyed map. Coverage the fork itself lacks: the completed
-// sibling replays from its checkpoint writes (its probe never re-runs) and
-// each gated child executes exactly once across the two processes.
+// so OS-level serialization is exercised only through the sqlite serde):
+// given agent A pausing on two gated children (plus a third child that
+// completes inside the same superstep) over a durable sqlite saver,
+// When a NEW agent over the same database file resumes the pause with the
+// NS-keyed map,
+// Then — coverage the fork itself lacks — the completed sibling replays
+// from its checkpoint writes (its probe never re-runs) and each gated child
+// executes exactly once across the two processes.
 func TestCrossInstanceSubgraphResume(t *testing.T) {
 	workdir := t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "crossproc.db")
@@ -478,9 +481,10 @@ func (e *slowProbeExec) settledAt() time.Time {
 }
 
 // TestSubgraphSuperstepBarrierDocumentsX2 pins the documented X2 barrier:
-// interrupts aggregate per superstep, so one child's approval surfaces only
-// after the SLOWEST sibling of the superstep settles — the fast child's ask
-// (raised immediately) is not observable until the ~300ms sibling finishes.
+// given a fast child raising its ask immediately beside a ~300ms sibling,
+// When the superstep settles,
+// Then interrupts aggregate per superstep — the fast child's approval
+// surfaces only after the SLOWEST sibling settles, not when it was raised.
 func TestSubgraphSuperstepBarrierDocumentsX2(t *testing.T) {
 	workdir := t.TempDir()
 	exec := &slowProbeExec{Executor: executor.NewLocal()}
@@ -579,10 +583,12 @@ func (m *goalFanoutModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestGoalMultiInterruptMapResume (M2): the goal execute cycle's inner agent
-// fans out two Tasks that both pause; the goal relay forwards the WHOLE
-// interrupt list as one aggregate, and GoalResume answers both children
-// through the NS-keyed map (wrapped for the outer goal interrupt).
+// TestGoalMultiInterruptMapResume (M2): given the goal execute cycle's
+// inner agent fanning out two Tasks that both pause,
+// When the goal relay forwards the WHOLE interrupt list as one aggregate and
+// GoalResume answers both children,
+// Then both are answered through the NS-keyed map (wrapped for the outer
+// goal interrupt) and the goal completes.
 func TestGoalMultiInterruptMapResume(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := New(Config{

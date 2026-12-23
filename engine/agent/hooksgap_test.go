@@ -57,6 +57,12 @@ func newPermTestAgent(t *testing.T, hr hooks.CommandRunner) *Agent {
 	return a
 }
 
+// Given a default-mode Write call and a PermissionRequest hook answering
+// "allow",
+// When the run executes,
+// Then the hook's pre-approval replaces the interrupt — the write executes
+// (a completed run with the tool result means it allowed) — and the hook
+// observed exactly one Write event.
 func TestPermissionRequestHookPreApproves(t *testing.T) {
 	var seen []hooks.Event
 	a := newPermTestAgent(t, permHookRunner("allow", &seen))
@@ -80,6 +86,11 @@ func TestPermissionRequestHookPreApproves(t *testing.T) {
 	}
 }
 
+// Given a default-mode Write call and a PermissionRequest hook answering
+// "deny",
+// When the run executes,
+// Then the write never executes and the tool result reports permission
+// denied.
 func TestPermissionRequestHookPreDenies(t *testing.T) {
 	var seen []hooks.Event
 	a := newPermTestAgent(t, permHookRunner("deny", &seen))
@@ -98,6 +109,10 @@ func TestPermissionRequestHookPreDenies(t *testing.T) {
 	}
 }
 
+// Given a PostSampling hook and one model sample,
+// When the run completes,
+// Then the hook fires asynchronously (in a goroutine, polled for) carrying
+// the sampled response as its event message.
 func TestPostSamplingHookFiresAsynchronously(t *testing.T) {
 	var mu sync.Mutex
 	var seen []hooks.Event
@@ -143,6 +158,9 @@ func TestPostSamplingHookFiresAsynchronously(t *testing.T) {
 	t.Fatal("PostSampling hook never fired")
 }
 
+// Given a SessionEnd hook,
+// When RunSessionEnd fires with reason "exit",
+// Then the hook runs once carrying the stop reason.
 func TestSessionEndHook(t *testing.T) {
 	var seen []hooks.Event
 	hr := func(ctx context.Context, command, stdin, cwd string) (hooks.CommandResult, error) {
@@ -228,9 +246,12 @@ func newSubagentHookAgent(t *testing.T, hookCfg hooks.Config, hr hooks.CommandRu
 	return a
 }
 
-// TestForegroundTaskFiresSubagentStartThenStop: a foreground Task fires
-// SubagentStart before the subagent runs and SubagentStop after its report,
-// both carrying the resolved agent_name.
+// TestForegroundTaskFiresSubagentStartThenStop: given SubagentStart and
+// SubagentStop hooks on a foreground Task,
+// When the task runs,
+// Then SubagentStart fires before the subagent runs and SubagentStop after
+// its report — in that order, both carrying the resolved agent_name — and
+// with no exit-2 feedback the report passes through unwrapped.
 func TestForegroundTaskFiresSubagentStartThenStop(t *testing.T) {
 	log := &firingLog{}
 	a := newSubagentHookAgent(t, hooks.Config{
@@ -255,9 +276,11 @@ func TestForegroundTaskFiresSubagentStartThenStop(t *testing.T) {
 	}
 }
 
-// TestSubagentStopFeedbackAppendedToReport: a SubagentStop hook exiting 2 has
-// its stdout appended to the subagent report inside the documented wrapper
-// (no re-run of the subagent).
+// TestSubagentStopFeedbackAppendedToReport: given a SubagentStop hook
+// exiting 2 with stdout,
+// When the foreground task completes,
+// Then the hook's stdout is appended to the subagent report inside the
+// documented <subagent-stop-feedback> wrapper — no re-run of the subagent.
 func TestSubagentStopFeedbackAppendedToReport(t *testing.T) {
 	log := &firingLog{results: map[string]hooks.CommandResult{
 		"on-stop": {Stdout: "verify the diff before trusting it", ExitCode: 2},
@@ -277,12 +300,15 @@ func TestSubagentStopFeedbackAppendedToReport(t *testing.T) {
 	}
 }
 
-// TestStoppedBackgroundTaskStillFiresSubagentStop: TaskStop cancels the task
-// run context — the very cancellation that ends the subagent run — and the
-// production command runner fails on a cancelled context, so SubagentStop
-// must fire on a detached context (mirroring recordTaskEvent) or a stopped
-// task would silently skip the hook. failOnCtxDone reproduces the executor's
-// cancellation behavior, making the hook observably run or not run.
+// TestStoppedBackgroundTaskStillFiresSubagentStop: given a background task
+// stopped via TaskStop — the cancellation that ends the subagent run — with
+// a command runner that fails on cancelled contexts (failOnCtxDone
+// reproduces the executor's behavior, making the hook observably run or
+// not),
+// When the stop lands,
+// Then SubagentStop fires exactly once with the agent name — it runs on a
+// detached context (mirroring recordTaskEvent), or a stopped task would
+// silently skip the hook.
 func TestStoppedBackgroundTaskStillFiresSubagentStop(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &gatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -321,9 +347,11 @@ func TestStoppedBackgroundTaskStillFiresSubagentStop(t *testing.T) {
 	}
 }
 
-// TestNotificationHookFiresOnPermissionInterrupt: on the permission path a
-// Notification hook observes "permission required: <tool>" immediately before
-// the permission interrupt pauses the run.
+// TestNotificationHookFiresOnPermissionInterrupt: given a default-mode
+// Write call and a Notification hook,
+// When the run pauses on the permission interrupt,
+// Then the hook observes "permission required: Write" immediately before
+// the pause — one firing, one ApprovalRequest with the Write ask.
 func TestNotificationHookFiresOnPermissionInterrupt(t *testing.T) {
 	log := &firingLog{}
 	a, err := New(Config{

@@ -43,8 +43,14 @@ func newBatchMutationAgent(t *testing.T, workdir string, calls ...messages.ToolC
 	return a
 }
 
-// Two Edits on one file in one batch must BOTH land: the second edit applies
-// to the first edit's result, not to a stale concurrent read of the base.
+// TestSameFileEditsSerializeWithinBatch: given two Edits on one file in one
+// batch (the tools node serializes same-path mutations in call order —
+// woca's deepagents-borrowed stance against the lost-update race where two
+// concurrent writes both read the same base and the later silently clobbers
+// the earlier),
+// When the batch runs,
+// Then both edits land — the second applies to the first edit's result, not
+// a stale concurrent read of the base — and both report success.
 func TestSameFileEditsSerializeWithinBatch(t *testing.T) {
 	workdir := t.TempDir()
 	target := filepath.Join(workdir, "notes.txt")
@@ -82,8 +88,11 @@ func TestSameFileEditsSerializeWithinBatch(t *testing.T) {
 	}
 }
 
-// Write followed by Edit on the same path in one batch is a valid model
-// pattern (create then refine): the edit must see the just-written content.
+// TestWriteThenEditSameFileSerializeWithinBatch: given a Write followed by
+// an Edit on the same path in one batch (a valid create-then-refine model
+// pattern),
+// When the batch runs,
+// Then the edit sees the just-written content and applies on top of it.
 func TestWriteThenEditSameFileSerializeWithinBatch(t *testing.T) {
 	workdir := t.TempDir()
 	a := newBatchMutationAgent(t, workdir,
@@ -106,8 +115,11 @@ func TestWriteThenEditSameFileSerializeWithinBatch(t *testing.T) {
 	}
 }
 
-// Disjoint paths in one batch are independent: both writes land regardless
-// of order (pins that serialization keys on the path, not on the batch).
+// TestDifferentFilesStayIndependentWithinBatch: given two Writes to disjoint
+// paths in one batch,
+// When the batch runs,
+// Then both writes land regardless of order — serialization keys on the
+// path, not on the batch.
 func TestDifferentFilesStayIndependentWithinBatch(t *testing.T) {
 	workdir := t.TempDir()
 	a := newBatchMutationAgent(t, workdir,

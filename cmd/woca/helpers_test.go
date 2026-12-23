@@ -105,6 +105,9 @@ func baseOpts(t *testing.T, url string) assembly.Options {
 	}}
 }
 
+// Given messages interleaving system and conversation turns, When
+// stripSystem filters them, Then only the human and AI messages
+// remain, in order.
 func TestStripSystem(t *testing.T) {
 	msgs := []messages.Message{
 		messages.System("sys"),
@@ -118,6 +121,9 @@ func TestStripSystem(t *testing.T) {
 	}
 }
 
+// Given WOCA_TURN_TOKEN_BUDGET values that are empty, blank, valid,
+// non-numeric, and negative, When turnTokenBudgetFromEnv parses each,
+// Then only the valid value yields its number and the rest yield 0.
 func TestTurnTokenBudgetFromEnv(t *testing.T) {
 	for _, c := range []struct {
 		val  string
@@ -136,6 +142,8 @@ func TestTurnTokenBudgetFromEnv(t *testing.T) {
 	}
 }
 
+// Given stdin inputs "y", an empty line, "Q", and EOF, When readYesNo
+// reads each, Then it returns "y", "n", "q", and "n" respectively.
 func TestReadYesNo(t *testing.T) {
 	if got, _ := readYesNo(bufio.NewReader(strings.NewReader("y\n"))); got != "y" {
 		t.Errorf("readYesNo y = %v", got)
@@ -151,18 +159,25 @@ func TestReadYesNo(t *testing.T) {
 	}
 }
 
+// Given the multi flag true and false, When multiHint renders, Then it
+// returns the comma-separated hint and an empty string respectively.
 func TestMultiHint(t *testing.T) {
 	if multiHint(true) != " (comma-separated)" || multiHint(false) != "" {
 		t.Fatal("multiHint")
 	}
 }
 
+// Given a strings.Reader, When isTerminal checks it, Then it reports
+// not a terminal.
 func TestIsTerminal(t *testing.T) {
 	if isTerminal(strings.NewReader("x")) {
 		t.Fatal("string reader is not a terminal")
 	}
 }
 
+// Given an echoing command and a failing (exit 3) command, When
+// RunShell executes each, Then the first captures its output and the
+// second reports the exit status.
 func TestRunShellCommand(t *testing.T) {
 	if out := repl.RunShell("echo shell-ok"); !strings.Contains(out, "shell-ok") {
 		t.Fatalf("echo out = %q", out)
@@ -173,6 +188,9 @@ func TestRunShellCommand(t *testing.T) {
 	}
 }
 
+// Given an empty session, When saveLastSession runs, Then no file is
+// written; given a real agent and messages, When endSession runs, Then
+// a non-empty last-session.jsonl is written.
 func TestSaveLastSessionAndEndSession(t *testing.T) {
 	home := isolateEnv(t)
 	saveLastSession(nil, nil) // early return, no file written
@@ -197,6 +215,9 @@ func TestSaveLastSessionAndEndSession(t *testing.T) {
 	}
 }
 
+// Given an agent with no hooks, When submitHooks runs, Then the prompt
+// passes through unchanged; given a UserPromptSubmit hook that echoes
+// feedback, Then the feedback is prepended to the prompt.
 func TestSubmitHooks(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	// No hooks: prompt passes through unchanged.
@@ -234,6 +255,11 @@ func TestSubmitHooks(t *testing.T) {
 	}
 }
 
+// Given non-interactive and interactive interrupt handlers, When each
+// handles permission, ask-user, and plan-approval cards (plus an
+// unknown type), Then non-interactive denies permissions and plans and
+// answers asks empty, interactive reads y/n and free text from stdin
+// (EOF on a plan denies), and the unknown type errors.
 func TestInterruptHandler(t *testing.T) {
 	var stderr bytes.Buffer
 	nonInteractive := interruptHandler(bufio.NewReader(strings.NewReader("")), false, &stderr)
@@ -287,9 +313,12 @@ func TestInterruptHandler(t *testing.T) {
 	}
 }
 
-// TestInterruptHandlerApprovalEnvelope: the Task-5 ask envelope iterates
-// asks and builds one ApprovalAnswer (per-ask y/N; ask_user asks collect
-// text); non-interactive runs fail closed.
+// Given an ApprovalRequest envelope with a Bash permission, a plan,
+// and an ask_user question, When the Task-5 envelope handler iterates
+// the asks into one ApprovalAnswer (per-ask y/N; ask_user collects
+// text), Then non-interactive runs fail closed (permission and plan
+// denied, ask allowed with empty answers) and interactive runs answer
+// each ask from stdin.
 func TestInterruptHandlerApprovalEnvelope(t *testing.T) {
 	var stderr bytes.Buffer
 	envelope := agent.ApprovalRequest{Asks: []agent.Ask{
@@ -339,6 +368,10 @@ func TestInterruptHandlerApprovalEnvelope(t *testing.T) {
 	}
 }
 
+// Given a subagent-wrapped permission interrupt, When the handler
+// handles it non-interactively and interactively, Then both decide
+// like a plain permission (n then y) and the interactive prompt names
+// the subagent.
 func TestInterruptHandlerSubagent(t *testing.T) {
 	sub := agent.SubagentInterrupt{
 		Subagent: "reviewer",
@@ -509,6 +542,8 @@ func stubBrowserOpen(t *testing.T, fetch bool) *[]string {
 	return &got
 }
 
+// Given os.Stdin under go test, When isTerminal checks it, Then it
+// reports not a terminal.
 func TestIsTerminalStdin(t *testing.T) {
 	// os.Stdin implements Fd(); under go test it is not a TTY.
 	if isTerminal(os.Stdin) {
@@ -516,6 +551,9 @@ func TestIsTerminalStdin(t *testing.T) {
 	}
 }
 
+// Given two ask questions but stdin holding only one answer, When the
+// interactive handler reads past EOF, Then the second answer is
+// appended empty and no error surfaces.
 func TestInterruptHandlerAskUserShortInput(t *testing.T) {
 	var stderr bytes.Buffer
 	// Two questions but input for only one: the second read errors and the
@@ -531,6 +569,9 @@ func TestInterruptHandlerAskUserShortInput(t *testing.T) {
 	}
 }
 
+// Given HOME unset and a temp working directory, When saveLastSession
+// snapshots the session, Then the file lands relative to the working
+// directory without crashing.
 func TestSaveLastSessionNoHome(t *testing.T) {
 	// HOME unset: DefaultDir is "" and the snapshot lands relative to the
 	// (temp) working directory without crashing.
@@ -539,6 +580,9 @@ func TestSaveLastSessionNoHome(t *testing.T) {
 	saveLastSession([]messages.Message{messages.Human("x")}, nil)
 }
 
+// Given last-session.jsonl existing as a directory, When endSession
+// writes the snapshot, Then the write fails and prints an error
+// instead of crashing.
 func TestSaveLastSessionWriteError(t *testing.T) {
 	home := isolateEnv(t)
 	// last-session.jsonl exists as a directory: the snapshot write fails
@@ -550,6 +594,10 @@ func TestSaveLastSessionWriteError(t *testing.T) {
 	endSession(t.Context(), []messages.Message{messages.Human("x")}, nil)
 }
 
+// Given no --db flag so the WOCA_DB env target is used, When config
+// list/set/get run (the secret read back masked) and mcp auth resolves
+// via env, Then the config commands succeed and the unreachable OAuth
+// endpoint fails as expected.
 func TestConfigSecretRoundTripAndEnvDB(t *testing.T) {
 	home := isolateEnv(t)
 
@@ -571,6 +619,8 @@ func TestConfigSecretRoundTripAndEnvDB(t *testing.T) {
 	_ = home
 }
 
+// Given --db pointing under a regular file, When config list runs,
+// Then it fails with the settings open error.
 func TestConfigOpenError(t *testing.T) {
 	home := t.TempDir()
 	blocker := filepath.Join(home, "blocker")
@@ -583,9 +633,10 @@ func TestConfigOpenError(t *testing.T) {
 	}
 }
 
-// TestInterruptHandlerMultiCard: a pause with several pending cards (one
-// per parallel subagent ask) walks one y/n per card and answers as the
-// NS-keyed map; one card answers as the plain scalar.
+// Given a pause with two pending subagent approval cards, When the
+// handler walks the cards, Then multiple cards answer one y/n each as
+// the NS-keyed map (non-interactive failing every card closed) and a
+// single card answers as the plain scalar.
 func TestInterruptHandlerMultiCard(t *testing.T) {
 	var stderr bytes.Buffer
 	cards := []agent.PauseCard{

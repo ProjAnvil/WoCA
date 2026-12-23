@@ -8,9 +8,10 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
-// TestTodoWriteSessionsAreIsolated reproduces the process-global todo leak:
-// two run scopes writing through TodoWrite must not see or overwrite each
-// other's lists — each session's tool result echoes only its own list.
+// Given two run scopes writing through one TodoWrite tool,
+// When each session writes and merges its own list,
+// Then each session's echo carries only its own items — no cross-session
+// leak (reproduces the process-global todo leak).
 func TestTodoWriteSessionsAreIsolated(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	tool, _ := reg.Get("TodoWrite")
@@ -60,6 +61,9 @@ func TestTodoWriteSessionsAreIsolated(t *testing.T) {
 	}
 }
 
+// Given a store seeded with two todos,
+// When Merge applies an in-place update, an append, and a second update,
+// Then the list holds three todos with each merge effect applied.
 func TestTodoStoreMerge(t *testing.T) {
 	s := NewTodoStore()
 	s.Set("", []Todo{
@@ -86,6 +90,10 @@ func TestTodoStoreMerge(t *testing.T) {
 	}
 }
 
+// Given nil and todos spanning every status plus an unknown one,
+// When formatTodos renders them,
+// Then each status gets its marker glyph and an unknown status falls back
+// to the active form in an open slot.
 func TestFormatTodos(t *testing.T) {
 	if got := formatTodos(nil); got != "(no todos)" {
 		t.Fatalf("formatTodos(nil) = %q", got)
@@ -103,6 +111,9 @@ func TestFormatTodos(t *testing.T) {
 	}
 }
 
+// Given a TodoWrite seed of two todos,
+// When a second call merges one updated and one new todo,
+// Then the echo shows all three items and the store keeps three entries.
 func TestTodoWriteMergeMode(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	tool, _ := reg.Get("TodoWrite")
@@ -126,9 +137,10 @@ func TestTodoWriteMergeMode(t *testing.T) {
 	}
 }
 
-// TestTodoStoreSessionIsolation checks the store-level bucketing: Set/Merge
-// on one session never reads or writes another session's list, and a scoped
-// session never observes the "" (TUI/REPL) list or vice versa.
+// Given a store with lists for two sessions and the "" (TUI/REPL) bucket,
+// When one session merges, another sets, and a session is dropped,
+// Then each store-level operation touches only its own bucket and none
+// observes another's list.
 func TestTodoStoreSessionIsolation(t *testing.T) {
 	s := NewTodoStore()
 	s.Set("sess-A", []Todo{{Content: "A1", Status: "pending"}})
@@ -168,9 +180,11 @@ func TestTodoStoreSessionIsolation(t *testing.T) {
 	}
 }
 
-// TestTodoStoreGetDistinguishesNeverWrittenFromCleared pins the ok flag:
-// a session that never wrote has ok=false; one that cleared its list has
-// ok=true with an empty slice.
+// Given a never-written session and a session that set then cleared its
+// list,
+// When Get reads each,
+// Then the never-written one reports ok=false and the cleared one reports
+// an empty slice with ok=true (pins the ok flag).
 func TestTodoStoreGetDistinguishesNeverWrittenFromCleared(t *testing.T) {
 	s := NewTodoStore()
 	if todos, updated, ok := s.Get("sess-A"); ok {
@@ -187,8 +201,9 @@ func TestTodoStoreGetDistinguishesNeverWrittenFromCleared(t *testing.T) {
 	}
 }
 
-// TestTodoStoreUpdatedAt checks that every write stamps the list's
-// last-update time.
+// Given a fresh store,
+// When Set and then Merge write a session's list,
+// Then every write stamps updatedAt no earlier than the prior state.
 func TestTodoStoreUpdatedAt(t *testing.T) {
 	s := NewTodoStore()
 	before := time.Now().Add(-time.Second)
@@ -205,9 +220,11 @@ func TestTodoStoreUpdatedAt(t *testing.T) {
 	}
 }
 
-// TestTodoStoreOnChange checks that Set, Merge, and Drop each fire the
-// change callback with the owning session id, and that the callback runs
-// outside the store lock (it may call back into the store).
+// Given an onChange callback and writes via Set, Merge, and Drop,
+// When each write fires,
+// Then the callback carries the owning session id, never-written sessions
+// stay silent, and a callback reading back into the store does not
+// deadlock (it fires outside the lock).
 func TestTodoStoreOnChange(t *testing.T) {
 	s := NewTodoStore()
 	var calls []string
@@ -234,9 +251,11 @@ func TestTodoStoreOnChange(t *testing.T) {
 	s.Set("sess-A", nil) // must not deadlock
 }
 
-// TestTodoWriteUnscopedUsesEmptyBucket pins the "" path: a TodoWrite call
-// without a run scope keeps today's single-session behavior and writes the
-// "" bucket, leaving scoped sessions untouched.
+// Given a TodoWrite invoked without a run scope while a scoped session
+// holds todos,
+// When the write lands,
+// Then it targets the "" bucket only (today's single-session behavior) and
+// the scoped session is untouched.
 func TestTodoWriteUnscopedUsesEmptyBucket(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	sess := reg.TodoStore()

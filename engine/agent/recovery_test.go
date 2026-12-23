@@ -16,6 +16,10 @@ func truncatedAI(content string) messages.Message {
 	return m
 }
 
+// Given stop_reason=max_tokens, finish_reason=length, normal and end_turn
+// messages, and a human message,
+// When IsMaxOutputTokensTruncated classifies each,
+// Then both truncation markers match and everything else does not.
 func TestIsMaxOutputTokensTruncated(t *testing.T) {
 	if !IsMaxOutputTokensTruncated(truncatedAI("cut")) {
 		t.Fatal("stop_reason=max_tokens not detected")
@@ -38,6 +42,11 @@ func TestIsMaxOutputTokensTruncated(t *testing.T) {
 	}
 }
 
+// Given a model that truncates then completes on continuation,
+// When Invoke runs,
+// Then the recovery continuation message is injected between the truncated
+// response and the completed one — exactly 5 messages, ending with the
+// completed answer.
 func TestInvokeOutputLimitRecovery(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -86,6 +95,13 @@ func TestInvokeOutputLimitRecovery(t *testing.T) {
 	}
 }
 
+// TestInvokeOutputLimitExhaustion: given a model that truncates every turn
+// (one distinct response per expected turn — since langchain v0.15.0 a
+// re-delivered id collapses in the reducer, and real providers mint fresh
+// ids per reply),
+// When Invoke exhausts the recovery budget,
+// Then the transcript carries the original turn plus
+// MaxOutputTokensRecoveries continuation turns.
 func TestInvokeOutputLimitExhaustion(t *testing.T) {
 	// Since langchain-golang v0.15.0 the message constructors stamp an auto
 	// id (Python ensure_id parity), and a re-delivered id is one message to
@@ -129,6 +145,12 @@ func TestInvokeOutputLimitExhaustion(t *testing.T) {
 	}
 }
 
+// Given a primary model that always truncates and an escalator handing a
+// bigger-context model,
+// When Invoke runs,
+// Then the escalator fires once and retries the same request — no recovery
+// prompt injected — the escalated answer lands, and the original model is
+// restored after the turn.
 func TestInvokeOutputLimitEscalation(t *testing.T) {
 	// The primary model always truncates; the escalated model completes.
 	primary := language.NewFakeChatModel(
@@ -178,6 +200,11 @@ func TestInvokeOutputLimitEscalation(t *testing.T) {
 	}
 }
 
+// Given a nil transcript, one ending in a truncated AI message, and one
+// with a tool result after it,
+// When TruncatedTail judges each,
+// Then nil is not a truncated tail, the truncated tail is, and a tool
+// result after the AI message means the turn continued (not truncated).
 func TestTruncatedTailTolerance(t *testing.T) {
 	if TruncatedTail(nil) {
 		t.Fatal("nil transcript misdetected")

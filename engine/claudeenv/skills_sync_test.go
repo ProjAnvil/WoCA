@@ -26,6 +26,10 @@ func writeSkillBody(t *testing.T, home, name, body string) {
 	}
 }
 
+// Given a missing skills dir, unsorted SKILL.md dirs, a file without
+// frontmatter, a plain file, and a dangling symlink, When Skills lists,
+// Then the missing dir is empty, plain files and dangling links are
+// skipped, and the rest sort by name with frontmatter descriptions.
 func TestSkillsListing(t *testing.T) {
 	home := fakeHome(t)
 	// Missing directory: empty, no error.
@@ -58,6 +62,9 @@ func TestSkillsListing(t *testing.T) {
 	}
 }
 
+// Given bodies with no, one, and two frontmatter markers, When
+// parseFrontmatter parses them, Then it falls back to the default name
+// and only a complete block yields a description.
 func TestParseFrontmatterShapes(t *testing.T) {
 	if n, d := parseFrontmatter("def", []byte("plain")); n != "def" || d != "" {
 		t.Fatalf("plain = %q %q", n, d)
@@ -70,6 +77,10 @@ func TestParseFrontmatterShapes(t *testing.T) {
 	}
 }
 
+// Given absolute links, relative links into the claude root, links
+// pointing elsewhere, real dirs, and empty args, When managedLink
+// classifies each, Then only symlinks resolving into the claude root
+// count as managed.
 func TestManagedLink(t *testing.T) {
 	home := fakeHome(t)
 	root := filepath.Join(home, ".claude", "skills")
@@ -110,6 +121,11 @@ func TestManagedLink(t *testing.T) {
 	}
 }
 
+// Given skill names including a missing one, a re-sync with fewer
+// names, a name owned by a real dir, and an unwritable destination,
+// When SyncSkills runs, Then only existing skills link in sorted order,
+// deselection removes stale links, real dirs are left alone, and the
+// unwritable destination errors.
 func TestSyncSkillsLifecycle(t *testing.T) {
 	home := fakeHome(t)
 	writeSkillBody(t, home, "a", "---\ndescription: a\n---\nbody")

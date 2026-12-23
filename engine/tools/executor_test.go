@@ -99,6 +99,10 @@ func (f *fakeExecutor) Grep(_ context.Context, root string, pattern *regexp.Rege
 	return f.grepMatches, nil
 }
 
+// Given a registry built with a fake executor,
+// When the Bash tool runs a command,
+// Then the executor sees one "bash -c <cmd>" request in the workspace dir
+// and its stdout lands in the result content.
 func TestBashToolRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{execRes: executor.ExecResult{Stdout: []byte("hello\n")}}
@@ -124,6 +128,10 @@ func TestBashToolRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given fake executors yielding a non-zero exit and a startup failure,
+// When the Bash tool invokes each,
+// Then the exit keeps the "Exit code N." wording with merged stderr and the
+// start failure maps to the "Exit code -1." branch.
 func TestBashToolExecutorResultMapping(t *testing.T) {
 	dir := t.TempDir()
 
@@ -152,6 +160,10 @@ func TestBashToolExecutorResultMapping(t *testing.T) {
 	}
 }
 
+// Given a fake executor and a Write of sub/a.txt,
+// When the tool invokes,
+// Then it MkdirAlls the parent at 0755, writes the bytes at 0644 to the
+// joined path, and reports the byte count written.
 func TestWriteToolRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	fake := &fakeExecutor{reads: map[string][]byte{}}
@@ -183,6 +195,9 @@ func TestWriteToolRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a fake executor holding one file's bytes,
+// When the Read tool reads it,
+// Then the returned content comes from the executor.
 func TestReadToolRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	wantPath := filepath.Join(dir, "f.txt")
@@ -199,6 +214,10 @@ func TestReadToolRoutesThroughExecutor(t *testing.T) {
 	}
 }
 
+// Given a fake executor holding a file and an Edit replacing one occurrence,
+// When the tool invokes,
+// Then the rewritten bytes go back through the executor and the result
+// reports "1 occurrence".
 func TestEditToolRoutesThroughExecutor(t *testing.T) {
 	dir := t.TempDir()
 	wantPath := filepath.Join(dir, "f.txt")

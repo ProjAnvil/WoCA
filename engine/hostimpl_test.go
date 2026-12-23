@@ -44,6 +44,11 @@ func (hostMemoryEngine) Close() error        { return nil }
 // hostSettings implements engine.SettingsSource the same way.
 type hostSettings struct{ engine.SettingsNone }
 
+// TestHostImplementable: Given only exported engine types, When a host
+// type implements MemoryEngine and another implements SettingsSource,
+// Then both compile outside the module — the compile itself is the
+// assertion (before the alias re-exports these signatures were
+// impossible to write).
 func TestHostImplementable(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

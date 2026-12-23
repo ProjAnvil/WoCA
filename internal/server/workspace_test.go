@@ -10,12 +10,16 @@ import (
 	"testing"
 )
 
+// Given an empty root, When buildWorkspaceTree runs,
+// Then it yields nil.
 func TestBuildWorkspaceTreeEmptyRoot(t *testing.T) {
 	if tree := buildWorkspaceTree(""); tree != nil {
 		t.Fatalf("empty root tree = %+v, want nil", tree)
 	}
 }
 
+// Given a missing directory, When walkWorkspace walks it,
+// Then it yields nil.
 func TestWalkWorkspaceMissing(t *testing.T) {
 	dir := t.TempDir()
 	if node := walkWorkspace(dir, filepath.Join(dir, "missing"), 0); node != nil {
@@ -23,6 +27,9 @@ func TestWalkWorkspaceMissing(t *testing.T) {
 	}
 }
 
+// Given a directory chain deeper than the cap,
+// When walkWorkspace descends,
+// Then it stops at exactly workspaceMaxDepth levels.
 func TestWalkWorkspaceDepthCap(t *testing.T) {
 	root := t.TempDir()
 	// Chain one dir deeper than workspaceMaxDepth.
@@ -45,6 +52,9 @@ func TestWalkWorkspaceDepthCap(t *testing.T) {
 	}
 }
 
+// Given a directory with more entries than the cap,
+// When walkWorkspace lists it,
+// Then it returns exactly workspaceMaxEntries children.
 func TestWalkWorkspaceEntryCap(t *testing.T) {
 	dir := t.TempDir()
 	for i := range workspaceMaxEntries + 50 {
@@ -59,6 +69,8 @@ func TestWalkWorkspaceEntryCap(t *testing.T) {
 	}
 }
 
+// Given a permission-locked directory (non-root), When walkWorkspace walks it,
+// Then the dir itself still yields a childless dir node instead of failing.
 func TestWalkWorkspaceUnreadableDir(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: permission bits are not enforced")
@@ -79,6 +91,9 @@ func TestWalkWorkspaceUnreadableDir(t *testing.T) {
 	}
 }
 
+// Given mixed absolute/relative inputs that cannot be made relative,
+// When nodePath computes labels,
+// Then the base name is the fallback and normal paths relativize.
 func TestNodePathRelError(t *testing.T) {
 	// Mixed absolute/relative inputs cannot be made relative: the base name
 	// is the fallback.
@@ -93,6 +108,12 @@ func TestNodePathRelError(t *testing.T) {
 	}
 }
 
+// Given a workspace tree with nested dirs, inline markdown, an empty dir,
+// and traversal/file/missing targets,
+// When listWorkspaceListing serves root, sub and empty levels,
+// Then each listing shows exactly one visible level with child dirs as
+// leaf nodes, the empty dir marshals children: [], and the invalid targets
+// answer errNotFound.
 func TestListWorkspaceListing(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "sub", "deeper"), 0o755); err != nil {
@@ -175,6 +196,10 @@ func TestListWorkspaceListing(t *testing.T) {
 	}
 }
 
+// Given an os.Root volume with files and a sub dir,
+// When listVolumeListing serves root and sub levels,
+// Then listings resolve inside the jail, traversal escapes and file
+// targets answer errNotFound.
 func TestListVolumeListing(t *testing.T) {
 	vol := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(vol, "sub"), 0o755); err != nil {
@@ -215,6 +240,11 @@ func TestListVolumeListing(t *testing.T) {
 	}
 }
 
+// Given dotfiles, known configs, code files, extension-less and binary
+// names,
+// When isPreviewable classifies each,
+// Then known dotfile configs and text/code extensions preview while
+// unknown dotfiles, extension-less and binary types do not.
 func TestIsPreviewable(t *testing.T) {
 	cases := []struct {
 		name string
@@ -241,6 +271,11 @@ func TestIsPreviewable(t *testing.T) {
 	}
 }
 
+// Given an empty root, blank path, oversized file, invalid UTF-8 content
+// and a directory target,
+// When readWorkspaceFile reads each,
+// Then the errors map to errNotFound, errFileTooLarge and
+// errNotPreviewable respectively.
 func TestReadWorkspaceFileErrors(t *testing.T) {
 	root := t.TempDir()
 	// Empty root / blank rel path.
@@ -275,6 +310,10 @@ func TestReadWorkspaceFileErrors(t *testing.T) {
 	}
 }
 
+// Given a permission-locked file whose stat succeeds but read fails
+// (non-root),
+// When readWorkspaceFile reads it,
+// Then the failure maps to errNotFound (404).
 func TestReadWorkspaceFileUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: permission bits are not enforced")

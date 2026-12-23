@@ -41,6 +41,13 @@ func isNudge(m messages.Message) bool {
 	return m.Role == messages.RoleHuman && strings.Contains(m.Content, "token target")
 }
 
+// TestCheckTokenBudgetDecisionMatrix: Given tracker states across the
+// decision matrix — zero budget, under 90%, at/over 90%, three-plus
+// continuations with small or large current and previous deltas, and
+// fewer than three continuations, When checkTokenBudget decides, Then
+// zero disables, under-90 continues with a nudge and advances the
+// tracker, spent stops without diminishing, and diminishing stops only
+// when both deltas are small after 3+ continuations.
 func TestCheckTokenBudgetDecisionMatrix(t *testing.T) {
 	// Disabled budget never continues.
 	tr := tokenBudgetTracker{}
@@ -92,6 +99,9 @@ func TestCheckTokenBudgetDecisionMatrix(t *testing.T) {
 	}
 }
 
+// Given a budget of 500k and a model emitting tiny (<500-token) rounds,
+// When Run nudges continuations, Then the diminishing guard stops the run
+// after exactly 3 nudged rounds (4 model calls, 3 nudge messages).
 func TestRunnerTokenBudgetContinuesUntilDiminishing(t *testing.T) {
 	// Every round emits a tiny response (<500 tokens), so the diminishing
 	// guard stops the run after exactly 3 continuations.
@@ -106,7 +116,7 @@ func TestRunnerTokenBudgetContinuesUntilDiminishing(t *testing.T) {
 	r := New(a, nil, nil)
 	r.TokenBudget = 500_000
 
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +135,9 @@ func TestRunnerTokenBudgetContinuesUntilDiminishing(t *testing.T) {
 	}
 }
 
+// Given a small budget whose first round alone covers >= 90%, When Run
+// executes, Then no continuation nudge is injected and the model is
+// called exactly once.
 func TestRunnerTokenBudgetStopsWhenNearlySpent(t *testing.T) {
 	// The first round alone covers >= 90% of a small budget: no nudge.
 	big := strings.Repeat("substantial output ", 4000) // ~8000 tokens
@@ -133,7 +146,7 @@ func TestRunnerTokenBudgetStopsWhenNearlySpent(t *testing.T) {
 	r := New(a, nil, nil)
 	r.TokenBudget = 8_000
 
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,11 +160,13 @@ func TestRunnerTokenBudgetStopsWhenNearlySpent(t *testing.T) {
 	}
 }
 
+// Given a runner with TokenBudget 0, When Run executes, Then auto-continue
+// stays off: one model round, no nudge messages.
 func TestRunnerTokenBudgetDisabledByDefault(t *testing.T) {
 	model := &budgetModel{scripts: []string{"single answer"}}
 	a := newBudgetTestAgent(t, model)
 	r := New(a, nil, nil) // TokenBudget 0
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +180,9 @@ func TestRunnerTokenBudgetDisabledByDefault(t *testing.T) {
 	}
 }
 
+// Given a budget sized so rounds with >=500-token deltas stay under 90%
+// until the fourth, When Run executes, Then continuations proceed while
+// the deltas are large and every continuation injects exactly one nudge.
 func TestRunnerTokenBudgetLargeDeltasContinue(t *testing.T) {
 	// Deltas stay >= 500 tokens: continuations proceed while under 90%.
 	model := &budgetModel{scripts: []string{
@@ -179,7 +197,7 @@ func TestRunnerTokenBudgetLargeDeltasContinue(t *testing.T) {
 	// Budget sized so three rounds stay under 90% but four exceed it.
 	r.TokenBudget = 6_000
 
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +321,9 @@ func (m *turnsModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
+// Given an agent with MaxTurns 2 and a model that keeps calling tools,
+// When Run executes, Then the model is called exactly MaxTurns times and
+// the transcript carries the <max-turns-reached> marker.
 func TestRunnerMaxTurnsStopsAtLimit(t *testing.T) {
 	model := &turnsModel{}
 	a, err := agent.New(agent.Config{
@@ -317,7 +338,7 @@ func TestRunnerMaxTurnsStopsAtLimit(t *testing.T) {
 	}
 	r := New(a, nil, nil)
 
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,6 +359,9 @@ func TestRunnerMaxTurnsStopsAtLimit(t *testing.T) {
 	}
 }
 
+// Given an agent with MaxTurns unset (0) and a model that finishes
+// naturally after four tool rounds, When Run executes, Then no
+// <max-turns-reached> marker appears in the transcript.
 func TestRunnerMaxTurnsUnlimitedByDefault(t *testing.T) {
 	model := &turnsModel{}
 	a, err := agent.New(agent.Config{
@@ -351,7 +375,7 @@ func TestRunnerMaxTurnsUnlimitedByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil) // MaxTurns 0
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("work")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +386,11 @@ func TestRunnerMaxTurnsUnlimitedByDefault(t *testing.T) {
 	}
 }
 
+// Given message slices with and without a leading system message, When
+// historyFrom strips it, Then only the system message is dropped and nil
+// stays nil. Given AI messages with content or tool calls among other
+// roles, When estimateTurnOutputTokens counts, Then it counts those and
+// ignores the rest.
 func TestHistoryFromAndTokenEstimate(t *testing.T) {
 	msgs := []messages.Message{messages.System("s"), messages.Human("h")}
 	if got := historyFrom(msgs); len(got) != 1 || got[0].Role != messages.RoleHuman {

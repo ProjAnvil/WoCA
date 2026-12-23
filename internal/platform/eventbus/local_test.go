@@ -49,6 +49,9 @@ func expectNoEvent(t *testing.T, sub *Subscription) {
 	}
 }
 
+// Given a local bus, When events are published with a caller-supplied Seq
+// (which must be ignored), Then Publish assigns 1, 2, 3 per topic and a
+// later subscriber replays exactly those sequences.
 func TestPublishAssignsMonotonicSeq(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -80,6 +83,9 @@ func TestPublishAssignsMonotonicSeq(t *testing.T) {
 	}
 }
 
+// Given two topics published on one bus, When each is read, Then each
+// topic numbers its own sequence from 1 and topic b's events never leak
+// into a topic a subscription.
 func TestTopicsAreIsolated(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -107,6 +113,9 @@ func TestTopicsAreIsolated(t *testing.T) {
 	expectNoEvent(t, subA) // topic b events must not leak into a
 }
 
+// Given four published events, When Subscribe is called with sinceSeq 0,
+// a mid value, the head, or beyond the head, Then the replay covers the
+// full history, the tail, or nothing respectively.
 func TestSubscribeReplaysHistory(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -139,6 +148,9 @@ func TestSubscribeReplaysHistory(t *testing.T) {
 	}
 }
 
+// Given a subscriber present before any publish, When events are
+// published, Then the subscriber receives each one live with its assigned
+// sequence.
 func TestSubscribeReceivesLiveEvents(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -158,6 +170,8 @@ func TestSubscribeReceivesLiveEvents(t *testing.T) {
 	}
 }
 
+// Given three already-published events, When Subscribe runs with a
+// negative sinceSeq (live-only), Then no history is replayed.
 func TestSubscribeLiveOnlySkipsHistory(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -172,6 +186,9 @@ func TestSubscribeLiveOnlySkipsHistory(t *testing.T) {
 	expectNoEvent(t, sub)
 }
 
+// Given a live-only subscription over a topic with existing history, When
+// new events are published, Then only the new events are delivered and
+// nothing else arrives afterwards.
 func TestSubscribeLiveOnlyReceivesNewEvents(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -192,6 +209,9 @@ func TestSubscribeLiveOnlyReceivesNewEvents(t *testing.T) {
 	expectNoEvent(t, sub)
 }
 
+// Given a bus with a retention cap of 3 and five published events, When a
+// new subscriber replays from 0, Then only the newest three (seqs 3-5)
+// survive and nothing more arrives.
 func TestRetentionTruncatesHistory(t *testing.T) {
 	bus := NewLocalWithRetention(3)
 	defer bus.Close()
@@ -211,6 +231,9 @@ func TestRetentionTruncatesHistory(t *testing.T) {
 	expectNoEvent(t, sub)
 }
 
+// Given a retention cap of 3, When exactly 3 or 4 events are published,
+// Then the full history replays at N and the oldest event is dropped at
+// N+1 (seqs 2-4 replay).
 func TestRetentionBoundary(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -241,6 +264,9 @@ func TestRetentionBoundary(t *testing.T) {
 	}
 }
 
+// Given NewLocal, a zero retention cap, and a negative cap, When ten
+// events are published and replayed from 0, Then full history survives in
+// all three configurations (unbounded by default).
 func TestRetentionUnboundedByDefault(t *testing.T) {
 	// NewLocal and a non-positive retention cap keep full history.
 	for name, bus := range map[string]*Local{
@@ -266,6 +292,9 @@ func TestRetentionUnboundedByDefault(t *testing.T) {
 	}
 }
 
+// Given an active subscription that has drained its replay, When
+// Unsubscribe runs, Then the channel closes; further publishes neither
+// deliver nor panic, a second Unsubscribe is an idempotent no-op.
 func TestUnsubscribe(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -290,6 +319,11 @@ func TestUnsubscribe(t *testing.T) {
 	sub.Unsubscribe() // idempotent, must not panic
 }
 
+// Given a subscriber that never drains its buffer, When
+// defaultBuffer+36 events are published, Then Publish completes without
+// blocking, the subscriber keeps only the first defaultBuffer events (the
+// rest are dropped; clients recover via sinceSeq replay), and a fresh
+// subscriber can still replay everything from history.
 func TestSlowSubscriberDropsWithoutBlockingPublish(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -335,6 +369,10 @@ func TestSlowSubscriberDropsWithoutBlockingPublish(t *testing.T) {
 	}
 }
 
+// Given a bus with an active subscription, When Close runs, Then the
+// subscription channel closes, later Publish and Subscribe fail with
+// ErrClosed, a second Close is a no-op, and Unsubscribe after Close does
+// not panic.
 func TestClose(t *testing.T) {
 	bus := NewLocal()
 	publishN(t, bus, "run-1", 1)
@@ -364,6 +402,8 @@ func TestClose(t *testing.T) {
 	sub.Unsubscribe() // after Close: no-op, must not panic
 }
 
+// Given a canceled context, When Publish or Subscribe is called with it,
+// Then each fails with context.Canceled.
 func TestCanceledContext(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()
@@ -378,6 +418,10 @@ func TestCanceledContext(t *testing.T) {
 	}
 }
 
+// Given 8 concurrent publishers of 50 events each plus subscribe/
+// unsubscribe churn and a draining reader, When they all run against one
+// bus, Then the assigned sequences form an exact 1..400 permutation (no
+// lost, duplicated, or reordered assignments).
 func TestConcurrentPublishSubscribe(t *testing.T) {
 	bus := NewLocal()
 	defer bus.Close()

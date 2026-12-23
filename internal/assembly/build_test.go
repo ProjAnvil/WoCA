@@ -18,6 +18,9 @@ func testLogger() zerolog.Logger {
 	return zerolog.Nop()
 }
 
+// Given base options against a fake OpenAI provider, BuildAgent wires the
+// provider, credentials, workdir, memory workspace, and plugin/settings
+// members, and memory-engine=none builds no memory engine.
 func TestBuildAgentBasic(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -55,10 +58,10 @@ func TestBuildAgentBasic(t *testing.T) {
 	}
 }
 
-// TestBuildAgentPerSessionPolicySource: the assembled agent carries a
-// per-session policy source (design §3.3) — serve-mode sessions resolve
-// mode/plan through it via the ctx carrier, so session writes must be
-// isolated while sessions without explicit state inherit the startup mode.
+// Given an assembled agent (design §3.3), its per-session policy source
+// resolves unknown sessions to the startup default, keeps SetMode/SetPlan
+// writes isolated to the target session, and lets other sessions inherit
+// the startup mode (the ctx carrier serve-mode sessions rely on).
 func TestBuildAgentPerSessionPolicySource(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -84,6 +87,8 @@ func TestBuildAgentPerSessionPolicySource(t *testing.T) {
 	}
 }
 
+// Given persisted settings rows for provider, model, max-tokens, and
+// temperature and no CLI flags, BuildAgent picks all of them up.
 func TestBuildAgentDefaultsFromSettings(t *testing.T) {
 	home := isolateEnv(t)
 	url := fakeOpenAI(t, "hi")
@@ -122,9 +127,9 @@ func TestBuildAgentDefaultsFromSettings(t *testing.T) {
 	}
 }
 
-// TestBuildAgentSubagentsCapFromSettings: the subagents.max-concurrent
-// settings key (graph-native HITL D12) is read at agent assembly and seeds
-// the agent's subagent concurrency cap; unset keeps the built-in default.
+// Given the subagents.max-concurrent settings key (graph-native HITL D12),
+// agent assembly seeds the subagent concurrency cap from it; with the key
+// unset, the built-in default cap (8) applies.
 func TestBuildAgentSubagentsCapFromSettings(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t,
@@ -156,6 +161,7 @@ func TestBuildAgentSubagentsCapFromSettings(t *testing.T) {
 	}
 }
 
+// Given an unknown provider flag, BuildAgent fails provider validation.
 func TestBuildAgentInvalidProvider(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -166,6 +172,7 @@ func TestBuildAgentInvalidProvider(t *testing.T) {
 	}
 }
 
+// Given a fallback model flag, BuildAgent completes without error.
 func TestBuildAgentFallbackModel(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -180,6 +187,8 @@ func TestBuildAgentFallbackModel(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a thinking budget below the minimum, BuildAgent's normalization
+// clamps it to MinThinkingBudget.
 func TestBuildAgentThinkingBudgetClamped(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -197,6 +206,10 @@ func TestBuildAgentThinkingBudgetClamped(t *testing.T) {
 	}
 }
 
+// Given each checkpointer configuration — --checkpoint-dir, settings-driven
+// file backend, the default SQLite backend, postgres without a DSN
+// (degrades to none), and the in-memory/SQLite/postgres memoryStore
+// variants — BuildAgent completes each build successfully.
 func TestBuildAgentCheckpointerVariants(t *testing.T) {
 	isolateEnv(t)
 	url := fakeOpenAI(t, "hi")
@@ -266,6 +279,9 @@ func TestBuildAgentCheckpointerVariants(t *testing.T) {
 	ap.Agent.Close()
 }
 
+// Given a managed settings file, BuildAgent loads its values but CLI flags
+// keep precedence (the flag provider wins while the managed model lands in
+// settings).
 func TestBuildAgentManagedSettings(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -292,6 +308,8 @@ func TestBuildAgentManagedSettings(t *testing.T) {
 	}
 }
 
+// Given the default ladym memory engine and a temp home, BuildAgent creates
+// ~/.woca and builds (or degrades to nil) without crashing.
 func TestBuildAgentLadyMEngine(t *testing.T) {
 	home := isolateEnv(t)
 	// Default engine (ladym) with the default sqlite path under the temp home.
@@ -311,6 +329,9 @@ func TestBuildAgentLadyMEngine(t *testing.T) {
 	}
 }
 
+// Given an assembled app, CurrentCfg exposes the built model and
+// EffectiveProvider honors the flag when pinned, falling back to settings
+// when no flag is set.
 func TestAppCurrentCfgAndProvider(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -342,6 +363,9 @@ func TestAppCurrentCfgAndProvider(t *testing.T) {
 	}
 }
 
+// Given a running app, SetThinkingBudget persists the new budget and
+// updates the live config; given a pinned --thinking-budget flag, runtime
+// switches are rejected.
 func TestAppSetThinkingBudget(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -378,6 +402,9 @@ func TestAppSetThinkingBudget(t *testing.T) {
 	}
 }
 
+// Given a settings model change, RebuildModel swaps the live model and the
+// CurrentCfg snapshot follows, so surfaces reading it name the model the
+// agent now runs.
 func TestAppRebuildModel(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -419,6 +446,8 @@ func TestAppRebuildModel(t *testing.T) {
 	}
 }
 
+// Given the memory-engine setting switched to none on a live app,
+// RebuildMemory tears the engine down to nil.
 func TestAppRebuildMemory(t *testing.T) {
 	isolateEnv(t)
 	url := fakeOpenAI(t, "hi")
@@ -446,6 +475,9 @@ func TestAppRebuildMemory(t *testing.T) {
 	}
 }
 
+// Given a deepseek model on a custom gateway (no known balance endpoint)
+// and an openai provider without a Codex OAuth login, FetchQuota degrades
+// to an unavailable result with no error, without touching the network.
 func TestAppFetchQuota(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -478,6 +510,9 @@ func TestAppFetchQuota(t *testing.T) {
 	}
 }
 
+// Given a ~/.claude.json with one global MCP server, ApplyClaudeEnv persists
+// the claude-mcp selection and materializes ~/.woca/mcp.json; given no
+// settings store, it errors instead.
 func TestAppApplyClaudeEnv(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -517,6 +552,8 @@ func TestAppApplyClaudeEnv(t *testing.T) {
 	}
 }
 
+// Given the none memory engine, the ladyM builder returns a nil engine and
+// no error.
 func TestBuildMemoryEngineNone(t *testing.T) {
 	home := isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
@@ -534,6 +571,8 @@ func TestBuildMemoryEngineNone(t *testing.T) {
 	}
 }
 
+// Given an empty workdir option, BuildAgent falls back to the process
+// working directory.
 func TestBuildAgentDefaultsWorkdir(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -553,6 +592,9 @@ func TestBuildAgentDefaultsWorkdir(t *testing.T) {
 	}
 }
 
+// Given a WOCA_DB path beneath a regular file so settings.Open fails,
+// BuildAgent continues without a store and degrades the settings source to
+// the none posture (defaults, no secrets) instead of a nil deref.
 func TestBuildAgentSettingsOpenFailure(t *testing.T) {
 	home := isolateEnv(t)
 	blocker := filepath.Join(home, "blocker")
@@ -578,6 +620,9 @@ func TestBuildAgentSettingsOpenFailure(t *testing.T) {
 	}
 }
 
+// Given a missing managed settings file, BuildAgent warns and ignores it;
+// given a ~/.claude skill selected in settings, it is symlinked into
+// ~/.woca/skills.
 func TestBuildAgentManagedUnreadableAndSkills(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t,
@@ -616,6 +661,9 @@ func TestBuildAgentManagedUnreadableAndSkills(t *testing.T) {
 	}
 }
 
+// Given a plugin with an invalid manifest and a selected claude MCP server
+// whose stdio command fails the handshake, BuildAgent still completes —
+// both are warned about and skipped.
 func TestBuildAgentBrokenPluginAndClaudeMCP(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t,
@@ -649,6 +697,9 @@ func TestBuildAgentBrokenPluginAndClaudeMCP(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a postgres DSN pointing at a closed local port, BuildAgent's opens
+// fail fast and both the checkpointer and memoryStore backends degrade
+// gracefully.
 func TestBuildAgentPostgresBackends(t *testing.T) {
 	home := isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(home, "woca.db"))
@@ -682,6 +733,8 @@ func TestBuildAgentPostgresBackends(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given the default ladym engine with an unusable DB path, BuildAgent
+// continues without the memory engine (degrades to nil).
 func TestBuildAgentMemoryEngineBuildFailure(t *testing.T) {
 	home := isolateEnv(t)
 	blocker := filepath.Join(home, "blocker")
@@ -702,6 +755,8 @@ func TestBuildAgentMemoryEngineBuildFailure(t *testing.T) {
 	}
 }
 
+// Given a ladyM DB path beneath a regular file, the engine builder fails
+// outright.
 func TestBuildMemoryEngineBadPath(t *testing.T) {
 	home := isolateEnv(t)
 	blocker := filepath.Join(home, "blocker")
@@ -722,6 +777,9 @@ func TestBuildMemoryEngineBadPath(t *testing.T) {
 	}
 }
 
+// Given a git repository workdir and a valid plugin contributing one skill
+// and one agent, BuildAgent completes with workspace context and plugin
+// contributions in place.
 func TestBuildAgentGitRepoAndPlugin(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -769,6 +827,9 @@ func TestBuildAgentGitRepoAndPlugin(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a git repo workdir with a project-level skill and a plugin under
+// ~/.woca/plugins contributing skills, BuildAgent completes with both in
+// the prompt builder's surfaces.
 func TestBuildAgentWorkspaceContextAndPlugins(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -811,6 +872,8 @@ func TestBuildAgentWorkspaceContextAndPlugins(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a claude-skills selection while ~/.woca/skills exists as a regular
+// file, the skill sync fails but is only warned about — the build succeeds.
 func TestBuildAgentSyncSkillsError(t *testing.T) {
 	home := isolateEnv(t)
 	// A claude-skills selection while ~/.woca/skills exists as a regular
@@ -833,6 +896,8 @@ func TestBuildAgentSyncSkillsError(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a claude-mcp selection with an unreadable ~/.claude.json, BuildAgent
+// warns and continues.
 func TestBuildAgentClaudeMCPImportError(t *testing.T) {
 	home := isolateEnv(t)
 	// A claude-mcp selection with an unreadable ~/.claude.json warns and
@@ -852,6 +917,8 @@ func TestBuildAgentClaudeMCPImportError(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given an unknown provider, the settings layer rejects it at Apply before
+// it can ever reach rebuildModel.
 func TestRebuildModelInvalidProvider(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -870,6 +937,9 @@ func TestRebuildModelInvalidProvider(t *testing.T) {
 	}
 }
 
+// Given an invalid ~/.claude.json (with a plugin present so the
+// live-reload merge loop has content), ApplyClaudeEnv fails; given a valid
+// one, the apply succeeds and reloads skills.
 func TestAppApplyClaudeEnvBranches(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -909,6 +979,8 @@ func TestAppApplyClaudeEnvBranches(t *testing.T) {
 	}
 }
 
+// Given persisted max-tokens and temperature settings, RebuildModel
+// rebuilds the model with the new limits without error.
 func TestAppRebuildModelPicksUpLimits(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t,
@@ -928,6 +1000,8 @@ func TestAppRebuildModelPicksUpLimits(t *testing.T) {
 	}
 }
 
+// Given a broken ladyM DB path, RebuildMemory surfaces the engine build
+// error.
 func TestAppRebuildMemoryError(t *testing.T) {
 	home := isolateEnv(t)
 	blocker := filepath.Join(home, "blocker")
@@ -946,6 +1020,8 @@ func TestAppRebuildMemoryError(t *testing.T) {
 	}
 }
 
+// Given ~/.woca/skills replaced by a regular file, the next ApplyClaudeEnv
+// fails on the skill sync.
 func TestApplyClaudeEnvSyncFailure(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -968,6 +1044,10 @@ func TestApplyClaudeEnvSyncFailure(t *testing.T) {
 	}
 }
 
+// Given enterprise memory mode, the embedded ladyM default is forbidden,
+// none stays allowed, and remote without an endpoint is a configuration
+// error rather than a silent fallback; personal mode keeps the embedded
+// default.
 func TestEnterpriseMemoryForbidsEmbeddedEngine(t *testing.T) {
 	cfg := settings.Default()
 	// The default engine is the embedded ladyM: forbidden in enterprise mode.
@@ -992,9 +1072,10 @@ func TestEnterpriseMemoryForbidsEmbeddedEngine(t *testing.T) {
 	}
 }
 
-// The ladyM remote endpoint/credentials are infrastructure config (design
-// §12.2): WOCA_LADYM_* env values must override the (possibly empty)
-// settings rows so deployments wire memory without seeding the database.
+// Given the ladyM remote engine whose endpoint/credentials are
+// infrastructure config (design §12.2), the build fails loudly without any
+// endpoint, builds once WOCA_LADYM_* env values are set (no settings rows
+// seeded), and env takes precedence over a stale settings row.
 func TestBuildMemoryEngineRemoteEnvFallback(t *testing.T) {
 	isolateEnv(t)
 	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "woca.db"))

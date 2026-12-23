@@ -12,6 +12,10 @@ import (
 	"testing"
 )
 
+// Given three facts remembered in a source store, When they are exported
+// and imported into a remote destination, Then all three import with none
+// dropped, and each export line is JSON carrying the fields the target
+// needs (workspace, content, tags, source, layer, type) and nothing else.
 func TestExportImportRoundtrip(t *testing.T) {
 	src, dst := newMigrationStores(t)
 	ctx := t.Context()
@@ -53,6 +57,10 @@ func TestExportImportRoundtrip(t *testing.T) {
 	}
 }
 
+// Given a capture server and an export stream whose records carry the old
+// workspace, When both records import under the key woca:t:u:/target, Then
+// two writes arrive with content preserved (alpha, beta) and the workspace
+// rewritten to the import target.
 func TestImportPreservesContentAndTargetsWorkspace(t *testing.T) {
 	var seen []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +93,8 @@ func TestImportPreservesContentAndTargetsWorkspace(t *testing.T) {
 	}
 }
 
+// Given a destination whose server gates every write, When one record
+// imports, Then it counts as dropped: zero imported, one dropped.
 func TestImportCountsGateDrops(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"","gated":"dropped","reason":"duplicate"}`))
@@ -103,6 +113,9 @@ func TestImportCountsGateDrops(t *testing.T) {
 	}
 }
 
+// Given an export stream padded with blank lines around one record, When
+// it imports, Then the blank lines are skipped and exactly one write is
+// made.
 func TestImportRejectsBlankLines(t *testing.T) {
 	var seen int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

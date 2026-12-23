@@ -6,6 +6,11 @@ import (
 	"testing"
 )
 
+// Given a successful subagent task event and a cancelled one in a scoped
+// workspace,
+// When recordTaskEvent records each,
+// Then the success event carries subagent:explorer/success and the cancel
+// maps to error.
 func TestRecordTaskEvent(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}
@@ -24,6 +29,9 @@ func TestRecordTaskEvent(t *testing.T) {
 	}
 }
 
+// Given a subagent,
+// When recordTaskEvent fires,
+// Then it records nothing — subagents must not record task events.
 func TestRecordTaskEventSubagentNoop(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws", subagent: true}

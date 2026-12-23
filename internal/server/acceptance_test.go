@@ -27,10 +27,13 @@ func openSharedLedger(t *testing.T) *runstate.Ledger {
 	return l
 }
 
-// Phase 2 acceptance: a run whose instance died mid-flight is re-queued by
-// another instance's reconciler, so the session is admissible again
-// cross-instance (the executing side of adoption arrives with the Phase 3
-// worker; at Phase 2 the ledger is the takeover seam).
+// Phase 2 acceptance: Given a run left running under a dead instance's
+// lease in the shared ledger,
+// When another instance's reconciler passes (at Phase 2 the ledger is the
+// takeover seam; executing-side adoption arrives with the Phase 3 worker),
+// Then the run lands back in the shared queue, a claiming worker receives it
+// under its own lease, and once it finishes the session admits a fresh run
+// on the other instance cross-instance.
 func TestReconcilerAdoptsDeadInstanceRuns(t *testing.T) {
 	ledger := openSharedLedger(t)
 

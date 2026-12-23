@@ -28,9 +28,10 @@ func pidfileExists(t *testing.T, m *Manager) bool {
 	return !os.IsNotExist(err)
 }
 
-// The daemon spawned by Start must actually serve before Start reports
-// success: a child that exits immediately (the bind: address already in use
-// case) is an error, not a silently written pidfile.
+// Given a spawned daemon that exits immediately (the bind: address
+// already in use case), When Start's readiness guard polls, Then Start
+// fails instead of reporting success — the daemon must actually serve
+// before Start returns, with no silently written pidfile.
 func TestStartFailsWhenDaemonExitsImmediately(t *testing.T) {
 	m := newGuardManager(t)
 	m.Spawn = func(argv []string, logFile string) (int, error) {
@@ -52,9 +53,9 @@ func TestStartFailsWhenDaemonExitsImmediately(t *testing.T) {
 	}
 }
 
-// A stale pidfile plus an orphan woca process still holding the port is the
-// restart trap: Start retires the orphan (validated by process name) and
-// starts the fresh daemon cleanly.
+// Given a stale pidfile plus an orphan woca process still holding the
+// port (the restart trap), When Start runs, Then it retires the orphan —
+// validated by process name — and starts the fresh daemon cleanly.
 func TestStartRetiresOrphanWocaOnPort(t *testing.T) {
 	m := newGuardManager(t)
 
@@ -86,8 +87,9 @@ func TestStartRetiresOrphanWocaOnPort(t *testing.T) {
 	}
 }
 
-// A non-woca process on the port is never killed; the failure names it so
-// the user can act.
+// Given a non-woca process owning the port, When Start runs, Then the
+// foreign process is never killed and the failure names it so the user
+// can act.
 func TestStartDoesNotKillForeignPortOwner(t *testing.T) {
 	m := newGuardManager(t)
 	orphan := exec.Command("sleep", "30")

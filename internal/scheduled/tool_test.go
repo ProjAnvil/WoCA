@@ -47,6 +47,11 @@ func findTaskTool(t *testing.T, slot *Slot) coretools.Tool {
 	return nil
 }
 
+// Given the ScheduledTask tool over a live service, When create, list,
+// update, toggle and delete invocations run, Then each reports the
+// expected output, the task persists through every step (list shows id and
+// enabled mark, update reschedules, toggle pauses), and delete empties the
+// store.
 func TestScheduledTaskToolLifecycle(t *testing.T) {
 	slot, svc := newToolEnv(t)
 	tool := findTaskTool(t, slot)
@@ -94,6 +99,11 @@ func TestScheduledTaskToolLifecycle(t *testing.T) {
 	}
 }
 
+// Given a ScheduledTask tool, When creating with due_at alone, a bad
+// due_at, a bad spec, and no session on an unscoped context, Then due_at
+// alone selects @once with RFC3339 parsing, the bad inputs surface as tool
+// error text rather than panics, and the unscoped context refuses implicit
+// session targeting.
 func TestScheduledTaskToolCreateDefaults(t *testing.T) {
 	slot, svc := newToolEnv(t)
 	tool := findTaskTool(t, slot)
@@ -122,6 +132,8 @@ func TestScheduledTaskToolCreateDefaults(t *testing.T) {
 	}
 }
 
+// Given a slot with no service stored, When the ScheduledTask tool lists,
+// Then it reports itself unavailable.
 func TestScheduledTaskToolWithoutService(t *testing.T) {
 	tool := findTaskTool(t, &Slot{})
 	out := invokeTool(t, tool, map[string]any{"list": true})

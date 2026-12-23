@@ -6,6 +6,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// Given two text chunks,
+// When MergeStreamChunks accumulates them,
+// Then the content concatenates.
 func TestMergeStreamChunksText(t *testing.T) {
 	var full messages.Message
 	MergeStreamChunks(&full, messages.AI("hello "))
@@ -15,6 +18,9 @@ func TestMergeStreamChunksText(t *testing.T) {
 	}
 }
 
+// Given assembled tool calls where a later chunk reuses the same ID,
+// When MergeStreamChunks accumulates,
+// Then the same-ID calls merge into one with combined args.
 func TestMergeStreamChunksToolCalls(t *testing.T) {
 	var full messages.Message
 	MergeStreamChunks(&full, messages.AI(""))
@@ -34,6 +40,12 @@ func TestMergeStreamChunksToolCalls(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksToolCallFragmentsAssemble: given langchain v0.16.0
+// slice-only streaming (openai chat-completions shape — the first slice
+// seeds id/name, later slices carry args-only fragments keyed by Index),
+// When the fragments merge and the stream finishes,
+// Then the consumer derives one assembled ToolCalls entry from the slices,
+// and finishing strips the accumulator blocks.
 func TestMergeStreamChunksToolCallFragmentsAssemble(t *testing.T) {
 	var full messages.Message
 	// langchain v0.16.0 slice-only streaming: providers emit incremental
@@ -64,6 +76,11 @@ func TestMergeStreamChunksToolCallFragmentsAssemble(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksAnthropicSingleSlice: given the anthropic v0.16.0
+// shape (content_block_start emits one slice carrying id/name and the
+// complete args; content_block_stop yields no chunk),
+// When the slice merges and the stream finishes,
+// Then the call assembles from that single slice and the fragment drops.
 func TestMergeStreamChunksAnthropicSingleSlice(t *testing.T) {
 	var full messages.Message
 	// anthropic v0.16.0 shape: content_block_start emits one slice carrying
@@ -81,6 +98,11 @@ func TestMergeStreamChunksAnthropicSingleSlice(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksAssembledCallsStillMerge: given slices plus an
+// assembled terminal call with the same ID (a provider/gateway that still
+// emits both),
+// When they merge,
+// Then no duplicate results — same-ID calls merge.
 func TestMergeStreamChunksAssembledCallsStillMerge(t *testing.T) {
 	var full messages.Message
 	// A provider or gateway that still emits an assembled terminal call
@@ -97,6 +119,11 @@ func TestMergeStreamChunksAssembledCallsStillMerge(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksUsageAccumulates: given anthropic usage split across
+// events (message_start input tokens, message_delta output tokens — neither
+// snapshot complete),
+// When the chunks merge,
+// Then the merge takes per-field maxima and re-derives the total.
 func TestMergeStreamChunksUsageAccumulates(t *testing.T) {
 	var full messages.Message
 	// anthropic streams usage split across events: message_start carries
@@ -114,6 +141,14 @@ func TestMergeStreamChunksUsageAccumulates(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksDropsAnthropicToolUsePartials: given the anthropic
+// raw stream (content_block_start and every input_json_delta yield
+// NonStandard tool_use partials; content_block_stop yields the complete
+// call in ToolCalls),
+// When the chunks merge,
+// Then the redundant partials are dropped — they replay as duplicate
+// tool_use blocks on the wire — and only the complete call (and non-tool
+// blocks) survive.
 func TestMergeStreamChunksDropsAnthropicToolUsePartials(t *testing.T) {
 	var full messages.Message
 	// Anthropic raw stream: content_block_start and every input_json_delta
@@ -146,6 +181,9 @@ func TestMergeStreamChunksDropsAnthropicToolUsePartials(t *testing.T) {
 	}
 }
 
+// Given a chunk carrying TextBlock and PlainTextBlock content,
+// When TextDelta extracts,
+// Then both blocks' text concatenates.
 func TestTextDeltaFromContentBlocks(t *testing.T) {
 	chunk := messages.Message{ContentBlocks: []messages.ContentBlock{
 		messages.TextBlock{Text: "hi "},

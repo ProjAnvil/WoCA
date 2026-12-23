@@ -25,6 +25,8 @@ func testInput(t *testing.T) buildInput {
 	}
 }
 
+// Given a build input with the engine disabled, When build runs, Then it
+// returns an error.
 func TestBuildDisabled(t *testing.T) {
 	in := testInput(t)
 	in.EngineEnabled = false
@@ -33,6 +35,11 @@ func TestBuildDisabled(t *testing.T) {
 	}
 }
 
+// Given a fresh embedded engine, When a fact is remembered and then
+// recalled, listed, counted, and forgotten (with one episode recorded along
+// the way), Then recall returns the fact with layer and type set, other
+// workspaces return nothing, stats count the semantic fact and later the
+// episode, and after the forget only the episode remains.
 func TestRememberRecallListStatsForget(t *testing.T) {
 	eng, err := build(testInput(t))
 	if err != nil {
@@ -88,6 +95,12 @@ func TestRememberRecallListStatsForget(t *testing.T) {
 	}
 }
 
+// Given resolveEmbedding inputs covering inherit against the official
+// OpenAI base, a chat-only base, an explicit embedding key, and no usable
+// credentials, plus explicit openai with two keys, When each case resolves,
+// Then official bases yield openai/text-embedding-3-small, chat-only bases
+// and bare inherit fall back to hashing, an explicit embedding key forces
+// openai with that key, and the embedding key outranks the OpenAI key.
 func TestResolveEmbeddingInherit(t *testing.T) {
 	// inherit + official OpenAI base (or no base = official default) + key → openai
 	p, m, u, k := resolveEmbedding(buildInput{
@@ -132,6 +145,11 @@ func TestResolveEmbeddingInherit(t *testing.T) {
 // TestBuildInheritChatOnlyEndpointFallsBackToHashing reproduces the
 // deepseek-style startup failure: inherit + a chat-completions-only base
 // used to probe the missing /embeddings endpoint and kill the whole engine.
+//
+// Given an inherit embedding config against a chat-completions-only base
+// (deepseek-style, whose /embeddings 404s), When the engine builds, Then it
+// falls back to hashing instead of failing startup, and offline
+// Remember/Recall works.
 func TestBuildInheritChatOnlyEndpointFallsBackToHashing(t *testing.T) {
 	eng, err := build(buildInput{
 		EngineEnabled:    true,
@@ -155,6 +173,8 @@ func TestBuildInheritChatOnlyEndpointFallsBackToHashing(t *testing.T) {
 	}
 }
 
+// Given a built engine with a known db path, When Description renders,
+// Then it mentions that path.
 func TestDescriptionMentionsDB(t *testing.T) {
 	in := testInput(t)
 	eng, err := build(in)
@@ -167,6 +187,9 @@ func TestDescriptionMentionsDB(t *testing.T) {
 	}
 }
 
+// Given a tilde-prefixed path and an absolute path, When ExpandHome runs,
+// Then the tilde expands under HOME while the absolute path passes through
+// unchanged.
 func TestExpandHome(t *testing.T) {
 	if got := ExpandHome("~/x/y.db"); !strings.HasSuffix(got, "x/y.db") || strings.Contains(got, "~") {
 		t.Fatalf("ExpandHome(~/x/y.db) = %q", got)
@@ -176,6 +199,8 @@ func TestExpandHome(t *testing.T) {
 	}
 }
 
+// Given a build input with an empty default workspace, When build runs,
+// Then it is rejected with an error.
 func TestBuildRejectsEmptyDefaultWorkspace(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = ""
@@ -184,6 +209,10 @@ func TestBuildRejectsEmptyDefaultWorkspace(t *testing.T) {
 	}
 }
 
+// Given an engine whose default workspace is /ws/A, When writes target
+// /ws/B explicitly and then with an empty workspace, Then the explicit
+// writes land in /ws/B (stats and recall confirm, nothing leaks into
+// /ws/A) and the empty-workspace write falls back to the default /ws/A.
 func TestWorkspaceWriteIsolation(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = "/ws/A"
@@ -251,6 +280,11 @@ func TestWorkspaceWriteIsolation(t *testing.T) {
 	}
 }
 
+// Given an episode persisted via RecordEvent, When Remember is called with
+// the episode's identical composed content inside the attention gate's
+// dedup window, Then the gate drops the write and Remember surfaces an
+// empty id (never a phantom id), leaving stats at the one episode and no
+// semantic fact.
 func TestRememberGateDropReturnsEmptyID(t *testing.T) {
 	eng, err := build(testInput(t))
 	if err != nil {
@@ -293,6 +327,10 @@ func TestRememberGateDropReturnsEmptyID(t *testing.T) {
 	}
 }
 
+// Given an engine hammered by concurrent semantic writers, episodic
+// writers, and readers across two workspaces (8 rounds each), When the
+// goroutines finish, Then no call errored and every write landed: /ws/A
+// holds 8 semantic + 8 episodic, /ws/B holds 8 semantic.
 func TestConcurrentWorkspaces(t *testing.T) {
 	in := testInput(t)
 	in.DefaultWorkspace = "/ws/A"
@@ -371,6 +409,11 @@ func newEngine(t *testing.T) *ladyM {
 	return eng
 }
 
+// Given HOME pointed at a temp dir, When DefaultDBPath and ExpandHome run
+// over tilde, bare-tilde, absolute, non-path-tilde, and empty inputs, Then
+// the default path is $HOME/.woca/ladym.db, tildes expand under HOME,
+// absolute paths pass through, "~notafile" stays literal, and empty stays
+// empty.
 func TestDefaultDBPathAndExpandHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -394,6 +437,9 @@ func TestDefaultDBPathAndExpandHome(t *testing.T) {
 	}
 }
 
+// Given build inputs missing, in turn, the enable flag, the db path, and
+// the default workspace, When build runs, Then each input is rejected with
+// an error.
 func TestBuildValidation(t *testing.T) {
 	if _, err := build(buildInput{}); err == nil {
 		t.Fatal("disabled engine errors")
@@ -406,6 +452,12 @@ func TestBuildValidation(t *testing.T) {
 	}
 }
 
+// Given a fresh embedded engine, When the full memory surface runs —
+// remember, record event, recall, list, stats, forget by list id, plus
+// IndexCode, SearchCode, and Consolidate — Then every call succeeds,
+// recall and list return the stored fact, code indexing answers an
+// informational report with empty search (the indexer is gone in LadyM
+// v0.11.0), and consolidation without an LLM no-ops without error.
 func TestEngineCRUDAndStats(t *testing.T) {
 	eng := newEngine(t)
 	ctx := t.Context()
@@ -471,6 +523,10 @@ func writeFile(root, name, content string) error {
 	return os.WriteFile(filepath.Join(root, name), []byte(content), 0o644)
 }
 
+// Given a fresh embedded engine, When every default/fallback branch runs —
+// zero topK and empty-workspace recall, layer-filtered and paged lists,
+// default and explicit-workspace writes, forget of an unknown id, and
+// empty-workspace index/consolidate — Then no call panics or errors.
 func TestEngineBranches(t *testing.T) {
 	eng := newEngine(t)
 	ctx := t.Context()
@@ -523,6 +579,8 @@ func TestEngineBranches(t *testing.T) {
 	}
 }
 
+// Given a built engine, When Close is called, Then it succeeds without
+// error.
 func TestEngineNilSafety(t *testing.T) {
 	// Closing twice and after use stays safe.
 	eng := newEngine(t)
@@ -531,6 +589,8 @@ func TestEngineNilSafety(t *testing.T) {
 	}
 }
 
+// Given HOME unset (empty), When DefaultDBPath runs, Then it returns an
+// empty path.
 func TestDefaultDBPathWithoutHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	if got := DefaultDBPath(); got != "" {
@@ -538,12 +598,18 @@ func TestDefaultDBPathWithoutHome(t *testing.T) {
 	}
 }
 
+// Given a malformed URL containing a control character, When
+// officialOpenAI checks it, Then it reports false.
 func TestOfficialOpenAIRejectsMalformedURL(t *testing.T) {
 	if officialOpenAI("http://exam\x7fle.com") {
 		t.Fatal("malformed URL should not parse as official OpenAI")
 	}
 }
 
+// Given a stale embedding-key env var and a build supplying a fresh key,
+// When that build runs and is followed by a keyless build, Then the env
+// var holds the fresh key after the first build and is unset after the
+// second (a later keyless build must not inherit the stale value).
 func TestBuildSetsEmbedKeyEnv(t *testing.T) {
 	t.Setenv(embedKeyEnv, "stale-key")
 	in := testInput(t)
@@ -568,6 +634,8 @@ func TestBuildSetsEmbedKeyEnv(t *testing.T) {
 	}
 }
 
+// Given an inherit LLM with a stub chat model, When the engine builds and
+// remembers, Then the build succeeds and the write lands.
 func TestBuildInheritChatModel(t *testing.T) {
 	in := testInput(t)
 	in.LLM = "inherit"
@@ -582,6 +650,9 @@ func TestBuildInheritChatModel(t *testing.T) {
 	}
 }
 
+// Given a db path that sits under a regular file (so the database cannot
+// open), When build runs, Then it returns an error instead of a broken
+// engine.
 func TestBuildEngineOpenFailure(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
@@ -596,6 +667,12 @@ func TestBuildEngineOpenFailure(t *testing.T) {
 
 // TestEngineErrorsAfterClose: once the underlying store is closed every
 // surface returns a wrapped error instead of panicking.
+//
+// Given a closed engine, When every memory surface is called afterwards,
+// Then Recall, Remember, RecordEvent, List, Forget, Stats, and Consolidate
+// return errors instead of panicking, SearchCode answers empty (the
+// indexer is gone in LadyM v0.11.0), IndexCode still answers the
+// informational report, and a second Close stays safe.
 func TestEngineErrorsAfterClose(t *testing.T) {
 	eng, err := build(testInput(t))
 	if err != nil {
@@ -648,8 +725,12 @@ type stubChatModel struct {
 	language.ChatModel
 }
 
-// Closing the engine surfaces errors on every memory.Engine path instead of
-// panicking (deep error-injection sweep over the embedded adapter).
+// Given a built engine whose store has been closed, When every
+// memory.Engine path is exercised (recall, remember, record event, list,
+// forget, stats, consolidate), Then each returns an error instead of
+// panicking — a deep error-injection sweep over the embedded adapter — and
+// IndexCode still answers the informational report because it never
+// touches the closed engine.
 func TestLadyMEngineClosedSurfacesErrors(t *testing.T) {
 	dir := t.TempDir()
 	eng, err := build(buildInput{
@@ -692,6 +773,12 @@ func TestLadyMEngineClosedSurfacesErrors(t *testing.T) {
 // episodes (the Q/A material rides the observation); the composed System 2
 // cycle is what promotes that material into an L2 fact, and a repeated
 // cycle must not duplicate it.
+//
+// Given an L1 episode whose observation carries Q/A material, When
+// consolidation runs twice, Then the first cycle promotes the material
+// into exactly one L2 fact (facts_promoted=1) and the second cycle skips
+// the already-marked episode (facts_promoted=0) without duplicating the
+// fact.
 func TestConsolidatePromotesEpisodeMaterialIntoFacts(t *testing.T) {
 	eng := newEngine(t)
 	ctx := t.Context()
@@ -734,6 +821,10 @@ func TestConsolidatePromotesEpisodeMaterialIntoFacts(t *testing.T) {
 	}
 }
 
+// Given two stored facts and edges inserted behind the engine's back — one
+// valid, one pointing at a nonexistent memory (the legacy pre-FK shape) —
+// When consolidation runs, Then the dangling edge is deleted and the valid
+// edge survives.
 func TestConsolidateSweepsDanglingEdges(t *testing.T) {
 	eng := newEngine(t)
 	ctx := t.Context()

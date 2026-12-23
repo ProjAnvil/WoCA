@@ -32,6 +32,9 @@ func startNATS(t *testing.T) string {
 	return s.ClientURL()
 }
 
+// Given the mode strings "", "pg", "pg+nats", "nats", and "PG", When
+// ValidMode checks each, Then the first three pass and the last two
+// fail.
 func TestValidMode(t *testing.T) {
 	for _, ok := range []string{"", "pg", "pg+nats"} {
 		if !ValidMode(ok) {
@@ -45,6 +48,9 @@ func TestValidMode(t *testing.T) {
 	}
 }
 
+// Given configs in pg mode, pg+nats without a URL, and pg+nats with a
+// URL, When NATSEnabled is consulted, Then only pg+nats with a URL
+// enables NATS.
 func TestConfigNATSEnabled(t *testing.T) {
 	if (Config{Mode: "pg", NATSURL: "nats://x"}).NATSEnabled() {
 		t.Fatal("pg mode never enables NATS")
@@ -57,7 +63,10 @@ func TestConfigNATSEnabled(t *testing.T) {
 	}
 }
 
-// pg mode (and the nil plane) publish nothing and never dial.
+// pg mode (and the nil plane) publish nothing and never dial. Given a
+// pg-mode plane and a nil plane, When Notify and a bounded Wait run,
+// Then nothing dials, the nil receiver is tolerated, and the wait
+// parks for the poll interval instead of spinning.
 func TestPGModeIsNoOp(t *testing.T) {
 	p := New(func() Config { return Config{Mode: "pg"} }, zerolog.Nop())
 	defer p.Close()
@@ -78,8 +87,12 @@ func TestPGModeIsNoOp(t *testing.T) {
 	}
 }
 
-// The full overlay: a notify in pg+nats mode wakes a waiting worker, and
-// switching back to pg mode drops the subscription.
+// The full overlay: a notify in pg+nats mode wakes a waiting worker,
+// and switching back to pg mode drops the subscription. Given a
+// waiter parked on a live pg+nats plane backed by real NATS, When a
+// dispatch notification is published, Then the waiter wakes promptly;
+// and When the live config flips to pg, Then waits park on the poll
+// cadence with no subscription.
 func TestNotifyWakesWaiter(t *testing.T) {
 	natsURL := startNATS(t)
 	var mu sync.Mutex
@@ -121,8 +134,10 @@ func TestNotifyWakesWaiter(t *testing.T) {
 	}
 }
 
-// An unreachable NATS URL degrades to polling: Notify returns (never fails
-// the enqueue), Wait parks on the poll cadence.
+// An unreachable NATS URL degrades to polling: Notify returns (never
+// fails the enqueue), Wait parks on the poll cadence. Given a plane
+// pointed at a dead NATS URL, When Notify and a bounded Wait run,
+// Then Notify returns and the wait parks on the poll interval.
 func TestUnreachableNATSDegrades(t *testing.T) {
 	p := New(func() Config {
 		return Config{Mode: "pg+nats", NATSURL: "nats://127.0.0.1:1"}
@@ -141,7 +156,10 @@ func TestUnreachableNATSDegrades(t *testing.T) {
 	}
 }
 
-// A URL change on a live plane reconnects to the new server.
+// A URL change on a live plane reconnects to the new server. Given a
+// plane connected to a first NATS server, When the config URL flips
+// to a second server and a notification is published there, Then the
+// parked waiter still wakes.
 func TestURLChangeReconnects(t *testing.T) {
 	first := startNATS(t)
 	var mu sync.Mutex

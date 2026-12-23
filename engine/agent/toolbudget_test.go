@@ -24,6 +24,9 @@ func contentLen(msgs []messages.Message) int {
 	return n
 }
 
+// Given messages whose tool results fit the budget,
+// When ApplyToolResultBudget runs,
+// Then nothing is mutated and the tool call IDs are preserved.
 func TestToolResultBudgetUnderBudgetUnchanged(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("q"),
@@ -42,6 +45,11 @@ func TestToolResultBudgetUnderBudgetUnchanged(t *testing.T) {
 	}
 }
 
+// Given tool results over budget with small, largest, and mid entries,
+// When ApplyToolResultBudget enforces,
+// Then the largest is replaced first (placeholder + preview + removed-size
+// note, ID preserved) so the mid result fits, the small survives, the
+// budget holds, and the input slice is never mutated.
 func TestToolResultBudgetReplacesLargestFirst(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("q"),
@@ -80,6 +88,9 @@ func TestToolResultBudgetReplacesLargestFirst(t *testing.T) {
 	}
 }
 
+// Given an already-budgeted history,
+// When ApplyToolResultBudget runs a second time,
+// Then it is idempotent — no re-replacement, same length and content.
 func TestToolResultBudgetIdempotent(t *testing.T) {
 	msgs := []messages.Message{
 		messages.AI("calls"),
@@ -98,6 +109,10 @@ func TestToolResultBudgetIdempotent(t *testing.T) {
 	}
 }
 
+// Given two separate tool rounds each under budget whose combined size
+// exceeds it,
+// When ApplyToolResultBudget enforces,
+// Then neither round is touched — the budget scope is per-message.
 func TestToolResultBudgetRoundsIndependent(t *testing.T) {
 	// Two separate tool rounds, each under budget: untouched even though
 	// their combined size exceeds the budget (the budget scope is
@@ -114,6 +129,11 @@ func TestToolResultBudgetRoundsIndependent(t *testing.T) {
 	}
 }
 
+// Given a round that fit when the model first saw it and a later
+// overflowing round,
+// When ApplyToolResultBudget runs on the grown history,
+// Then the deterministic freeze holds — the previously seen round stays
+// unreplaced while the new overflow is replaced.
 func TestToolResultBudgetFrozenRoundNotRetouched(t *testing.T) {
 	// A round that fit when the model first saw it stays unreplaced on later
 	// turns (deterministic freeze), even as later rounds overflow.
@@ -138,6 +158,9 @@ func TestToolResultBudgetFrozenRoundNotRetouched(t *testing.T) {
 	}
 }
 
+// Given a negative budget,
+// When ApplyToolResultBudget runs,
+// Then enforcement is disabled — content unchanged.
 func TestToolResultBudgetDisabled(t *testing.T) {
 	msgs := []messages.Message{messages.Tool("big", strings.Repeat("b", 500_000))}
 	out := ApplyToolResultBudget(msgs, -1)
@@ -146,6 +169,9 @@ func TestToolResultBudgetDisabled(t *testing.T) {
 	}
 }
 
+// Given a multibyte string and an over-long bound,
+// When truncateRunes cuts,
+// Then the cut lands on a rune boundary and short strings pass through.
 func TestTruncateRunesBoundaries(t *testing.T) {
 	s := "hello, ああ"
 	got := truncateRunes(s, 8)
@@ -205,7 +231,11 @@ func (s *singleChunkStream) Next(_ context.Context) (messages.Message, bool, err
 func (s *singleChunkStream) Close() error { return nil }
 
 // TestModelNodeAppliesToolResultBudget verifies the model request is
-// assembled with the budget applied while the transcript keeps originals.
+// assembled with the budget applied while the transcript keeps originals:
+// given an over-budget tool result in the history,
+// When the model node builds the request and the run completes,
+// Then the model saw the budgeted (placeholder) version and the transcript
+// keeps the original content.
 func TestModelNodeAppliesToolResultBudget(t *testing.T) {
 	model := &captureModel{}
 	a, err := New(Config{

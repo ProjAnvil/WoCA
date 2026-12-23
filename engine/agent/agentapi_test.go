@@ -20,6 +20,9 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given New called with a nil model and then with a nil registry,
+// When each config is used,
+// Then both constructions error.
 func TestNewRequiresModelAndRegistry(t *testing.T) {
 	if _, err := New(Config{Registry: tools.NewRegistry(t.TempDir())}); err == nil {
 		t.Fatal("nil model must error")
@@ -29,6 +32,11 @@ func TestNewRequiresModelAndRegistry(t *testing.T) {
 	}
 }
 
+// Given a base message list,
+// When MessagesReducer applies a same-ID update plus a new message and nil
+// inputs, and MessagesFrom reads nil and messageless state,
+// Then the same-ID update replaces in place and new messages append, nil
+// inputs are tolerated, and MessagesFrom yields nil for both.
 func TestMessagesReducerAndFrom(t *testing.T) {
 	base := []messages.Message{
 		{ID: "a", Role: messages.RoleHuman, Content: "1"},
@@ -54,6 +62,11 @@ func TestMessagesReducerAndFrom(t *testing.T) {
 	}
 }
 
+// Given an agent wired with hooks, allow/deny/ask permission rules, and one
+// agent definition, plus a bare &Agent{} for the zero cases,
+// When the doctor accessors are read and SetAgentDefinitions swaps,
+// Then HookSummary is non-empty, the rule counts are 1/1/1, the definitions
+// round-trip and swap, and the bare agent answers nil/zero across the board.
 func TestDoctorAccessors(t *testing.T) {
 	hr := hooks.NewRunner(hooks.Config{
 		PreToolUse: []hooks.Entry{{Matcher: "Bash", Hooks: []hooks.Hook{{Command: "x"}}}},
@@ -96,6 +109,12 @@ func TestDoctorAccessors(t *testing.T) {
 	}
 }
 
+// Given an agent with SkillsFor/AgentsFor/HooksFor loaders that count their
+// loads,
+// When the resolvers are called without a workspace and repeatedly with one,
+// Then without a workspace the startup values apply, with one each loader
+// runs exactly once and caches, and the exported wrappers delegate to the
+// same cached results.
 func TestWorkspaceScopedResolvers(t *testing.T) {
 	skillLoads, agentLoads, hookLoads := 0, 0, 0
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
@@ -165,6 +184,13 @@ func TestWorkspaceScopedResolvers(t *testing.T) {
 	}
 }
 
+// Given an agent with a SystemPromptFor builder and a second agent without
+// one,
+// When prompts are built twice, SetSystemPrompt swaps empty and non-empty
+// values, and the builder-less agent swaps directly,
+// Then the builder runs once and caches, an empty swap changes nothing while
+// a non-empty one invalidates the cache, and the plain swap applies
+// immediately.
 func TestSystemPromptBuilderAndInvalidation(t *testing.T) {
 	builds := 0
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
@@ -212,6 +238,11 @@ func TestSystemPromptBuilderAndInvalidation(t *testing.T) {
 	}
 }
 
+// Given an agent wired with Stop/UserPromptSubmit/SessionStart/SessionEnd
+// hooks and a bare agent for the zero cases,
+// When the four Run* hook entry points fire on both,
+// Then the wired agent returns hook feedback from each, and every bare-agent
+// call is a no-op.
 func TestSessionHookRunners(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	runner := hooks.NewRunner(hooks.Config{
@@ -260,6 +291,10 @@ func TestSessionHookRunners(t *testing.T) {
 	}
 }
 
+// Given an agent without obs and one wired with an obslog instance,
+// When Obs is read and SetObsRun is called on both (nil included),
+// Then the unwired Obs is nil and SetObsRun is nil-safe, the wired Obs
+// round-trips, and SetObsRun does not panic while disabled.
 func TestObsAccessors(t *testing.T) {
 	bare := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if bare.Obs() != nil {
@@ -283,6 +318,12 @@ func TestObsAccessors(t *testing.T) {
 	a.SetObsRun("/ws/proj", "sess", "run") // must not panic while disabled
 }
 
+// Given a bypass-mode agent,
+// When the mode, plan flag, todos, tasks, skills, threshold, and model
+// accessors are exercised — including restoring a task list and creating
+// the next task,
+// Then every setter round-trips, the restored counter continues at task-8,
+// and CurrentModel/CurrentModelName are populated.
 func TestStateAccessorsAndMode(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if a.Mode() != config.ModeBypass {
@@ -329,10 +370,13 @@ func TestStateAccessorsAndMode(t *testing.T) {
 	}
 }
 
-// TestTodosPerSession pins the agent todo accessors: Todos/SetTodos keep the
-// "" (TUI/REPL) semantics, while TodosFor/SetTodosFor address a web
-// session's bucket — including the never-written vs cleared distinction the
-// sidecar restore needs.
+// TestTodosPerSession pins the agent todo accessors: given never-written,
+// written, and cleared session buckets plus the "" (TUI/REPL) bucket,
+// When TodosFor/SetTodosFor and Todos/SetTodos are exercised,
+// Then never-written reads ok=false, a write carries a non-zero updatedAt,
+// clearing keeps ok=true (the never-written vs cleared distinction the
+// sidecar restore needs), and the "" accessors stay single-session and
+// separate from the scoped ones.
 func TestTodosPerSession(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 
@@ -362,6 +406,14 @@ func TestTodosPerSession(t *testing.T) {
 	}
 }
 
+// Given bare agents in plan, read-only, acceptEdits, default, and
+// rules-configured modes,
+// When checkPermission evaluates reads, writes, a shell call, and
+// rule-covered calls,
+// Then plan/read-only refuse writes but allow reads, acceptEdits allows both
+// and asks for shell, default asks for writes, explicit allow/deny rules win
+// over the mode, and an ask outside a graph run panics via the interrupt
+// guard instead of silently allowing.
 func TestCheckPermissionModes(t *testing.T) {
 	newAgent := func(mode config.PermissionMode) *Agent {
 		a := &Agent{mode: mode}
@@ -412,6 +464,11 @@ func TestCheckPermissionModes(t *testing.T) {
 	}
 }
 
+// Given agents across modes and permission rules,
+// When speculativeAllowed evaluates the ask/plan gate tools, writes under
+// bypass and default, and an ask-rule-covered write,
+// Then nothing is pre-runnable: the gate tools never, writes not under
+// bypass or default, and ask rules block too.
 func TestSpeculativeAllowedMirrorsGate(t *testing.T) {
 	newAgent := func(mode config.PermissionMode) *Agent {
 		return &Agent{mode: mode}
@@ -438,6 +495,11 @@ func TestSpeculativeAllowedMirrorsGate(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent,
+// When execute runs an unregistered tool name and a Read with a mistyped
+// argument,
+// Then the results are an "unknown tool" payload and an "Error" payload
+// respectively, not a failed run.
 func TestExecuteUnknownToolAndBashPolicy(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	res := a.execute(t.Context(), "NoSuchTool", nil)
@@ -453,6 +515,13 @@ func TestExecuteUnknownToolAndBashPolicy(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent (plus a denied-permission agent for the last
+// case),
+// When hooksGate evaluates EnterPlanMode, ExitPlanMode outside and inside
+// plan mode, bad args payloads, and a denied Write,
+// Then EnterPlanMode flips plan mode with an override, ExitPlanMode outside
+// plan mode reports "Not currently in plan mode", bad args error on decode,
+// and the denial yields the "permission denied" override.
 func TestGateInteractionTools(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 
@@ -493,6 +562,10 @@ func TestGateInteractionTools(t *testing.T) {
 	}
 }
 
+// Given tool calls of several shapes and truthy/falsy approval answers,
+// When toolReason renders each call and parseAnswer parses each answer,
+// Then the reasons match the expected per-tool text and parseAnswer accepts
+// the truthy set while rejecting the falsy set.
 func TestToolReasonAndParseAnswer(t *testing.T) {
 	cases := []struct {
 		call messages.ToolCall
@@ -529,6 +602,11 @@ func TestToolReasonAndParseAnswer(t *testing.T) {
 	}
 }
 
+// Given two questions with only one answer supplied, and decode targets fed
+// a good and a mistyped argument,
+// When formatAskUserAnswers and decodeArgs run,
+// Then the missing answer renders "(no answer)" and decodeArgs coerces the
+// int but fails on the type mismatch.
 func TestFormatAskUserAnswersAndDecodeArgs(t *testing.T) {
 	got := formatAskUserAnswers([]tools.Question{{Question: "q1"}, {Question: "q2"}}, []string{"a1"})
 	if !strings.Contains(got, "Q: q1\nA: a1") || !strings.Contains(got, "Q: q2\nA: (no answer)") {
@@ -543,6 +621,11 @@ func TestFormatAskUserAnswersAndDecodeArgs(t *testing.T) {
 	}
 }
 
+// Given a three-tool list,
+// When filterTools drops one tool by name and allowTools keeps only the
+// named entries,
+// Then the filtered and allowed subsets come back in order with unknown
+// names ignored.
 func TestFilterAndAllowTools(t *testing.T) {
 	list := []coretools.Tool{mustFromFunc("A"), mustFromFunc("B"), mustFromFunc("C")}
 	if got := filterTools(list, "B"); len(got) != 2 || got[0].Name() != "A" || got[1].Name() != "C" {
@@ -553,6 +636,9 @@ func TestFilterAndAllowTools(t *testing.T) {
 	}
 }
 
+// Given an agent with no summarizer wired,
+// When ForceCompact runs,
+// Then it returns ErrCompactUnavailable with the history unchanged.
 func TestForceCompactWithoutSummarizer(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	history := []messages.Message{messages.Human("x")}
@@ -562,6 +648,9 @@ func TestForceCompactWithoutSummarizer(t *testing.T) {
 	}
 }
 
+// Given an agent with a summarizer whose PreCompact hook exits 2 (blocked),
+// When CompactHistory runs on a long history,
+// Then the hook block wins and the history is returned unchanged.
 func TestPreCompactHookBlocksCompaction(t *testing.T) {
 	runner := hooks.NewRunner(hooks.Config{
 		PreCompact: []hooks.Entry{{Hooks: []hooks.Hook{{Command: "block"}}}},
@@ -586,6 +675,10 @@ func TestPreCompactHookBlocksCompaction(t *testing.T) {
 	}
 }
 
+// Given a bypass-mode agent,
+// When Stream drains a full run and ResumeCheckpoint targets an unknown
+// thread,
+// Then the stream completes without error and the unknown thread errors.
 func TestStreamDelegatesAndResumeCheckpointError(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("hi"))))
 	for _, err := range a.Stream(t.Context(), []messages.Message{messages.Human("x")}, "t") {
@@ -606,6 +699,9 @@ type namedModel2 struct {
 
 func (namedModel2) Name() string { return "fake-1" }
 
+// Given an agent whose model exposes a Name() method,
+// When CurrentModelName is read,
+// Then it reports the model's own name ("fake-1").
 func TestCurrentModelNameUsesNameMethod(t *testing.T) {
 	a, err := New(Config{
 		Model:          namedModel2{language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))},
@@ -621,6 +717,9 @@ func TestCurrentModelNameUsesNameMethod(t *testing.T) {
 	}
 }
 
+// Given an agent whose model errors on every call,
+// When runTurn executes,
+// Then the model error propagates through the graph instead of vanishing.
 func TestRunTurnSurfacesGraphError(t *testing.T) {
 	a := newBypassAgent(t, erroringSubagentModel{language.NewFakeChatModel()})
 	if _, err := a.runTurn(t.Context(), []messages.Message{messages.Human("x")}, "t"); err == nil {

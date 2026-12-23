@@ -8,6 +8,9 @@ import (
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 )
 
+// Given the BuiltinNames list,
+// When it is checked against a default registry,
+// Then it holds exactly 18 names and every one is registered.
 func TestBuiltinNamesStable(t *testing.T) {
 	names := BuiltinNames()
 	if len(names) != 18 {
@@ -23,6 +26,10 @@ func TestBuiltinNamesStable(t *testing.T) {
 	}
 }
 
+// Given NewEmptyRegistry,
+// When its tools and shared plumbing are inspected,
+// Then no tools are registered but the todo store and background shells
+// exist.
 func TestNewEmptyRegistry(t *testing.T) {
 	r := NewEmptyRegistry(t.TempDir(), nil)
 	if got := r.All(); len(got) != 0 {
@@ -34,6 +41,9 @@ func TestNewEmptyRegistry(t *testing.T) {
 	}
 }
 
+// Given three builtin names in non-default order,
+// When NewRegistryWithBuiltins builds the registry,
+// Then exactly those tools register in the default layer's order.
 func TestNewRegistryWithBuiltins(t *testing.T) {
 	r, err := NewRegistryWithBuiltins(t.TempDir(), nil, "Read", "Grep", "Glob")
 	if err != nil {
@@ -51,6 +61,9 @@ func TestNewRegistryWithBuiltins(t *testing.T) {
 	}
 }
 
+// Given an unknown builtin name among valid ones,
+// When NewRegistryWithBuiltins builds,
+// Then it errors listing the valid names.
 func TestNewRegistryWithBuiltinsUnknownName(t *testing.T) {
 	_, err := NewRegistryWithBuiltins(t.TempDir(), nil, "Read", "NotATool")
 	if err == nil {
@@ -69,6 +82,11 @@ func hostProbeTool(name string) coretools.Tool {
 	}))
 }
 
+// Given a host tool registered with a declared category,
+// When the package and registry category views are consulted and a builtin
+// name is overridden,
+// Then the declared category wins in the registry-aware view while unknown
+// names fail closed to CatShell in the package view.
 func TestRegisterCategorizedPrecedence(t *testing.T) {
 	r := NewEmptyRegistry(t.TempDir(), nil)
 	r.RegisterCategorized(hostProbeTool("kb_search"), CatRead)
@@ -92,6 +110,10 @@ func TestRegisterCategorizedPrecedence(t *testing.T) {
 	}
 }
 
+// Given registered tools including a categorized host tool,
+// When each is unregistered,
+// Then it disappears from the registry and its declared category falls
+// back to fail-closed CatShell.
 func TestUnregister(t *testing.T) {
 	r, err := NewRegistryWithBuiltins(t.TempDir(), nil, "Read", "Grep")
 	if err != nil {

@@ -42,6 +42,10 @@ type nameOnlyPlugin struct{}
 
 func (nameOnlyPlugin) Name() string { return "name-only" }
 
+// Given an observing plugin (and a name-only one that must be tolerated),
+// When Query runs a turn, Then the plugin sees run_start (with prompt,
+// session/run identity, timestamp), message events, and run_end with the
+// success result — all sharing one identity.
 func TestQueryDispatchesRunEvents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -205,10 +209,11 @@ data: {"type":"message_stop"}
 	}
 }
 
-// TestQueryPluginFullChain: one plugin with all three capabilities wired
-// through sdk.Query — the guard's deny feeds back to the model, the model
-// hook's context reaches the request, and its replacement reaches the
-// result.
+// TestQueryPluginFullChain: Given one plugin with all three capabilities
+// wired through sdk.Query, When a Bash-calling turn runs, Then the
+// guard's deny feeds back to the model in the next request, the model
+// hook's prepended context reaches a request, its AfterModel replacement
+// reaches the result, and the lifecycle events still fire.
 func TestQueryPluginFullChain(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -302,8 +307,10 @@ func (p *wrapPlugin) WrapModel(m ChatModel) ChatModel {
 	return &passthroughModel{ChatModel: m, p: p}
 }
 
-// TestQueryModelWrapper: a WrapModel plugin wraps the model through the
-// full sdk assembly (and survives the tool bind).
+// TestQueryModelWrapper: Given a WrapModel plugin, When Query runs
+// through the full sdk assembly, Then the model call goes through the
+// wrapper (its Stream is hit, the factory was invoked) and the turn
+// completes — the wrapper survives the tool bind.
 func TestQueryModelWrapper(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

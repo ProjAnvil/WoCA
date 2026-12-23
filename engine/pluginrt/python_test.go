@@ -113,6 +113,9 @@ func stampPythonEnv(t *testing.T, py *PythonRuntime, plugin string, mutate func(
 	}
 }
 
+// Given a correctly stamped env, Ready passes; given uv, python, or lock
+// drift in the stamp, junk or missing stamp JSON, a directory at the venv
+// interpreter path, or an unknown plugin name, Ready fails in each case.
 func TestPythonReadyVariants(t *testing.T) {
 	newPy := func() *PythonRuntime {
 		py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
@@ -174,6 +177,10 @@ func TestPythonReadyVariants(t *testing.T) {
 	}
 }
 
+// Given a stamped fake-venv env, Run rejects unknown plugins and undeclared
+// scripts before executing, relays the JSON protocol and args on success,
+// forwards stderr and the exit error on script failure, caps runaway output
+// at the 1 MiB limit, and fails when the scripts dir is unmaterializable.
 func TestPythonRunProtocol(t *testing.T) {
 	py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
 	stampPythonEnv(t, py, "pdf", nil)
@@ -237,6 +244,9 @@ func TestPythonRunProtocol(t *testing.T) {
 	}
 }
 
+// Given a plugin with no embedded script dir, materializePlugin fails on the
+// script read; given the destination occupied by a directory, the write
+// fails.
 func TestPythonMaterializeErrors(t *testing.T) {
 	py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
 	// No embedded dir: the script read fails.
@@ -258,6 +268,9 @@ func TestPythonMaterializeErrors(t *testing.T) {
 	}
 }
 
+// Given a plugin without requirements, pluginLockBytes fails; given pdf, it
+// returns a non-empty lock; given a plugin with no embedded dir, readPluginFile
+// fails.
 func TestPluginLockBytesErrors(t *testing.T) {
 	if _, err := pluginLockBytes(Builtin{Name: "nolock"}); err == nil ||
 		!strings.Contains(err.Error(), "declares no requirements lock") {
@@ -276,6 +289,9 @@ func TestPluginLockBytesErrors(t *testing.T) {
 	}
 }
 
+// Given a fresh PythonRuntime, scriptPath and envDir resolve under the plugin
+// home and env() carries the uv install/cache dirs plus the utf-8 and
+// no-bytecode Python switches.
 func TestPythonRuntimeHelpers(t *testing.T) {
 	runtimes, home := t.TempDir(), t.TempDir()
 	py := NewPythonRuntime(runtimes, home, zerolog.Nop())
@@ -299,6 +315,12 @@ func TestPythonRuntimeHelpers(t *testing.T) {
 	}
 }
 
+// Given the fake uv script, Install succeeds and becomes Ready without
+// recreating the venv on re-install; when the runtimes dir sits under a
+// file, or the python/venv/pip-sync steps fail, or the uv version is stale
+// (or the uv bin is a directory) so a download is required, each step fails
+// with its specific error; without a produced interpreter the install
+// finishes but never becomes Ready.
 func TestPythonInstallWithFakeUV(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
@@ -412,6 +434,8 @@ func mustBuiltin(t *testing.T, name string) Builtin {
 	return b
 }
 
+// Given a multi-line string, tailLines returns the requested last lines;
+// short input is returned whole and empty input stays empty.
 func TestTailLines(t *testing.T) {
 	if got := tailLines("a\nb\nc\nd\n", 2); got != "c\nd" {
 		t.Fatalf("tailLines = %q", got)
@@ -424,6 +448,9 @@ func TestTailLines(t *testing.T) {
 	}
 }
 
+// Given small and oversized writes, limitWriter accepts the small one,
+// clips the oversized one to the cap plus the truncation marker, and
+// swallows writes past the cap without altering the buffer.
 func TestLimitWriterCapsOutput(t *testing.T) {
 	var w limitWriter
 	if n, err := w.Write([]byte("hello")); err != nil || n != 5 {
@@ -448,6 +475,7 @@ func TestLimitWriterCapsOutput(t *testing.T) {
 	}
 }
 
+// Given no installed env, Run fails with the ErrNotInstalled sentinel.
 func TestPythonNotInstalledSentinel(t *testing.T) {
 	py := NewPythonRuntime(t.TempDir(), t.TempDir(), zerolog.Nop())
 	_, _, err := py.Run(t.Context(), "pdf", "scripts/pdf.py", nil, ".", time.Second)
@@ -456,6 +484,10 @@ func TestPythonNotInstalledSentinel(t *testing.T) {
 	}
 }
 
+// Given a plugin without a lock, an env dir occupied by a file, a lock or
+// ENV_OK destination occupied by a directory, or a scripts dir occupied by
+// a file, Install fails at the corresponding late step; given an unsupported
+// platform with uv missing, it fails before any download.
 func TestPythonInstallLateFailures(t *testing.T) {
 	ctx := t.Context()
 

@@ -15,9 +15,12 @@ import (
 	"github.com/projanvil/woca/internal/relay"
 )
 
-// TestFullChain wires the REAL relay (internal/relay — test-only import)
-// and the real tunnel client around a stub bridge handler: the §10
-// integration shape — round trip, SSE fidelity, mandatory heartbeat.
+// Given the REAL relay (internal/relay — test-only import) wired to the
+// real tunnel client around a stub bridge handler (the §10 integration
+// shape), When a logged-in client round-trips an echo and opens an SSE
+// stream with a 350ms idle gap, Then the echo returns through login →
+// park → poll → in-process handler → respond, and the stream carries both
+// frames plus the mandatory heartbeat ping in the gap.
 func TestFullChain(t *testing.T) {
 	ks, err := relay.OpenKeyStore(filepath.Join(t.TempDir(), "relay.db"))
 	if err != nil {

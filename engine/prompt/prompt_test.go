@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given a workspace with a CLAUDE.md and extra instructions, When Build
+// assembles the prompt, Then it contains the CLAUDE.md content, the
+// extra instructions, and the base prompt.
 func TestBuildLoadsMemory(t *testing.T) {
 	isolatedHome(t)
 	dir := t.TempDir()
@@ -25,6 +28,8 @@ func TestBuildLoadsMemory(t *testing.T) {
 	}
 }
 
+// Given a workspace without a memory file, When Build assembles the
+// prompt, Then no project instructions section appears.
 func TestBuildSkipsMissingMemory(t *testing.T) {
 	isolatedHome(t)
 	got := Build(t.TempDir(), "", "")
@@ -33,6 +38,9 @@ func TestBuildSkipsMissingMemory(t *testing.T) {
 	}
 }
 
+// Given the style registry, When StyleNames and SubagentPrompt run,
+// Then at least one non-empty style name is listed and the subagent
+// prompt embeds the working directory.
 func TestStyleNamesAndSubagentPrompt(t *testing.T) {
 	names := StyleNames()
 	if len(names) == 0 || names[0] == "" {
@@ -44,6 +52,9 @@ func TestStyleNamesAndSubagentPrompt(t *testing.T) {
 	}
 }
 
+// Given SHELL values pointing at known shells, an unknown binary, and
+// nothing, When DetectShell runs, Then it extracts zsh/fish names,
+// keeps unknown paths verbatim, and reports "unknown" for empty.
 func TestDetectShell(t *testing.T) {
 	for _, c := range []struct{ shell, want string }{
 		{"/bin/zsh", "zsh"},

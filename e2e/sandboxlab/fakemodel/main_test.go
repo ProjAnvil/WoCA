@@ -55,6 +55,8 @@ func collectStream(t *testing.T, m anthropic.ChatModel, input []messages.Message
 	}
 }
 
+// Given the fake Anthropic-compatible server, When a scripted client
+// round runs against it, Then the exchange replays the script exactly.
 func TestScriptAgainstAnthropicClient(t *testing.T) {
 	srv := startFake(t)
 	m := anthropic.NewChatModel(
@@ -160,6 +162,8 @@ func TestDemoScriptsAgainstAnthropicClient(t *testing.T) {
 
 // TestCountToolResults pins the turn discriminator on the raw wire body:
 // string content, block arrays and mixed histories must all count right.
+// Given a scripted Anthropic-compatible reply with N tool calls, When the
+// model client replays it, Then exactly N tool results are counted.
 func TestCountToolResults(t *testing.T) {
 	tests := []struct {
 		name string

@@ -29,9 +29,9 @@ func newSidebarModel(t *testing.T, responses ...messages.Message) *Model {
 	return m
 }
 
-// TestRunDonePersistsActiveSession drives one run and checks the incremental
-// save: transcript on disk, index entry with workspace and title, and the
-// sidebar refresh picking both up.
+// Given one completed run, When runDone persists the active session, Then
+// the transcript is on disk, the index entry carries workspace, title,
+// and message count, and the refreshed sidebar lists the saved row.
 func TestRunDonePersistsActiveSession(t *testing.T) {
 	m := newSidebarModel(t, messages.AI("answer"))
 	id := m.sess.id
@@ -63,9 +63,10 @@ func TestRunDonePersistsActiveSession(t *testing.T) {
 	}
 }
 
-// TestNewChatSavesAndResets starts a chat with history, presses n in the
-// sidebar, and checks the old session persisted while the conversation reset
-// under a fresh id in the same workspace.
+// Given a chat with history, When enter starts a new chat from the
+// sidebar's new-chat row, Then the conversation resets under a fresh id
+// in the same workspace, the old session persisted with its title, and
+// the fresh session is the active row.
 func TestNewChatSavesAndResets(t *testing.T) {
 	m := newSidebarModel(t)
 	oldID := m.sess.id
@@ -106,8 +107,8 @@ func TestNewChatSavesAndResets(t *testing.T) {
 	}
 }
 
-// TestNewChatBlockedWhileRunning guards the switch seam: a running turn
-// refuses to swap the conversation out from under the run goroutine.
+// Given a running turn, When startNewChat fires, Then the switch seam
+// refuses, the session id stays, and a hint explains the block.
 func TestNewChatBlockedWhileRunning(t *testing.T) {
 	m := newSidebarModel(t)
 	m.running = true
@@ -121,7 +122,8 @@ func TestNewChatBlockedWhileRunning(t *testing.T) {
 	}
 }
 
-// TestSwitchSessionBlockedWhileRunning mirrors the guard for switching.
+// Given a running turn, When switchSession fires, Then the switch is
+// blocked and the session stays.
 func TestSwitchSessionBlockedWhileRunning(t *testing.T) {
 	m := newSidebarModel(t)
 	m.running = true
@@ -131,9 +133,10 @@ func TestSwitchSessionBlockedWhileRunning(t *testing.T) {
 	}
 }
 
-// TestSwitchSessionSavesCurrentAndRestoresTodos switches from a session with
-// history (and a todo sidecar) onto the current one and checks the restore
-// path: transcript loaded, todos reapplied, plan mode reset.
+// Given a saved target session with a todo sidecar and a current session
+// with history, When switchSession switches onto the target, Then the
+// target transcript and todos restore, plan mode resets, the abandoned
+// session persisted first, and the active id moves.
 func TestSwitchSessionSavesCurrentAndRestoresTodos(t *testing.T) {
 	m := newSidebarModel(t)
 	dir := m.sess.dir
@@ -177,8 +180,8 @@ func TestSwitchSessionSavesCurrentAndRestoresTodos(t *testing.T) {
 	}
 }
 
-// TestSaveActiveSessionSkipsEmptyConversations verifies the no-litter rule:
-// an untouched chat (no history) writes nothing to disk.
+// Given an untouched chat with no history, When saveActiveSession runs,
+// Then nothing is written to disk (no transcript, no index entry).
 func TestSaveActiveSessionSkipsEmptyConversations(t *testing.T) {
 	m := newSidebarModel(t)
 	m.saveActiveSession()
@@ -190,8 +193,10 @@ func TestSaveActiveSessionSkipsEmptyConversations(t *testing.T) {
 	}
 }
 
-// TestSidebarWorkspaceGrouping checks the tree shape: workspaces ordered by
-// their newest session, sessions newest first, collapse hides sessions.
+// Given workspaces with sessions updated at different times, When the
+// sidebar builds its tree, Then groups order by their newest session with
+// sessions newest first, and collapsing a header hides its sessions while
+// the header stays under the cursor.
 func TestSidebarWorkspaceGrouping(t *testing.T) {
 	m := newSidebarModel(t)
 	dir := m.sess.dir
@@ -247,8 +252,8 @@ func TestSidebarWorkspaceGrouping(t *testing.T) {
 	}
 }
 
-// TestSidebarTypingReleasesFocus checks the UX seam: printable keys hand the
-// keyboard back to the composer and land in the input line.
+// Given a focused sidebar, When a printable key arrives, Then the focus
+// hands back to the composer and the key lands in the input line.
 func TestSidebarTypingReleasesFocus(t *testing.T) {
 	m := newSidebarModel(t)
 	m.sideFocus = true
@@ -262,9 +267,10 @@ func TestSidebarTypingReleasesFocus(t *testing.T) {
 	}
 }
 
-// TestPaneToggleShortcut checks the focus:sidebar chord: ctrl+b toggles both
-// ways (composer→sidebar, sidebar→composer), the legacy ctrl+r alias still
-// works, and a user override of the chord takes effect.
+// Given default and overridden keybindings, When ctrl+b, the ctrl+r
+// alias, and a rebound f2 toggle the panes, Then ctrl+b toggles both
+// ways, the alias still works, an unbound chord does nothing, and the
+// user override takes effect.
 func TestPaneToggleShortcut(t *testing.T) {
 	m := newSidebarModel(t)
 

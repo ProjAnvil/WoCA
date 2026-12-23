@@ -8,6 +8,8 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// Given a small non-empty message list, When EstimateTokens runs,
+// Then it returns a positive estimate.
 func TestEstimateTokens(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("hello world this is a test"),
@@ -18,9 +20,11 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
+// Given messages under the budget, When Compact runs, Then the summarizer
+// is never called and the messages pass through unchanged.
 func TestCompactBelowThresholdNoop(t *testing.T) {
 	msgs := []messages.Message{messages.Human("hi"), messages.AI("hello")}
-	out, err := Compact(context.Background(), msgs, 1000, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 1000, func(ctx context.Context, msgs []messages.Message) (string, error) {
 		t.Fatal("summarizer should not be called")
 		return "", nil
 	})
@@ -32,6 +36,10 @@ func TestCompactBelowThresholdNoop(t *testing.T) {
 	}
 }
 
+// Given a long history with a system prompt and a recent tail, When
+// Compact exceeds the budget, Then the summarizer receives only old
+// human/AI messages, and the output keeps the system prompt first,
+// inserts the summary second, and preserves the recent tail verbatim.
 func TestCompactSummarizesHead(t *testing.T) {
 	var msgs []messages.Message
 	msgs = append(msgs, messages.System("system prompt"))
@@ -43,7 +51,7 @@ func TestCompactSummarizesHead(t *testing.T) {
 	msgs = append(msgs, messages.Human("recent question"), messages.AI("recent answer"))
 
 	called := false
-	out, err := Compact(context.Background(), msgs, 100,
+	out, err := Compact(t.Context(), msgs, 100,
 		func(ctx context.Context, head []messages.Message) (string, error) {
 			called = true
 			if head[0].Role != messages.RoleHuman {
@@ -68,6 +76,9 @@ func TestCompactSummarizesHead(t *testing.T) {
 	}
 }
 
+// Given tool results before the keep-recent boundary, When Microcompact
+// runs, Then old oversized results are replaced with a placeholder,
+// the recent one is kept, and the input slice is not mutated.
 func TestMicrocompactTruncatesOldToolResults(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("go"),
@@ -91,6 +102,9 @@ func TestMicrocompactTruncatesOldToolResults(t *testing.T) {
 	}
 }
 
+// Given tool results over the char budget, When Snip runs, Then the
+// oldest oversized result is omitted with a placeholder, the newest is
+// kept, and non-tool messages are untouched.
 func TestSnipKeepsNewestWithinBudget(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Tool("1", strings.Repeat("a", 100)), // old, exceeds budget
@@ -109,19 +123,22 @@ func TestSnipKeepsNewestWithinBudget(t *testing.T) {
 	}
 }
 
+// Given a nil summarizer, a tiny input, and an empty input, When Compact
+// runs, Then a nil summarizer errors while small and empty inputs pass
+// through without summarizing.
 func TestCompactNilWriterAndSmallInput(t *testing.T) {
-	if _, err := Compact(context.Background(), nil, 10, nil); err == nil {
+	if _, err := Compact(t.Context(), nil, 10, nil); err == nil {
 		t.Fatal("expected nil-writer error")
 	}
 	msgs := []messages.Message{messages.Human("hi")}
-	got, err := Compact(context.Background(), msgs, 100, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	got, err := Compact(t.Context(), msgs, 100, func(ctx context.Context, msgs []messages.Message) (string, error) {
 		return "earlier conversation summarized", nil
 	})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("small input = %+v %v", got, err)
 	}
 	// Empty input passes through.
-	got, err = Compact(context.Background(), nil, 0, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	got, err = Compact(t.Context(), nil, 0, func(ctx context.Context, msgs []messages.Message) (string, error) {
 		return "x", nil
 	})
 	if err != nil || len(got) != 0 {
@@ -129,13 +146,16 @@ func TestCompactNilWriterAndSmallInput(t *testing.T) {
 	}
 }
 
+// Given enough messages to exceed a tiny budget, When Compact runs,
+// Then the head is replaced by the summary, and a failing summarizer
+// surfaces its error.
 func TestCompactSummarizesOldMessages(t *testing.T) {
 	// Enough messages to exceed a tiny budget.
 	var msgs []messages.Message
 	for range 30 {
 		msgs = append(msgs, messages.Human(strings.Repeat("word ", 20)))
 	}
-	out, err := Compact(context.Background(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
 		return "earlier conversation summarized", nil
 	})
 	if err != nil {
@@ -148,13 +168,17 @@ func TestCompactSummarizesOldMessages(t *testing.T) {
 		t.Fatalf("head = %q", out[0].Content)
 	}
 	// A failing summarizer surfaces the error.
-	if _, err := Compact(context.Background(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	if _, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
 		return "", context.Canceled
 	}); err == nil {
 		t.Fatal("expected summarizer error")
 	}
 }
 
+// Given a budget cut landing on a tool result whose oversized assistant
+// tool-call cannot be kept, When Compact aligns the cut, Then the tool
+// result is summarized together with its call and the tail opens at the
+// next non-tool message.
 func TestCompactCutKeepsToolResultsWithTheirCall(t *testing.T) {
 	// The budget cut lands on a tool result whose assistant tool-call
 	// message is too large to keep: the pair must be summarized together.
@@ -169,7 +193,7 @@ func TestCompactCutKeepsToolResultsWithTheirCall(t *testing.T) {
 		messages.AI("done"),
 	}
 	var head []messages.Message
-	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
 		head = got
 		return "summarized head", nil
 	})
@@ -184,6 +208,10 @@ func TestCompactCutKeepsToolResultsWithTheirCall(t *testing.T) {
 	}
 }
 
+// Given a budget cut landing on an assistant reply, When Compact aligns
+// the cut, Then the reply is summarized with its turn and the tail opens
+// with the next user message, never a reply whose question only the
+// summary holds.
 func TestCompactCutMovesToTheNextUserMessage(t *testing.T) {
 	// The budget cut lands on an assistant reply: the context must not open
 	// with a reply whose question only the summary holds. The cut moves on
@@ -194,7 +222,7 @@ func TestCompactCutMovesToTheNextUserMessage(t *testing.T) {
 		messages.Human("second question"),
 	}
 	var head []messages.Message
-	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
 		head = got
 		return "summarized head", nil
 	})
@@ -209,6 +237,9 @@ func TestCompactCutMovesToTheNextUserMessage(t *testing.T) {
 	}
 }
 
+// Given a history ending in tool results whose budget cut would split
+// them from their call, When Compact aligns the cut, Then the tail opens
+// with the assistant call that issued the trailing results.
 func TestCompactCutKeepsTheCallWhenHistoryEndsInToolResults(t *testing.T) {
 	call := messages.Message{
 		Role: messages.RoleAI,
@@ -223,7 +254,7 @@ func TestCompactCutKeepsTheCallWhenHistoryEndsInToolResults(t *testing.T) {
 		messages.Tool("t1", "ok"),
 		messages.Tool("t2", "ok"),
 	}
-	out, err := Compact(context.Background(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
 		return "summarized head", nil
 	})
 	if err != nil {
@@ -234,6 +265,9 @@ func TestCompactCutKeepsTheCallWhenHistoryEndsInToolResults(t *testing.T) {
 	}
 }
 
+// Given a cut landing on a tool result and one landing elsewhere, When
+// alignCut adjusts it, Then a tool-result cut is pushed back to the
+// boundary (zero for an all-tool history) and a non-tool cut is left alone.
 func TestAlignCut(t *testing.T) {
 	tools := []messages.Message{messages.Tool("t1", "a"), messages.Tool("t2", "b")}
 	if got := alignCut(tools, 0); got > 0 {
@@ -246,6 +280,9 @@ func TestAlignCut(t *testing.T) {
 	}
 }
 
+// Given a three-turn history and budget 0, When CompactKeepingLastTurn
+// runs, Then the turns ahead of the latest are summarized and the latest
+// question/answer stay verbatim behind the summary.
 func TestCompactKeepingLastTurn(t *testing.T) {
 	history := []messages.Message{
 		messages.Human("first question"), messages.AI("first answer"),
@@ -253,7 +290,7 @@ func TestCompactKeepingLastTurn(t *testing.T) {
 		messages.Human("third question"), messages.AI("third answer"),
 	}
 	var summarized []messages.Message
-	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
 		summarized = head
 		return "earlier turns", nil
 	})
@@ -269,9 +306,12 @@ func TestCompactKeepingLastTurn(t *testing.T) {
 	}
 }
 
+// Given a history whose only turn has nothing ahead of it, When
+// CompactKeepingLastTurn runs, Then the summarizer is never called and
+// the conversation stays intact.
 func TestCompactKeepingLastTurnSingleTurnIsNoop(t *testing.T) {
 	history := []messages.Message{messages.Human("only question"), messages.AI("only answer"), messages.Human("pending question")}
-	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
 		t.Fatalf("nothing is ahead of the only turn, summarized %+v", head)
 		return "", nil
 	})
@@ -280,15 +320,16 @@ func TestCompactKeepingLastTurnSingleTurnIsNoop(t *testing.T) {
 	}
 }
 
-// What follows the latest reply — a stop notice, a prompt waiting for its
-// run — is part of its turn and stays with it.
+// Given a stop notice following the latest reply, When
+// CompactKeepingLastTurn runs, Then what follows the reply (a stop
+// notice, a prompt waiting for its run) stays with its turn.
 func TestCompactKeepingLastTurnKeepsWhatFollowsTheReply(t *testing.T) {
 	notice := messages.Human(`<run-stopped run="run-1" reason="user_stop"/>`)
 	history := []messages.Message{
 		messages.Human("first question"), messages.AI("first answer"),
 		messages.Human("second question"), messages.AI("second answer"), notice,
 	}
-	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
 		return "earlier turns", nil
 	})
 	if err != nil {
@@ -299,8 +340,9 @@ func TestCompactKeepingLastTurnKeepsWhatFollowsTheReply(t *testing.T) {
 	}
 }
 
-// The kept turn keeps its tool results verbatim; only the summarized part
-// loses its oversized ones.
+// Given oversized tool results in both the summarized head and the kept
+// turn, When CompactKeepingLastTurn runs, Then only the summarized part
+// truncates its tool results and the kept turn's stay verbatim.
 func TestCompactKeepingLastTurnTrimsOnlyTheSummarizedPart(t *testing.T) {
 	big := strings.Repeat("x", 5000)
 	call := messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{ID: "t1", Name: "Read", Args: map[string]any{"file_path": "a"}}}}
@@ -309,7 +351,7 @@ func TestCompactKeepingLastTurnTrimsOnlyTheSummarizedPart(t *testing.T) {
 		messages.Human("second question"), call, messages.Tool("t1", big), messages.AI("second answer"),
 	}
 	var summarized []messages.Message
-	out, err := CompactKeepingLastTurn(context.Background(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
 		summarized = head
 		return "earlier turns", nil
 	})
@@ -324,7 +366,9 @@ func TestCompactKeepingLastTurnTrimsOnlyTheSummarizedPart(t *testing.T) {
 	}
 }
 
-// A latest turn over the cap shrinks to the budget, on a tool-call boundary.
+// Given a latest turn over the cap, When CompactKeepingLastTurn runs
+// with a small budget, Then the turn shrinks to the budget on a
+// tool-call boundary.
 func TestCompactKeepingLastTurnOverCapShrinksToBudget(t *testing.T) {
 	bigCall := messages.Message{
 		Role:      messages.RoleAI,
@@ -334,7 +378,7 @@ func TestCompactKeepingLastTurnOverCapShrinksToBudget(t *testing.T) {
 		messages.Human("first question"),
 		messages.Human("second question"), bigCall, messages.Tool("t1", "ok"), messages.AI("done"),
 	}
-	out, err := CompactKeepingLastTurn(context.Background(), history, 120, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 120, func(ctx context.Context, head []messages.Message) (string, error) {
 		return "earlier turns", nil
 	})
 	if err != nil {
@@ -345,6 +389,9 @@ func TestCompactKeepingLastTurnOverCapShrinksToBudget(t *testing.T) {
 	}
 }
 
+// Given a summarizer returning only whitespace, When Compact and
+// CompactKeepingLastTurn run, Then both reject the empty summary and
+// keep the history intact.
 func TestCompactRejectsAnEmptySummary(t *testing.T) {
 	msgs := []messages.Message{
 		messages.Human("a fairly long first question about the codebase and its build system"),
@@ -363,7 +410,7 @@ func TestCompactRejectsAnEmptySummary(t *testing.T) {
 			return CompactKeepingLastTurn(ctx, m, 0, w)
 		}},
 	} {
-		out, err := rule.run(context.Background(), msgs, func(ctx context.Context, head []messages.Message) (string, error) {
+		out, err := rule.run(t.Context(), msgs, func(ctx context.Context, head []messages.Message) (string, error) {
 			return "  ", nil
 		})
 		// An empty summary would replace the summarized messages with nothing.
@@ -373,6 +420,11 @@ func TestCompactRejectsAnEmptySummary(t *testing.T) {
 	}
 }
 
+// Given a message list with a system prompt, a summary, and helper
+// inputs, When StripSystemPrompts, IsSummary, and SummaryBody run,
+// Then only the prompt is stripped (summaries and chat survive), only
+// marked system messages count as summaries, and SummaryBody unwraps
+// the summary text.
 func TestStripSystemPromptsKeepsSummaries(t *testing.T) {
 	summary := messages.System(summaryPrefix("the user asked about the build"))
 	msgs := []messages.Message{
@@ -396,6 +448,9 @@ func TestStripSystemPromptsKeepsSummaries(t *testing.T) {
 	}
 }
 
+// Given a tool-call message and an empty message, When estimateMessage
+// runs, Then tool calls contribute their names and serialized args and
+// an empty message still counts as one token.
 func TestEstimateMessageShapes(t *testing.T) {
 	// Tool calls contribute their names and serialized args; empty messages
 	// still count as one token.

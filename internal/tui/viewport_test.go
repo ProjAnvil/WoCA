@@ -2,6 +2,8 @@ package tui
 
 import "testing"
 
+// Given a viewport at the bottom, When lines are appended, Then the view
+// auto-scrolls so the newest line stays visible.
 func TestViewportAutoScrollToBottom(t *testing.T) {
 	v := NewViewport()
 	v.SetHeight(3)
@@ -19,6 +21,8 @@ func TestViewportAutoScrollToBottom(t *testing.T) {
 	}
 }
 
+// Given a scrolled viewport, When ScrollUp and ScrollDown overshoot, Then
+// the offset clamps at the top and the bottom respectively.
 func TestViewportScrollClamping(t *testing.T) {
 	v := NewViewport()
 	v.SetHeight(3)
@@ -41,6 +45,8 @@ func TestViewportScrollClamping(t *testing.T) {
 	}
 }
 
+// Given a viewport taller content, When PageUp and PageDown run, Then
+// page up jumps a page up and page down returns to the bottom.
 func TestViewportPageUpDown(t *testing.T) {
 	v := NewViewport()
 	v.SetHeight(3)

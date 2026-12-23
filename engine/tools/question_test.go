@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// Given the AskUserQuestion tool,
+// When it is invoked with one question and then with none,
+// Then the valid call defers to the harness and the empty call errors.
 func TestAskUserQuestionTool(t *testing.T) {
 	tool := AskUserQuestionTool()
 	res, err := tool.Invoke(t.Context(), map[string]any{
@@ -22,6 +25,9 @@ func TestAskUserQuestionTool(t *testing.T) {
 	}
 }
 
+// Given the EnterPlanMode and ExitPlanMode tools,
+// When each is invoked,
+// Then both report they are handled by the harness.
 func TestPlanModeTools(t *testing.T) {
 	enter := EnterPlanModeTool()
 	res, err := enter.Invoke(t.Context(), map[string]any{})
@@ -41,6 +47,11 @@ func TestPlanModeTools(t *testing.T) {
 	}
 }
 
+// Given a multiselect question with option descriptions and a plain
+// single-select one,
+// When FormatQuestion renders each,
+// Then headers, numbering, descriptions, the multiselect hint, and the
+// 1-based index all appear as specified.
 func TestFormatQuestion(t *testing.T) {
 	q := Question{
 		Question: "Deploy where?",

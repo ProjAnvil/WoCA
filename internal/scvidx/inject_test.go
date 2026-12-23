@@ -18,6 +18,11 @@ func newMem(t *testing.T) *memory.InMemory {
 	return eng
 }
 
+// Given a workspace holding a stale scv memory from a previous index and
+// an unrelated memory, and a done run with one real document plus a
+// non-document graph snapshot, When Inject runs, Then it forgets exactly
+// the stale scv memory, keeps the unrelated one, and stores the document
+// and manifest as the only two scv memories at workspace scope.
 func TestInjectStoresAndPurges(t *testing.T) {
 	eng := newMem(t)
 	ctx := t.Context()
@@ -78,6 +83,9 @@ func TestInjectStoresAndPurges(t *testing.T) {
 	}
 }
 
+// Given a workspace with one existing scv memory, When Inject runs with a
+// skipped run result, Then nothing is forgotten or stored and the memory
+// survives untouched.
 func TestInjectSkippedRunIsNoop(t *testing.T) {
 	eng := newMem(t)
 	ctx := t.Context()
@@ -97,6 +105,10 @@ func TestInjectSkippedRunIsNoop(t *testing.T) {
 	}
 }
 
+// Given docs in shuffled order plus an unknown markdown stem and a
+// non-md file, When collectDocs runs, Then priority stems come first
+// (SUMMARY, ARCHITECTURE, README, FILE_INDEX), unknown markdown follows in
+// listing order, and non-md files never make the cut.
 func TestInjectDocSelectionOrder(t *testing.T) {
 	dir := t.TempDir()
 	docs := []string{"FILE_INDEX.md", "README.md", "ARCHITECTURE.md", "SUMMARY.md", "notes.txt"}
@@ -126,6 +138,8 @@ func TestInjectDocSelectionOrder(t *testing.T) {
 	}
 }
 
+// Given a document larger than MaxDocBytes, When readDoc runs, Then it
+// returns exactly MaxDocBytes.
 func TestReadDocCaps(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "big.md")
 	big := strings.Repeat("a", MaxDocBytes+512)

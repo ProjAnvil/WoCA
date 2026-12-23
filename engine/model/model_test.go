@@ -56,6 +56,9 @@ func (m *countingModel) Capabilities() language.ChatModelCapabilities {
 }
 func (m *countingModel) BindTools(t []tools.Tool) (language.ChatModel, error) { return m, nil }
 
+// Given a primary that fails twice with a transient error under
+// MaxRetries 3, When Invoke is called, Then the call succeeds on the
+// third attempt with exactly 3 primary calls.
 func TestRouterRetriesThenSucceeds(t *testing.T) {
 	inner := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	primary := &countingModel{failuresLeft: 2, inner: inner}
@@ -64,7 +67,7 @@ func TestRouterRetriesThenSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := r.Invoke(context.Background(), []messages.Message{messages.Human("hi")})
+	resp, err := r.Invoke(t.Context(), []messages.Message{messages.Human("hi")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +79,9 @@ func TestRouterRetriesThenSucceeds(t *testing.T) {
 	}
 }
 
+// Given a primary that always fails, a fallback, and an OnFallback
+// counter, When Invoke exhausts MaxRetries 1, Then the fallback answers
+// and OnFallback has fired exactly once.
 func TestRouterFallsBack(t *testing.T) {
 	primary := &countingModel{failuresLeft: 99, inner: language.NewFakeChatModel()}
 	fallback := language.NewFakeChatModel(language.WithResponses(messages.AI("from fallback")))
@@ -90,7 +96,7 @@ func TestRouterFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := r.Invoke(context.Background(), []messages.Message{messages.Human("hi")})
+	resp, err := r.Invoke(t.Context(), []messages.Message{messages.Human("hi")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +108,8 @@ func TestRouterFallsBack(t *testing.T) {
 	}
 }
 
+// Given plain errors, When IsRetryable classifies them, Then rate limit
+// and HTTP 503 are retryable while invalid request and nil are not.
 func TestIsRetryable(t *testing.T) {
 	if !IsRetryable(errors.New("rate limit exceeded")) {
 		t.Error("rate limit should be retryable")
@@ -117,8 +125,10 @@ func TestIsRetryable(t *testing.T) {
 	}
 }
 
-// Structured provider errors (langchain v0.10.0 model error kinds) classify
-// by kind, not by string sniffing: the kind wins where the text disagrees.
+// Given structured provider errors (langchain v0.10.0 model error kinds),
+// When IsRetryable classifies them, Then the error kind wins over the
+// message text: 408 and a wrapped 429 are retryable, while 401, context
+// overflow, a 400 that merely mentions "timeout", and cancellation are not.
 func TestIsRetryableProviderErrors(t *testing.T) {
 	if !IsRetryable(lcerrors.NewProviderError("openai", "/v1/chat/completions", 408, "", 0)) {
 		t.Error("408 timeout should be retryable (the string sniff misses it)")
@@ -142,6 +152,8 @@ func TestIsRetryableProviderErrors(t *testing.T) {
 	}
 }
 
+// Given an empty config and a primary-only config, When New runs,
+// Then the empty config is rejected and maxRetries defaults to 2.
 func TestNewValidation(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Fatal("primary is required")
@@ -155,6 +167,10 @@ func TestNewValidation(t *testing.T) {
 	}
 }
 
+// Given error strings carrying transient keywords and non-transient ones,
+// When IsRetryable checks each, Then all transient keywords (overloaded,
+// rate limited, 429/5xx, timeout, connection refused, unavailable) pass
+// and invalid request, bad json, and nil fail.
 func TestIsRetryableKeywords(t *testing.T) {
 	for _, e := range []string{"overloaded", "rate limited", "429 too many", "500", "502", "503", "504", "timeout", "connection refused", "temporarily unavailable"} {
 		if !IsRetryable(errors.New(e)) {
@@ -191,6 +207,10 @@ func (m *failingModel) Batch(ctx context.Context, inputs [][]messages.Message, o
 	return m.inner.Batch(ctx, inputs, opts...)
 }
 
+// Given a primary whose errors are non-retryable plus a fallback, When
+// Invoke runs, Then the fallback answers with exactly one OnFallback call;
+// and given a healthy primary, When Batch runs with two inputs, Then two
+// results come back without error.
 func TestInvokeRetriesAndFallback(t *testing.T) {
 	// Primary always fails; a non-retryable error stops retries early and
 	// the fallback answers.
@@ -204,7 +224,7 @@ func TestInvokeRetriesAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.Invoke(context.Background(), []messages.Message{messages.Human("hi")})
+	out, err := r.Invoke(t.Context(), []messages.Message{messages.Human("hi")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +238,7 @@ func TestInvokeRetriesAndFallback(t *testing.T) {
 	// Batch: mixed inputs still produce one result per input and the first
 	// error when no fallback exists.
 	r2, _ := New(Config{Primary: language.NewFakeChatModel(language.WithResponses(messages.AI("b1"), messages.AI("b2")))})
-	outs, err := r2.Batch(context.Background(), [][]messages.Message{
+	outs, err := r2.Batch(t.Context(), [][]messages.Message{
 		{messages.Human("a")},
 		{messages.Human("b")},
 	})
@@ -227,6 +247,10 @@ func TestInvokeRetriesAndFallback(t *testing.T) {
 	}
 }
 
+// Given a router over a fake primary with tool-calling capabilities,
+// When capabilities, schemas, BindTools, and Invoke are exercised, Then
+// capabilities and schemas delegate to the primary and BindTools returns
+// a non-nil bound router that still invokes.
 func TestRouterDelegations(t *testing.T) {
 	primary := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -246,12 +270,13 @@ func TestRouterDelegations(t *testing.T) {
 	if bound == nil {
 		t.Fatal("bound router nil")
 	}
-	if _, err := r.Invoke(context.Background(), []messages.Message{messages.Human("x")}); err != nil {
+	if _, err := r.Invoke(t.Context(), []messages.Message{messages.Human("x")}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// nextDelay follows the capped exponential ladder.
+// Given the retry base delay, When nextDelay is called for attempts 1
+// through 6, Then delays double per attempt and cap at 8 seconds.
 func TestNextDelayLadder(t *testing.T) {
 	base := retryBaseDelay
 	for i, want := range []time.Duration{base, 2 * base, 4 * base, 8 * base, 8 * time.Second, 8 * time.Second} {
@@ -261,7 +286,8 @@ func TestNextDelayLadder(t *testing.T) {
 	}
 }
 
-// BindTools delegates to the primary model.
+// Given a router over a fake primary, When BindTools is called with nil
+// tools, Then it returns without panicking.
 func TestRouterBindTools(t *testing.T) {
 	fake := language.NewFakeChatModel(language.WithResponses(messages.AI("x")))
 	r, err := New(Config{Primary: fake})

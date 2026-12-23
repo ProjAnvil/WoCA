@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// Given a directory that is not a git repo, When Collect gathers
+// context, Then it returns empty.
 func TestCollectNotGitRepo(t *testing.T) {
 	dir := t.TempDir()
 	if got := Collect(dir); got != "" {
@@ -15,6 +17,8 @@ func TestCollectNotGitRepo(t *testing.T) {
 	}
 }
 
+// Given a git repo with an untracked file, When Collect gathers
+// context, Then the git_status block appears containing the file.
 func TestCollectGitRepo(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := exec.Command("git", "init", "-q", dir).Output(); err != nil {
@@ -32,6 +36,9 @@ func TestCollectGitRepo(t *testing.T) {
 	}
 }
 
+// Given a dirty repo and a non-repo, When Collect runs on each, Then
+// the dirty tree produces a status section with the file and the
+// non-repo yields empty.
 func TestCollectGitStatusSections(t *testing.T) {
 	dir := t.TempDir()
 	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {

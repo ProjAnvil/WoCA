@@ -48,9 +48,12 @@ func postChangesJSON(t *testing.T, url string, body any) *http.Response {
 	return resp
 }
 
-// TestWorkspaceChangesEndpoint verifies GET /api/workspace/changes: pending
-// edits render as unified diffs with counts, creations/deletions are
-// flagged, and binary files degrade to a flag without diff text.
+// Given a workspace whose file history records an edited Go file, a created
+// text file and a binary change,
+// When GET /api/workspace/changes lists the pending edits,
+// Then each renders as a unified diff with added/removed counts
+// (creations flagged, undo_steps matching), and the binary file degrades to
+// a flag with no diff text.
 func TestWorkspaceChangesEndpoint(t *testing.T) {
 	s, ws := newChangesServer(t)
 	fh := s.agent.FileHistory()
@@ -97,8 +100,11 @@ func TestWorkspaceChangesEndpoint(t *testing.T) {
 	}
 }
 
-// TestWorkspaceUndoEndpoint verifies rollback: path-scoped unwinding and
-// the reflected step counts.
+// Given two files edited with b.txt recorded last (rollback: path-scoped
+// unwinding),
+// When /api/workspace/undo targets b.txt,
+// Then exactly its step is reverted (applied=1, undo/redo steps both 1),
+// a.txt keeps its edit, and b.txt is back to its recorded-before content.
 func TestWorkspaceUndoEndpoint(t *testing.T) {
 	s, ws := newChangesServer(t)
 	fh := s.agent.FileHistory()
@@ -138,8 +144,11 @@ func TestWorkspaceUndoEndpoint(t *testing.T) {
 	}
 }
 
-// TestTruncateSessionEndpoint verifies the conversation leg of rollback:
-// messages after `keep` are dropped and persisted.
+// Given a persisted four-message transcript (the conversation leg of
+// rollback),
+// When /api/sessions/{id}/truncate posts keep=2,
+// Then the response reports kept=2 and the stored transcript is truncated
+// to the first two messages.
 func TestTruncateSessionEndpoint(t *testing.T) {
 	s, ws := newChangesServer(t)
 	sid := "trunc-test"
@@ -170,8 +179,11 @@ func TestTruncateSessionEndpoint(t *testing.T) {
 	}
 }
 
-// TestBuildPrompt verifies the parked review comments ride the next prompt
-// as a file:line-anchored block.
+// Given a prompt and parked review comments (file, line, text),
+// When buildPrompt assembles the next prompt,
+// Then the comments ride along as a file:line-anchored
+// inline-review-comments block with trimmed text, and with no comments the
+// prompt is returned untouched.
 func TestBuildPrompt(t *testing.T) {
 	got := buildPrompt("please fix", []runComment{
 		{File: "src/auth.go", Line: 47, Text: " don't catch the error here "},

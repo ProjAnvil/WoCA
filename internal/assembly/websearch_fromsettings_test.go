@@ -24,6 +24,9 @@ func openSettingsStore(t *testing.T) *settingsstore.Store {
 	return st
 }
 
+// Given a settings snapshot with providers, endpoints, allowed/denied
+// domains, and a custom API key, ConfigFromSettings maps every field into
+// the search config.
 func TestConfigFromSettingsMapsSettings(t *testing.T) {
 	s := settings.Settings{
 		SearchProviders:       []string{"searxng", "ddg-html"},
@@ -54,6 +57,8 @@ func TestConfigFromSettingsMapsSettings(t *testing.T) {
 	}
 }
 
+// Given no settings rows at all, ConfigFromSettings still produces a
+// working default chain (the two DuckDuckGo endpoints).
 func TestConfigFromSettingsEmptyGivesDefaultChain(t *testing.T) {
 	// No settings rows at all must still produce a working default chain.
 	cfg := websearch.ConfigFromSettings(settings.Settings{}, "")
@@ -66,6 +71,8 @@ func TestConfigFromSettingsEmptyGivesDefaultChain(t *testing.T) {
 	}
 }
 
+// Given empty --search-api endpoint and key overrides,
+// WithSearchAPIOverride leaves the configured order untouched.
 func TestWithSearchAPIOverrideNoopWhenUnset(t *testing.T) {
 	cfg := websearch.ConfigFromSettings(settings.Settings{SearchProviders: []string{"ddg-html"}}, "")
 	out := websearch.WithSearchAPIOverride(cfg, "", "")
@@ -74,8 +81,9 @@ func TestWithSearchAPIOverrideNoopWhenUnset(t *testing.T) {
 	}
 }
 
-// TestWithSearchAPIOverrideAppendsCustom: an explicit order that omits
-// "custom" would silently ignore --search-api, so the override has to add it.
+// Given an explicit provider order that omits "custom", the --search-api
+// override appends the custom provider (with endpoint and key) — otherwise
+// the flag would be silently ignored.
 func TestWithSearchAPIOverrideAppendsCustom(t *testing.T) {
 	cfg := websearch.ConfigFromSettings(settings.Settings{
 		SearchProviders:       []string{"searxng"},
@@ -91,6 +99,8 @@ func TestWithSearchAPIOverrideAppendsCustom(t *testing.T) {
 	}
 }
 
+// Given a config whose order already lists custom, the --search-api
+// override leaves it listed exactly once.
 func TestWithSearchAPIOverrideIdempotent(t *testing.T) {
 	cfg := websearch.ConfigFromSettings(settings.Settings{SearchProviders: []string{websearch.ProviderCustom}}, "")
 	out := websearch.WithSearchAPIOverride(cfg, "https://api.example/s", "")
@@ -99,10 +109,9 @@ func TestWithSearchAPIOverrideIdempotent(t *testing.T) {
 	}
 }
 
-// TestSearchConfigVocabularyMatchesSettings pins the F6 inversion: the id
-// strings settings validates on write and the ids this package's providers
-// report must be the same set, because both now derive from the settings
-// vocabulary.
+// Given the F6 inversion, the id strings settings validates on write and
+// the ids websearch's providers report are the same set (both derive from
+// the settings vocabulary — this pins the vocabulary against drift).
 func TestSearchConfigVocabularyMatchesSettings(t *testing.T) {
 	want := settings.KnownSearchProviderIDs()
 	got := websearch.KnownProviderIDs()
@@ -116,8 +125,9 @@ func TestSearchConfigVocabularyMatchesSettings(t *testing.T) {
 	}
 }
 
-// TestSearchConfigRoundTripsThroughSettings: what the settings page writes is
-// what the search chain uses — the point of the whole exercise.
+// Given a provider selection saved through the settings store, the loaded
+// config builds a chain containing only that provider and validates — what
+// the settings page writes is what the search chain uses.
 func TestSearchConfigRoundTripsThroughSettings(t *testing.T) {
 	st := openSettingsStore(t)
 	cfg := settings.Default()

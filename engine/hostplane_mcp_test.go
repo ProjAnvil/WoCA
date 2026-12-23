@@ -24,6 +24,9 @@ import (
 	"github.com/projanvil/woca/engine/agentbuild"
 )
 
+// TestOptionalMCPServerDoesNotBlockBoot: Given a broken MCP server marked
+// Optional, When the session builds and asks, Then the broken server is
+// skipped at build — the engine boots and the turn runs.
 func TestOptionalMCPServerDoesNotBlockBoot(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -53,6 +56,8 @@ func TestOptionalMCPServerDoesNotBlockBoot(t *testing.T) {
 	}
 }
 
+// TestRequiredMCPServerFailureFailsNew: Given the same broken server NOT
+// marked Optional, When NewSession builds, Then construction fails.
 func TestRequiredMCPServerFailureFailsNew(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -119,10 +124,11 @@ func waitResponderDead(t *testing.T, pidFile string, within time.Duration) {
 	t.Fatalf("stdio server pid %d survived the engine's Close", pid)
 }
 
-// TestEngineCloseShutsDownMCPClients: the assembly owns the clients it
-// connected; Engine.Close is their single release point. Before issue #4's
-// fix the clients stayed reachable only through the RefreshTools closure —
-// a stdio server's child process outlived every engine rebuild.
+// TestEngineCloseShutsDownMCPClients: Given the assembly owning the
+// clients it connected, When Engine.Close runs, Then the connected stdio
+// server's
+// child process dies — Close is the clients' single release point (before
+// issue #4's fix the child outlived every engine rebuild).
 func TestEngineCloseShutsDownMCPClients(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -145,10 +151,11 @@ func TestEngineCloseShutsDownMCPClients(t *testing.T) {
 	waitResponderDead(t, pidFile, 5*time.Second)
 }
 
-// TestConcurrentEngineNew: the Corpit shape — N agents assembled in one
-// process without a host-side lock. Under -race this is the regression
-// test for BuildAgent's process-global writes (the websearch event hook
-// forced hosts to serialize every assembly; issue #4).
+// TestConcurrentEngineNew: Given N engines assembled concurrently in one
+// process (the Corpit shape, no host-side lock), When New runs in
+// parallel over a shared MCP surface, Then all assemblies succeed — under
+// -race this is the regression test for BuildAgent's process-global
+// writes (issue #4).
 func TestConcurrentEngineNew(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

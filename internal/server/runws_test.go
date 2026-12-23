@@ -24,9 +24,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// TestRunScopesToolsToSessionWorkspace is the regression test for the
-// cross-workspace bug: a run started in session workspace B must resolve
-// relative tool paths in B, not in the server's startup directory.
+// Given identical marker.txt files in the startup directory and a session
+// workspace (the cross-workspace bug regression),
+// When a run started against the session workspace reads the relative path,
+// Then the tool resolves it inside the session workspace — its content, not
+// the startup copy's.
 func TestRunScopesToolsToSessionWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -120,6 +122,12 @@ func readRunToolResult(t *testing.T, base, runID string) string {
 	}
 }
 
+// Given files in the server's workdir and in a session workspace,
+// When /api/workspace, its ?workspace= scoped variant, and the file
+// endpoint are served,
+// Then the default stays backwards-compatible with the startup workdir,
+// the scoped parameter resolves the requested session workspace, and the
+// file endpoint follows the same parameter.
 func TestWorkspaceEndpointsScopeToQueryWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -182,6 +190,13 @@ func TestWorkspaceEndpointsScopeToQueryWorkspace(t *testing.T) {
 	}
 }
 
+// Given a workspace tree with nested dirs, an empty dir, a file target and
+// a traversal path,
+// When /api/workspace/children is served at root, at a sub path, at the
+// empty dir and at the invalid targets,
+// Then root lists one level with markdown inline, the sub listing shows the
+// leaf shape with children always present ([] for the empty dir), and
+// traversal and file targets answer 404.
 func TestWorkspaceChildrenEndpoint(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()

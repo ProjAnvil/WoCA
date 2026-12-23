@@ -59,10 +59,11 @@ func openPgShapedLedger(t *testing.T) *runstate.Ledger {
 	return l
 }
 
-// TestLocalRunContextCarriesRequestTenant: startRun with a tenant-carrying
-// context produces a registered run whose execution context carries the same
-// tenant, while the liveness parent stays Background — cancelling the
-// triggering request does not cancel the run.
+// Given a run started by a tenant-carrying request (the non-dispatch twin:
+// this context is what every ledger write below the run uses),
+// When the run executes and the triggering request is cancelled,
+// Then the run ctx carries the request's tenant while its liveness parent
+// stays Background — request cancellation does not cancel the run.
 func TestLocalRunContextCarriesRequestTenant(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "local reply"), Static: fstest.MapFS{},
@@ -95,9 +96,10 @@ func TestLocalRunContextCarriesRequestTenant(t *testing.T) {
 	waitRunSettled(t, s, run, "s-local-tenant")
 }
 
-// TestLocalRunContextWithoutTenant: a tenantless request (the personal
-// edition's default) starts a local run with no tenant injected — the ledger
-// keeps its 'local' default, unchanged behavior.
+// Given a tenantless request (the personal edition's default),
+// When a local run starts,
+// Then no tenant is injected into its context — the ledger keeps its
+// 'local' default, unchanged behavior.
 func TestLocalRunContextWithoutTenant(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "local reply"), Static: fstest.MapFS{},
@@ -115,10 +117,11 @@ func TestLocalRunContextWithoutTenant(t *testing.T) {
 	waitRunSettled(t, s, run, "s-local-plain")
 }
 
-// TestCommandRunContextCarriesRequestTenant: command runs (/undo, /redo)
-// funnel through the same newRunContext, so a tenant-scoped request's
-// command run carries the tenant too (its session-state marks below need
-// it).
+// Given a command run (/undo, /redo) funneling through the same
+// newRunContext under a tenant-scoped request (its session-state marks
+// below need the tenant),
+// When the command run executes,
+// Then its context carries the request's tenant.
 func TestCommandRunContextCarriesRequestTenant(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "local reply"), Static: fstest.MapFS{},
@@ -138,12 +141,12 @@ func TestCommandRunContextCarriesRequestTenant(t *testing.T) {
 	waitRunSettled(t, s, run, "s-cmd-tenant")
 }
 
-// TestLocalRunLedgerStartReachesTenantPrologue: with a postgres-shaped
-// ledger (sqlite driven as postgres dialect), a tenant-carrying local run's
-// ledger.Start routes through the tenant-transaction prologue — the
-// set_config rejection is the observable that the row write was scoped
-// (pre-fix Start saw a tenantless run context and wrote straight to the
-// pool, tagging the row 'local').
+// Given a postgres-shaped ledger (sqlite driven as the postgres dialect)
+// and a tenant-carrying local run (pre-fix Start saw a tenantless context
+// and pool-defaulted the row to 'local'),
+// When ledger.Start routes through the tenant-transaction prologue,
+// Then the set_config rejection — the observable that the write was
+// tenant-scoped — fails the run with an error, not a silent 'local' row.
 func TestLocalRunLedgerStartReachesTenantPrologue(t *testing.T) {
 	ledger := openPgShapedLedger(t)
 	s := New(Config{

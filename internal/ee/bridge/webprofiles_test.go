@@ -25,6 +25,13 @@ func passThrough(scope string) func(http.HandlerFunc) http.Handler {
 	return func(h http.HandlerFunc) http.Handler { return h }
 }
 
+// Given the web profile routes over a fresh KV store, When profiles
+// are listed, added, re-added, used, deleted, and probed with an
+// invalid URL and an unknown id, Then a fresh list is empty, origins
+// normalize with the trailing path dropped, duplicate adds return the
+// existing entry, invalid URLs get 400, use persists the last-used
+// pointer across a reload, delete clears a dangling last pointer, and
+// unknown ids get 404.
 func TestWebProfileCRUD(t *testing.T) {
 	kv := testLocalKV(t)
 	mux := http.NewServeMux()
@@ -109,6 +116,9 @@ func TestWebProfileCRUD(t *testing.T) {
 	}
 }
 
+// Given padded URLs, bare hosts, non-http schemes, and empty input,
+// When normalizeRemoteOrigin runs, Then valid http(s) origins trim to
+// scheme, host, and port only and every invalid input maps to "".
 func TestNormalizeRemoteOrigin(t *testing.T) {
 	cases := map[string]string{
 		"  https://Edge.Example.com/path  ": "https://Edge.Example.com",

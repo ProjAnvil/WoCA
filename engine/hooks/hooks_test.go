@@ -28,6 +28,8 @@ func fakeRunner(results map[string]CommandResult, seen *[]Event) CommandRunner {
 	}
 }
 
+// Given a matcher compiled from "Edit|Write", When tool names are matched,
+// Then Edit and Write match and Bash does not.
 func TestMatcherToolNameRegex(t *testing.T) {
 	m, err := compileMatcher("Edit|Write")
 	if err != nil {
@@ -41,6 +43,9 @@ func TestMatcherToolNameRegex(t *testing.T) {
 	}
 }
 
+// Given a matcher compiled from "Bash(git *)", When tool calls with
+// command args are matched, Then a git command matches while rm and other
+// tools do not.
 func TestMatcherToolSpecificArg(t *testing.T) {
 	m, err := compileMatcher("Bash(git *)")
 	if err != nil {
@@ -57,6 +62,9 @@ func TestMatcherToolSpecificArg(t *testing.T) {
 	}
 }
 
+// Given a PreToolUse Bash hook whose command exits 2 with "blocked by
+// policy", When PreToolUse fires for Bash, Then the decision denies with
+// that feedback and the hook received exactly one event naming Bash.
 func TestPreToolUseDeny(t *testing.T) {
 	cfg := Config{PreToolUse: []Entry{{Matcher: "Bash", Hooks: []Hook{{Type: "command", Command: "deny"}}}}}
 	var seen []Event
@@ -79,6 +87,9 @@ func TestPreToolUseDeny(t *testing.T) {
 	}
 }
 
+// Given a PreToolUse Read hook exiting 0 with stdout "extra context",
+// When PreToolUse fires for Read, Then the decision allows and carries
+// the stdout as feedback.
 func TestPreToolUseAllowFeedback(t *testing.T) {
 	cfg := Config{PreToolUse: []Entry{{Matcher: "Read", Hooks: []Hook{{Type: "command", Command: "ok"}}}}}
 	var seen []Event
@@ -95,6 +106,9 @@ func TestPreToolUseAllowFeedback(t *testing.T) {
 	}
 }
 
+// Given a PostToolUse Bash hook exiting 2 with "please stop", When
+// PostToolUse runs after the tool output, Then the result blocks with that
+// feedback and the event carried the tool response.
 func TestPostToolUseBlock(t *testing.T) {
 	cfg := Config{PostToolUse: []Entry{{Matcher: "Bash", Hooks: []Hook{{Command: "post"}}}}}
 	var seen []Event
@@ -114,6 +128,8 @@ func TestPostToolUseBlock(t *testing.T) {
 	}
 }
 
+// Given a Stop hook exiting 0 with stdout "do more", When the stop gate
+// runs, Then it reports the feedback unblocked (exit 0 never blocks).
 func TestStopHook(t *testing.T) {
 	cfg := Config{Stop: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "stop"}}}}}
 	r := NewRunner(cfg, "/tmp", "s1", WithCommandRunner(fakeRunner(
@@ -129,6 +145,9 @@ func TestStopHook(t *testing.T) {
 	}
 }
 
+// Given a SessionStart hook echoing a padded greeting, When the session
+// starts, Then the trimmed stdout is returned as context and one event
+// fired.
 func TestSessionStartHook(t *testing.T) {
 	cfg := Config{SessionStart: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "start"}}}}}
 	var seen []Event
@@ -148,6 +167,8 @@ func TestSessionStartHook(t *testing.T) {
 	}
 }
 
+// Given a SubagentStart hook, When a subagent named "researcher" spawns,
+// Then its stdout is returned and the event carried the agent name.
 func TestSubagentStartPassesAgentName(t *testing.T) {
 	cfg := Config{SubagentStart: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "spawn"}}}}}
 	var seen []Event
@@ -167,6 +188,8 @@ func TestSubagentStartPassesAgentName(t *testing.T) {
 	}
 }
 
+// Given a SubagentStop hook with empty output, When a subagent named
+// "general-purpose" stops, Then the event still carried the agent name.
 func TestSubagentStopPassesAgentName(t *testing.T) {
 	cfg := Config{SubagentStop: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "sub"}}}}}
 	var seen []Event
@@ -182,6 +205,9 @@ func TestSubagentStopPassesAgentName(t *testing.T) {
 	}
 }
 
+// Given a SubagentStop hook exiting 2 with "stop subagent", When the
+// subagent stops, Then the stop is blocked with that feedback and the
+// event named the agent.
 func TestSubagentStopBlock(t *testing.T) {
 	cfg := Config{SubagentStop: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "sub"}}}}}
 	var seen []Event
@@ -201,6 +227,8 @@ func TestSubagentStopBlock(t *testing.T) {
 	}
 }
 
+// Given a Notification hook, When a notification "hello there" fires,
+// Then its stdout is returned and the event carried the message.
 func TestNotificationPassesMessage(t *testing.T) {
 	cfg := Config{Notification: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "notify"}}}}}
 	var seen []Event
@@ -220,6 +248,8 @@ func TestNotificationPassesMessage(t *testing.T) {
 	}
 }
 
+// Given a PreCompact hook exiting 2, When compaction begins, Then it is
+// blocked with the hook's feedback.
 func TestPreCompactBlock(t *testing.T) {
 	cfg := Config{PreCompact: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "pre"}}}}}
 	var seen []Event
@@ -236,6 +266,8 @@ func TestPreCompactBlock(t *testing.T) {
 	}
 }
 
+// Given a PostCompact hook echoing padded output, When compaction ends,
+// Then the trimmed stdout is returned.
 func TestPostCompactHook(t *testing.T) {
 	cfg := Config{PostCompact: []Entry{{Matcher: "*", Hooks: []Hook{{Command: "postc"}}}}}
 	var seen []Event
@@ -252,6 +284,9 @@ func TestPostCompactHook(t *testing.T) {
 	}
 }
 
+// Given SessionStart entries for matcher "Bash" and "*", When the
+// non-tool session-start event fires, Then only the wildcard entry runs —
+// tool matchers never match non-tool events.
 func TestNonToolEventOnlyWildcardMatcher(t *testing.T) {
 	cfg := Config{SessionStart: []Entry{
 		{Matcher: "Bash", Hooks: []Hook{{Command: "never"}}},
@@ -274,6 +309,9 @@ func TestNonToolEventOnlyWildcardMatcher(t *testing.T) {
 	}
 }
 
+// Given a settings.json carrying a {"hooks": ...} PreToolUse entry,
+// When Load reads it, Then the config parses to one entry with the echo
+// command.
 func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -290,6 +328,8 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
+// Given a path with no settings file, When Load reads it, Then it returns
+// an empty config and no error.
 func TestLoadConfigMissingFile(t *testing.T) {
 	cfg, err := Load(filepath.Join(t.TempDir(), "nope.json"))
 	if err != nil {
@@ -310,6 +350,8 @@ func writeSettings(t *testing.T, content string) string {
 	return path
 }
 
+// Given a hook with "timeout": 2, When Load parses it, Then the seconds
+// alias fills both TimeoutSec 2 and TimeoutMS 2000.
 func TestLoadTimeoutSecAlias(t *testing.T) {
 	path := writeSettings(t,
 		`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi","timeout":2}]}]}}`)
@@ -323,6 +365,8 @@ func TestLoadTimeoutSecAlias(t *testing.T) {
 	}
 }
 
+// Given a hook with both "timeout": 2 and "timeout_ms": 500, When Load
+// parses it, Then timeout_ms wins (TimeoutMS 500).
 func TestLoadTimeoutMSWinsOverTimeoutSec(t *testing.T) {
 	path := writeSettings(t,
 		`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi","timeout":2,"timeout_ms":500}]}]}}`)
@@ -335,6 +379,8 @@ func TestLoadTimeoutMSWinsOverTimeoutSec(t *testing.T) {
 	}
 }
 
+// Given a hook with no timeout fields, When Load parses it, Then
+// TimeoutMS stays 0 (unbounded).
 func TestLoadTimeoutSecZeroKeepsUnbounded(t *testing.T) {
 	path := writeSettings(t,
 		`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi"}]}]}}`)
@@ -347,9 +393,11 @@ func TestLoadTimeoutSecZeroKeepsUnbounded(t *testing.T) {
 	}
 }
 
-// Parse is the byte-level equivalent of Load (plugin hooks files and
-// inline manifest objects carry no path): same {"hooks": {...}} wrapper
-// shape, same timeout-seconds alias normalization.
+// TestParseBytes: Parse is the byte-level equivalent of Load (plugin
+// hooks files and inline manifest objects carry no path) — Given the same
+// {"hooks": {...}} wrapper shape with a timeout-seconds alias, When Parse
+// runs, Then it yields the same config with the alias normalized
+// (TimeoutMS 3000).
 func TestParseBytes(t *testing.T) {
 	cfg, err := Parse([]byte(`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi","timeout":3}]}]}}`))
 	if err != nil {
@@ -363,12 +411,16 @@ func TestParseBytes(t *testing.T) {
 	}
 }
 
+// Given malformed JSON, When Parse runs, Then it errors.
 func TestParseInvalidJSON(t *testing.T) {
 	if _, err := Parse([]byte("{")); err == nil {
 		t.Fatal("Parse accepted invalid JSON")
 	}
 }
 
+// Given a hook command referencing ${CLAUDE_PROJECT_DIR}, When it runs in
+// a runner rooted at the temp project dir, Then the variable expands to
+// that dir (the flag file is read).
 func TestProjectDirSubstitution(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "flag.txt"), []byte("claude-flag"), 0o644); err != nil {
@@ -387,6 +439,9 @@ func TestProjectDirSubstitution(t *testing.T) {
 	}
 }
 
+// Given a hook command referencing ${WOCA_PROJECT_DIR}, When it runs in a
+// runner rooted at the temp project dir, Then the variable expands to
+// that dir (the flag file is read).
 func TestWocaProjectDirSubstitution(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "flag.txt"), []byte("woca-flag"), 0o644); err != nil {
@@ -405,6 +460,9 @@ func TestWocaProjectDirSubstitution(t *testing.T) {
 	}
 }
 
+// Given a 2-second hook with TimeoutMS 300, When the stop gate runs it,
+// Then the command is killed around 300ms (sub-second) and the kill
+// surfaces as an error.
 func TestHookTimeoutKillsLongCommand(t *testing.T) {
 	cfg := Config{Stop: []Entry{{Matcher: "*", Hooks: []Hook{
 		{Type: "command", Command: "sleep 2", TimeoutMS: 300},
@@ -424,6 +482,10 @@ func TestHookTimeoutKillsLongCommand(t *testing.T) {
 	}
 }
 
+// Given a shell command writing to stdout and stderr, a command that
+// exits 5, and a cancelled context, When DefaultCommandRunner runs each,
+// Then streams are captured, exit codes are captured (not errors), and a
+// cancelled context surfaces as an error.
 func TestDefaultCommandRunner(t *testing.T) {
 	res, err := DefaultCommandRunner(t.Context(), "echo out; echo err 1>&2", "", "")
 	if err != nil || res.Stdout == "" || res.Stderr == "" {
@@ -464,6 +526,10 @@ func hookCmd(event string, command string) Config {
 	}
 }
 
+// Given a runner wired on every event with an echoing hook, and a runner
+// whose injected command runner always fails, When each event entry point
+// fires, Then the healthy runner returns feedback (no block) and the
+// failing one errors on every event.
 func TestAllHookEventsHappyAndError(t *testing.T) {
 	ctx := t.Context()
 	ok := mkRunner(hookCmd("", "echo feedback"))
@@ -555,6 +621,9 @@ func TestAllHookEventsHappyAndError(t *testing.T) {
 	}
 }
 
+// Given an empty config and one with two PreToolUse entries and a Stop
+// entry, When Configured summarizes, Then an empty config yields nothing
+// and the other reports "PreToolUse(2)..." plus the Stop entry.
 func TestConfiguredSummary(t *testing.T) {
 	empty := mkRunner(Config{})
 	if got := empty.Configured(); len(got) != 0 {
@@ -572,6 +641,9 @@ func TestConfiguredSummary(t *testing.T) {
 	}
 }
 
+// Given a PreToolUse entry mixing a "lua" hook with a command hook,
+// When PreToolUse fires, Then only the command hook runs (its feedback
+// reaches the decision) and the unsupported type is skipped.
 func TestUnsupportedHookTypeSkipped(t *testing.T) {
 	cfg := Config{
 		PreToolUse: []Entry{{Hooks: []Hook{
@@ -586,6 +658,9 @@ func TestUnsupportedHookTypeSkipped(t *testing.T) {
 	}
 }
 
+// Given an invalid regex matcher and an invalid arg-pattern matcher,
+// When compileMatcher runs, Then both fail to compile, while the empty
+// glob compiles fine.
 func TestMatcherCompileErrors(t *testing.T) {
 	if _, err := compileMatcher("[invalid"); err == nil {
 		t.Fatal("expected matcher compile error")
@@ -600,11 +675,12 @@ func TestMatcherCompileErrors(t *testing.T) {
 }
 
 // TestEachEventCoversAllEventFields keeps EachEvent in lockstep with
-// Config's field set: every exported []Entry field is visited exactly once,
-// in struct order, under its field name — and the pointer handed to fn
-// really addresses the config (an append through it is visible on the
-// field), so a future event field can only be forgotten from Config
-// itself, never from EachEvent's consumers.
+// Config's field set: Given Config's exported []Entry fields via
+// reflection, When EachEvent visits them, Then every field is visited
+// exactly once, in struct order, under its field name — and the pointer
+// handed to fn really addresses the config (an append through it is
+// visible on the field), so a future event field can only be forgotten
+// from Config itself, never from EachEvent's consumers.
 func TestEachEventCoversAllEventFields(t *testing.T) {
 	var cfg Config
 	entryType := reflect.TypeOf(Entry{})

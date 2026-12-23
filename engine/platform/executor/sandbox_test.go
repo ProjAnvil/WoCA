@@ -38,6 +38,9 @@ func newFakeSandboxServer(t *testing.T) *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
+// Given a fake contract v2 backend, When Exec runs echo via the sandbox,
+// Then the call succeeds and the base64 stdout decodes to "sandbox output"
+// with exit code 0.
 func TestSandboxExecRunsCommand(t *testing.T) {
 	srv := newFakeSandboxServer(t)
 	defer srv.Close()
@@ -56,6 +59,9 @@ func TestSandboxExecRunsCommand(t *testing.T) {
 	}
 }
 
+// Given the fake backend's read/write endpoints, When ReadFile then
+// WriteFile run, Then the base64 content decodes to "hello" and the write
+// round-trips without error.
 func TestSandboxReadWriteFile(t *testing.T) {
 	srv := newFakeSandboxServer(t)
 	defer srv.Close()
@@ -71,6 +77,8 @@ func TestSandboxReadWriteFile(t *testing.T) {
 	}
 }
 
+// Given a backend returning two matches, When Glob runs "*.go", Then both
+// matches come back without error.
 func TestSandboxGlob(t *testing.T) {
 	srv := newFakeSandboxServer(t)
 	defer srv.Close()
@@ -83,6 +91,8 @@ func TestSandboxGlob(t *testing.T) {
 	}
 }
 
+// Given an empty endpoint and a malformed "bad://" endpoint, When
+// NewSandbox validates the config, Then both are rejected with an error.
 func TestSandboxConfigValidation(t *testing.T) {
 	if _, err := NewSandbox(SandboxConfig{}); err == nil {
 		t.Fatal("empty endpoint accepted")
@@ -92,6 +102,8 @@ func TestSandboxConfigValidation(t *testing.T) {
 	}
 }
 
+// Given a created sandbox, When Close runs, Then a DELETE is issued and
+// the backend records the destroy call.
 func TestSandboxCloseDestroys(t *testing.T) {
 	var destroyed bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

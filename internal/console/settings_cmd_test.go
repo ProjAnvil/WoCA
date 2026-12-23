@@ -53,6 +53,10 @@ func newSettingsConsole(t *testing.T, memErr error) (*Console, *rebuildCounter) 
 	return New(Deps{Settings: st, RebuildMemory: rc.rebuildMemory, RebuildModel: rc.rebuildModel}), rc
 }
 
+// Given a settings console with counted rebuild hooks, When /settings set
+// writes each memory-engine key and each runtime key, Then engine keys
+// trigger exactly one memory rebuild and report immediate effect while
+// runtime keys trigger no rebuild and defer to the next run.
 func TestSettingsSetMemoryKeyRouting(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -93,6 +97,9 @@ func TestSettingsSetMemoryKeyRouting(t *testing.T) {
 	}
 }
 
+// Given a settings console with counted rebuild hooks, When the embedding
+// API key is set, Then the key saves encrypted, reports immediate effect,
+// and rebuilds memory once without rebuilding the model.
 func TestSettingsSetLadyMEmbeddingKeyRoutesToMemoryRebuild(t *testing.T) {
 	c, rc := newSettingsConsole(t, nil)
 	res, err := c.Execute(t.Context(), "settings", []string{"set", settings.KeyLadyMEmbeddingAPIKey, "sk-test"}, &Session{})
@@ -108,6 +115,9 @@ func TestSettingsSetLadyMEmbeddingKeyRoutesToMemoryRebuild(t *testing.T) {
 	}
 }
 
+// Given a settings console whose memory rebuild fails, When the memory
+// engine key is set, Then the rebuild runs once and its failure text
+// surfaces inline.
 func TestSettingsSetMemoryRebuildFailureSurfaces(t *testing.T) {
 	c, rc := newSettingsConsole(t, errors.New("boom"))
 	res, err := c.Execute(t.Context(), "settings", []string{"set", settings.KeyMemoryEngine, "ladym"}, &Session{})
@@ -122,6 +132,10 @@ func TestSettingsSetMemoryRebuildFailureSurfaces(t *testing.T) {
 	}
 }
 
+// Given short, ASCII-long, and multi-byte-long strings, When clampRunes
+// cuts to a byte width, Then short strings pass through, long ones clip
+// with an ellipsis, and multi-byte runes back off to a boundary without
+// splitting.
 func TestClampRunes(t *testing.T) {
 	if got := clampRunes("short", 80); got != "short" {
 		t.Fatalf("short = %q", got)
@@ -138,6 +152,11 @@ func TestClampRunes(t *testing.T) {
 	}
 }
 
+// Given a full console, When the /settings surface is walked (bare list,
+// help, get and set incl. secrets and rebuild-triggering keys, unknown
+// subcommand, invalid value, missing arg) and a disabled store lists,
+// Then secrets save encrypted, normal keys save with rebuild notes, the
+// bad invocations error, and the disabled store errors helpfully.
 func TestSettingsCommandSurface(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()
@@ -202,6 +221,10 @@ func TestSettingsCommandSurface(t *testing.T) {
 	}
 }
 
+// Given a full console, When /settings set writes a model key, backend
+// keys, a memory key, and a secret key, Then the model key reports
+// immediate effect, the backend keys ask for a restart, and the memory
+// and secret writes succeed.
 func TestSettingsSetRebuildMessages(t *testing.T) {
 	c, _ := newFullConsole(t)
 	home := t.TempDir()
@@ -233,7 +256,8 @@ func TestSettingsSetRebuildMessages(t *testing.T) {
 	_ = home
 }
 
-// applyModelChange with a blank model is a no-op.
+// Given a blank model name, When applyModelChange runs, Then it is a
+// no-op returning no error.
 func TestApplyModelChangeBlank(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	err := c.applyModelChange("  ")
@@ -242,7 +266,8 @@ func TestApplyModelChangeBlank(t *testing.T) {
 	}
 }
 
-// /settings with no args lists current settings (no panic).
+// Given a console possibly without a settings store wired, When /settings
+// runs bare, Then it completes without panicking.
 func TestSettingsListNoArgs(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	// The test console has no settings database wired; the list command
@@ -255,7 +280,8 @@ func TestSettingsListNoArgs(t *testing.T) {
 	}
 }
 
-// /settings get on an unknown key errors.
+// Given an unknown settings key, When /settings get runs on it, Then it
+// errors.
 func TestSettingsGetUnknownKey(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	_, err := c.Execute(t.Context(), "settings get nonexistent-key", nil, &Session{})

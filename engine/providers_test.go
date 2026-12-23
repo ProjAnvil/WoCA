@@ -2,9 +2,11 @@ package engine
 
 import "testing"
 
-// The root-package provider vocabulary re-exports engine/config (issue
-// WoCA#6): hosts derive capabilities and validate stored configs from
-// these instead of hardcoding strings that go stale.
+// TestProviderReExports: Given the root package's provider vocabulary
+// (issue WoCA#6 re-exports of engine/config), When Providers, the
+// constants, and ValidProvider are consulted, Then anthropic and openai
+// are the exact list, the constants match, valid names pass, and stale
+// hardcoded names ("glm", "deepseek", "", "anthropic ") are refused.
 func TestProviderReExports(t *testing.T) {
 	got := Providers()
 	want := []string{"anthropic", "openai"}

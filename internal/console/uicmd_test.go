@@ -7,6 +7,11 @@ import (
 	"testing"
 )
 
+// Given a console whose ApplyTheme hook is unset, then working, then
+// failing, When /theme lists and switches palettes, Then the bare command
+// lists the palette, switching without a hook degrades with a
+// not-available error, a working hook applies the palette live, and a
+// failing hook surfaces its error.
 func TestThemeCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 
@@ -45,6 +50,9 @@ func TestThemeCommand(t *testing.T) {
 	}
 }
 
+// Given a console whose vim toggle is unset and then wired, When /vim
+// runs repeatedly, Then it first reports not available and afterwards
+// flips between vim mode on and off.
 func TestVimCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 
@@ -67,6 +75,8 @@ func TestVimCommand(t *testing.T) {
 	}
 }
 
+// Given a console, When /keybindings runs bare, Then it renders the
+// bindings grouped by mode (composer, input, session) with their chords.
 func TestKeybindingsCommand(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "keybindings", nil, &Session{})
@@ -80,6 +90,8 @@ func TestKeybindingsCommand(t *testing.T) {
 	}
 }
 
+// Given a console with a keybindings path, When "keybindings open" runs,
+// Then it names the config path and the file is created.
 func TestKeybindingsCommandOpenCreatesConfig(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	res, err := c.Execute(t.Context(), "keybindings", []string{"open"}, &Session{})
@@ -94,6 +106,8 @@ func TestKeybindingsCommandOpenCreatesConfig(t *testing.T) {
 	}
 }
 
+// Given a malformed keybindings config file, When /keybindings runs
+// bare, Then it warns and falls back to defaults instead of erroring.
 func TestKeybindingsCommandReportsMalformedConfig(t *testing.T) {
 	c, _, _ := newTestConsole(t, nil)
 	if err := os.WriteFile(c.deps.KeybindingsPath, []byte("not json"), 0o644); err != nil {

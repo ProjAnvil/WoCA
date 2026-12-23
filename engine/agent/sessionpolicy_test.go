@@ -23,6 +23,11 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
+// Given a session policy installed in a context, a nil source, and a bare
+// context,
+// When SessionPolicyFrom reads each,
+// Then the carrier round-trips (session id + source), a nil source is a
+// no-op decoration, and a bare context carries nothing.
 func TestSessionPolicyContextCarrier(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	ctx := WithSessionPolicy(t.Context(), "sess-1", src)
@@ -39,6 +44,12 @@ func TestSessionPolicyContextCarrier(t *testing.T) {
 	}
 }
 
+// Given a per-session policy source with base writes, named-session writes,
+// and a mutated snapshot,
+// When For resolves each session,
+// Then unknown sessions inherit the base, the unnamed ("") session writes
+// update the inherited base, named sessions are isolated per session,
+// snapshots are copies (mutations must not stick).
 func TestPerSessionPolicySource(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	// Unknown sessions inherit the base policy.
@@ -67,12 +78,13 @@ func TestPerSessionPolicySource(t *testing.T) {
 	}
 }
 
-// TestSessionPolicyPlanApprovalIsolatedPerSession revives X1: session A
-// enters plan mode; session B (another session on the same agent) enters and
-// exits plan mode with the user's approval; A's later ExitPlanMode must still
-// ask A's user to approve A's plan. The agent-global planMode flag made B's
-// approval waive A's approval; with a per-session source each session's plan
-// state is its own.
+// TestSessionPolicyPlanApprovalIsolatedPerSession revives X1: given session
+// A entering plan mode and session B (another session on the same agent)
+// entering and exiting plan mode with the user's approval,
+// When A later asks to ExitPlanMode,
+// Then it must still ask A's user to approve A's plan — the agent-global
+// planMode flag made B's approval waive A's; with a per-session source each
+// session's plan state is its own, and A's approved exit clears A's flag.
 func TestSessionPolicyPlanApprovalIsolatedPerSession(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -162,11 +174,14 @@ func inheritanceParentModel() *language.FakeChatModel {
 	)
 }
 
-// TestSubagentInheritsRulesAndHooks (audit A10/A2): a Task-spawned subagent
-// runs inside the parent's trust boundary, so the parent's explicit
-// permission rules and PreToolUse hooks must apply to the subagent's own
-// tool calls. Today newSubagent passes neither, so a deny rule and a denying
-// hook are both silently skipped inside the child.
+// TestSubagentInheritsRulesAndHooks (audit A10/A2): given a Task-spawned
+// subagent — it runs inside the parent's trust boundary — with the parent
+// carrying a Write deny rule and a denying PreToolUse hook,
+// When the subagent's own Write executes,
+// Then the parent's explicit rules and hooks must apply to the subagent's
+// tool calls (today newSubagent passes neither, so a deny rule and a
+// denying hook are both silently skipped inside the child): no pauses, the
+// hook fires for the Write, and the file never lands.
 func TestSubagentInheritsRulesAndHooks(t *testing.T) {
 	t.Run("rules deny applies inside subagent", func(t *testing.T) {
 		workdir := t.TempDir()

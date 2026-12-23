@@ -49,6 +49,11 @@ func runFakeAgent(t *testing.T) ([]lggraph.StreamChunk, []messages.Message, *age
 	return steps, out, a
 }
 
+// Given an agent that issues one tool call then answers, When the
+// stream-json writer consumes the step chunks and Final, Then three JSONL
+// lines emit: an assistant tool-call event, a user tool-result event, and
+// a success result event carrying num_turns, a cost estimate for the known
+// model, and usage.
 func TestStreamJSON(t *testing.T) {
 	steps, out, a := runFakeAgent(t)
 	var b strings.Builder
@@ -96,6 +101,9 @@ func TestStreamJSON(t *testing.T) {
 	}
 }
 
+// Given the same fake-agent run, When the json writer consumes steps and
+// Final for an unknown model, Then steps are ignored and exactly one JSON
+// object emits with the final text, omitting the cost estimate.
 func TestJSONFormatSingleObject(t *testing.T) {
 	_, out, a := runFakeAgent(t)
 	var b strings.Builder
@@ -133,6 +141,8 @@ func TestJSONFormatSingleObject(t *testing.T) {
 	}
 }
 
+// Given a Final carrying an error, When the json writer emits, Then the
+// object reports is_error true, subtype "error", and the error message.
 func TestErrorResult(t *testing.T) {
 	var b strings.Builder
 	w, _ := New(FormatJSON, &b)
@@ -156,6 +166,8 @@ func steps(out []messages.Message) []lggraph.StreamChunk {
 	return []lggraph.StreamChunk{{Mode: lggraph.StreamUpdates, Payload: map[string]any{"model": map[string]any{"messages": out}}}}
 }
 
+// Given an unknown format name and an empty format string, When New runs,
+// Then "yaml" is rejected and "" behaves like json: steps stream nothing.
 func TestNewFormats(t *testing.T) {
 	var out bytes.Buffer
 	if _, err := New("yaml", &out); err == nil {
@@ -172,6 +184,9 @@ func TestNewFormats(t *testing.T) {
 	}
 }
 
+// Given a stream-json writer fed an updates chunk whose state carries no
+// messages, When Step runs, Then nothing streamable is emitted (only
+// assistant tool calls and tool results stream; empty ones are skipped).
 func TestStreamJSONStepToolMessages(t *testing.T) {
 	var out bytes.Buffer
 	w, err := New(FormatStreamJSON, &out)
@@ -192,6 +207,9 @@ func TestStreamJSONStepToolMessages(t *testing.T) {
 	}
 }
 
+// Given message lists that are nil, end with an empty AI turn, hold a
+// non-empty AI answer followed by a human turn, or have no AI at all,
+// When lastAItext runs, Then it returns the last non-empty AI text or "".
 func TestLastAIText(t *testing.T) {
 	if got := lastAItext(nil); got != "" {
 		t.Fatalf("nil = %q", got)

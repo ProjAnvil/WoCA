@@ -9,6 +9,9 @@ import (
 	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
+// Given the local authorizer, When Authorize runs, Then nil scopes (the
+// personal-mode local context) grant everything, a granted scope passes,
+// and a missing or empty scope set is denied with ErrForbidden.
 func TestLocal(t *testing.T) {
 	a := NewLocal()
 	if a == nil {
@@ -62,6 +65,11 @@ func TestLocal(t *testing.T) {
 	}
 }
 
+// Given the role-to-scope mapping, When ScopesForRole is consulted, Then
+// member and viewer scopes are subsets of admin, viewer holds no write
+// scope, member covers the interactive surfaces (settings/plugins read,
+// plugins write) but not settings:write, and an unknown role yields nil
+// (default deny); returned slices are safe for callers to mutate.
 func TestScopesForRole(t *testing.T) {
 	admin := ScopesForRole(RoleAdmin)
 	member := ScopesForRole(RoleMember)
@@ -115,6 +123,8 @@ func TestScopesForRole(t *testing.T) {
 	}
 }
 
+// Given AllScopes, When a caller mutates the returned slice, Then a fresh
+// AllScopes call is unaffected (no shared backing array).
 func TestAllScopesClone(t *testing.T) {
 	all := AllScopes()
 	all[0] = "mutated"

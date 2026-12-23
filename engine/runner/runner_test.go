@@ -23,6 +23,10 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a runner in default permission mode with a Write-triggering model
+// and a handler that approves the ask, When Run executes, Then the pause
+// carries exactly one Write card, the run finishes with "Done.", and the
+// renderer emitted both the model text and the Write( tool step.
 func TestRunnerInterruptAndRender(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -62,7 +66,7 @@ func TestRunnerInterruptAndRender(t *testing.T) {
 		}}, nil
 	}, DefaultRenderer(&rendered))
 
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("write it")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("write it")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,9 +146,11 @@ func (e *retainEngine) Consolidate(context.Context, string, float64) (string, er
 func (e *retainEngine) Description() string                                          { return "retain-stub" }
 func (e *retainEngine) Close() error                                                 { return nil }
 
-// TestRunnerRetainsRunIntoMemory checks the runner-level wiring: with a
-// memory engine configured (and settings defaults, autoretain on), Run's
-// completion hook stores the run's Q/A and outcome.
+// TestRunnerRetainsRunIntoMemory checks the runner-level wiring: Given a
+// memory engine configured (settings defaults, autoretain on), When Run
+// completes, Then the completion hook records one woca/run/success event
+// whose observation stores the run's Q/A and outcome — and no facts are
+// written directly.
 func TestRunnerRetainsRunIntoMemory(t *testing.T) {
 	eng := &retainEngine{}
 	model := language.NewFakeChatModel(
@@ -162,7 +168,7 @@ func TestRunnerRetainsRunIntoMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil)
-	if _, err := r.Run(context.Background(), []messages.Message{messages.Human("remember me")}); err != nil {
+	if _, err := r.Run(t.Context(), []messages.Message{messages.Human("remember me")}); err != nil {
 		t.Fatal(err)
 	}
 	remembered := eng.Remembered()
@@ -179,8 +185,9 @@ func TestRunnerRetainsRunIntoMemory(t *testing.T) {
 }
 
 // TestRunGoalRetainsGoalIntoMemory checks the goal-mode wiring: goal runs
-// bypass Run, so RunGoal's completion hook must be the one storing the goal's
-// objective, terminal status, and evidence.
+// bypass Run — Given a goal driven to completion, When RunGoal finishes,
+// Then its completion hook is the one recording the goal's objective,
+// terminal status, and evidence (one woca/goal:complete/success event).
 func TestRunGoalRetainsGoalIntoMemory(t *testing.T) {
 	eng := &retainEngine{}
 	model := language.NewFakeChatModel(
@@ -206,7 +213,7 @@ func TestRunGoalRetainsGoalIntoMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil)
-	if _, err := r.RunGoal(context.Background(), []messages.Message{messages.Human("hello")}); err != nil {
+	if _, err := r.RunGoal(t.Context(), []messages.Message{messages.Human("hello")}); err != nil {
 		t.Fatal(err)
 	}
 	if ev := eng.Events(); len(ev) != 1 || ev[0] != "woca/goal:complete/success" {
@@ -222,8 +229,9 @@ func TestRunGoalRetainsGoalIntoMemory(t *testing.T) {
 	}
 }
 
-// TestRunGoalRefusedStartRetainsNothing checks the started guard: a RunGoal
-// call refused because the goal is paused must not re-record the goal.
+// TestRunGoalRefusedStartRetainsNothing checks the started guard: Given a
+// goal paused before the call, When RunGoal refuses the start, Then
+// nothing is recorded — the goal is not re-recorded.
 func TestRunGoalRefusedStartRetainsNothing(t *testing.T) {
 	eng := &retainEngine{}
 	model := language.NewFakeChatModel(
@@ -244,7 +252,7 @@ func TestRunGoalRefusedStartRetainsNothing(t *testing.T) {
 	}
 	a.PauseGoal()
 	r := New(a, nil, nil)
-	if _, err := r.RunGoal(context.Background(), nil); err == nil {
+	if _, err := r.RunGoal(t.Context(), nil); err == nil {
 		t.Fatal("RunGoal should refuse a paused goal")
 	}
 	if ev := eng.Events(); len(ev) != 0 || len(eng.Remembered()) != 0 {
@@ -252,6 +260,10 @@ func TestRunGoalRefusedStartRetainsNothing(t *testing.T) {
 	}
 }
 
+// Given a stop hook that answers exit 2 ("keep going") once and exits
+// cleanly after, When Run reaches the stop gate, Then the runner continues
+// for another model round, the final message is "continued", and the hook
+// ran at least twice.
 func TestRunnerStopHookContinuation(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -280,7 +292,7 @@ func TestRunnerStopHookContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil)
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("go")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("go")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,6 +304,10 @@ func TestRunnerStopHookContinuation(t *testing.T) {
 	}
 }
 
+// Given a model that truncates its first response (stop_reason max_tokens),
+// When Run executes, Then the recovery path injects the continuation
+// prompt into the transcript and the resumed model's "resumed and
+// complete." finishes the turn.
 func TestRunnerOutputLimitRecovery(t *testing.T) {
 	truncated := messages.AI("partial output...")
 	truncated.ResponseMetadata = map[string]any{"stop_reason": "max_tokens"}
@@ -312,7 +328,7 @@ func TestRunnerOutputLimitRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil)
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("go")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("go")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,6 +346,10 @@ func TestRunnerOutputLimitRecovery(t *testing.T) {
 	}
 }
 
+// Given a truncating primary model with a MaxTokensEscalator supplying a
+// larger-cap replacement, When Run hits the truncation, Then the escalator
+// runs exactly once, no recovery prompt is injected, the escalated model's
+// answer finishes the turn, and the original model is restored afterwards.
 func TestRunnerOutputLimitEscalation(t *testing.T) {
 	truncated := messages.AI("cut at 8k")
 	truncated.ResponseMetadata = map[string]any{"stop_reason": "max_tokens"}
@@ -356,7 +376,7 @@ func TestRunnerOutputLimitEscalation(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(a, nil, nil)
-	out, err := r.Run(context.Background(), []messages.Message{messages.Human("go")})
+	out, err := r.Run(t.Context(), []messages.Message{messages.Human("go")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,6 +485,11 @@ func (s *stubStream) Next(_ context.Context) (messages.Message, bool, error) {
 
 func (s *stubStream) Close() error { return nil }
 
+// Given a streaming model whose first round fails with a prompt-too-long
+// error and a working summarizer, When Run executes a long history,
+// Then the run recovers: one compaction note that shrank the conversation,
+// a system summary message in the transcript, and the retry's "recovered"
+// answer.
 func TestRunnerPromptTooLongRecovery(t *testing.T) {
 	ptl := errors.New("prompt is too long: 137500 tokens > 135000 maximum")
 	model := &stubModel{
@@ -497,7 +522,7 @@ func TestRunnerPromptTooLongRecovery(t *testing.T) {
 			messages.Human(strings.Repeat("question ", 30)),
 		)
 	}
-	out, err := r.Run(context.Background(), history)
+	out, err := r.Run(t.Context(), history)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,6 +544,10 @@ func TestRunnerPromptTooLongRecovery(t *testing.T) {
 	}
 }
 
+// Given EmitToolUseSummaries on and a summarizer slower than the turn's
+// model stream, When Run finishes a ListDir tool round, Then the runner's
+// bounded end-of-turn wait still delivers exactly one rendered summary
+// ("Listed directory" for call 1).
 func TestRunnerConsumesToolUseSummaries(t *testing.T) {
 	// Slow summarizer: the summary settles only after the turn's model
 	// stream, so the runner's bounded end-of-turn wait must pick it up.
@@ -551,7 +580,7 @@ func TestRunnerConsumesToolUseSummaries(t *testing.T) {
 		defer mu.Unlock()
 		rendered = append(rendered, s)
 	}
-	if _, err := r.Run(context.Background(), []messages.Message{messages.Human("list")}); err != nil {
+	if _, err := r.Run(t.Context(), []messages.Message{messages.Human("list")}); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -616,6 +645,11 @@ func (s *oneShotStream) Next(_ context.Context) (messages.Message, bool, error) 
 }
 func (s *oneShotStream) Close() error { return nil }
 
+// Given nil, plain, and oversized args; empty, multiline, and long
+// results, When summarizeArgs, summarizeResult, and the default summary
+// renderer run, Then args compact to bounded JSON (ellipsis when long),
+// results reduce to a first line with a placeholder for empty, and the
+// renderer prints the summary text line.
 func TestSummarizeHelpers(t *testing.T) {
 	if got := summarizeArgs(nil); got != "" {
 		t.Errorf("nil args = %q", got)
@@ -645,8 +679,10 @@ func TestSummarizeHelpers(t *testing.T) {
 	DefaultSummaryRenderer(&buf)(agent.ToolUseSummary{Text: ""})
 }
 
-// The renderer's non-delta branches (tool call / result chunks) execute
-// even when unused by other tests.
+// Given renderer chunks carrying tool-call and tool-result payloads (the
+// non-delta branches), When DefaultRenderer processes them, Then it prints
+// the Read( call step and the tool result body — the branches execute even
+// when unused by other tests.
 func TestDefaultRendererToolSteps(t *testing.T) {
 	var buf bytes.Buffer
 	r := DefaultRenderer(&buf)

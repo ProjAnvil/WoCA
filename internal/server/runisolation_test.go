@@ -100,7 +100,13 @@ var runIsolationScenarios = []runIsolationScenario{
 	},
 }
 
-// TestRunIsolation drives both sessions against one shared agent/server.
+// Given both sessions driving one shared agent/server with colliding
+// tool-call ids across speculative-execution scenarios (spec F1/F2) and
+// both checkpoint modes,
+// When session A parks on a permission interrupt and session B runs its
+// scripted turn,
+// Then B completes cleanly with its own tool result — never A's cancelled
+// or still-running future (no poisoning, no stall).
 func TestRunIsolation(t *testing.T) {
 	for _, sc := range runIsolationScenarios {
 		for _, cpMode := range []string{"memory", "sqlite"} {
@@ -224,13 +230,13 @@ func runIsolationPair(t *testing.T, sc runIsolationScenario, cpMode string) {
 	_ = postJSON(t, ts.URL+"/api/runs/"+runA+"/cancel", `{}`)
 }
 
-// TestRunIsolationSelfLossOnResume: single session, no concurrency. A's
-// read-only sibling is speculated during model streaming; the gated sibling
-// parks A. The retained future is started on the RUN context, which stays
-// alive across the pause (park blocks, no cancel) — so on resume A consumes
-// its own real result. Before the fix the future inherited the paused
-// stream's context, which the stream iterator teardown cancelled, and the
-// resume consumed the cancellation artifact as A's tool result.
+// Given a single parked session (no concurrency) whose speculated
+// read-only sibling's future lives on the run context that survives the
+// pause (before the fix it inherited the paused stream's teardown-cancelled
+// context),
+// When the park is answered and the run resumes,
+// Then A consumes its own real speculated result — not a cancellation
+// artifact.
 func TestRunIsolationSelfLossOnResume(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := agent.New(agent.Config{

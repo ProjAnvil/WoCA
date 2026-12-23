@@ -129,9 +129,11 @@ func assertOpensWithSummary(t *testing.T, got []messages.Message) {
 	}
 }
 
-// A run that auto-compacts at its start persists the summary with its
-// transcript; without it the summarized messages would be lost with nothing
-// standing in for them.
+// Given a session with a history over the compaction threshold,
+// When a run auto-compacts at its start and persists,
+// Then the saved transcript opens with the compaction summary (no assembled
+// system prompt persisted), the summarized messages are gone, and the run's
+// reply closes the transcript — the summary stands in for what it replaced.
 func TestCompactedRunPersistsTheSummary(t *testing.T) {
 	s, _ := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-auto"
@@ -153,8 +155,11 @@ func TestCompactedRunPersistsTheSummary(t *testing.T) {
 	}
 }
 
-// A run that compacts at its start tells the chat before anything else it
-// produces reaches it.
+// Given a session whose next run compacts at its start,
+// When the run's event stream is drained,
+// Then exactly one compaction event arrives before any delta or tool-call
+// chat traffic (admission events may lead), and its payload shows the
+// conversation shrank.
 func TestCompactedRunStreamsACompactionEvent(t *testing.T) {
 	s, ts := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-event"
@@ -237,9 +242,12 @@ func streamRunEvents(t *testing.T, ts *httptest.Server, runID string) ([]string,
 	}
 }
 
-// A compaction summarizes the first prompt away, and the session title is
-// derived from it: the title stays instead of following whatever user
-// message now opens the transcript.
+// Given a session whose title was derived from a first prompt that a
+// compaction has since summarized away,
+// When the transcript is saved again,
+// Then the title stays "original question" instead of following the user
+// message now opening the transcript; without a compaction the title still
+// follows the first prompt.
 func TestCompactionKeepsTheSessionTitle(t *testing.T) {
 	st := newSessionStore(t.TempDir())
 	const sid = "sess-compact-title"
@@ -262,8 +270,12 @@ func TestCompactionKeepsTheSessionTitle(t *testing.T) {
 	}
 }
 
-// POST /api/runs with /compact is a command run: it rewrites the session
-// history under the session gate and reports the result in the chat.
+// Given a long session history and POST /api/runs with /compact (a command
+// run, under the session gate),
+// When the run completes,
+// Then it reports "context compacted:" in the chat, the persisted history
+// opens with the summary, and the /compact command turn rides behind the
+// compacted history.
 func TestCompactCommandRewritesTheSession(t *testing.T) {
 	s, ts := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-command"
@@ -288,8 +300,10 @@ func TestCompactCommandRewritesTheSession(t *testing.T) {
 	}
 }
 
-// A single turn has nothing ahead of it: /compact summarizes nothing, the
-// history stays and only the command turn is appended.
+// Given a session holding a single turn (nothing ahead of the latest),
+// When /compact runs,
+// Then it reports "nothing to compact", the history stays intact, and only
+// the command turn is appended.
 func TestCompactCommandSingleTurnKeepsTheHistory(t *testing.T) {
 	s, ts := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-small"
@@ -309,8 +323,11 @@ func TestCompactCommandSingleTurnKeepsTheHistory(t *testing.T) {
 	}
 }
 
-// Far under the threshold /compact still summarizes: the turns ahead of the
-// latest go, the latest one stays.
+// Given a two-turn history far under the compaction threshold,
+// When /compact runs,
+// Then it still summarizes: the transcript opens with the summary, the
+// turns ahead of the latest are gone while the latest turn stays, and the
+// command turn follows.
 func TestCompactCommandSummarizesUnderTheThreshold(t *testing.T) {
 	s, ts := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-small-turns"
@@ -334,11 +351,12 @@ func TestCompactCommandSummarizesUnderTheThreshold(t *testing.T) {
 	}
 }
 
-// With model runs dispatched to remote workers, /compact still executes on
-// this instance as a command run (like /undo): it rewrites the session
-// history under the session gate and takes a run-ledger row like any local
-// run, so the one-active-run-per-session constraint orders it against a
-// run another instance holds.
+// Given a dispatch-mode server where model runs go to remote workers (the
+// /compact command still executes here, like /undo),
+// When /compact runs,
+// Then it rewrites the session history under the session gate, reports
+// "context compacted:", and takes a run-ledger row like any local run —
+// finished, not left claiming the session.
 func TestCompactCommandUnderDispatch(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gate.db"))
 	if err != nil {
@@ -386,8 +404,11 @@ func TestCompactCommandUnderDispatch(t *testing.T) {
 	}
 }
 
-// The same constraint the other way: while another instance holds the
-// session's run, /compact is refused instead of rewriting the history under
+// Given a dispatch-mode server whose session's run is held by another
+// instance in the ledger (the constraint the other way around),
+// When /compact is posted,
+// Then the run terminates with a cross-instance refusal mentioning "another
+// instance", and the history is left unchanged — nothing rewritten under
 // that run.
 func TestCompactCommandRefusedWhileAnotherInstanceHoldsTheSession(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gate.db"))
@@ -471,8 +492,11 @@ func terminalError(t *testing.T, ts *httptest.Server, runID string) string {
 	}
 }
 
-// A summarizer that fails is reported as a failure, not as "nothing to
-// compact", and the history is left as it was.
+// Given a session with a compactable history and a summarizer that fails,
+// When /compact runs,
+// Then the run reports an Error carrying "summarizer unavailable" — not
+// "nothing to compact" — and the history is left exactly as it was plus the
+// command turn.
 func TestCompactCommandReportsSummarizerFailure(t *testing.T) {
 	s, ts := newCompactServer(t, failingSummarizer{language.NewFakeChatModel()})
 	const sid = "sess-compact-failing"

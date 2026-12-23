@@ -35,11 +35,12 @@ func tenantCtx(id string) context.Context {
 	return tenancy.NewContext(context.Background(), tenancy.Context{TenantID: id, UserID: "u1"})
 }
 
-// TestEnqueueStartApplyTenantScope: with a tenant in the context, Enqueue
-// and Start reach the tenant transaction prologue (the set_config rejection
-// is the observable — before T6 both wrote straight to the pool and
-// succeeded, tagging the row 'local'). Without a tenant, or with the local
-// tenant, both take the shared pool and succeed.
+// Given a postgres-shaped ledger and a context carrying a request tenant,
+// When Enqueue and Start run, Then both reach the tenant transaction
+// prologue (the set_config rejection is the observable — before T6 both
+// wrote straight to the pool and succeeded, tagging the row 'local');
+// given no tenant or the local tenant, both take the shared pool and
+// succeed.
 func TestEnqueueStartApplyTenantScope(t *testing.T) {
 	l := newPgShapedLedger(t)
 
@@ -64,9 +65,10 @@ func TestEnqueueStartApplyTenantScope(t *testing.T) {
 	}
 }
 
-// TestAppendAppliesTenantScope: Append's insert runs inside the tenant
-// transaction when the context carries one — the shape the worker's tenant
-// restoration produces.
+// Given a run enqueued without a tenant, When Append runs with a tenant
+// context, Then the insert enters the tenant transaction (the prologue's
+// set_config rejection is observable) — the shape the worker's tenant
+// restoration produces; without a tenant it succeeds.
 func TestAppendAppliesTenantScope(t *testing.T) {
 	l := newPgShapedLedger(t)
 	if err := l.Enqueue(context.Background(), Run{RunID: "r1", SessionID: "s1"}); err != nil {
@@ -81,9 +83,10 @@ func TestAppendAppliesTenantScope(t *testing.T) {
 	}
 }
 
-// TestClaimProjectionCarriesTenant: the claim projection returns the run's
-// tenant on postgres (the worker's restoration source) and an empty literal
-// on sqlite (single-tenant by design, no such column).
+// Given the postgres and sqlite claim statements, When their projections
+// are inspected, Then postgres returns the run's tenant_id (the worker's
+// restoration source) and sqlite yields an empty literal (single-tenant by
+// design, no such column).
 func TestClaimProjectionCarriesTenant(t *testing.T) {
 	pg := &Ledger{dialect: wocadb.DialectPostgres, now: time.Now}
 	if q := pg.claimUpdateSQL(); !strings.Contains(q, "tenant_id") {
@@ -95,9 +98,9 @@ func TestClaimProjectionCarriesTenant(t *testing.T) {
 	}
 }
 
-// TestSqliteClaimReportsNoTenant: on a sqlite ledger a claimed run carries
-// no tenant — the personal-edition posture (the enqueue context's tenant is
-// irrelevant there; isolation lives one layer up).
+// Given a sqlite ledger and a run enqueued even with a tenant in the
+// context, When Claim runs, Then the claimed run carries no tenant — the
+// personal-edition posture (isolation lives one layer up).
 func TestSqliteClaimReportsNoTenant(t *testing.T) {
 	l := openLedger(t)
 	// Even with a tenant in the context, sqlite enqueues on the pool.
@@ -113,8 +116,9 @@ func TestSqliteClaimReportsNoTenant(t *testing.T) {
 	}
 }
 
-// TestSessionTenantSqliteGuard: sqlite ledgers are single-tenant by design
-// (no tenant column), so SessionTenant never reports one — the wake path
+// Given a sqlite ledger with an enqueued run, When SessionTenant queries
+// the run's session (or an unknown one), Then it never reports a tenant —
+// sqlite is single-tenant by design (no tenant column), so the wake path
 // keeps the bare context and runs stay 'local', the personal-edition
 // posture.
 func TestSessionTenantSqliteGuard(t *testing.T) {

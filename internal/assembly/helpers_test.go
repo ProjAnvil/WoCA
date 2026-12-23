@@ -24,8 +24,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestBrowserOpenerIsStubbed guards the TestMain swap: if agentbuild.OpenBrowser ever
-// points back at agentbuild.DefaultOpenBrowser, tests start opening real browsers.
+// Given the TestMain swap that no-ops the browser opener for the whole
+// package, this guard fails if agentbuild.OpenBrowser ever points back at
+// the production DefaultOpenBrowser (tests would launch real browsers).
 func TestBrowserOpenerIsStubbed(t *testing.T) {
 	if reflect.ValueOf(agentbuild.OpenBrowser).Pointer() ==
 		reflect.ValueOf(agentbuild.DefaultOpenBrowser).Pointer() {

@@ -30,6 +30,10 @@ func writeTestFile(t *testing.T, dir, name, content string) string {
 	return p
 }
 
+// Given a local executor, When Exec runs a table of POSIX commands
+// (stdout capture, non-zero exit, stdin, dir, env, missing binary),
+// Then each case yields the expected code/streams, a non-zero exit is a
+// result rather than an error, and a missing command wraps exec.ErrNotFound.
 func TestExec(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")
@@ -120,6 +124,8 @@ func TestExec(t *testing.T) {
 	}
 }
 
+// Given a 100ms context, When Exec runs "sleep 5", Then Exec returns an
+// error when the context deadline fires instead of waiting out the sleep.
 func TestExecContextCancel(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")
@@ -135,6 +141,9 @@ func TestExecContextCancel(t *testing.T) {
 	}
 }
 
+// Given a written file and a missing path, When ReadFile reads each,
+// Then the existing file's bytes come back unchanged and the missing
+// path reports fs.ErrNotExist.
 func TestReadFile(t *testing.T) {
 	ctx := t.Context()
 	e := NewLocal()
@@ -155,6 +164,9 @@ func TestReadFile(t *testing.T) {
 	}
 }
 
+// Given a parent directory that does not exist yet, When MkdirAll then
+// WriteFile create it and ReadFile reads back, Then the bytes round-trip
+// and the file lands with the requested 0600 permissions.
 func TestWriteFileAndReadBack(t *testing.T) {
 	ctx := t.Context()
 	e := NewLocal()
@@ -184,6 +196,10 @@ func TestWriteFileAndReadBack(t *testing.T) {
 	}
 }
 
+// Given a deeply nested path, When MkdirAll runs (twice), Stat inspects
+// the dir, a file, and a missing path, Then the chain is created
+// idempotently, Stat distinguishes dir from file, and the missing path
+// reports fs.ErrNotExist.
 func TestMkdirAllAndStat(t *testing.T) {
 	ctx := t.Context()
 	e := NewLocal()
@@ -222,6 +238,10 @@ func TestMkdirAllAndStat(t *testing.T) {
 	}
 }
 
+// Given files spread across a temp root and a subdirectory, When Glob
+// matches "*.go", a no-hit pattern, and a malformed pattern, Then only
+// top-level .go files match, no match is an empty success, and the bad
+// pattern returns an error.
 func TestGlob(t *testing.T) {
 	ctx := t.Context()
 	e := NewLocal()
@@ -255,6 +275,10 @@ func TestGlob(t *testing.T) {
 	}
 }
 
+// Given matches inside visible and hidden directories, When Grep scans a
+// tree (and later a dot-named root), Then hidden directories are skipped,
+// the dot root itself is still scanned, match text is the full line, and
+// a missing root returns an error.
 func TestGrep(t *testing.T) {
 	ctx := t.Context()
 	e := NewLocal()
@@ -318,6 +342,9 @@ func TestGrep(t *testing.T) {
 	}
 }
 
+// Given a 256KiB line that exceeds the bufio default, When Grep scans it
+// alongside a short match, Then the oversized line is still scanned and
+// both matches come back instead of the scan aborting.
 func TestGrepSkipsUnreadableAndLongLines(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("permission bits are unreliable on windows")
@@ -341,6 +368,9 @@ func TestGrepSkipsUnreadableAndLongLines(t *testing.T) {
 	}
 }
 
+// Given a chmod-000 file and a chmod-000 directory beside a readable
+// file, When Grep scans the root, Then the unreadable entries are
+// silently skipped and only the readable file yields matches.
 func TestGrepSkipsUnreadableFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("permission bits are unreliable on windows")
@@ -374,6 +404,9 @@ func TestGrepSkipsUnreadableFiles(t *testing.T) {
 	}
 }
 
+// Given an already-canceled context, When each Executor method
+// (ReadFile, WriteFile, MkdirAll, Stat, Glob, Grep) is invoked, Then
+// every one returns context.Canceled instead of touching the filesystem.
 func TestContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -400,10 +433,15 @@ func TestContextCanceled(t *testing.T) {
 	}
 }
 
+// TestNewLocalImplementsExecutor: Given the constructor, When NewLocal
+// runs, Then the value satisfies the Executor interface.
 func TestNewLocalImplementsExecutor(t *testing.T) {
 	var _ Executor = NewLocal()
 }
 
+// Given a process started with Stderr discarded, When a line is written
+// to its stdin and stdout is read to EOF, Then the echoed "got:hello"
+// round-trips and Wait reports success.
 func TestStartRoundTripsStdio(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")
@@ -429,6 +467,10 @@ func TestStartRoundTripsStdio(t *testing.T) {
 	}
 }
 
+// Given StartOptions redirecting both streams into one buffer, When the
+// process echoes to stdout and stderr and exits 3, Then no pipes are
+// exposed, Wait yields an *ExitError with os/exec's "exit status 3"
+// wording, and the buffer holds both lines interleaved in order.
 func TestStartRedirectsOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")
@@ -456,6 +498,9 @@ func TestStartRedirectsOutput(t *testing.T) {
 	}
 }
 
+// Given a sleeping process, When Kill then Wait run (and Kill again),
+// Then Wait reports a non-nil error with a non-zero exit code, and a
+// second kill of the reaped process errors in a way callers may ignore.
 func TestStartKillTerminatesAndWaitReaps(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")
@@ -482,6 +527,8 @@ func TestStartKillTerminatesAndWaitReaps(t *testing.T) {
 	}
 }
 
+// Given a nonexistent binary, When Start is called, Then startup fails
+// at Start itself rather than producing a process to wait on.
 func TestStartStartupFailure(t *testing.T) {
 	if _, err := NewLocal().Start(t.Context(),
 		ExecRequest{Name: "definitely-not-a-real-binary-xyz"}, StartOptions{}); err == nil {
@@ -489,6 +536,9 @@ func TestStartStartupFailure(t *testing.T) {
 	}
 }
 
+// Given a sleeping process tied to a cancelable context, When the
+// context is canceled, Then the process is killed and Wait returns an
+// error instead of blocking out the sleep.
 func TestStartContextCancelKillsProcess(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("tests use POSIX shell commands")

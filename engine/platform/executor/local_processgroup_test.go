@@ -115,11 +115,10 @@ func waitBounded(t *testing.T, p Process, bound time.Duration) error {
 	}
 }
 
-// TestStartKillTerminatesProcessTree reproduces defect N3: a background
-// command's children inherit the output pipe, so killing only the shell
-// process leaves them running (holding ports) and keeps Wait blocked on the
-// pipe forever. Kill must terminate the whole process group: Wait returns
-// within a bound and the grandchildren are gone.
+// Defect N3. Given a background command whose children inherit the output
+// pipe (so killing only the shell would leave them running and Wait blocked
+// forever), When Kill fires, Then it terminates the whole process group:
+// Wait returns within a bound and the grandchildren are gone.
 func TestStartKillTerminatesProcessTree(t *testing.T) {
 	p, pids := startWithPids(t, "sleep 300 & a=$!; sleep 300 & echo $a $!; wait")
 	if len(pids) != 2 {
@@ -136,11 +135,10 @@ func TestStartKillTerminatesProcessTree(t *testing.T) {
 	}
 }
 
-// TestStartKillEscalatesToSIGKILLWhenTermIgnored verifies the grace period:
-// a shell that ignores SIGTERM (its children inherit the ignored
-// disposition, so the group TERM is a no-op) must still die — Kill
-// escalates to SIGKILL on the group after the grace elapses, well within
-// grace + 1s.
+// Given a shell that ignores SIGTERM (its children inherit the ignored
+// disposition, so the group TERM is a no-op), When Kill runs, Then it
+// escalates to SIGKILL on the group after the grace elapses: Wait returns
+// within KillGrace + 2s and the process is gone within KillGrace + 1s.
 func TestStartKillEscalatesToSIGKILLWhenTermIgnored(t *testing.T) {
 	p, pids := startWithPids(t, "echo $$; trap '' TERM; sleep 300")
 	if err := p.Kill(); err != nil {
@@ -154,11 +152,11 @@ func TestStartKillEscalatesToSIGKILLWhenTermIgnored(t *testing.T) {
 	}
 }
 
-// TestStartWaitReturnsWhenGrandchildHoldsPipe covers the other half of N3
-// without any Kill: the shell exits on its own but leaves a child holding
-// the output pipe. Wait must give up on the pipe after the WaitDelay
-// instead of blocking forever (the "running forever" state the shell
-// manager would otherwise record).
+// The other half of N3, without Kill. Given a shell that exits on its own
+// but leaves a child holding the output pipe, When Wait runs, Then it gives
+// up on the pipe after the WaitDelay and returns exec.ErrWaitDelay instead
+// of blocking forever (the "running forever" state the shell manager would
+// otherwise record).
 func TestStartWaitReturnsWhenGrandchildHoldsPipe(t *testing.T) {
 	p, _ := startWithPids(t, "sleep 300 & echo $!; exit 0")
 	err := waitBounded(t, p, pipeWaitDelay+2*time.Second)

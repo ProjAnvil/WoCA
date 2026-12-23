@@ -206,8 +206,11 @@ func assertZeroTransfer(t *testing.T, putArch, getArch, syncs int) {
 }
 
 // A run over an enabled backend executes in the sandbox and moves no
-// files: no archive round trip, no sync — the ruling (spec §5.3) applies
-// to every mode.
+// files: no archive round trip, no sync — the ruling (spec §5.3)
+// applies to every mode. Given a workspace run against a recording
+// sandbox, When the run executes its Write tool, Then it ends done
+// with one create and one destroy, zero transfer calls, and the host
+// workspace untouched.
 func TestWorkerSandboxRunMovesNoFiles(t *testing.T) {
 	rec := &recordingSandbox{inner: fakesandbox.New().Handler()}
 	srv := httptest.NewServer(rec)
@@ -251,9 +254,12 @@ func TestWorkerSandboxRunMovesNoFiles(t *testing.T) {
 }
 
 // EE workspace mode: a run carrying a workspace identity routes the
-// sandbox create under it (the workspace field rides the create body via
-// providers.Config) and still moves no files — zero archives, zero syncs,
-// teardown destroys.
+// sandbox create under it (the workspace field rides the create body
+// via providers.Config) and still moves no files — zero archives,
+// zero syncs, teardown destroys. Given a run enqueued with a
+// workspace id, When it executes in the sandbox, Then the create
+// body carries ws_ee1, the run ends done with zero transfer calls,
+// and teardown destroys the sandbox.
 func TestWorkerSandboxWorkspaceRunZeroTransfer(t *testing.T) {
 	rec := &recordingSandbox{inner: fakesandbox.New().Handler()}
 	srv := httptest.NewServer(rec)
@@ -295,8 +301,10 @@ func TestWorkerSandboxWorkspaceRunZeroTransfer(t *testing.T) {
 	}
 }
 
-// A broken backend fails the run — the worker never falls back to local
-// execution.
+// A broken backend fails the run — the worker never falls back to
+// local execution. Given a backend returning 500, When the run
+// executes, Then the ledger row ends error with the host workspace
+// untouched.
 func TestWorkerSandboxBrokenBackendFailsRun(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
@@ -322,7 +330,9 @@ func TestWorkerSandboxBrokenBackendFailsRun(t *testing.T) {
 }
 
 // No enabled backend (table present, no rows) keeps the pre-sandbox
-// behavior: the run executes locally and finishes done.
+// behavior: the run executes locally and finishes done. Given an
+// empty backend table, When the run executes, Then it ends done
+// locally.
 func TestWorkerNoBackendRunsLocally(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "w.db"))
 	if err != nil {
@@ -359,9 +369,11 @@ func TestWorkerNoBackendRunsLocally(t *testing.T) {
 }
 
 // provisionRunSandbox threads the run's workspace identity through
-// providers.Config into the contract-http create body (Task 15 wiring)
-// and does nothing else on the wire: no archives, no sync, one destroy
-// on teardown.
+// providers.Config into the contract-http create body (Task 15
+// wiring) and does nothing else on the wire: no archives, no sync,
+// one destroy on teardown. Given a direct provision, When it runs
+// and tears down, Then the create body carries ws_direct with zero
+// transfer calls and exactly one destroy after teardown.
 func TestProvisionRunSandboxPassesWorkspaceToCreate(t *testing.T) {
 	rec := &recordingSandbox{inner: fakesandbox.New().Handler()}
 	srv := httptest.NewServer(rec)
@@ -437,10 +449,13 @@ func (f *fakeBridge) stats() (creates, hydrates, persists, destroys int) {
 	return f.creates, f.hydrates, f.persists, f.destroys
 }
 
-// The archive-only backend (cfbridge — the one that used to fall back to
-// client-side archives) goes through the same mount-only provision: zero
-// hydrate (upload), zero persist (download), one destroy on teardown. The
-// former "falling back to client-side archives" path is gone for good.
+// The archive-only backend (cfbridge — the one that used to fall back
+// to client-side archives) goes through the same mount-only
+// provision: zero hydrate (upload), zero persist (download), one
+// destroy on teardown. The former "falling back to client-side
+// archives" path is gone for good. Given a cfbridge provision, When
+// it runs and tears down, Then one create with no hydrate or persist
+// and one destroy on teardown result.
 func TestProvisionRunSandboxCfbridgeZeroTransfer(t *testing.T) {
 	fb := &fakeBridge{}
 	srv := httptest.NewServer(fb.handler())

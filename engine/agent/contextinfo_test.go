@@ -32,9 +32,13 @@ func newBreakdownAgent(t *testing.T) *Agent {
 	return a
 }
 
-// TestContextBreakdownCategories verifies the /context payload: categories
-// cover system/memory/tools/history, the total is their sum, and history is
-// split by role.
+// TestContextBreakdownCategories verifies the /context payload: given an
+// agent with a system prompt, tool schemas, and a history holding one
+// human, one AI-with-tool-call, and one tool message,
+// When ContextBreakdown runs,
+// Then the categories cover system/memory/tools/history split by role, the
+// total is their sum, system and tool schemas are counted, and — before any
+// model call — LastRequest is nil.
 func TestContextBreakdownCategories(t *testing.T) {
 	a := newBreakdownAgent(t)
 	ai := messages.AI("here is a tool call")
@@ -84,9 +88,12 @@ func TestContextBreakdownCategories(t *testing.T) {
 	}
 }
 
-// TestContextBreakdownCompactedHistory verifies the compact-summary category:
-// auto-compact reinserts its summary as a System message mid-history, which
-// must be counted (its own line), not silently dropped.
+// TestContextBreakdownCompactedHistory verifies the compact-summary
+// category: given a history whose auto-compact summary rides as a System
+// message mid-history,
+// When ContextBreakdown runs,
+// Then the summary is counted on its own history_summary line (not silently
+// dropped) and is part of the estimated total.
 func TestContextBreakdownCompactedHistory(t *testing.T) {
 	a := newBreakdownAgent(t)
 	history := []messages.Message{
@@ -117,8 +124,10 @@ func TestContextBreakdownCompactedHistory(t *testing.T) {
 	}
 }
 
-// TestContextBreakdownLastRequest verifies that after one model call the
-// provider-reported usage of that call rides along with the breakdown.
+// TestContextBreakdownLastRequest: given one model call whose response
+// carries provider-reported usage (input, output, cache-read tokens),
+// When ContextBreakdown runs on the resulting history,
+// Then that usage rides along as LastRequest.
 func TestContextBreakdownLastRequest(t *testing.T) {
 	resp := messages.AI("answer")
 	resp.UsageMetadata = messages.UsageMetadata{

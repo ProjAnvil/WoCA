@@ -1,15 +1,19 @@
 package quota
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
+// Given a stubbed GLM monitor endpoint serving every window kind, an
+// unknown-only payload, success=false with and without a message, a
+// non-200, garbage JSON, a dead transport, and a bad URL, When
+// fetchEndpoint runs, Then known windows parse with unknown types
+// skipped, failure envelopes carry a reason, and the rest error.
 func TestFetchEndpointMatrix(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	mk := func(body string, status int) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

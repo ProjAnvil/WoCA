@@ -70,9 +70,11 @@ func discoverResult(versions ...string) map[string]any {
 	}
 }
 
-// TestModernStdioStateless: a server that answers server/discover with a
-// DiscoverResult naming 2026-07-28 is spoken to statelessly — no initialize
-// handshake, and every request carries the required _meta.
+// TestModernStdioStateless: Given a server that answers server/discover
+// with a DiscoverResult naming 2026-07-28, When the client initializes,
+// lists tools, and calls one, Then it is spoken to statelessly — no
+// initialize handshake — and every request carries the required _meta
+// (protocolVersion, clientInfo, clientCapabilities).
 func TestModernStdioStateless(t *testing.T) {
 	client, log := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -129,8 +131,11 @@ func TestModernStdioStateless(t *testing.T) {
 	}
 }
 
-// TestModernProbeMethodNotFoundFallsBack: a legacy server rejects the probe
-// with method-not-found; the client falls back to the 2024-11-05 handshake.
+// TestModernProbeMethodNotFoundFallsBack: Given a legacy server that
+// rejects the probe with method-not-found, When Initialize runs, Then the
+// client falls back to the 2024-11-05 handshake — discover then initialize
+// on the wire, with the protocolVersion field and no modern _meta in the
+// initialize params.
 func TestModernProbeMethodNotFoundFallsBack(t *testing.T) {
 	client, log := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -175,9 +180,10 @@ func TestModernProbeMethodNotFoundFallsBack(t *testing.T) {
 	}
 }
 
-// TestDiscoverResultWithoutModernVersionFallsBack: a server answering the
-// probe with a result that does not list 2026-07-28 (including the shape
-// legacy servers produce for unknown methods) selects the legacy handshake.
+// TestDiscoverResultWithoutModernVersionFallsBack: Given a probe answer
+// that does not list 2026-07-28 (including the shape legacy servers
+// produce for unknown methods), When Initialize runs, Then the legacy
+// handshake is selected.
 func TestDiscoverResultWithoutModernVersionFallsBack(t *testing.T) {
 	client, _ := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -196,8 +202,9 @@ func TestDiscoverResultWithoutModernVersionFallsBack(t *testing.T) {
 	}
 }
 
-// TestUnsupportedProtocolVersionRetriesProbe: the probe's -32022 lists our
-// version, so the client retries the probe once and stays modern.
+// TestUnsupportedProtocolVersionRetriesProbe: Given a probe whose -32022
+// lists our version, When Initialize runs, Then the client retries the
+// probe once (two discover attempts) and stays modern.
 func TestUnsupportedProtocolVersionRetriesProbe(t *testing.T) {
 	client, log := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -230,9 +237,10 @@ func TestUnsupportedProtocolVersionRetriesProbe(t *testing.T) {
 	}
 }
 
-// TestUnsupportedProtocolVersionSurfaces: when the server lists no mutually
-// supported version and the legacy handshake also fails, the error names the
-// supported versions.
+// TestUnsupportedProtocolVersionSurfaces: Given a server that lists no
+// mutually supported version and whose legacy handshake also fails,
+// When Initialize runs, Then the error is an UnsupportedProtocolVersionError
+// naming the supported versions.
 func TestUnsupportedProtocolVersionSurfaces(t *testing.T) {
 	client, _ := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		if req.Method == "server/discover" {
@@ -254,8 +262,9 @@ func TestUnsupportedProtocolVersionSurfaces(t *testing.T) {
 	}
 }
 
-// TestResultTypeMissingIsComplete: results from earlier-protocol servers
-// that omit resultType are treated as complete.
+// TestResultTypeMissingIsComplete: Given a result from an earlier-protocol
+// server that omits resultType, When CallTool runs, Then it is treated as
+// complete and the text comes back.
 func TestResultTypeMissingIsComplete(t *testing.T) {
 	client, _ := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -275,9 +284,11 @@ func TestResultTypeMissingIsComplete(t *testing.T) {
 	}
 }
 
-// TestInputRequiredMRTR: an input_required result surfaces as a typed error
-// carrying the requests and state; the retry echoes inputResponses and
-// requestState under a fresh JSON-RPC id.
+// TestInputRequiredMRTR: Given an input_required result, When CallTool
+// runs, Then it surfaces as a typed error carrying the requests and
+// state; given the retry through CallToolWithResponses, Then it echoes
+// inputResponses and requestState under a fresh JSON-RPC id (the initial
+// call carried no requestState).
 func TestInputRequiredMRTR(t *testing.T) {
 	client, log := startModernServer(t, func(nth int, req modernRequestLog) (any, error) {
 		switch req.Method {
@@ -360,8 +371,10 @@ func (fixedPropagator) Extract(ctx context.Context, _ propagation.TextMapCarrier
 }
 func (fixedPropagator) Fields() []string { return []string{"traceparent", "baggage"} }
 
-// TestOTelMetaPropagation: the active OTel propagator's trace-context keys
-// ride along in the request _meta (SEP-414).
+// TestOTelMetaPropagation: Given the fixed test propagator installed as
+// the active OTel propagator, When requests go out, Then its
+// trace-context keys (traceparent, baggage) ride along in the request
+// _meta (SEP-414).
 func TestOTelMetaPropagation(t *testing.T) {
 	otel.SetTextMapPropagator(fixedPropagator{})
 	t.Cleanup(func() { otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator()) })

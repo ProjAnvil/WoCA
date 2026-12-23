@@ -67,10 +67,14 @@ func newScvTestDriver(srv *Server) *scvIdleDriver {
 	return d
 }
 
-// TestScvIdleDriverQuietWindowAndRun drives the idle driver end to end
-// with a fake scv binary: a quiet workspace owes one full delay before
-// its first index, and a completed run lands in the status snapshot and
-// the memory engine, then re-arms the quiet window.
+// Given the idle driver driven end to end with a fake scv binary (idle
+// indexing on, one-minute delay),
+// When ticks run over a workspace first seen quiet, then backdated past
+// the delay, then immediately again after the run,
+// Then the first tick fires nothing (the workspace owes the full window),
+// the backdated tick runs the index whose done summary and two memories
+// land in the status snapshot and the memory engine, and the finished run
+// re-arms the quiet window (no immediate re-fire).
 func TestScvIdleDriverQuietWindowAndRun(t *testing.T) {
 	ws := t.TempDir()
 	docsDir := t.TempDir()
@@ -156,8 +160,10 @@ func TestScvIdleDriverQuietWindowAndRun(t *testing.T) {
 	}
 }
 
-// TestScvIdleDriverSwitchOff clears bookkeeping when the setting turns
-// off mid-flight.
+// Given a tracked workspace and the idle-index setting turned off
+// mid-flight,
+// When the driver ticks,
+// Then its bookkeeping is cleared (no entries kept for the off switch).
 func TestScvIdleDriverSwitchOff(t *testing.T) {
 	ws := t.TempDir()
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
@@ -189,8 +195,11 @@ func TestScvIdleDriverSwitchOff(t *testing.T) {
 	}
 }
 
-// TestScvSettingsAPIRoundtrip covers the four keys through the settings
-// HTTP surface, including the bool false that must persist.
+// Given the four scv settings keys through the settings HTTP surface,
+// When they are PUT on, PUT off, and GET,
+// Then the store loads the on-values, the explicit bool false persists, the
+// GET payload carries the keys, and the status block stays absent without a
+// driver.
 func TestScvSettingsAPIRoundtrip(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {

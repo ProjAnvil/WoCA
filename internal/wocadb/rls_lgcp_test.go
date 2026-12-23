@@ -14,9 +14,10 @@ import (
 	"github.com/projanvil/woca/engine/cpserde"
 )
 
-// TestLgcpOwnershipPoliciesOnPostgres verifies the checkpoint tenant
-// ownership RLS against a real postgres. Set WOCA_PG_TEST_DSN (any database
-// on the server; the test creates and drops its own throwaway database):
+// Given WOCA_PG_TEST_DSN pointing at a real postgres (any database on the
+// server; the test creates and drops its own throwaway database), When the
+// checkpoint tenant ownership RLS is exercised, Then the ownership
+// policies hold as asserted below. Run with:
 //
 //	WOCA_PG_TEST_DSN=postgres://woca:woca-enterprise-dev@127.0.0.1:35432/woca?sslmode=disable \
 //	  go test ./internal/wocadb -run TestLgcpOwnership -v

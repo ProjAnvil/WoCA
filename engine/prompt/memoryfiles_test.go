@@ -36,6 +36,10 @@ func pathsOf(files []memoryFile) []string {
 	return out
 }
 
+// Given user, root, and nested memory files in a git repo, When
+// collectMemoryFiles walks from a mid directory, Then it lists the user
+// file first, then root files (CLAUDE.md before AGENTS.md), then each
+// deeper dir's CLAUDE.md/.claude files in path order.
 func TestCollectMemoryFilesOrder(t *testing.T) {
 	home := isolatedHome(t)
 	root := t.TempDir()
@@ -67,6 +71,8 @@ func TestCollectMemoryFilesOrder(t *testing.T) {
 	}
 }
 
+// Given only ~/.claude/CLAUDE.md exists (no ~/.woca one), When
+// collectMemoryFiles runs, Then it falls back to the Claude user file.
 func TestCollectMemoryFilesUserFallback(t *testing.T) {
 	home := isolatedHome(t)
 	writeMem(t, filepath.Join(home, ".claude", "CLAUDE.md"), "claude user rules")
@@ -76,6 +82,9 @@ func TestCollectMemoryFilesUserFallback(t *testing.T) {
 	}
 }
 
+// Given a non-git directory whose parent also holds memory files, When
+// collectMemoryFiles runs, Then the walk stops at the work dir and only
+// its own CLAUDE.md is read.
 func TestCollectMemoryFilesNoGit(t *testing.T) {
 	isolatedHome(t)
 	dir := t.TempDir()
@@ -87,6 +96,9 @@ func TestCollectMemoryFilesNoGit(t *testing.T) {
 	}
 }
 
+// Given user, root CLAUDE.md, and root AGENTS.md layers, When Build
+// assembles the prompt, Then all layers appear with user before root
+// and CLAUDE.md before AGENTS.md under their header.
 func TestBuildInjectsAllLayersInOrder(t *testing.T) {
 	home := isolatedHome(t)
 	root := t.TempDir()
@@ -111,6 +123,9 @@ func TestBuildInjectsAllLayersInOrder(t *testing.T) {
 	}
 }
 
+// Given a memory file that is missing, a directory, an empty file, and
+// one with content, When memorySection reads each, Then the first three
+// yield no section and the last produces one containing its content.
 func TestMemoryFileSectionMissing(t *testing.T) {
 	dir := t.TempDir()
 	dirFile := memoryFile{Path: filepath.Join(dir, "CLAUDE.md"), Kind: "Project", Label: "CLAUDE.md"}

@@ -21,6 +21,9 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
+// Given a fresh model, When Init runs and the spinner tick is driven,
+// Then Init batches exactly two commands (spinner tick + notification
+// arm) and the tick schedules the next one.
 func TestInitStartsSpinner(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	cmd := m.Init()
@@ -44,6 +47,11 @@ func TestInitStartsSpinner(t *testing.T) {
 	}
 }
 
+// Given a runDone carrying an error and one carrying a successful result,
+// When Update handles them, Then the error tail stops the run, drops the
+// channel, flushes the fragment, and echoes the error, and the success
+// tail strips the system prompt from history and yields no continuation
+// command without an active goal.
 func TestRunDoneMessage(t *testing.T) {
 	a := newFakeAgent(t, messages.AI("ok"))
 
@@ -83,6 +91,10 @@ func TestRunDoneMessage(t *testing.T) {
 	}
 }
 
+// Given consoles without an agent, with obs wired, and with a settings
+// store, When obsBegin and obsEnd run, Then agent-less begins are empty
+// no-ops, wired runs get an id and log success and error ends, and the
+// settings store re-reads the debug-log switch before each run.
 func TestObsBeginEnd(t *testing.T) {
 	dir := t.TempDir()
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
@@ -127,6 +139,10 @@ func TestObsBeginEnd(t *testing.T) {
 	}
 }
 
+// Given an active goal plus nil-agent, busy-session, and paused-goal
+// guards, When maybeKickGoal runs, Then the guards never kick, the active
+// goal kicks a run with its banner, the single-cycle budget ends it as
+// budget_limited, and the exhausted goal does not re-kick.
 func TestMaybeKickGoalRunsGoalLoop(t *testing.T) {
 	a := newFakeAgent(t,
 		messages.AI("assess 1"),
@@ -183,6 +199,9 @@ func TestMaybeKickGoalRunsGoalLoop(t *testing.T) {
 	}
 }
 
+// Given a pending question, When runes, backspaces, and ctrl+c are
+// pressed, Then typing and backspace edit the answer line, a backspace on
+// the empty line is a no-op, and ctrl+c answers empty and quits.
 func TestPendingAskUserInputEditing(t *testing.T) {
 	q := agent.AskUserRequest{Questions: []tools.Question{{Question: "pick"}}}
 	m, answerCh := newPendingModel(t, q)
@@ -215,6 +234,9 @@ func TestPendingAskUserInputEditing(t *testing.T) {
 	}
 }
 
+// Given a GoalDelta stream chunk carrying a tool call, When the renderer
+// emits it, Then a tool call message and an in-flight marker come out of
+// the channel.
 func TestRendererEmitsGoalDeltas(t *testing.T) {
 	m := New(nil, nil, config.Config{})
 	ch := make(chan tea.Msg, 8)
@@ -232,6 +254,10 @@ func TestRendererEmitsGoalDeltas(t *testing.T) {
 	}
 }
 
+// Given a headless environment without a controlling terminal, When Run
+// wires the full program (options, version, bubbletea loop), Then
+// bubbletea's input reader fails the run deterministically; a TTY present
+// skips the test.
 func TestRunHeadlessFailsWithoutTTY(t *testing.T) {
 	// Run wires the full program: options, version, and the bubbletea loop.
 	// Without a TTY bubbletea cannot start its input reader, so a headless

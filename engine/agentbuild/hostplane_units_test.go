@@ -11,9 +11,11 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 )
 
-// The host posture resolves the three documented ways (spec 2026-12-09
-// §6.3): config root (imports off), import-free (no host layers), and
-// the CLI default.
+// Given the three documented host postures (spec 2026-12-09 §6.3) —
+// config root with imports off, import-free with no host layers, and
+// the CLI default — When resolveHostEnv resolves each, Then paths
+// follow the posture: rooted under ConfigRoot, empty import-free, and
+// home-based by default (marketplace plugins included, issue #1 item 3).
 func TestResolveHostEnv(t *testing.T) {
 	env := resolveHostEnv(&Options{ConfigRoot: "/srv/root"})
 	if env.home != "/srv/root" || env.imports {
@@ -49,8 +51,8 @@ func TestResolveHostEnv(t *testing.T) {
 	}
 }
 
-// CommandWithEnv renders env assignments ahead of the quoted command
-// line, sorted for determinism.
+// Given env vars and a command with args, When CommandWithEnv renders,
+// Then assignments appear sorted ahead of the quoted command line.
 func TestCommandWithEnv(t *testing.T) {
 	got := mcp.CommandWithEnv(map[string]string{"B": "2", "A": "1 x"}, "run", []string{"--flag", "two words"})
 	want := "A='1 x' B=2 run --flag 'two words'"
@@ -59,7 +61,9 @@ func TestCommandWithEnv(t *testing.T) {
 	}
 }
 
-// The structured MCP specs validate every malformed shape.
+// Given valid stdio/http/sse specs and shapes missing names, commands,
+// or URLs or carrying an unknown transport, When Validate runs, Then
+// the valid ones pass and every malformed shape errors.
 func TestMCPServerSpecValidate(t *testing.T) {
 	if err := (MCPServerSpec{Name: "s", Transport: MCPStdio, Command: "c"}).Validate(); err != nil {
 		t.Fatalf("valid stdio rejected: %v", err)
@@ -83,9 +87,11 @@ func TestMCPServerSpecValidate(t *testing.T) {
 	}
 }
 
-// An Optional spec that cannot connect is skipped with a warning; a
-// required one still fails the connect (issue #1 item 5). Malformed
-// specs stay hard failures under Optional too.
+// Given a broken MCP server that is required, Optional, and Optional
+// with a malformed spec (issue #1 item 5), When ConnectMCPStructured
+// runs, Then the required failure fails the connect, the optional one
+// is skipped contributing nothing, and Validate errors stay hard
+// failures under Optional.
 func TestConnectMCPStructuredOptionalSkips(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

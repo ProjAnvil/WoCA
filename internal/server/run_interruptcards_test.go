@@ -43,6 +43,11 @@ func multiCardPause() []agent.PauseCard {
 	}
 }
 
+// Given a pause with several pending cards (Task 8),
+// When the run parks and then the list-form answer answers both,
+// Then the pending cards carry ns/id/kind, the interrupt event is one
+// "multi" frame carrying every card with per-card legacy flat payloads,
+// and the answer body builds the NS-keyed resume map with both decisions.
 func TestMultiCardParkEmitsCardList(t *testing.T) {
 	r, cancel, got := parkCardsForTest(t, multiCardPause())
 	defer cancel()
@@ -121,6 +126,10 @@ func TestMultiCardParkEmitsCardList(t *testing.T) {
 	}
 }
 
+// Given two cards parked and only the first answered,
+// When the list-form answer lands,
+// Then the resume map carries exactly that entry and the unanswered card
+// re-pauses (fork-native).
 func TestMultiCardPartialAnswerResumesSubset(t *testing.T) {
 	r, cancel, got := parkCardsForTest(t, multiCardPause())
 	defer cancel()
@@ -141,6 +150,13 @@ func TestMultiCardPartialAnswerResumesSubset(t *testing.T) {
 	}
 }
 
+// Given parked multi-card and approval cards with their answer forms,
+// When unknown keys, legacy flat bodies, per-ask decisions and
+// session-grant decisions are answered,
+// Then unknown keys error with the pause left parked, a flat body cannot
+// answer a multi-card pause, decisions decode into ApprovalAnswer per ask
+// (grant included), and a flat body on the same shape keeps the bool
+// resume.
 func TestMultiCardAnswerValidations(t *testing.T) {
 	t.Run("unknown key rejected", func(t *testing.T) {
 		r, cancel, _ := parkCardsForTest(t, multiCardPause())

@@ -9,9 +9,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// The capability heartbeat (design §10.2 M-4): the worker rewrites its
-// config-ack row on a short ticker so the 15s live window never silently
-// prunes a healthy-but-idle sandbox-capable worker.
+// The capability heartbeat (design §10.2 M-4): the worker rewrites
+// its config-ack row on a short ticker so the 15s live window never
+// silently prunes a healthy-but-idle sandbox-capable worker. Given a
+// fast AckHeartbeat ticker, When ack rows are polled, Then the row
+// carries the new generation, sandbox capability, and load.
 func TestWorkerAckHeartbeat(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "hb.db"))
 	if err != nil {

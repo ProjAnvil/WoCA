@@ -15,6 +15,11 @@ func hostProbe(name string) coretools.Tool {
 		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil }))
 }
 
+// Given plans of every shape (nil, named selection plus host tools, a
+// layer with omissions, empty, and a verbatim registry), When
+// buildRegistry builds, Then nil means the full default layer, host
+// tools keep their declared categories, omit removes by name, an empty
+// plan is host-only, and a provided registry passes through verbatim.
 func TestBuildRegistryPlan(t *testing.T) {
 	dir := t.TempDir()
 
@@ -86,6 +91,9 @@ func TestBuildRegistryPlan(t *testing.T) {
 	})
 }
 
+// Given extra tools and an omit list (or a nil plan), When omitExtra
+// filters, Then omitted names are dropped and a nil plan passes extras
+// through untouched.
 func TestOmitExtra(t *testing.T) {
 	extra := []coretools.Tool{hostProbe("mcp_one"), hostProbe("mcp_two")}
 	plan := &ToolPlan{Omit: []string{"mcp_one"}}
@@ -98,6 +106,9 @@ func TestOmitExtra(t *testing.T) {
 	}
 }
 
+// Given host rules and loaded rules, When mergeRules combines them,
+// Then host rules lead the allow list with deny/ask merged, and empty
+// host rules keep the loaded ordering.
 func TestMergeRules(t *testing.T) {
 	host := permissions.Rules{Allow: []string{"corpit_*"}, Deny: []string{"Bash(rm *)"}}
 	loaded := permissions.Rules{Allow: []string{"Read"}, Ask: []string{"Write"}}

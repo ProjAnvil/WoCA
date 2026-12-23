@@ -92,6 +92,10 @@ func (f *fixture) do(method, path, key string, body any) *http.Response {
 	return resp
 }
 
+// Given the service running in the open posture (no console credentials
+// configured), When /api/settings and /api/health are called without
+// credentials, Then both return 200 — the console is open and health is
+// an infrastructure probe.
 func TestAuthPosture(t *testing.T) {
 	f := newFixture(t)
 	// Unconfigured credentials: the console is open — no login, no keys.
@@ -108,6 +112,10 @@ func TestAuthPosture(t *testing.T) {
 	}
 }
 
+// Given the settings API, When a valid PUT is stored and then read
+// back, Then provider, model, and the message-plane mode/URL persist
+// and GET reports them with availability; and When invalid provider or
+// mode values are PUT, Then both are rejected with 400.
 func TestSettingsRoundTripAndValidation(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{
@@ -151,6 +159,11 @@ func TestSettingsRoundTripAndValidation(t *testing.T) {
 	}
 }
 
+// Given a stored setting and a stored secret, When the settings are
+// exported, Then the plain export carries values but never secrets and
+// include_secrets=true returns the plaintext; and When a document is
+// imported it applies idempotently while a secret key smuggled in the
+// values section gets 400.
 func TestExportImport(t *testing.T) {
 	f := newFixture(t)
 	if resp := f.do("PUT", "/api/settings", "", map[string]any{"model": "exported-model"}); resp.StatusCode != http.StatusOK {
@@ -206,6 +219,10 @@ func TestExportImport(t *testing.T) {
 	}
 }
 
+// Given the SPA present or absent in this checkout, When SPA paths are
+// requested, Then each serves 200 or the 503 placeholder accordingly;
+// and When an unknown API path is requested anonymously and
+// authenticated in open mode, Then both route to 404.
 func TestSpaFallback(t *testing.T) {
 	f := newFixture(t)
 	// Fresh clones ship only spa/.gitkeep: the handler then serves the 503
@@ -246,8 +263,12 @@ func TestSpaFallback(t *testing.T) {
 	}
 }
 
-// The status endpoint reports the distribution inventory: generations plus
-// every service ack with liveness and lag flags.
+// The status endpoint reports the distribution inventory: generations
+// plus every service ack with liveness and lag flags. Given one stale
+// ack (old generation, old timestamp) and one live ack, When
+// /api/config/status is fetched, Then both generations are reported,
+// the stale service shows not-live and lagging, and the live service
+// shows live and not lagging.
 func TestConfigStatusInventory(t *testing.T) {
 	f := newFixture(t)
 	// A stale service ack (old generation, old timestamp) and a live one.
@@ -302,7 +323,10 @@ func TestConfigStatusInventory(t *testing.T) {
 
 // Per-subsystem postgres fields round-trip: checkpoint and memory keep
 // their own host/port/db/user rows and password secrets; the consumer
-// assembles the DSN.
+// assembles the DSN. Given a PUT of both subsystems' postgres fields,
+// When the settings are read back, Then each subsystem keeps its own
+// values with passwords reported only as *_set and the assembled
+// checkpoint DSN carries URL-escaped credentials.
 func TestPerSubsystemPostgresRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{
@@ -359,7 +383,11 @@ func fetchPayload(t *testing.T, svc *Service) (map[string]string, string) {
 
 // TestConsoleLoginFlow: with WOCA_CONSOLE_USER/PASSWORD set the console
 // gates every /api route behind a session cookie; wrong credentials
-// reject with the enumerated code; logout invalidates.
+// reject with the enumerated code; logout invalidates. Given console
+// credentials configured, When the API is hit with no session, wrong
+// credentials, correct credentials, and then a logged-out session,
+// Then the responses are 401, 401, 200 with a session cookie opening
+// the API, and 401 again after logout.
 func TestConsoleLoginFlow(t *testing.T) {
 	t.Setenv("WOCA_CONSOLE_USER", "admin")
 	t.Setenv("WOCA_CONSOLE_PASSWORD", "s3cret")
@@ -422,7 +450,9 @@ func (f *fixture) doRawCookie(method, path, cookie string) *http.Response {
 }
 
 // TestPostgresOnlyBackends: the enterprise config plane rejects
-// non-postgres-grade persistence for checkpoint and memory.
+// non-postgres-grade persistence for checkpoint and memory. Given a
+// checkpoint_backend PUT of "sqlite", Then it is rejected with 400;
+// and When "postgres" is PUT, Then it is accepted.
 func TestPostgresOnlyBackends(t *testing.T) {
 	f := newFixture(t)
 	for _, key := range []string{"checkpoint_backend"} {
@@ -441,7 +471,12 @@ func TestPostgresOnlyBackends(t *testing.T) {
 
 // TestGWModelCatalog: the machine-channel catalog — the list carries no
 // credentials; verify authorizes the preferred model and returns the
-// preset including its API key (machine channel only).
+// preset including its API key (machine channel only). Given an
+// authored preset and an enrolled bridge access token, When /gw/models
+// is listed anonymously and via the token, Then anonymous calls get
+// 401, the authorized list omits the credential, verify by
+// provider+model returns the API key, and an unknown model gets a
+// uniform 404.
 func TestGWModelCatalog(t *testing.T) {
 	f := newFixture(t)
 
@@ -521,7 +556,10 @@ func sha256hex(v string) string {
 }
 
 // TestManagedSkillsMCP: operator CRUD round trip and the bridge package
-// carrying the delivered set.
+// carrying the delivered set. Given a saved skill and MCP spec, When
+// the bridge package is fetched, Then both ride the package and a bad
+// MCP spec gets 400; and When the skill is deleted, Then the package
+// no longer carries it.
 func TestManagedSkillsMCP(t *testing.T) {
 	f := newFixture(t)
 
@@ -565,10 +603,13 @@ func TestManagedSkillsMCP(t *testing.T) {
 	}
 }
 
-// TestStorageMemoryRidePackage: the storage domain the operator configures
-// (split postgres coordinates, remote ladyM endpoint, enterprise plugin
-// set) rides the bridge package — without the wire a "backend: postgres /
-// engine: remote" delivery leaves bridges with nowhere to connect.
+// TestStorageMemoryRidePackage: the storage domain the operator
+// configures (split postgres coordinates, remote ladyM endpoint,
+// enterprise plugin set) rides the bridge package — without the wire a
+// "backend: postgres / engine: remote" delivery leaves bridges with
+// nowhere to connect. Given a PUT of the full storage domain, When the
+// package is fetched, Then every checkpoint, ladyM, and plugin key is
+// present with the configured values.
 func TestStorageMemoryRidePackage(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{
@@ -603,12 +644,16 @@ func TestStorageMemoryRidePackage(t *testing.T) {
 	}
 }
 
-// TestSubagentsMaxConcurrentConsoleAndPackage: the subagent concurrency cap
-// (graph-native HITL D12) is console-editable and rides the bridge config
-// package — a PUT persists it, GET reports it, and bridgeConfig delivers it
-// under the settings key spelling. UNTOUCHED, the key does NOT ride (the
-// house escape hatch: an absent pack key leaves the bridge's own users in
-// control; agent assembly defaults an unset cap to 8).
+// TestSubagentsMaxConcurrentConsoleAndPackage: the subagent concurrency
+// cap (graph-native HITL D12) is console-editable and rides the bridge
+// config package — a PUT persists it, GET reports it, and bridgeConfig
+// delivers it under the settings key spelling. UNTOUCHED, the key does
+// NOT ride (the house escape hatch: an absent pack key leaves the
+// bridge's own users in control; agent assembly defaults an unset cap
+// to 8). Given a default package, When the cap is untouched, Then it
+// is absent from the package; and When it is PUT with a valid value,
+// Then it persists, GETs, and rides the package, while out-of-range
+// values get 400.
 func TestSubagentsMaxConcurrentConsoleAndPackage(t *testing.T) {
 	f := newFixture(t)
 
@@ -653,8 +698,10 @@ func TestSubagentsMaxConcurrentConsoleAndPackage(t *testing.T) {
 	}
 }
 
-// TestSandboxBackendsMigration: New provisions the sandbox_backends table
-// (design §4.2) — the management plane's sandbox backend inventory.
+// TestSandboxBackendsMigration: New provisions the sandbox_backends
+// table (design §4.2) — the management plane's sandbox backend
+// inventory. Given a freshly constructed service, When the table is
+// queried, Then it exists and is empty.
 func TestSandboxBackendsMigration(t *testing.T) {
 	f := newFixture(t)
 	var n int
@@ -678,6 +725,10 @@ func (f *fakePublisher) Publish(_ context.Context, _, _, content string) error {
 
 // TestLangfuseConsoleRoundTrip: the console owns the Langfuse plugin —
 // keys persist, the secret lands encrypted, and GET reports *_set.
+// Given a PUT of the Langfuse plugin settings, When stored and read
+// back, Then the enablement, base URL, and public key persist, the
+// secret key lands in the encrypted store with GET reporting it only
+// as set, and the bridge package carries the plugin when enabled.
 func TestLangfuseConsoleRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	resp := f.do("PUT", "/api/settings", "", map[string]any{

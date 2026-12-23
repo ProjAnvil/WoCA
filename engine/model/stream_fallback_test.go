@@ -123,6 +123,10 @@ func shortBackoff(t *testing.T) {
 	t.Cleanup(func() { retryBaseDelay = old })
 }
 
+// Given a primary that fails before delivering any chunk and then
+// succeeds, When the stream is drained, Then the retry is transparent:
+// two stream calls, no restart markers, only the successful attempt's
+// two chunks.
 func TestStreamRetryBeforeAnyChunk(t *testing.T) {
 	shortBackoff(t)
 	primary := &flakyModel{scripts: []streamScript{
@@ -133,12 +137,12 @@ func TestStreamRetryBeforeAnyChunk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	chunks, err := drain(context.Background(), st)
+	chunks, err := drain(t.Context(), st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +163,11 @@ func TestStreamRetryBeforeAnyChunk(t *testing.T) {
 
 func TextOf(m messages.Message) string { return m.Content }
 
+// Given a primary that dies after one partial chunk and a clean fallback,
+// When retries exhaust and the stream drains, Then the primary is tried
+// twice, the fallback once, OnFallback fires once, and the output is
+// partial, retry marker, partial, fallback marker, then the fallback's
+// two chunks.
 func TestStreamFallbackAfterRetries(t *testing.T) {
 	shortBackoff(t)
 	primary := &flakyModel{scripts: []streamScript{
@@ -177,12 +186,12 @@ func TestStreamFallbackAfterRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	chunks, err := drain(context.Background(), st)
+	chunks, err := drain(t.Context(), st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +227,8 @@ func TestStreamFallbackAfterRetries(t *testing.T) {
 	}
 }
 
+// Given a primary failing with a non-retryable error, When Stream drains,
+// Then the error surfaces after a single attempt with no retries.
 func TestStreamNonRetryableError(t *testing.T) {
 	shortBackoff(t)
 	primary := &flakyModel{scripts: []streamScript{
@@ -227,12 +238,12 @@ func TestStreamNonRetryableError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	_, err = drain(context.Background(), st)
+	_, err = drain(t.Context(), st)
 	if err == nil {
 		t.Fatal("expected the non-retryable error to surface")
 	}
@@ -241,6 +252,9 @@ func TestStreamNonRetryableError(t *testing.T) {
 	}
 }
 
+// Given a retryable-failing primary with no fallback and MaxRetries 1,
+// When Stream drains, Then the exhausted error surfaces after exactly
+// two attempts.
 func TestStreamNoFallbackExhausted(t *testing.T) {
 	shortBackoff(t)
 	primary := &flakyModel{scripts: []streamScript{
@@ -250,12 +264,12 @@ func TestStreamNoFallbackExhausted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	_, err = drain(context.Background(), st)
+	_, err = drain(t.Context(), st)
 	if err == nil {
 		t.Fatal("expected the exhausted error to surface")
 	}
@@ -264,6 +278,10 @@ func TestStreamNoFallbackExhausted(t *testing.T) {
 	}
 }
 
+// Given a primary failing with context.Canceled while the consumer
+// context is live, When Stream drains under MaxRetries 3, Then the
+// connection-layer cancel is retried and the error surfaces only after
+// four total attempts.
 func TestStreamCancelledContextNoRetry(t *testing.T) {
 	shortBackoff(t)
 	// A bare context.Canceled with a LIVE consumer ctx is a connection-layer
@@ -278,12 +296,12 @@ func TestStreamCancelledContextNoRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := r.Stream(context.Background(), nil)
+	st, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	_, err = drain(context.Background(), st)
+	_, err = drain(t.Context(), st)
 	if err == nil {
 		t.Fatal("expected the cancellation error to surface after exhausting retries")
 	}
@@ -292,6 +310,10 @@ func TestStreamCancelledContextNoRetry(t *testing.T) {
 	}
 }
 
+// Given a restart marker chunk and a plain text chunk, When the
+// IsRestartChunk/RestartReason helpers run (including a JSON round trip
+// as checkpoints do), Then the marker is detected with its reason, plain
+// text is not misdetected, and the marker survives marshaling.
 func TestRestartChunkHelpers(t *testing.T) {
 	marker := RestartChunk("switched to fallback model after error: boom")
 	if !IsRestartChunk(marker) {

@@ -20,6 +20,10 @@ func dbPath(t *testing.T) string {
 	return "sqlite:" + filepath.Join(t.TempDir(), "t.db")
 }
 
+// Given the CLI over a fresh database, When create, list, issue,
+// keys, and revoke of an unknown prefix run, Then each succeeds,
+// the created tenant is listed in the store, and revoking an unknown
+// prefix is not an error.
 func TestTenantCmdLifecycle(t *testing.T) {
 	db := dbPath(t)
 	if err := exec(t, "--db", db, "create", "Acme"); err != nil {
@@ -49,12 +53,15 @@ func TestTenantCmdLifecycle(t *testing.T) {
 	}
 }
 
+// Given --db none, When the list command runs, Then it fails.
 func TestTenantCmdRequiresDB(t *testing.T) {
 	if err := exec(t, "--db", "none", "list"); err == nil {
 		t.Fatal("tenant without a database succeeded")
 	}
 }
 
+// Given an issue aimed at an unknown tenant id, When the command
+// runs, Then it fails.
 func TestTenantIssueUnknown(t *testing.T) {
 	db := dbPath(t)
 	if err := exec(t, "--db", db, "create", "X"); err != nil {

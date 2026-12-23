@@ -10,11 +10,17 @@ import (
 )
 
 // TestRemoteEngineAgainstLiveLadyM drives the remote engine against a real
-// ladyM enterprise deployment. Set WOCA_LADYM_E2E_URL (gateway endpoint,
-// e.g. http://localhost:18080); optional WOCA_LADYM_E2E_USER/_PASS enable
-// Basic auth (skip for auth=off deployments):
+// ladyM enterprise deployment. It skips unless WOCA_LADYM_E2E_URL is set
+// (gateway endpoint, e.g. http://localhost:18080); optional
+// WOCA_LADYM_E2E_USER/_PASS enable Basic auth (skip for auth=off
+// deployments):
 //
 //	WOCA_LADYM_E2E_URL=http://localhost:18080 go test -run LiveLadyM . -v
+//
+// Given a live ladyM endpoint and a tenant context, When a unique probe
+// fact is remembered, recalled, listed, counted, and forgotten, Then the
+// round trip succeeds: the write returns an id, the recall top hit is that
+// id, list and stats are non-empty, and the forget completes.
 func TestRemoteEngineAgainstLiveLadyM(t *testing.T) {
 	endpoint := os.Getenv("WOCA_LADYM_E2E_URL")
 	if endpoint == "" {

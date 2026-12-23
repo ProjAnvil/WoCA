@@ -23,6 +23,10 @@ func newHistoryDir(t *testing.T) string {
 	return t.TempDir()
 }
 
+// Given a creation coalesced with a consecutive edit of the same file,
+// When undo and redo run,
+// Then undo deletes the file with nothing further to undo and redo restores
+// the latest content.
 func TestFileHistoryUndoRedoCycle(t *testing.T) {
 	dir := newHistoryDir(t)
 	h := NewFileHistory()
@@ -53,6 +57,10 @@ func TestFileHistoryUndoRedoCycle(t *testing.T) {
 	}
 }
 
+// Given edits to two files,
+// When one undo runs and a new change lands,
+// Then the LIFO undo restores the newest file and the new change clears
+// the redo stack.
 func TestFileHistorySeparateStepsPerFile(t *testing.T) {
 	dir := newHistoryDir(t)
 	h := NewFileHistory()
@@ -79,6 +87,9 @@ func TestFileHistorySeparateStepsPerFile(t *testing.T) {
 	}
 }
 
+// Given a 0600 file rewritten by the registry's Write and then Edit,
+// When each operation is undone,
+// Then the original bytes and permissions are restored both times.
 func TestRegistryUndoRestoresMode(t *testing.T) {
 	dir := newHistoryDir(t)
 	reg := NewRegistry(dir)
@@ -117,6 +128,8 @@ func TestRegistryUndoRestoresMode(t *testing.T) {
 	}
 }
 
+// Given empty stacks, When Undo and Redo run, Then each reports "nothing
+// to undo/redo" without error.
 func TestUndoRedoEmpty(t *testing.T) {
 	h := NewFileHistory()
 	if out, err := h.Undo(nilCtx()); err != nil || out != "nothing to undo" {
@@ -127,6 +140,10 @@ func TestUndoRedoEmpty(t *testing.T) {
 	}
 }
 
+// Given an undo whose restore target directory is unwritable,
+// When the undo fails and the directory becomes writable again,
+// Then the step stays on the undo stack (not lost between stacks) and the
+// retry deletes the file cleanly.
 func TestUndoApplyFailureKeepsStep(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file.txt")
@@ -163,6 +180,10 @@ func TestUndoApplyFailureKeepsStep(t *testing.T) {
 	}
 }
 
+// Given history recorded in two run-scoped workspaces,
+// When one scope is undone,
+// Then only that scope's file is removed and the other scope plus the
+// undecorated default scope stay independent.
 func TestFileHistoryScopedPerRunWorkspace(t *testing.T) {
 	dirA := newHistoryDir(t)
 	dirB := newHistoryDir(t)
@@ -207,6 +228,10 @@ func TestFileHistoryScopedPerRunWorkspace(t *testing.T) {
 	}
 }
 
+// Given two recorded steps,
+// When Pending is taken and the returned slice is mutated,
+// Then it reflects the stack's contents and the stack itself is unchanged
+// (detached copy).
 func TestFileHistoryPendingCopiesStack(t *testing.T) {
 	dir := newHistoryDir(t)
 	h := NewFileHistory()
@@ -229,6 +254,10 @@ func TestFileHistoryPendingCopiesStack(t *testing.T) {
 	}
 }
 
+// Given three recorded steps,
+// When UndoSteps asks for two, then five, then one,
+// Then the batch restores each on-disk prior state, over-asking clamps at
+// the stack depth without error, and an empty stack applies nothing.
 func TestFileHistoryUndoStepsBatchesAndStops(t *testing.T) {
 	dir := newHistoryDir(t)
 	h := NewFileHistory()
@@ -258,6 +287,10 @@ func TestFileHistoryUndoStepsBatchesAndStops(t *testing.T) {
 	}
 }
 
+// Given interleaved edits to two files,
+// When UndoThroughPath targets the file whose step sits under another's,
+// Then every step above it reverts, the earlier edit stays, and an unknown
+// path is a no-op rather than an error.
 func TestFileHistoryUndoThroughPathUnwindsAboveIt(t *testing.T) {
 	dir := newHistoryDir(t)
 	h := NewFileHistory()
@@ -287,11 +320,12 @@ func TestFileHistoryUndoThroughPathUnwindsAboveIt(t *testing.T) {
 	}
 }
 
-// Sandbox runs gate undo/redo: the stacks describe host-workspace edits
-// while a sandboxed run's writes land in the sandbox — restoring host
-// bytes from a sandbox run would corrupt the workspace (design §10.1
-// C-2), so both operations refuse with ErrSandboxUnsupported. Recording
-// stays ungated so the Write/Edit tools keep working.
+// Given history with a recorded step and a ctx carrying a sandbox executor
+// (design §10.1 C-2),
+// When Undo and Redo run sandboxed and then Undo runs locally,
+// Then both sandboxed operations refuse with ErrSandboxUnsupported (host
+// bytes must not be restored from a sandbox run) while the local undo
+// still works.
 func TestFileHistorySandboxGate(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.txt")

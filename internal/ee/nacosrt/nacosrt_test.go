@@ -152,6 +152,10 @@ func splitSep(s, sep string) []string {
 	return out
 }
 
+// Given a client against a fake Nacos, When ping, a get of a missing
+// key, a publish, and a get of the published key run, Then ping
+// succeeds, the missing key is ErrNoConfig, and the published value
+// round-trips.
 func TestClientPublishGetRoundtrip(t *testing.T) {
 	f := newFakeNacos()
 	srv := httptest.NewServer(f.handler())
@@ -173,6 +177,9 @@ func TestClientPublishGetRoundtrip(t *testing.T) {
 	}
 }
 
+// Given a listener parked on a config's MD5, When nothing changes it
+// times out quiet, and When a new content is published, Then Listen
+// reports the change.
 func TestClientListenDetectsChange(t *testing.T) {
 	f := newFakeNacos()
 	srv := httptest.NewServer(f.handler())
@@ -195,6 +202,9 @@ func TestClientListenDetectsChange(t *testing.T) {
 	}
 }
 
+// Given an unreachable registry and then a live registry with no
+// delivered pack, When the runtime starts against each, Then both
+// starts fail closed.
 func TestRuntimeStartFailClosed(t *testing.T) {
 	// Unreachable registry: Start must fail (the fail-closed contract).
 	rt, err := New(Config{
@@ -224,6 +234,11 @@ func TestRuntimeStartFailClosed(t *testing.T) {
 	}
 }
 
+// Given a published pack and a runtime with an OnChange hook, When
+// the runtime starts, Then the initial pack applies (the managed
+// overlay carries the model) and the instance registers; and When a
+// second pack is published while the loop runs, Then the listener
+// fires and the overlay hot-applies the new model.
 func TestRuntimeDeliversAndApplies(t *testing.T) {
 	f := newFakeNacos()
 	srv := httptest.NewServer(f.handler())
@@ -285,6 +300,10 @@ func TestRuntimeDeliversAndApplies(t *testing.T) {
 	}
 }
 
+// Given packs of unknown version, legacy v1, and current v2, When
+// each is decoded, Then unknown and v1 are refused outright (fresh
+// deployments only, never half-applied) and v2 decodes with its
+// settings.
 func TestPackVersionGuard(t *testing.T) {
 	if _, err := DecodePack(`{"version":99,"generation":"","settings":{}}`); err == nil {
 		t.Fatal("unknown pack version must be refused")

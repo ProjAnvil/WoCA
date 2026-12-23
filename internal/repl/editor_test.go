@@ -9,6 +9,9 @@ import (
 	"time"
 )
 
+// Given a plain (non-terminal) reader, When ReadLine runs, Then lines
+// come back in order, the prompt prefix writes to the output, and EOF
+// terminates cleanly.
 func TestEditorPlainReadLines(t *testing.T) {
 	var out bytes.Buffer
 	e := NewEditor(strings.NewReader("first\nsecond\n"), &out, nil)
@@ -29,8 +32,12 @@ func TestEditorPlainReadLines(t *testing.T) {
 	}
 }
 
-// TestEditorTerminalViaPty re-executes this test binary under `script` so
-// the editor's terminal (raw-mode) path runs against a real pty.
+// Given this test binary re-executed under `script` so the editor's
+// terminal (raw-mode) path runs against a real pty, When keystrokes type
+// "abc", backspace the c, pull history up and submit, then Ctrl-C and
+// "xy"+Ctrl-D arrive, Then the submitted line is the history entry,
+// Ctrl-C aborts with an interrupt error, and Ctrl-D returns the buffered
+// line with EOF.
 func TestEditorTerminalViaPty(t *testing.T) {
 	if os.Getenv("WOCA_REPL_PTY_INNER") == "1" {
 		innerTerminalEditor(t)

@@ -12,6 +12,10 @@ func newTestInMemory(t *testing.T) *InMemory {
 	return m
 }
 
+// Given a memory and an exact duplicate in the same workspace, When
+// Remember stores both, Then the first gets an id, the duplicate is
+// gate-dropped (empty id, nil error), another workspace keeps its own
+// copy, and Stats counts one fact.
 func TestInMemoryRememberAndGate(t *testing.T) {
 	m := newTestInMemory(t)
 	ctx := t.Context()
@@ -43,6 +47,10 @@ func TestInMemoryRememberAndGate(t *testing.T) {
 	}
 }
 
+// Given facts, an event, and queries of varying overlap, When Recall
+// searches a workspace, Then stronger two-term overlap outranks weaker,
+// scores sort descending, topK bounds results (0 falls back to the
+// default), other workspaces see nothing, and events recall as episodes.
 func TestInMemoryRecallScoresAndScopes(t *testing.T) {
 	m := newTestInMemory(t)
 	ctx := t.Context()
@@ -95,6 +103,10 @@ func TestInMemoryRecallScoresAndScopes(t *testing.T) {
 	}
 }
 
+// Given five facts and one event, When List paginates and Forget
+// removes, Then listing is newest-first with layer filters and offset
+// overflow empty, Forget deletes across layers, Stats reflect it, and
+// forgetting an unknown id is a nil error.
 func TestInMemoryListForgetAndStats(t *testing.T) {
 	m := newTestInMemory(t)
 	ctx := t.Context()
@@ -149,6 +161,10 @@ func TestInMemoryListForgetAndStats(t *testing.T) {
 	}
 }
 
+// Given unsupported code-search and consolidation capabilities, When
+// SearchCode, IndexCode, and Consolidate run, Then they degrade to
+// empty results or explanatory notes without error and Description
+// stays non-empty.
 func TestInMemoryUnsupportedCapabilitiesDegrade(t *testing.T) {
 	m := newTestInMemory(t)
 	ctx := t.Context()
@@ -169,6 +185,9 @@ func TestInMemoryUnsupportedCapabilitiesDegrade(t *testing.T) {
 	}
 }
 
+// Given eight goroutines mixing Remember/Recall/RecordEvent/List/Forget,
+// When they run concurrently, Then no writes are lost and Stats stay
+// consistent.
 func TestInMemoryConcurrentUse(t *testing.T) {
 	m := newTestInMemory(t)
 	ctx := t.Context()

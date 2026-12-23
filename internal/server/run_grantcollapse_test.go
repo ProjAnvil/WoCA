@@ -247,9 +247,11 @@ func t5WaitDone(t *testing.T, events <-chan t5SSE, timeout time.Duration) {
 	}
 }
 
-// TestT5GrantCollapseCompletesRun: the e2e's step (2) — a session-grant
-// answer on ONE card must collapse the same-rule-key sibling and the run must
-// complete.
+// Given two fanned-out children parked on same-rule-key permission asks in
+// one superstep (T5 Part A full-stack repro, e2e step 2),
+// When a session-grant answer lands on ONE card,
+// Then the same-rule-key sibling collapses with it and the run completes
+// with both approved writes executed.
 func TestT5GrantCollapseCompletesRun(t *testing.T) {
 	ts, workdir := t5Server(t, "")
 	defer ts.Close()
@@ -275,10 +277,12 @@ func TestT5GrantCollapseCompletesRun(t *testing.T) {
 	}
 }
 
-// TestT5PartialThenSiblingDenyCompletes: the e2e's step (5) — allow ONE card
-// (partial answer), then deny the re-parked sibling; the run must complete
-// with the denied child reporting. Runs in both checkpoint modes: the e2e
-// serve uses the durable sqlite dir.
+// Given two parked children in both checkpoint modes (in-memory and the
+// e2e serve's durable sqlite dir; e2e step 5),
+// When one card is allowed (a partial answer) and the re-parked sibling is
+// then denied by its current card key,
+// Then only the sibling re-parks (the answered child must not re-ask) and
+// the run completes with the denied child reporting.
 func TestT5PartialThenSiblingDenyCompletes(t *testing.T) {
 	for _, cp := range []string{"", t.TempDir()} {
 		ts, _ := t5Server(t, cp)
@@ -368,11 +372,13 @@ func (m *t5SlowChildModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
-// TestT5DenyInsideResumeWindowTwice: the e2e/curl repro's trigger is the
-// SECOND run on one serve: the first deny-flow run completes, the next one
-// loses the partial allow (the answered child re-runs fresh under a new NS
-// and re-asks; the run wedges on a card nobody can answer). Both rounds must
-// complete.
+// Given two deny-flow rounds on one serve with a slow gated child (the
+// e2e/curl repro's trigger is the SECOND round: the next run loses the
+// partial allow, re-asks under a new NS and wedges on an unanswerable
+// card),
+// When each round allows one card and denies the sibling inside the resume
+// window,
+// Then both rounds complete instead of wedging.
 func TestT5DenyInsideResumeWindowTwice(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := agent.New(agent.Config{

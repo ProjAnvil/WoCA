@@ -40,6 +40,9 @@ func signProof(t *testing.T, key testKey, htm, htu, accessToken string, iat time
 	return proof
 }
 
+// Given a proof signed fresh over the request's method, URI, and
+// access token with the pinned key, When Verify runs, Then it
+// accepts the proof.
 func TestVerifyAcceptsFreshProof(t *testing.T) {
 	key := newTestKey(t)
 	now := time.Now()
@@ -52,6 +55,10 @@ func TestVerifyAcceptsFreshProof(t *testing.T) {
 	}
 }
 
+// Given a valid proof and a verifier with a fixed clock, When the
+// request's method or URI differs, the token binding or pinned
+// thumbprint differs, the iat is stale or far-future, or the proof is
+// garbage, Then each rejection is ErrInvalidProof.
 func TestVerifyRejectsEachTamperedDimension(t *testing.T) {
 	key := newTestKey(t)
 	now := time.Now()
@@ -100,6 +107,9 @@ func TestVerifyRejectsEachTamperedDimension(t *testing.T) {
 	}
 }
 
+// Given a proof that Verify already accepted once, When the same
+// proof is presented again, Then the replay gets ErrInvalidProof
+// while a fresh proof with a new jti is accepted.
 func TestVerifyReplayRejected(t *testing.T) {
 	key := newTestKey(t)
 	now := time.Now()
@@ -122,6 +132,9 @@ func TestVerifyReplayRejected(t *testing.T) {
 	}
 }
 
+// Given a proof signed by a key different from the session's pinned
+// thumbprint, When Verify checks possession of the pinned key, Then
+// the cross-key proof gets ErrInvalidProof.
 func TestVerifyRejectsProofSignedByDifferentKey(t *testing.T) {
 	signer := newTestKey(t)
 	pinner := newTestKey(t)
@@ -142,6 +155,8 @@ func TestVerifyRejectsProofSignedByDifferentKey(t *testing.T) {
 	}
 }
 
+// Given a generated P-256 key, When Thumbprint runs twice, Then both
+// calls agree and the value decodes as base64url.
 func TestThumbprintIsStableAndBase64URL(t *testing.T) {
 	key := newTestKey(t)
 	tp, err := Thumbprint(key.priv.PublicKey)
@@ -156,6 +171,10 @@ func TestThumbprintIsStableAndBase64URL(t *testing.T) {
 	}
 }
 
+// Given a P-384 key and a proof whose header advertises a bogus
+// curve, When Sign, Thumbprint, and Verify see them, Then Sign and
+// Thumbprint reject the P-384 key and Verify rejects the
+// correctly-signed bogus-curve proof via the JWK shape check.
 func TestNonP256KeysRejected(t *testing.T) {
 	// P-384 key: every P-256-pinned entry point must reject it.
 	priv384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -197,6 +216,10 @@ func signTamperedHeader(t *testing.T, key testKey, headerJSON, htm, htu, token s
 	return si + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
+// Given URI pairs differing in scheme case, query, fragment, scheme,
+// path, or escaping, When equalHTU compares them, Then host case,
+// query, and fragment are ignored while scheme, path, and malformed
+// input make URIs unequal.
 func TestEqualHTUNormalization(t *testing.T) {
 	cases := []struct {
 		a, b string
@@ -217,6 +240,9 @@ func TestEqualHTUNormalization(t *testing.T) {
 	}
 }
 
+// Given empty, non-JSON, incomplete, and private-key-bearing JWK
+// payloads, When ParseJWKThumbprint runs, Then each is rejected while
+// a complete public P-256 JWK yields a thumbprint.
 func TestParseJWKThumbprintRejectsMalformed(t *testing.T) {
 	for _, bad := range []string{``, `not json`, `{"kty":"EC","crv":"P-256"}`, `{"d":"AA","kty":"EC","crv":"P-256","x":"AA","y":"AA"}`} {
 		if _, err := ParseJWKThumbprint([]byte(bad)); err == nil {

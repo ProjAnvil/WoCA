@@ -27,6 +27,12 @@ func (f *fakeSession) AuthenticateRequest(r *http.Request, accessToken string) (
 	return f.tc, f.err
 }
 
+// Given the DPoP authorization scheme, When the Authenticate middleware
+// handles such requests, Then without a session authenticator it is 401;
+// when the session authenticator rejects the web-session token it is 401
+// with a "DPoP" WWW-Authenticate header (the session saw the token once);
+// when it accepts (scheme spelling case-insensitive), Then the request
+// reaches the handler with the session's tenancy context injected.
 func TestAuthenticateDPoPScheme(t *testing.T) {
 	sessionCtx := tenancy.Context{TenantID: "t9", UserID: "u9", Scopes: []string{"runs:read"}}
 
@@ -90,6 +96,11 @@ func TestAuthenticateDPoPScheme(t *testing.T) {
 	})
 }
 
+// Given a bare DPoP proof header with no access token to bind it to, When
+// authentication runs, Then it is 401 and the session authenticator is
+// never consulted; given a DPoP proof alongside a valid Bearer token,
+// Then it is a normal Bearer request — 200, with the proof left to the
+// handler.
 func TestAuthenticateDPoPProofWithoutToken(t *testing.T) {
 	sess := &fakeSession{tc: tenancy.Local()}
 	h := &okHandler{}

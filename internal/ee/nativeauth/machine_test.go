@@ -13,6 +13,15 @@ import (
 	"github.com/projanvil/woca/internal/ee/tenant"
 )
 
+// machine_test.go covers the service-plane machine channel of the
+// native surface: activate → introspect (thumbprint for the edge's
+// proof checks) → revoke → introspect reports revocation. Given a
+// machine channel over a tenant store, When activate, introspect, a
+// bad-key activate, revoke, and a second introspect run, Then
+// activation issues a session, introspection reports active with the
+// DPoP thumbprint and actor fields, the bad key gets 401 without an
+// oracle, and revocation makes introspection report inactive with the
+// revoked code.
 func TestMachineRoundTrip(t *testing.T) {
 	f := newNativeAuthFixture(t)
 	h := MachineHandler(New(f.store, tenant.NewAPIKeyProvider(f.store)))

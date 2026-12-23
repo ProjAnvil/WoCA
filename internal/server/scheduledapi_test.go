@@ -80,6 +80,9 @@ func createSessionWith(t *testing.T, env *scheduledEnv) string {
 	return body.SessionID
 }
 
+// Given a server built without a scheduled service,
+// When GET /api/scheduled is served,
+// Then it answers 501 Not Implemented.
 func TestScheduledAPIWithoutServiceAnswers501(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t)})
 	ts := httptest.NewServer(s.Handler())
@@ -94,6 +97,12 @@ func TestScheduledAPIWithoutServiceAnswers501(t *testing.T) {
 	}
 }
 
+// Given a session and the scheduled-task API,
+// When list, create (valid, unknown-session, bad spec), patch, toggle and
+// delete are driven,
+// Then the list starts empty, the invalid creates are 400, a valid cron
+// create lands 201 enabled with a next fire, patch reschedules and the
+// enabled toggle pauses, delete is 204 and a repeat delete is 404.
 func TestScheduledTaskCRUDViaAPI(t *testing.T) {
 	env := newScheduledEnv(t)
 	sid := createSessionWith(t, env)
@@ -165,6 +174,12 @@ func TestScheduledTaskCRUDViaAPI(t *testing.T) {
 	}
 }
 
+// Given a past-due one-shot task (due_at alone creates @once) and a second
+// one whose session is deleted before its pass,
+// When FireDue runs for each,
+// Then the first delivers one queued notification the wake driver drains,
+// and lands disabled with the fire recorded; the orphan delivers nothing
+// and disables itself.
 func TestScheduledFireQueuesNotificationAndDisablesOnSessionGone(t *testing.T) {
 	env := newScheduledEnv(t)
 	sid := createSessionWith(t, env)

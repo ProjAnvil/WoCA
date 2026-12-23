@@ -62,7 +62,11 @@ func mustFromFunc(name string) coretools.Tool {
 }
 
 // TestRefreshExtraToolsRebindsNewTools verifies the between-turn tool
-// refresh: a changed extra set rebuilds the tool list and rebinds the model.
+// refresh: given a changed extra set (and an unchanged one afterward),
+// When refreshExtraTools runs on each,
+// Then the changed set rebuilds the tool list and rebinds the model (and
+// reports the change) while the unchanged set reports no change and does
+// not rebind.
 func TestRefreshExtraToolsRebindsNewTools(t *testing.T) {
 	mk := func(name string) coreTool {
 		return mustFromFunc(name)
@@ -131,7 +135,10 @@ func (m *bindTrackingModel) BindTools(bound []coreTool) (language.ChatModel, err
 func (m *bindTrackingModel) Capabilities() caps { return capsV }
 
 // TestTaskSummaryPeriodicGeneration verifies the periodic task summary:
-// generated every taskSummaryInterval rounds, stored, and readable.
+// given rounds below and at the taskSummaryInterval,
+// When maybeBeginTaskSummary fires each round,
+// Then nothing generates before the interval while the interval round
+// generates asynchronously — stored and readable as the summarizer's reply.
 func TestTaskSummaryPeriodicGeneration(t *testing.T) {
 	summarizer := &countingSummarizer{reply: "Refactoring the auth middleware"}
 	model := language.NewFakeChatModel(
@@ -200,8 +207,12 @@ func (s *countingSummarizer) BindTools(bound []coreTool) (language.ChatModel, er
 }
 func (s *countingSummarizer) Capabilities() caps { return capsV }
 
-// TestMemoryPrefetchAttachments verifies the memory attachments: entries
-// matching the latest user message are prefetched and attached once.
+// TestMemoryPrefetchAttachments verifies the memory attachments: given a
+// static engine recalling a fixed hit list (the relevance decision is the
+// engine's; the harness only attaches),
+// When the prefetch runs for the latest user message,
+// Then the matched entries are attached once (both present) and
+// already-injected entries are not attached again.
 func TestMemoryPrefetchAttachments(t *testing.T) {
 	// The engine's Recall answers whatever the query matched (the
 	// relevance decision is the engine's; the harness only attaches).
@@ -248,6 +259,10 @@ func TestMemoryPrefetchAttachments(t *testing.T) {
 	}
 }
 
+// Given a human message with meaningful terms and no human message at all,
+// When memoryTerms extracts,
+// Then the meaningful terms appear lowercased and a messageless history
+// yields no terms.
 func TestMemoryTerms(t *testing.T) {
 	terms := memoryTerms([]messages.Message{messages.Human("Check the deploy config for auth service, please!")})
 	want := map[string]bool{"check": false, "deploy": false, "config": false}

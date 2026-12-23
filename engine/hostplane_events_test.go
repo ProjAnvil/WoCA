@@ -63,8 +63,10 @@ func findToolEvents(evs []Event) (starts, ends []*ToolEvent) {
 	return
 }
 
-// An allowed host tool emits start (with args) then end (with duration),
-// ordered around the tool's execution.
+// TestToolLifecycleEventsAllowedRun: Given an allowed host tool,
+// When the model calls it, Then exactly one start (with args) and one end
+// (with duration, no denial, result carried) are emitted, ordered
+// start < end < tool-result around the execution.
 func TestToolLifecycleEventsAllowedRun(t *testing.T) {
 	dir := t.TempDir()
 	evs := eventsOf(t,
@@ -104,7 +106,9 @@ func TestToolLifecycleEventsAllowedRun(t *testing.T) {
 	}
 }
 
-// A refused call emits exactly one end-denied event — never a start.
+// TestToolLifecycleEventsDeniedRun: Given a refused (unpermitted) call,
+// When the run handles it, Then exactly one end-denied event is emitted —
+// never a start.
 func TestToolLifecycleEventsDeniedRun(t *testing.T) {
 	evs := eventsOf(t,
 		WithChatModel(toolCallModel("fs_put")),
@@ -123,7 +127,9 @@ func TestToolLifecycleEventsDeniedRun(t *testing.T) {
 	}
 }
 
-// A failing tool reports through the Err lane of the end event.
+// TestToolLifecycleEventsErrorRun: Given a tool that returns an error,
+// When the run executes it, Then the failure reports through the Err lane
+// of the end event.
 func TestToolLifecycleEventsErrorRun(t *testing.T) {
 	evs := eventsOf(t,
 		WithChatModel(toolCallModel("boom")),
@@ -139,8 +145,11 @@ func TestToolLifecycleEventsErrorRun(t *testing.T) {
 	}
 }
 
-// The host event lane: a tool's Emit lands as EventCustom on the stream;
-// reserved names are rejected; a bare ctx reports ErrNoEventSink.
+// TestEventSinkCustomLane covers the host event lane: Given a tool that
+// emits a custom event, tries a reserved name, and a bare ctx Emit,
+// When the run streams, Then the tool's Emit lands as EventCustom with
+// its payload, reserved names are rejected (ErrReservedEventType), and a
+// bare ctx reports the ErrNoEventSink sentinel.
 func TestEventSinkCustomLane(t *testing.T) {
 	evs := eventsOf(t,
 		WithChatModel(toolCallModel("kb_search")),
@@ -172,12 +181,14 @@ func TestEventSinkCustomLane(t *testing.T) {
 	}
 
 	// No sink in a bare ctx: the sentinel, never a nil panic.
-	if err := EventSinkFrom(context.Background()).Emit("x", nil); !errors.Is(err, ErrNoEventSink) {
+	if err := EventSinkFrom(t.Context()).Emit("x", nil); !errors.Is(err, ErrNoEventSink) {
 		t.Fatalf("bare ctx Emit = %v, want ErrNoEventSink", err)
 	}
 }
 
-// WireJSON emits the new lines with the documented shapes.
+// TestWireJSONToolAndCustomLines: Given tool_start and custom events,
+// When WireJSON emits them, Then the lines carry the documented shapes
+// (type, tool.call_id/name, custom.type).
 func TestWireJSONToolAndCustomLines(t *testing.T) {
 	te := ToolEvent{CallID: "c1", Name: "kb_search", Args: map[string]any{"q": "x"}}
 	line, err := Event{Type: EventToolStart, Tool: &te}.WireJSON()
@@ -226,6 +237,10 @@ func (r *toolRecorder) Observe(ctx context.Context, ev RunEvent) {
 	}
 }
 
+// TestToolEventsReachEventPlugins: Given an observing plugin registered
+// beside a host tool run, When the tool lifecycle fires, Then the plugin
+// sees the RunEventTool start and end too — one plugin serves the audit
+// lane and the stream.
 func TestToolEventsReachEventPlugins(t *testing.T) {
 	rec := &toolRecorder{}
 	evs := eventsOf(t,

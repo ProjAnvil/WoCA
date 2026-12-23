@@ -15,6 +15,9 @@ func mustParse(t *testing.T, name, raw string) ServerEntry {
 	return e
 }
 
+// Given http and sse JSON entries, When ParseServerEntry parses them and
+// Spec renders, Then types and URLs carry through and the sse marker
+// renders as "name=sse+url" (keeping the entry off the streamable path).
 func TestParseServerEntryHTTP(t *testing.T) {
 	e := mustParse(t, "deepwiki", `{"type":"http","url":"https://mcp.deepwiki.com/mcp"}`)
 	if e.Type != "http" || e.URL != "https://mcp.deepwiki.com/mcp" {
@@ -33,6 +36,10 @@ func TestParseServerEntryHTTP(t *testing.T) {
 	}
 }
 
+// Given a command entry with args and env (type omitted) and an explicit
+// stdio entry, When ParseServerEntry parses them, Then the type defaults
+// to stdio, HasEnv flags the env, and the display command quotes args
+// with spaces.
 func TestParseServerEntryStdio(t *testing.T) {
 	// type omitted + command → stdio; the display command quotes args and
 	// env is only flagged via HasEnv.
@@ -48,6 +55,10 @@ func TestParseServerEntryStdio(t *testing.T) {
 	}
 }
 
+// Given URL, inline-with-args, bare-shell-line, and parsed-stdio entries,
+// When Spec renders each, Then URL entries render name=url, stdio specs
+// carry the sorted env as a K=V prefix with quoted args, and a stored
+// shell line runs as-is.
 func TestSpecRendering(t *testing.T) {
 	if got := (ServerEntry{Name: "w", URL: "https://x/y"}).Spec(); got != "w=https://x/y" {
 		t.Fatalf("url spec = %q", got)
@@ -73,6 +84,9 @@ func TestSpecRendering(t *testing.T) {
 	}
 }
 
+// Given an http entry without a url, an unsupported shape, and
+// non-object JSON, When ParseServerEntry parses them, Then each fails
+// with its specific error.
 func TestParseServerEntryErrors(t *testing.T) {
 	if _, err := ParseServerEntry("badhttp", json.RawMessage(`{"type":"http"}`)); err == nil || err.Error() != "server badhttp: missing url" {
 		t.Fatalf("missing url err = %v", err)
@@ -85,6 +99,10 @@ func TestParseServerEntryErrors(t *testing.T) {
 	}
 }
 
+// Given plain, empty, spaced, apostrophe-bearing, and tilde words,
+// When shellWord and shellQuote quote them, Then safe words pass through,
+// empty words become '', spaces and tildes force quoting, apostrophes are
+// escaped, and multi-argument commands quote each part.
 func TestShellWordQuoting(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"plain", "plain"},

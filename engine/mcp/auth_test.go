@@ -56,6 +56,10 @@ func fakeAuthServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// Given a fake OAuth server (discovery, dynamic registration, S256 PKCE
+// authorize redirect, token exchange) and a flow whose "browser" visits
+// the authorize URL, When RunOAuth runs, Then the full flow succeeds and
+// the exchanged token tok-xyz reaches SaveToken.
 func TestRunOAuthFullFlow(t *testing.T) {
 	auth := fakeAuthServer(t)
 	defer auth.Close()
@@ -78,6 +82,9 @@ func TestRunOAuthFullFlow(t *testing.T) {
 	}
 }
 
+// Given an authorization endpoint that redirects back with
+// error=access_denied, When RunOAuth runs, Then it surfaces a "denied"
+// error.
 func TestRunOAuthDenied(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -101,6 +108,9 @@ func TestRunOAuthDenied(t *testing.T) {
 	}
 }
 
+// Given a freshly generated PKCE pair, When pkcePair returns the verifier
+// and challenge, Then the two differ, the verifier is long enough, and the
+// challenge is the S256 (base64url, unpadded) of the verifier.
 func TestPkcePair(t *testing.T) {
 	v, c, err := pkcePair()
 	if err != nil {
@@ -135,6 +145,9 @@ func base64RawURLEncode(b []byte) string {
 	return string(out)
 }
 
+// Given absolute, relative, and rooted references against a base URL,
+// When resolveRef resolves them, Then absolute URLs win, relative paths
+// join the base directory, and rooted paths join the origin.
 func TestResolveRef(t *testing.T) {
 	if got := resolveRef("http://a/b/", "https://x/y"); got != "https://x/y" {
 		t.Errorf("absolute = %q", got)
@@ -147,6 +160,11 @@ func TestResolveRef(t *testing.T) {
 	}
 }
 
+// Given servers answering non-200, undecodable, missing-field, and
+// unreachable responses, When fetchJSON, the discovery helpers,
+// dynamicRegister, and exchangeCode run over each failure mode, Then each
+// surfaces an error — and their success paths return the public client
+// id, the registered id, and the access token respectively.
 func TestAuthHelpersErrors(t *testing.T) {
 	ctx := t.Context()
 	client := &http.Client{Timeout: 2 * time.Second}
@@ -237,6 +255,9 @@ func TestAuthHelpersErrors(t *testing.T) {
 	}
 }
 
+// Given an unparsable endpoint, an unreachable server, and a cancelled
+// context, When RunOAuth runs, Then each fails fast with the matching
+// error.
 func TestRunOAuthErrorPaths(t *testing.T) {
 	// An unparsable endpoint fails immediately.
 	if err := RunOAuth(t.Context(), OAuthFlow{ServerName: "x", Endpoint: "http://[::1]:namedport"}); err == nil {
@@ -254,6 +275,11 @@ func TestRunOAuthErrorPaths(t *testing.T) {
 	}
 }
 
+// Given protected-resource metadata pointing at a separate authorization
+// server origin, When RunOAuth runs, Then the flow uses that server and
+// saves tok-ok; given a failing SaveToken or metadata missing the token
+// endpoint, Then the flow surfaces the save error / an "incomplete"
+// metadata error.
 func TestRunOAuthAuthServerSelectionAndSaveError(t *testing.T) {
 	// The protected-resource metadata points at a separate authorization
 	// server origin, which the flow must use.
@@ -317,6 +343,10 @@ func TestRunOAuthAuthServerSelectionAndSaveError(t *testing.T) {
 	}
 }
 
+// Given callbacks whose redirect tampers with the state, omits the code,
+// or whose token endpoint answers 503, When RunOAuth runs, Then the flow
+// errors with state mismatch, missing code, and token exchange failure
+// respectively.
 func TestRunOAuthStateMismatchAndExchangeFailure(t *testing.T) {
 	// The "browser" tampers with the state parameter: the callback rejects
 	// it and the flow errors.
@@ -385,6 +415,10 @@ func TestRunOAuthStateMismatchAndExchangeFailure(t *testing.T) {
 	}
 }
 
+// Given an unreachable registration endpoint, a busy callback port, no
+// OpenBrowser under a short context, and a failing OpenBrowser, When
+// RunOAuth runs, Then registration, callback-listener, timeout, and
+// open-browser errors surface respectively.
 func TestRunOAuthRegistrationAndPortFailures(t *testing.T) {
 	// The registration endpoint is unreachable: dynamic registration fails.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

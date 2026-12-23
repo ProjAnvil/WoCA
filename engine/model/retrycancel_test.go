@@ -55,6 +55,10 @@ func (m *cancelOnceModel) Capabilities() language.ChatModelCapabilities {
 }
 func (m *cancelOnceModel) BindTools(t []tools.Tool) (language.ChatModel, error) { return m, nil }
 
+// Given a stream whose first Next fails with a bare context.Canceled while
+// the consumer ctx is alive (a gateway resetting a reused keep-alive
+// connection), When the stream is drained, Then the connection-layer
+// cancel is retried and the recovered chunk arrives.
 func TestStreamRetriesConnectionLayerCancel(t *testing.T) {
 	old := retryBaseDelay
 	retryBaseDelay = time.Millisecond
@@ -65,13 +69,13 @@ func TestStreamRetriesConnectionLayerCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, err := r.Stream(context.Background(), nil)
+	stream, err := r.Stream(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var last string
 	for {
-		chunk, ok, err := stream.Next(context.Background())
+		chunk, ok, err := stream.Next(t.Context())
 		if err != nil {
 			t.Fatalf("connection-layer cancel must be retried, got: %v", err)
 		}
@@ -85,6 +89,9 @@ func TestStreamRetriesConnectionLayerCancel(t *testing.T) {
 	}
 }
 
+// Given a stream that keeps failing with context.Canceled and a consumer
+// ctx cancelled before the first Next, When Next is read, Then the real
+// cancellation surfaces the error without being retried.
 func TestStreamRealCancelIsNotRetried(t *testing.T) {
 	old := retryBaseDelay
 	retryBaseDelay = time.Millisecond
@@ -95,13 +102,13 @@ func TestStreamRealCancelIsNotRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	stream, err := r.Stream(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cancel()
-	_, _, err = stream.Next(context.Background())
+	_, _, err = stream.Next(t.Context())
 	if err == nil {
 		t.Fatal("cancelled consumer ctx must surface the error")
 	}

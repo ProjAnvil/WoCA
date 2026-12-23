@@ -26,6 +26,10 @@ func openTestStore(t *testing.T) *Store {
 	return st
 }
 
+// Given tenant creation, When tenants are created, listed, and users
+// added, Then ids are t_-prefixed and distinct, the list includes the
+// seeded local tenant, users bind to their tenant, and unknown
+// tenants and roles are rejected.
 func TestTenantCRUD(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -77,6 +81,10 @@ func TestTenantCRUD(t *testing.T) {
 	}
 }
 
+// Given an issued member key, When the API key provider authenticates
+// it, Then the key material is well-formed and the tenancy context
+// carries the tenant, user, and member scopes (runs:write yes,
+// settings:write no).
 func TestIssueAndAuthenticate(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -122,6 +130,9 @@ func wrongSecret(key string) string {
 	return key[:len(key)-1] + string(repl)
 }
 
+// Given empty, unknown, wrong-secret, scheme-wrapped, foreign, and
+// stub credentials, When Authenticate runs on each, Then every one
+// gets ErrUnauthenticated.
 func TestAuthenticateRejects(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -153,6 +164,10 @@ func TestAuthenticateRejects(t *testing.T) {
 	}
 }
 
+// Given a viewer key, When it authenticates, is revoked, re-revoked,
+// and the keys are listed, Then the viewer scope excludes
+// runs:write, the revoked key stops authenticating, the second
+// revoke is a no-op, and the list shows the revoked row.
 func TestRevokeKey(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -190,6 +205,9 @@ func TestRevokeKey(t *testing.T) {
 	}
 }
 
+// Given IssueKey across tenants, with an unknown user, and an
+// unknown role, When each runs, Then cross-tenant and unknown-user
+// issues get ErrNotFound and the unknown role is rejected.
 func TestKeyIssueValidatesTenantAndUser(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()
@@ -209,8 +227,10 @@ func TestKeyIssueValidatesTenantAndUser(t *testing.T) {
 	}
 }
 
-// TestUniquePrefixes: issuing many keys must never collide in practice and
-// every key must authenticate.
+// TestUniquePrefixes: issuing many keys must never collide in
+// practice and every key must authenticate. Given 200 issued keys,
+// When prefixes are collected and each key authenticates, Then no
+// prefix repeats and every key authenticates.
 func TestUniquePrefixes(t *testing.T) {
 	st := openTestStore(t)
 	ctx := t.Context()

@@ -20,6 +20,12 @@ import (
 	"github.com/projanvil/woca/internal/assembly"
 )
 
+// Given a live personal-edition server (fake OpenAI, seeded settings),
+// When the API routes drive the closures wired in Serve/newConsole/
+// buildAgent (quota, thinking, claude-env GET/PUT, settings, plugins
+// list/put/install/reinstall, and a run in a foreign workspace), Then each
+// route answers success, and after context cancel the server stops
+// cleanly.
 func TestServeAPIDrivesClosures(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -141,6 +147,8 @@ func TestServeAPIDrivesClosures(t *testing.T) {
 	}
 }
 
+// Given an unknown provider in the options, When Serve runs, Then it
+// fails with the buildAgent error.
 func TestServeBuildAgentError(t *testing.T) {
 	isolateEnv(t)
 	opts := baseOpts(t, fakeOpenAI(t, "hi"))
@@ -150,6 +158,9 @@ func TestServeBuildAgentError(t *testing.T) {
 	}
 }
 
+// Given a stubbed browser opener, When Serve runs with the browser
+// enabled, Then the open callback (not a real browser) serves the launch
+// and Serve succeeds.
 func TestServeOpensBrowserWithFakeOpen(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -162,9 +173,10 @@ func TestServeOpensBrowserWithFakeOpen(t *testing.T) {
 	}
 }
 
-// The serve path rejects apikey auth when no enterprise edition assembly
-// is attached (the personal binary): multi-tenant auth is an enterprise
-// capability, wired in by woca-scheduler.
+// Given the zero Edition (the personal binary, no enterprise assembly
+// attached), When Serve runs with apikey auth, Then it is rejected —
+// multi-tenant auth is an enterprise capability, wired in by
+// woca-scheduler.
 func TestServeAPIKeyRequiresEdition(t *testing.T) {
 	isolateEnv(t)
 	opts := baseOpts(t, fakeOpenAI(t, "hi"))
@@ -173,8 +185,9 @@ func TestServeAPIKeyRequiresEdition(t *testing.T) {
 	}
 }
 
-// The web command's subcommands (stop, status, start failure) execute
-// against an isolated home.
+// Given an isolated home with no daemon running, When the web command's
+// status and stop subcommands execute, Then both succeed (status reports
+// nothing, stop is a no-op).
 func TestWebCmdSubcommands(t *testing.T) {
 	isolateEnv(t)
 
@@ -193,8 +206,8 @@ func TestWebCmdSubcommands(t *testing.T) {
 	}
 }
 
-// The serve command's error path: an invalid auth mode is rejected before
-// the agent builds.
+// Given a serve command invoked with an invalid --auth mode, When it
+// executes, Then the mode is rejected before the agent builds.
 func TestServeCmdInvalidAuthMode(t *testing.T) {
 	isolateEnv(t)
 	cmd := NewServeCmdWithEdition(&assembly.Options{}, Edition{})
@@ -204,8 +217,10 @@ func TestServeCmdInvalidAuthMode(t *testing.T) {
 	}
 }
 
-// TestServeDirectTLS: WOCA_TLS_CERT/KEY terminate TLS on the listener
-// (product design path C — a public bridge without a reverse proxy).
+// Given WOCA_TLS_CERT/KEY pointing at a throwaway self-signed pair, When
+// Serve runs, Then TLS terminates on the listener itself (product design
+// path C — a public bridge without a reverse proxy) and the HTTPS health
+// endpoint answers 200.
 func TestServeDirectTLS(t *testing.T) {
 	dir := t.TempDir()
 	certPath := filepath.Join(dir, "cert.pem")

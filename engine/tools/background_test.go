@@ -19,6 +19,10 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
+// Given a background shell that echoes, sleeps, and echoes again,
+// When it is polled mid-run and then killed,
+// Then the start message, interim output, and running status appear before
+// the kill, and the shell stops after it.
 func TestBackgroundShellLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -76,6 +80,10 @@ func TestBackgroundShellLifecycle(t *testing.T) {
 	}
 }
 
+// Given a notify callback and an unscoped background shell,
+// When the shell finishes,
+// Then the notification carries wrapper-free output text with an empty
+// session id, and the final status reports exit 0.
 func TestBackgroundShellCompletionNotification(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -111,8 +119,11 @@ func TestBackgroundShellCompletionNotification(t *testing.T) {
 	}
 }
 
-// The completion callback receives the session id of the run that started
-// the shell, so notifications route to that session's mid-turn queue.
+// Given a shell started under a run-scoped ctx and one started unscoped,
+// When each completes,
+// Then the callback carries the starting run's session id ("sess-1", then
+// "" for the unscoped start) so notifications route to that session's
+// mid-turn queue, with wrapper-free body text.
 func TestBackgroundShellNotificationCarriesSession(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -151,6 +162,10 @@ func TestBackgroundShellNotificationCarriesSession(t *testing.T) {
 	}
 }
 
+// Given a background shell emitting 9000 bytes,
+// When it completes,
+// Then the notification stays within the output cap and carries the "…"
+// truncated-tail marker.
 func TestBackgroundShellNotificationOutputCap(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -173,10 +188,11 @@ func TestBackgroundShellNotificationOutputCap(t *testing.T) {
 	}
 }
 
-// A shell that overflowed the 1 MiB buffer cap says so in its completion
-// notification: the "Output (tail)" section leads with the exact
-// "[N older bytes truncated]" marker (F3) — no silent loss on the notify
-// path. The 2000-byte notification clamp still applies after the marker.
+// Given a background shell emitting well past the 1 MiB buffer cap,
+// When it completes,
+// Then the notification's "Output (tail)" section leads with the exact
+// "[N older bytes truncated]" marker (F3, no silent loss on the notify
+// path) and the notification clamp still applies after it.
 func TestBackgroundShellCompletionCarriesTruncationMarker(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -207,8 +223,12 @@ func TestBackgroundShellCompletionCarriesTruncationMarker(t *testing.T) {
 	}
 }
 
-// Wait blocks until the shell finishes, the duration elapses, or ctx is
-// canceled; every branch returns promptly (bounded waits, no hang).
+// Given a finishing shell, a long shell with a short deadline, a canceled
+// ctx, and an unknown id,
+// When WaitFor is called on each,
+// Then completion waits out the command's runtime, the deadline and cancel
+// return promptly with running status, and unknown ids report
+// ErrShellNotFound (bounded waits, no hang).
 func TestBackgroundShellWait(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -250,7 +270,7 @@ func TestBackgroundShellWait(t *testing.T) {
 	}
 
 	// A canceled ctx unblocks Wait immediately with the running status.
-	cctx, cancel := context.WithCancel(context.Background())
+	cctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	start = time.Now()
 	st, err = bg.WaitFor(cctx, "", id2, 10*time.Second)
@@ -270,9 +290,11 @@ func TestBackgroundShellWait(t *testing.T) {
 	}
 }
 
-// BashInput feeds a background shell's stdin; cat echoes the input while
-// running and finishes once close_stdin signals EOF. Unknown or finished
-// shells error instead of hanging.
+// Given a running cat background shell,
+// When BashInput writes stdin, closes it, and targets unknown or finished
+// shells,
+// Then the input echoes while cat runs, close_stdin ends it with exit 0,
+// and the invalid targets error instead of hanging.
 func TestBashInputToolFeedsStdin(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -339,6 +361,10 @@ func TestBashInputToolFeedsStdin(t *testing.T) {
 	}
 }
 
+// Given a sleeping background shell and the BashOutput/KillShell tools,
+// When polling, killing, and hitting unknown ids,
+// Then the running state is reported, the kill stops the shell, unknown
+// ids error helpfully, and the finished shell reports done.
 func TestBashOutputAndKillShellTools(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -386,6 +412,10 @@ func TestBashOutputAndKillShellTools(t *testing.T) {
 	t.Fatalf("shell never reported done: %q", res.Content)
 }
 
+// Given two sequential background starts,
+// When ids are assigned,
+// Then they increment 1, 2 and the finished shells report exit codes 0
+// and 1.
 func TestBackgroundShellIDsIncrement(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -414,16 +444,17 @@ func TestBackgroundShellIDsIncrement(t *testing.T) {
 	t.Fatal("shells did not finish")
 }
 
-// Background shells capture the invoking context (design §10.1 C-3): the
-// process starts under context.WithoutCancel(ctx) so it outlives the turn,
-// while the ctx values — including the run executor — survive. A sandboxed
-// run therefore starts its background shells in the sandbox, not on the
-// host behind the sandbox's back.
+// Given a start under a ctx carrying a run executor (design §10.1 C-3),
+// When the background shell spawns,
+// Then the process starts through that executor, the ctx values survive
+// context.WithoutCancel so the shell outlives the turn, and canceling the
+// parent does not cancel it — a sandboxed run keeps its shells in the
+// sandbox.
 func TestBackgroundShellCapturesRunExecutor(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
 	fake := newFakeStartExecutor()
-	parent, cancel := context.WithCancel(context.Background())
+	parent, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	ctx := runexec.WithRunExecutor(parent, fake)
 
@@ -450,10 +481,11 @@ func TestBackgroundShellCapturesRunExecutor(t *testing.T) {
 	}
 }
 
-// N1: the background tools must be session-scoped. A run in session B must
-// not read, write to, or kill a shell started by session A, and an unknown-id
-// error must list only the shells the calling session can see (not every
-// session's ids).
+// Given session A's background shells and session B invoking the background
+// tools against them (N1),
+// When B polls, kills, writes stdin, or triggers an unknown-id error,
+// Then every access errors without echoing A's output or leaking A's shell
+// ids — the error lists only shells B can see.
 func TestBackgroundShellToolsAreSessionScoped(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -541,9 +573,12 @@ func TestBackgroundShellToolsAreSessionScoped(t *testing.T) {
 	}
 }
 
-// The PM §4.1 ownership table at the manager level: owner A / viewer A
-// visible; owner A / viewer B not-found; owner "" / viewer B visible;
-// viewer "" sees all. Every scoped accessor enforces the same rule.
+// Given shells owned by session A, session B, and the unscoped "" owner
+// (PM §4.1 ownership table),
+// When scoped and unscoped viewers list and access them,
+// Then owner/viewer visibility holds per the table and every scoped
+// accessor returns ErrShellNotFound for foreign ids without touching A's
+// shell.
 func TestBackgroundShellVisibilityTable(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -613,9 +648,12 @@ func TestBackgroundShellVisibilityTable(t *testing.T) {
 	}
 }
 
-// Lifecycle facts: StartedAt/EndedAt/ExitCode on natural exits, Killed/
-// StoppedBy after KillFor, and alreadyFinished with an unchanged status for
-// a shell that already ended.
+// Given shells that exit 0, exit 1, keep running, get killed, and get
+// killed again after finishing,
+// When their statuses are observed,
+// Then natural exits carry StartedAt/EndedAt/ExitCode, the kill records
+// Killed/StoppedBy, and a re-kill reports alreadyFinished with an
+// unchanged status.
 func TestBackgroundShellLifecycleFacts(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -689,9 +727,12 @@ func TestBackgroundShellLifecycleFacts(t *testing.T) {
 	}
 }
 
-// TailFor returns a byte-bounded output tail: the truncated flag and full
-// byte count, with the cut point backed off to a UTF-8 rune boundary so
-// multibyte characters are never split.
+// Given a shell whose output mixes ASCII with three-byte Han runes,
+// When TailFor is called with bounds of zero, exact, rune-aligned, mid-rune,
+// and sub-rune sizes,
+// Then the byte-bounded tail backs its cut point off to a UTF-8 rune
+// boundary, carries the truncated flag and full byte count, and foreign
+// sessions get not-found.
 func TestBackgroundShellTailFor(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -747,8 +788,10 @@ func TestBackgroundShellTailFor(t *testing.T) {
 	}
 }
 
-// SetOnChange fires once on start and once on exit, each carrying the owner
-// session, and nothing else.
+// Given a change callback on the shell manager,
+// When a scoped and then an unscoped shell start and exit,
+// Then exactly two events fire per shell, each carrying the owner session,
+// and nothing else fires.
 func TestBackgroundShellOnChange(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -842,11 +885,11 @@ func (p *fakeProcess) Kill() error {
 	return nil
 }
 
-// TestBackgroundShellKilledNotificationAttribution pins the PM §4.6 first
-// lines and the stop attribution on the notify callback: a user kill says who
-// did it, a model kill names the tool, and a natural completion keeps the
-// exit-code line. The output tail still rides along whenever the shell
-// produced output.
+// Given a user kill, a model kill, and a natural completion (PM §4.6),
+// When each notification arrives on the notify callback,
+// Then StoppedBy and the first line attribute the stop exactly — who did
+// it, the KillShell tool, or the exit-code line — and the output tail
+// rides along whenever output was produced.
 func TestBackgroundShellKilledNotificationAttribution(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -950,10 +993,11 @@ func waitShellDone(t *testing.T, bg *BackgroundShells, session, id string) {
 	}
 }
 
-// F3: the combined output a background shell buffers is capped at
-// MaxBufferedOutputBytes (keep-tail). The dropped prefix is counted, the
-// counter is surfaced loudly — one "[N older bytes truncated]" marker per
-// read, never per poll batch — and the honest total byte count survives.
+// Given a shell emitting well past MaxBufferedOutputBytes (F3, keep-tail),
+// When OutputFor and TailFor read the buffered output,
+// Then each read leads with the single "[N older bytes truncated]" marker,
+// keeps exactly the capped newest tail, and preserves the honest total
+// byte count.
 func TestBackgroundShellOutputCapKeepsTailWithMarker(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -1017,9 +1061,12 @@ func TestBackgroundShellOutputCapKeepsTailWithMarker(t *testing.T) {
 	}
 }
 
-// F4: finished shell records are capped per session — the newest
-// MaxFinishedRecordsPerSession finished records stay, running records are
-// always kept, and the unscoped ("") bucket follows the same rule.
+// Given a session whose finished shells exceed MaxFinishedRecordsPerSession
+// while one shell stays running (F4),
+// When the records are listed,
+// Then the running record is always kept, only the newest finished records
+// survive per session, and the unscoped ("") bucket follows the same rule
+// without touching other sessions.
 func TestBackgroundShellFinishedRecordsCappedPerSession(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	bg := reg.Background()
@@ -1080,10 +1127,11 @@ func TestBackgroundShellFinishedRecordsCappedPerSession(t *testing.T) {
 	}
 }
 
-// TestShellOwnerAttribution (graph-native HITL §3.7, D6): shells started
-// without an attribution ctx carry Owner "main"; shells started under
-// WithShellOwner carry it verbatim ("subagent:<def>#<callID>" for subagent
-// children), in both the running and the finished snapshot.
+// Given a shell started plainly and one under WithShellOwner (HITL §3.7,
+// D6),
+// When both are observed running and after completion,
+// Then the plain shell carries Owner "main" and the attributed shell keeps
+// its verbatim owner ("subagent:<def>#<callID>") in both snapshots.
 func TestShellOwnerAttribution(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -1128,10 +1176,11 @@ func TestShellOwnerAttribution(t *testing.T) {
 	}
 }
 
-// TestRegistrySharesBackgroundManager: NewRegistryWithBackground keeps the
-// registry per-workspace (own todos) while the shell manager is the caller's
-// instance — the seam subagent children use so shell ids never collide with
-// the main graph's (A6).
+// Given two registries built over one shared shell manager (A6),
+// When both adopt it and one starts a background shell,
+// Then the caller's manager instance is shared (its list shows the shell,
+// the subagent seam) while each registry keeps its own per-workspace todo
+// store.
 func TestRegistrySharesBackgroundManager(t *testing.T) {
 	shared := NewBackgroundShells()
 	r1 := NewRegistryWithBackground(t.TempDir(), nil, shared)

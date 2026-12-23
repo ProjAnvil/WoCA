@@ -16,6 +16,8 @@ func wantAction(t *testing.T, r Rules, tool string, input map[string]any, want A
 	}
 }
 
+// Given a settings path that does not exist, When Load runs,
+// Then it returns zero rules with no error.
 func TestLoadMissingFile(t *testing.T) {
 	got, err := Load(t.TempDir() + "/does-not-exist.json")
 	if err != nil {
@@ -26,6 +28,8 @@ func TestLoadMissingFile(t *testing.T) {
 	}
 }
 
+// Given a settings file with allow/deny/ask lists, When Load parses it,
+// Then the rules decode exactly as written.
 func TestLoadValidFile(t *testing.T) {
 	path := t.TempDir() + "/settings.json"
 	content := `{"permissions":{"allow":["Read","Glob"],"deny":["Bash"],"ask":["Edit|Write"]}}`
@@ -50,6 +54,8 @@ func TestLoadValidFile(t *testing.T) {
 	}
 }
 
+// Given a settings file with malformed JSON, When Load runs,
+// Then it returns an error.
 func TestLoadInvalidJSON(t *testing.T) {
 	path := t.TempDir() + "/settings.json"
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
@@ -60,6 +66,9 @@ func TestLoadInvalidJSON(t *testing.T) {
 	}
 }
 
+// Given rules where the same tool appears in several lists, When Action
+// resolves it, Then deny beats ask beats allow, and allow alone yields
+// allow.
 func TestActionPrecedence(t *testing.T) {
 	// deny beats ask beats allow.
 	r := Rules{
@@ -81,6 +90,8 @@ func TestActionPrecedence(t *testing.T) {
 	wantAction(t, r, "Read", nil, ActionAllow, true)
 }
 
+// Given allow rules naming whole tools, When Action is asked about them,
+// Then exact tool names match and others report no match.
 func TestActionExactMatch(t *testing.T) {
 	r := Rules{Allow: []string{"Bash", "Read"}}
 	wantAction(t, r, "Bash", nil, ActionAllow, true)
@@ -88,6 +99,8 @@ func TestActionExactMatch(t *testing.T) {
 	wantAction(t, r, "Write", nil, "", false)
 }
 
+// Given an "Edit|Write" rule, When Action resolves each tool,
+// Then either alternative matches and others do not.
 func TestActionRegexMatch(t *testing.T) {
 	r := Rules{Allow: []string{"Edit|Write"}}
 	wantAction(t, r, "Edit", nil, ActionAllow, true)
@@ -95,6 +108,9 @@ func TestActionRegexMatch(t *testing.T) {
 	wantAction(t, r, "Read", nil, "", false)
 }
 
+// Given a "Bash(git *)" rule, When Action resolves Bash calls, Then the
+// matching command matches, a non-matching command under the same tool
+// does not, and a wrong tool name does not.
 func TestActionToolGlob(t *testing.T) {
 	r := Rules{Allow: []string{"Bash(git *)"}}
 	wantAction(t, r, "Bash", map[string]any{"command": "git status"}, ActionAllow, true)
@@ -104,12 +120,16 @@ func TestActionToolGlob(t *testing.T) {
 	wantAction(t, r, "Read", map[string]any{"command": "git status"}, "", false)
 }
 
+// Given a "Bash(ls -?)" rule, When Action resolves Bash calls, Then
+// "?" matches exactly one command character and other commands fail.
 func TestActionToolGlobQuestionMark(t *testing.T) {
 	r := Rules{Allow: []string{"Bash(ls -?)"}}
 	wantAction(t, r, "Bash", map[string]any{"command": "ls -a"}, ActionAllow, true)
 	wantAction(t, r, "Bash", map[string]any{"command": "pwd"}, "", false)
 }
 
+// Given empty rules or rules naming a different tool, When Action
+// resolves a call, Then it reports no match.
 func TestActionNoMatch(t *testing.T) {
 	var r Rules
 	wantAction(t, r, "Bash", nil, "", false)
@@ -127,6 +147,9 @@ func FuzzAction(f *testing.F) {
 	})
 }
 
+// Given a directory in place of the file, malformed JSON, and a missing
+// file, When Load runs on each, Then the first two error and the third
+// yields zero rules without error.
 func TestLoadErrorBranches(t *testing.T) {
 	dir := t.TempDir()
 	// A directory in place of the file: read error.
@@ -147,6 +170,9 @@ func TestLoadErrorBranches(t *testing.T) {
 	}
 }
 
+// Given allow/deny/ask rules mixing bare tools and "Tool(glob)" forms,
+// When Action resolves each call, Then matched calls return their
+// action and unmatched tool/command pairs report no match.
 func TestRuleParsingAndMatching(t *testing.T) {
 	r := Rules{
 		Allow: []string{"Read", "Bash(git *)", "Bash(ls)"},
@@ -185,6 +211,11 @@ func TestRuleParsingAndMatching(t *testing.T) {
 	}
 }
 
+// Given rule strings, tool names, and glob patterns of varying shapes,
+// When splitToolGlob, isToolName, and globMatch run, Then only valid
+// "Tool(glob)" rules split, digit-first or hyphenated names are
+// rejected, an invalid glob degrades to no match, and a valid one
+// matches.
 func TestRuleHelpers(t *testing.T) {
 	// splitToolGlob shapes.
 	for _, c := range []struct {

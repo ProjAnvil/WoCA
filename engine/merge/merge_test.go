@@ -2,6 +2,9 @@ package merge
 
 import "testing"
 
+// Given same-name entries at user, workspace, and flag levels, When
+// Entries merges them, Then the highest level wins, every loser is
+// recorded as a conflict, and the winner/loser pair differs.
 func TestEntriesLevelWins(t *testing.T) {
 	out, conflicts := Entries([]Entry[string]{
 		{Name: "a", Value: "user", Level: LevelUser, Source: "~/.woca"},
@@ -21,6 +24,9 @@ func TestEntriesLevelWins(t *testing.T) {
 	}
 }
 
+// Given same-level entries differing only in Order, When Entries
+// merges them, Then the smaller Order wins and the conflict names the
+// sources.
 func TestEntriesOrderBreaksTies(t *testing.T) {
 	out, conflicts := Entries([]Entry[string]{
 		{Name: "a", Value: "far", Level: LevelWorkspace, Order: 4, Source: "root"},
@@ -34,6 +40,9 @@ func TestEntriesOrderBreaksTies(t *testing.T) {
 	}
 }
 
+// Given same-level, same-order entries, When Entries merges them,
+// Then the lexicographically smaller Source wins and is recorded as
+// the conflict winner.
 func TestEntriesSourceBreaksFinalTie(t *testing.T) {
 	out, conflicts := Entries([]Entry[string]{
 		{Name: "a", Value: "b-val", Level: LevelUser, Order: 1, Source: "b-entry"},
@@ -47,6 +56,9 @@ func TestEntriesSourceBreaksFinalTie(t *testing.T) {
 	}
 }
 
+// Given entries at mixed levels and orders, When Entries merges them,
+// Then output sorts deterministically: higher Level first, then lower
+// Order within a level.
 func TestEntriesDeterministicOutput(t *testing.T) {
 	out, _ := Entries([]Entry[int]{
 		{Name: "b", Value: 1, Level: LevelUser, Order: 0, Source: "u"},
@@ -63,6 +75,8 @@ func TestEntriesDeterministicOutput(t *testing.T) {
 	}
 }
 
+// Given an entry with an empty name alongside a named one, When Entries
+// merges, Then the empty name is dropped without a conflict.
 func TestEntriesSkipsEmptyNames(t *testing.T) {
 	out, conflicts := Entries([]Entry[string]{
 		{Name: "", Value: "x", Level: LevelUser, Source: "s"},
@@ -76,9 +90,9 @@ func TestEntriesSkipsEmptyNames(t *testing.T) {
 	}
 }
 
-// TestPluginLayerBeatsManagedLosesToUser: LevelPlugin sits between managed
-// and user, so plugin contributions override managed ones but yield to user
-// entries.
+// Given LevelPlugin entries against user and managed ones, When Entries
+// merges each pair, Then plugin contributions override managed ones but
+// yield to user entries, and LevelPlugin sorts between the two.
 func TestPluginLayerBeatsManagedLosesToUser(t *testing.T) {
 	out, conflicts := Entries([]Entry[string]{
 		{Name: "x", Value: "plugin", Level: LevelPlugin, Source: "plugin"},
@@ -107,6 +121,8 @@ func TestPluginLayerBeatsManagedLosesToUser(t *testing.T) {
 	}
 }
 
+// Given each Level value, When String renders it,
+// Then the human-readable name matches.
 func TestLevelString(t *testing.T) {
 	for _, tc := range []struct {
 		l    Level
@@ -118,8 +134,10 @@ func TestLevelString(t *testing.T) {
 	}
 }
 
-// TestManagedLayerLoses: the managed (operator-delivered) level is the
-// lowest — a user-level same-name entry wins.
+// Given managed (operator-delivered) entries against a user entry and a
+// managed-only entry, When Entries merges, Then the user entry wins the
+// shared name, the managed-only entry survives, and LevelManaged sorts
+// below LevelUser.
 func TestManagedLayerLoses(t *testing.T) {
 	es := []Entry[string]{
 		{Name: "fetch", Value: "managed", Level: LevelManaged, Source: "managed"},

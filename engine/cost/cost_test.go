@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// Given model names with dates, org prefixes, and an unknown one, When
+// Lookup maps them, Then the family name resolves with ok, and the
+// unknown reports not-ok.
 func TestLookup(t *testing.T) {
 	cases := []struct {
 		model string
@@ -26,6 +29,9 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// Given a Sonnet usage mixing fresh input, discounted cache reads, and
+// output tokens, When Estimate computes cost, Then the blended price
+// lands within half a tenth of a cent of the expected 0.213 USD.
 func TestEstimateSonnetWithCache(t *testing.T) {
 	// 40k fresh + 60k cache read (×0.1) + 5k out = 0.12 + 0.018 + 0.075.
 	c, known := Estimate("claude-sonnet-4-5", Usage{
@@ -41,6 +47,9 @@ func TestEstimateSonnetWithCache(t *testing.T) {
 	}
 }
 
+// Given GPT pricing with no cache factors, When cache reads are
+// reported, Then they price like fresh input and the total lands on
+// 12.5 USD for the given usage.
 func TestEstimateNoCacheFactors(t *testing.T) {
 	// GPT pricing has no cache factors: cache reads price like fresh input.
 	// 500k fresh in + 500k cache in @ $2.5/M + 1M out @ $10/M = $12.50.
@@ -50,6 +59,9 @@ func TestEstimateNoCacheFactors(t *testing.T) {
 	}
 }
 
+// Given an unknown model and negative fresh input on a known one, When
+// Estimate runs, Then the unknown reports not-known and negative input
+// clamps to zero leaving a positive output-plus-cache estimate.
 func TestEstimateCacheAndUnknown(t *testing.T) {
 	// Unknown model.
 	if _, known := Estimate("no-such-model", Usage{}); known {
@@ -72,6 +84,9 @@ func TestEstimateCacheAndUnknown(t *testing.T) {
 	}
 }
 
+// Given zero, tiny, and normal amounts, When FormatUSD renders them,
+// Then zero and normal use two decimals, tiny amounts keep four, and
+// the output always starts with "$".
 func TestFormatUSD(t *testing.T) {
 	if got := FormatUSD(0); got != "$0.00" {
 		t.Errorf("zero = %q", got)

@@ -5,9 +5,12 @@ import (
 	"testing"
 )
 
-// Capabilities ride the config ack (design §10.2 M-4): comma-separated
-// ability markers (v1: "sandbox") that the run dispatcher checks before
-// queueing sandboxed runs.
+// Given the config ack (capabilities ride it per design §10.2 M-4:
+// comma-separated ability markers, v1 "sandbox", that the run dispatcher
+// checks before queueing sandboxed runs), When a worker acks with
+// capabilities and later re-acks without them, Then ConfigAcks reads
+// "sandbox" first and an empty marker with the new generation after the
+// rewrite (one row per service).
 func TestConfigAckCapabilitiesRoundTrip(t *testing.T) {
 	db, err := Open("sqlite:" + filepath.Join(t.TempDir(), "acks.db"))
 	if err != nil {

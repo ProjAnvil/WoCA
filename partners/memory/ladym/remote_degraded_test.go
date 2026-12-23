@@ -78,6 +78,11 @@ func tripBreaker(eng *RemoteEngine) {
 	eng.mu.Unlock()
 }
 
+// Given subtests over the default topK and empty workspace, null and
+// duplicate payloads, an oversized result set, and code search, When
+// recall runs in each, Then the default workspace key is derived non-empty,
+// null and duplicate memories drop, results truncate to topK, and
+// SearchCode answers empty without querying the data-plane.
 func TestRemoteRecallDefaultsAndFiltering(t *testing.T) {
 	ctx := t.Context()
 
@@ -139,6 +144,9 @@ func TestRemoteRecallDefaultsAndFiltering(t *testing.T) {
 	})
 }
 
+// Given a remote engine whose read breaker is forced open, When reads run
+// — recall, code search, list, stats — Then each short-circuits with empty
+// or zero results, no error, and no data-plane traffic.
 func TestRemoteBreakerShortCircuitsReads(t *testing.T) {
 	f := newFakeLadyM(t)
 	eng := newTestRemote(t, f)
@@ -159,6 +167,11 @@ func TestRemoteBreakerShortCircuitsReads(t *testing.T) {
 	}
 }
 
+// Given a canned data-plane failing per endpoint, When the degraded paths
+// run, Then code search stays empty under a failing plane, a failing list
+// surfaces its error while a healthy list skips null entries,
+// forget/stats/consolidate failures surface, and record event succeeds on
+// the happy path.
 func TestRemoteDegradedAndFailingPaths(t *testing.T) {
 	ctx := t.Context()
 
@@ -210,6 +223,8 @@ func TestRemoteDegradedAndFailingPaths(t *testing.T) {
 	})
 }
 
+// Given an engine whose endpoint stops parsing, When Description renders,
+// Then it falls back to the bare "ladym-remote" name.
 func TestRemoteDescriptionFallback(t *testing.T) {
 	eng := &RemoteEngine{endpoint: "http://\x7f"}
 	if got := eng.Description(); got != "ladym-remote" {

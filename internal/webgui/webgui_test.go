@@ -11,6 +11,8 @@ import (
 	"github.com/projanvil/woca/internal/server"
 )
 
+// Given the package constants, When they are inspected, Then
+// DefaultPort is 3484 and DefaultAddr is 127.0.0.1:3484.
 func TestDefaults(t *testing.T) {
 	if DefaultPort != 3484 {
 		t.Fatalf("DefaultPort = %d, want 3484", DefaultPort)
@@ -20,6 +22,10 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+// Given a manager, When Start runs on an ephemeral port, Then it returns
+// a URL, Running reports the bound address, and /api/health answers ok;
+// a second Start fails while running; when Stop runs, Then Running clears
+// and the endpoint no longer answers.
 func TestManagerStartStop(t *testing.T) {
 	m := New(server.Config{Logger: zerolog.Nop()})
 
@@ -75,6 +81,8 @@ func TestManagerStartStop(t *testing.T) {
 	}
 }
 
+// Given one manager holding a bound address, When a second manager Start
+// runs on the same address, Then the bind fails with an error.
 func TestManagerStartPortInUse(t *testing.T) {
 	m1 := New(server.Config{Logger: zerolog.Nop()})
 	url, err := m1.Start("127.0.0.1:0")
@@ -92,6 +100,7 @@ func TestManagerStartPortInUse(t *testing.T) {
 	}
 }
 
+// Given an idle manager, When Stop runs, Then it is a nil-error no-op.
 func TestManagerStopWhenNotRunning(t *testing.T) {
 	m := New(server.Config{Logger: zerolog.Nop()})
 	if err := m.Stop(); err != nil {

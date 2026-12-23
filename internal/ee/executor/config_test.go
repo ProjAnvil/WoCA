@@ -72,8 +72,11 @@ func insertBackend(t *testing.T, db *wocadb.DB, id string, enabled bool, opts *n
 }
 
 // TestParamsSourceSnapshotNormalizedOptions: a materialized enabled row
-// with options yields Enabled + Normalize-filled defaults (network/runtime
-// filled, values kept verbatim).
+// with options yields Enabled + Normalize-filled defaults
+// (network/runtime filled, values kept verbatim). Given an enabled
+// row carrying image, cpu, memory, and env options, When the snapshot
+// is taken, Then it is enabled with runtime runc, network none, and
+// the given values kept verbatim.
 func TestParamsSourceSnapshotNormalizedOptions(t *testing.T) {
 	db := openConfigDB(t)
 	createBackendsTable(t, db)
@@ -91,9 +94,12 @@ func TestParamsSourceSnapshotNormalizedOptions(t *testing.T) {
 	}
 }
 
-// TestParamsSourceDisabledWithoutEnabledRow: no row, or only a disabled
-// row, means Enabled=false and a zero (not Normalize-defaulted) options
-// set — the executor must not mistake defaults for a configured backend.
+// TestParamsSourceDisabledWithoutEnabledRow: no row, or only a
+// disabled row, means Enabled=false and a zero (not
+// Normalize-defaulted) options set — the executor must not mistake
+// defaults for a configured backend. Given an empty table and then a
+// disabled row, When snapshots are taken, Then both report disabled
+// with empty runtime and network.
 func TestParamsSourceDisabledWithoutEnabledRow(t *testing.T) {
 	db := openConfigDB(t)
 	createBackendsTable(t, db)
@@ -108,9 +114,12 @@ func TestParamsSourceDisabledWithoutEnabledRow(t *testing.T) {
 	}
 }
 
-// TestParamsSourceRefreshPicksUpPackChange: Snapshot serves the cached
-// value — only Refresh (the OnChange hook) moves it, in both directions
-// (enable and full-manifest disable).
+// TestParamsSourceRefreshPicksUpPackChange: Snapshot serves the
+// cached value — only Refresh (the OnChange hook) moves it, in both
+// directions (enable and full-manifest disable). Given a params
+// source over a table mutated behind it, When Snapshot runs before
+// and after Refresh on each mutation, Then pre-Refresh snapshots stay
+// stale and post-Refresh snapshots follow the enable and the disable.
 func TestParamsSourceRefreshPicksUpPackChange(t *testing.T) {
 	db := openConfigDB(t)
 	createBackendsTable(t, db)
@@ -135,11 +144,14 @@ func TestParamsSourceRefreshPicksUpPackChange(t *testing.T) {
 	}
 }
 
-// TestAckFuncBuildsExecutorAck: the ack body carries Role=executor, the
-// generation, the "sandbox" capability exactly while enabled, the
+// TestAckFuncBuildsExecutorAck: the ack body carries Role=executor,
+// the generation, the "sandbox" capability exactly while enabled, the
 // caller's live load, and the routable advertise address (the proxy
-// dials ack.Addr — an empty address is unroutable); nil hooks degrade to
-// zero values.
+// dials ack.Addr — an empty address is unroutable); nil hooks degrade
+// to zero values. Given an enabled backend, a disabled backend, and
+// nil hooks, When the ack function runs on each, Then the enabled
+// ack carries sandbox, load, and the address, the disabled ack drops
+// the capability, and the nil-hook ack reports zeros.
 func TestAckFuncBuildsExecutorAck(t *testing.T) {
 	db := openConfigDB(t)
 	createBackendsTable(t, db)
@@ -163,10 +175,13 @@ func TestAckFuncBuildsExecutorAck(t *testing.T) {
 	}
 }
 
-// TestAckFuncNormalizesAdvertise: the proxy routes on ack.Addr as a URL
-// (scheme + host required), so a bare host:port — which the flag default
-// produces — is normalized to an http:// URL inside the tested boundary,
-// not left to the caller's discipline.
+// TestAckFuncNormalizesAdvertise: the proxy routes on ack.Addr as a
+// URL (scheme + host required), so a bare host:port — which the flag
+// default produces — is normalized to an http:// URL inside the
+// tested boundary, not left to the caller's discipline. Given
+// advertise values from bare hosts to absolute URLs and empty, When
+// the ack is built, Then bare forms gain http://, other schemes pass
+// through, and empty stays empty.
 func TestAckFuncNormalizesAdvertise(t *testing.T) {
 	tests := []struct {
 		advertise string
@@ -185,10 +200,13 @@ func TestAckFuncNormalizesAdvertise(t *testing.T) {
 	}
 }
 
-// TestExecutorAckHeartbeatRow: the parameterized worker heartbeat fed the
-// executor ack body writes the row the dispatcher/proxy read — Role=
-// executor, sandbox capability, load from the injected counter (design
-// §3.3 rule 6, §10.2 M-4).
+// TestExecutorAckHeartbeatRow: the parameterized worker heartbeat fed
+// the executor ack body writes the row the dispatcher/proxy read —
+// Role=executor, sandbox capability, load from the injected counter
+// (design §3.3 rule 6, §10.2 M-4). Given a worker acking on a fast
+// cadence with the executor ack body, When ack rows are polled, Then
+// a row appears with Role executor, generation g7, sandbox
+// capability, load 5, and the advertise address.
 func TestExecutorAckHeartbeatRow(t *testing.T) {
 	db := openConfigDB(t)
 	createBackendsTable(t, db)

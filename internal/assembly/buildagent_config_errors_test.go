@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// Given a plain URL, a URL with an existing query string, and a key-value
+// DSN, dsnWithLgcpSchema appends search_path=lgcp correctly to each form.
 func TestDsnWithLgcpSchema(t *testing.T) {
 	if got := dsnWithLgcpSchema("postgres://h/db"); got != "postgres://h/db?search_path=lgcp" {
 		t.Fatalf("url without query = %q", got)
@@ -22,6 +24,7 @@ func TestDsnWithLgcpSchema(t *testing.T) {
 	}
 }
 
+// Given an App with no settings store, ApplyClaudeEnv fails.
 func TestApplyClaudeEnvWithoutSettings(t *testing.T) {
 	ap := &agentbuild.App{}
 	if err := ap.ApplyClaudeEnv(nil, nil); err == nil {
@@ -29,6 +32,8 @@ func TestApplyClaudeEnvWithoutSettings(t *testing.T) {
 	}
 }
 
+// Given a --checkpoint-dir placed beneath a regular file, BuildAgent
+// survives the unavailable checkpoint directory.
 func TestBuildAgentCheckpointDirUnavailable(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -45,6 +50,8 @@ func TestBuildAgentCheckpointDirUnavailable(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given the checkpoint backend set to file with no dir configured,
+// BuildAgent still completes.
 func TestBuildAgentCheckpointFileBackendWithoutDir(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t,
@@ -59,6 +66,8 @@ func TestBuildAgentCheckpointFileBackendWithoutDir(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given the checkpoint backend set to postgres with no DSN, BuildAgent
+// degrades gracefully instead of failing.
 func TestBuildAgentCheckpointPostgresWithoutDSN(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t,
@@ -73,6 +82,8 @@ func TestBuildAgentCheckpointPostgresWithoutDSN(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given the debug-log flag set, BuildAgent completes with debug logging
+// enabled.
 func TestBuildAgentDebugLogFlag(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -85,6 +96,8 @@ func TestBuildAgentDebugLogFlag(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
+// Given a workspace .woca/mcp.json containing invalid JSON, BuildAgent
+// completes (the bad layer file is tolerated).
 func TestBuildAgentInvalidWorkspaceMCPConfig(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})
@@ -102,8 +115,9 @@ func TestBuildAgentInvalidWorkspaceMCPConfig(t *testing.T) {
 	defer ap.Agent.Close()
 }
 
-// TestBuildAgentPluginContributions: a plugin under the isolated root
-// contributes namespaced skills and agent definitions to the build.
+// Given a valid plugin under the isolated plugins root (contributing a
+// namespaced skill and an agent definition), BuildAgent surfaces the
+// plugin's agent in the built agent's definitions.
 func TestBuildAgentPluginContributions(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

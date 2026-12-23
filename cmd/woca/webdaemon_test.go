@@ -25,6 +25,10 @@ func freeLocalAddr(t *testing.T) string {
 	return addr
 }
 
+// Given a free loopback address, When web start, status, a second
+// start on the same address, restart on a new address, and stop run in
+// sequence, Then each succeeds, with the second start reporting the
+// already-running daemon.
 func TestWebDaemonLifecycle(t *testing.T) {
 	isolateEnv(t)
 	addr := freeLocalAddr(t)
@@ -48,6 +52,10 @@ func TestWebDaemonLifecycle(t *testing.T) {
 	}
 }
 
+// Given a web.json record whose pid is this test process, When web
+// status runs, Then it reports the daemon running; given a record
+// pointing at a spawned sleep process, When web stop runs, Then it
+// kills that process.
 func TestWebStatusAndStopWithRecords(t *testing.T) {
 	home := isolateEnv(t)
 	dataDir := filepath.Join(home, ".woca")
@@ -84,6 +92,11 @@ func TestWebStatusAndStopWithRecords(t *testing.T) {
 // fakeOpenAICustomToolFlow streams one tool call for the given tool/args on
 // the first request and plain text afterwards.
 
+// Given a REPL run over a fake OpenAI server, When the /web command
+// starts the GUI and its endpoints are exercised, Then the output
+// announces the GUI address and the quota, thinking, settings,
+// claude-env, and plugins endpoints all answer 200 (and the plugin
+// install/reinstall closures execute).
 func TestRunREPLWebGUI(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

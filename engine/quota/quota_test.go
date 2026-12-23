@@ -1,7 +1,6 @@
 package quota
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +18,9 @@ const fixture = `{"code":200,"msg":"Operation successful","data":{
 	]
 },"success":true}`
 
+// Given GLM monitor hosts and non-monitor bases, When monitorEndpoint
+// maps them, Then coding-paas bases yield the quota/limit URL and other
+// providers (anthropic, empty) report not-ok.
 func TestMonitorEndpoint(t *testing.T) {
 	cases := []struct {
 		base string
@@ -38,6 +40,10 @@ func TestMonitorEndpoint(t *testing.T) {
 	}
 }
 
+// Given an endpoint serving the GLM fixture under a raw-key Authorization
+// header, When fetchEndpoint runs and Format renders, Then the info is
+// available at level "pro" with 5h/weekly/mcp windows at 42/15/3%, unknown
+// kinds map to nil, and the text shows remaining percentages.
 func TestFetchParsesWindows(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "sk-test" {
@@ -48,7 +54,7 @@ func TestFetchParsesWindows(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	info, err := fetchEndpoint(context.Background(), srv.URL, "sk-test", srv.Client())
+	info, err := fetchEndpoint(t.Context(), srv.URL, "sk-test", srv.Client())
 	if err != nil {
 		t.Fatalf("fetchEndpoint: %v", err)
 	}
@@ -82,26 +88,29 @@ func TestFetchParsesWindows(t *testing.T) {
 	}
 }
 
+// Given non-GLM providers, missing keys, custom gateways, and an in-band
+// failure envelope (HTTP 200, success=false), When Fetch/fetchEndpoint
+// run, Then each yields an unavailable info with a reason and no error.
 func TestFetchUnavailableVariants(t *testing.T) {
 	// Unknown provider and missing key report unavailable, not an error.
-	info, err := Fetch(context.Background(), "", "https://api.anthropic.com", "k", nil)
+	info, err := Fetch(t.Context(), "", "https://api.anthropic.com", "k", nil)
 	if err != nil || info.Available {
 		t.Errorf("non-GLM provider: info=%+v err=%v", info, err)
 	}
-	info, err = Fetch(context.Background(), "glm", "https://open.bigmodel.cn/api/coding/paas/v4", "", nil)
+	info, err = Fetch(t.Context(), "glm", "https://open.bigmodel.cn/api/coding/paas/v4", "", nil)
 	if err != nil || info.Available || info.Reason == "" {
 		t.Errorf("missing key: info=%+v err=%v", info, err)
 	}
 	// Custom gateways have no quota endpoints.
-	info, err = Fetch(context.Background(), "deepseek", "https://gw.example.com/v1", "k", nil)
+	info, err = Fetch(t.Context(), "deepseek", "https://gw.example.com/v1", "k", nil)
 	if err != nil || info.Available || info.Reason == "" {
 		t.Errorf("deepseek gateway: info=%+v err=%v", info, err)
 	}
-	info, err = Fetch(context.Background(), "anthropic", "https://gw.example.com", "", nil)
+	info, err = Fetch(t.Context(), "anthropic", "https://gw.example.com", "", nil)
 	if err != nil || info.Available || info.Reason == "" {
 		t.Errorf("anthropic gateway: info=%+v err=%v", info, err)
 	}
-	info, err = Fetch(context.Background(), "openai", "https://gw.example.com/v1", "", nil)
+	info, err = Fetch(t.Context(), "openai", "https://gw.example.com/v1", "", nil)
 	if err != nil || info.Available || info.Reason == "" {
 		t.Errorf("openai gateway: info=%+v err=%v", info, err)
 	}
@@ -111,7 +120,7 @@ func TestFetchUnavailableVariants(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":401,"msg":"Unauthorized","data":null,"success":false}`))
 	}))
 	defer srv.Close()
-	info, err = fetchEndpoint(context.Background(), srv.URL, "k", srv.Client())
+	info, err = fetchEndpoint(t.Context(), srv.URL, "k", srv.Client())
 	if err != nil {
 		t.Fatalf("fetchEndpoint: %v", err)
 	}
@@ -120,6 +129,9 @@ func TestFetchUnavailableVariants(t *testing.T) {
 	}
 }
 
+// Given a stubbed DeepSeek /user/balance endpoint requiring Bearer auth,
+// When fetchDeepSeekBalance runs, Then the balance info is available as
+// "CNY 110.35" and Format renders "Account balance: CNY 110.35".
 func TestDeepSeekBalance(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/user/balance" {
@@ -136,7 +148,7 @@ func TestDeepSeekBalance(t *testing.T) {
 	deepSeekBalanceURL = srv.URL + "/user/balance"
 	defer func() { deepSeekBalanceURL = orig }()
 
-	info, err := fetchDeepSeekBalance(context.Background(), "", "sk-ds", srv.Client())
+	info, err := fetchDeepSeekBalance(t.Context(), "", "sk-ds", srv.Client())
 	if err != nil {
 		t.Fatalf("fetchDeepSeekBalance: %v", err)
 	}
@@ -148,6 +160,10 @@ func TestDeepSeekBalance(t *testing.T) {
 	}
 }
 
+// Given OAuth usage payloads where utilization may be a fraction or a
+// percent and resets may be RFC3339 or epoch millis, When asPercent and
+// parseResetMS normalize them, Then fractions scale to percent, percents
+// pass through, and both reset spellings convert to epoch millis.
 func TestOAuthWindowParsing(t *testing.T) {
 	// Reset timestamps arrive as RFC3339 strings; utilization as a fraction.
 	var env struct {
@@ -175,6 +191,9 @@ func TestOAuthWindowParsing(t *testing.T) {
 	}
 }
 
+// Given base URLs and host targets, When hostMatches checks them,
+// Then matching hosts and scheme-less bases pass while lookalike
+// subdomains, empty bases, and other hosts fail.
 func TestHostMatches(t *testing.T) {
 	cases := []struct {
 		base   string
@@ -196,8 +215,11 @@ func TestHostMatches(t *testing.T) {
 	}
 }
 
+// Given Fetch calls across providers and hosts (monitor host without a
+// key, unknown providers without a monitor host), When dispatch runs,
+// Then each returns an unavailable info with a reason and no error.
 func TestFetchDispatch(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Empty/glm provider with a monitor host and no key.
 	info, err := Fetch(ctx, "", "https://open.bigmodel.cn/api/anthropic", "", nil)
@@ -213,6 +235,10 @@ func TestFetchDispatch(t *testing.T) {
 	}
 }
 
+// Given unavailable, balance, over-cap plan, and plain plan infos plus
+// raw helper inputs, When Format, windowLabel, parseResetMS, and
+// asPercent run, Then each renders/normalizes as expected, including
+// "resets soon" for imminent resets and zero for unusable values.
 func TestFormatAndHelpers(t *testing.T) {
 	if got := Format(Info{Available: false, Reason: "no endpoint"}); !strings.Contains(got, "plan quota unavailable") {
 		t.Fatalf("unavailable format = %q", got)
@@ -273,6 +299,8 @@ func TestFormatAndHelpers(t *testing.T) {
 	}
 }
 
+// Given every provider name including unknown and empty ones, When
+// unavailableReason is called, Then a non-empty reason is returned.
 func TestUnavailableReasonAllProviders(t *testing.T) {
 	for _, p := range []string{"anthropic", "openai", "glm", "", "mystery"} {
 		if got := unavailableReason(p); got == "" {

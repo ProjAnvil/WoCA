@@ -35,6 +35,11 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	return srv
 }
 
+// TestTruncatedStreamSurfacesSubtype: Given a provider stream cut off
+// after a text delta (no message_stop), When the turn ends, Then the
+// finish-signal pin (WithRequireFinishSignal on both providers) fails the
+// turn with the stream_interrupted subtype instead of silently returning
+// the truncated reply.
 func TestTruncatedStreamSurfacesSubtype(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

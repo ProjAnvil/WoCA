@@ -25,6 +25,8 @@ func openGapStore(t *testing.T) (*Store, *wocadb.DB) {
 	return st, db
 }
 
+// Given a store over a closed database, When tenant, user, key, and
+// lookup operations run, Then each returns an error.
 func TestStoreClosedDBSurfacesErrors(t *testing.T) {
 	st, db := openGapStore(t)
 	if _, err := st.CreateTenant(t.Context(), "x"); err != nil {
@@ -55,6 +57,9 @@ func TestStoreClosedDBSurfacesErrors(t *testing.T) {
 	}
 }
 
+// Given malformed key shapes (empty, wrong prefix, wrong lengths,
+// non-hex characters), When lookup runs on each, Then each is
+// parse-rejected without a DB error.
 func TestLookupRejectsMalformedKeys(t *testing.T) {
 	st, _ := openGapStore(t)
 	for _, bad := range []string{
@@ -72,6 +77,10 @@ func TestLookupRejectsMalformedKeys(t *testing.T) {
 	}
 }
 
+// Given an issued key, When lookup sees a well-formed unknown prefix,
+// a right prefix with a wrong secret, the fresh key, and the key
+// after revocation, Then the misses reject silently, the fresh key
+// authenticates, and the revoked key stops authenticating.
 func TestLookupUnknownPrefixWrongSecretAndRevoked(t *testing.T) {
 	st, _ := openGapStore(t)
 	ctx := t.Context()
@@ -112,6 +121,9 @@ func TestLookupUnknownPrefixWrongSecretAndRevoked(t *testing.T) {
 	}
 }
 
+// Given CreateUser with an unknown role and a missing tenant, When
+// each runs, Then the role error names the role and the tenant error
+// is not-found.
 func TestCreateUserValidationAndMissingTenant(t *testing.T) {
 	st, _ := openGapStore(t)
 	ctx := t.Context()
@@ -125,6 +137,9 @@ func TestCreateUserValidationAndMissingTenant(t *testing.T) {
 	}
 }
 
+// Given hex digests of differing lengths and equal digests, When
+// constantTimeEqualHex compares them, Then mismatches differ and
+// equals match.
 func TestConstantTimeEqualHexMismatch(t *testing.T) {
 	if constantTimeEqualHex("aa", "aabb") {
 		t.Fatal("length mismatch should differ")
@@ -134,6 +149,9 @@ func TestConstantTimeEqualHexMismatch(t *testing.T) {
 	}
 }
 
+// Given the same and different key inputs, When hashKey runs, Then
+// the same input hashes to the same 64-char value and different
+// inputs do not collide.
 func TestHashKeyStable(t *testing.T) {
 	a, b := hashKey("woca_x_y"), hashKey("woca_x_y")
 	if a != b || len(a) != 64 {

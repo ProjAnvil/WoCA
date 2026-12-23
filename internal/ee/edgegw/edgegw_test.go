@@ -233,9 +233,14 @@ func waitFor(t *testing.T, d time.Duration, ok func() bool) {
 	t.Fatal("condition not met in time")
 }
 
-// TestTunnelRoundTrip: client traffic parks, rides the tunnel, and comes
-// back — method, body, cookies, and bearer intact; Set-Cookie survives
-// the return direction; the SPA root serves through too.
+// TestTunnelRoundTrip: client traffic parks, rides the tunnel, and
+// comes back — method, body, cookies, and bearer intact; Set-Cookie
+// survives the return direction; the SPA root serves through too.
+// Given a logged-in client and a live tunnel, When GET, POST, and
+// cookie-setting routes are called through the edge, Then the bridge
+// sees the actor assertion but never the credential (cookie and
+// bearer stripped, RemoteAddr non-loopback), the POST body arrives,
+// the bridge-issued Set-Cookie rides back, and the SPA root serves.
 func TestTunnelRoundTrip(t *testing.T) {
 	parkPickupTimeout = 5 * time.Second
 	defer func() { parkPickupTimeout = 30 * time.Second }()
@@ -321,7 +326,11 @@ func TestTunnelRoundTrip(t *testing.T) {
 }
 
 // TestTunnelSSE: a streamed event flow arrives progressively — flushes
-// survive the tunnel (the whole point of the respond stream).
+// survive the tunnel (the whole point of the respond stream). Given a
+// tunnel to a bridge serving an SSE endpoint, When the stream is read
+// through the edge, Then the content type is text/event-stream with
+// X-Accel-Buffering: no, all three events arrive, and they arrive
+// progressively rather than in one burst.
 func TestTunnelSSE(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -373,6 +382,11 @@ func TestTunnelSSE(t *testing.T) {
 
 // TestBridgeSelection: multiple bridges → the root renders the picker;
 // /edge/select pins the cookie; the header routes without a cookie.
+// Given two live bridges and a logged-in client, When the root, the
+// inventory API, a header-routed request, and /edge/select are hit,
+// Then the root shows the picker, the inventory lists both, the
+// header routes without a bridge cookie, and select sets the bridge
+// cookie with a 303 bounce.
 func TestBridgeSelection(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -448,8 +462,10 @@ func TestBridgeSelection(t *testing.T) {
 	}
 }
 
-// TestSingleBridgeAutoRoute: exactly one registered bridge routes without
-// any cookie (the zero-friction login flow at the edge).
+// TestSingleBridgeAutoRoute: exactly one registered bridge routes
+// without any cookie (the zero-friction login flow at the edge).
+// Given one live bridge, When an authenticated /api request arrives
+// with no bridge cookie or header, Then it routes to that bridge.
 func TestSingleBridgeAutoRoute(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -476,7 +492,8 @@ func TestSingleBridgeAutoRoute(t *testing.T) {
 // TestOfflineBridgeImmediate: a registered-but-silent bridge (no
 // heartbeat, no tunnel) is not routable — the edge answers 503
 // immediately instead of parking for the pickup timeout (auto-route
-// counts live bridges only).
+// counts live bridges only). Given only a silent enrollment, When an
+// authenticated /api request arrives, Then it gets 503 at once.
 func TestOfflineBridgeImmediate(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -494,8 +511,10 @@ func TestOfflineBridgeImmediate(t *testing.T) {
 	}
 }
 
-// TestTunnelAuth: the tunnel endpoints only accept live machine tokens —
-// resolved at the service plane every time (R7).
+// TestTunnelAuth: the tunnel endpoints only accept live machine
+// tokens — resolved at the service plane every time (R7). Given
+// anonymous and bogus bearer tokens, When /tunnel/poll is called,
+// Then both get 401.
 func TestTunnelAuth(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -520,8 +539,12 @@ func TestTunnelAuth(t *testing.T) {
 	}
 }
 
-// TestGwForwarding: machine-channel routes forward into the right plane —
-// config pulls to the config plane, everything else to the service plane.
+// TestGwForwarding: machine-channel routes forward into the right
+// plane — config pulls to the config plane, everything else to the
+// service plane. Given the edge, When /gw/config and /gw/hello are
+// requested, Then each is served by its plane; and When the
+// core-internal /gw/resolve and /gw/bridges are requested on the
+// public listener, Then both get 404 instead of leaking the registry.
 func TestGwForwarding(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -566,9 +589,12 @@ func TestGwForwarding(t *testing.T) {
 }
 
 // TestSweepSparesPickedRequests: a bridge that takes longer than the
-// pickup window to produce its first byte (a thinking LLM, a slow disk)
-// must not have its parked request murdered by the janitor — the relay
-// completes when the answer finally streams.
+// pickup window to produce its first byte (a thinking LLM, a slow
+// disk) must not have its parked request murdered by the janitor —
+// the relay completes when the answer finally streams. Given a slow
+// bridge and a janitor sweeping far faster than the TTFB, When the
+// slow request is relayed, Then it completes with 200 and the full
+// body.
 func TestSweepSparesPickedRequests(t *testing.T) {
 	parkPickupTimeout = 200 * time.Millisecond
 	firstByteTimeout = 5 * time.Second
@@ -620,9 +646,12 @@ func TestSweepSparesPickedRequests(t *testing.T) {
 	}
 }
 
-// TestRespondIsBridgeScoped: bridge A cannot answer a request parked for
-// bridge B — the queue binding comes from the responder's own resolved
-// identity, and an unknown request id is 410 Gone.
+// TestRespondIsBridgeScoped: bridge A cannot answer a request parked
+// for bridge B — the queue binding comes from the responder's own
+// resolved identity, and an unknown request id is 410 Gone. Given a
+// client request parked on bridge 1's queue, When bridge 2 responds
+// to it, Then the hijack gets 410; and When bridge 1 responds, Then
+// the relay completes with bridge 1's answer.
 func TestRespondIsBridgeScoped(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -707,8 +736,10 @@ func TestRespondIsBridgeScoped(t *testing.T) {
 	}
 }
 
-// TestClientBodyLimit: a request too large for the tunnel is shed with
-// 413 before any memory is parked beyond the cap.
+// TestClientBodyLimit: a request too large for the tunnel is shed
+// with 413 before any memory is parked beyond the cap. Given a
+// 128-byte limit and a 512-byte POST, When the request goes through
+// the edge, Then it gets 413.
 func TestClientBodyLimit(t *testing.T) {
 	prev := clientBodyLimit
 	clientBodyLimit = 128
@@ -735,7 +766,9 @@ func TestClientBodyLimit(t *testing.T) {
 
 // TestSelectCookieAttributes: the selection cookie is host-only,
 // HttpOnly, SameSite=Lax, and Secure follows the connection (or the
-// operator override).
+// operator override). Given a plain-HTTP test edge, When
+// /edge/select?bridge=br_x responds, Then the cookie carries path /,
+// the picked value, HttpOnly, SameSite=Lax, and no Secure flag.
 func TestSelectCookieAttributes(t *testing.T) {
 	core := newFakeCore(t)
 	edge := newEdge(t, core)
@@ -769,6 +802,10 @@ func TestSelectCookieAttributes(t *testing.T) {
 	}
 }
 
+// Given an edge configured with an obs collector, When /gw/obs/v1/traces
+// is called without and with an enrolled bridge token, Then the
+// anonymous call gets 401 and the authorized call is forwarded with
+// the /gw/obs prefix stripped, the body intact, and a 202 back.
 func TestGWObsForwarding(t *testing.T) {
 	core := newFakeCore(t)
 	var gotPath, gotAuth, gotBody string
@@ -817,6 +854,9 @@ func TestGWObsForwarding(t *testing.T) {
 	_ = gotAuth
 }
 
+// Given an edge with no obs plane configured, When an authorized
+// /gw/obs request arrives, Then it gets 500 (edge misconfiguration,
+// not a client error).
 func TestGWObsMisconfigured(t *testing.T) {
 	core := newFakeCore(t)
 	e := New(Config{ServiceURL: core.svc.URL, ConfigURL: core.cfg.URL}, zerolog.Nop())

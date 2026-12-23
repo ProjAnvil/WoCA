@@ -142,6 +142,12 @@ func takeAll(t *testing.T, a *Agent) []ToolUseSummary {
 	return a.WaitToolUseSummaries(wctx)
 }
 
+// Given a 200ms summarizer and one tool round,
+// When Invoke completes,
+// Then generation is async — the turn never waits for the summarizer — the
+// summary settles with the label and the batch's IDs, the summarizer prompt
+// carried the tool/intent info, and the UI-only summary never enters the
+// transcript as the final AI message.
 func TestToolUseSummaryGeneratedAsync(t *testing.T) {
 	summarizer := &slowSummarizer{delay: 200 * time.Millisecond}
 	a := newSummaryTestAgent(t, summarizer, true)
@@ -186,6 +192,9 @@ func TestToolUseSummaryGeneratedAsync(t *testing.T) {
 	}
 }
 
+// Given summaries disabled,
+// When the run completes,
+// Then the summarizer is never called and nothing pends.
 func TestToolUseSummaryDisabled(t *testing.T) {
 	summarizer := &slowSummarizer{}
 	a := newSummaryTestAgent(t, summarizer, false)
@@ -201,6 +210,9 @@ func TestToolUseSummaryDisabled(t *testing.T) {
 	}
 }
 
+// Given a subagent with summaries enabled,
+// When its run completes,
+// Then subagent batches generate no summaries.
 func TestToolUseSummarySubagentSkipped(t *testing.T) {
 	summarizer := &slowSummarizer{}
 	model := language.NewFakeChatModel(
@@ -237,6 +249,10 @@ func TestToolUseSummarySubagentSkipped(t *testing.T) {
 	}
 }
 
+// Given a failing summarizer,
+// When the run completes,
+// Then the failure is silent — the run succeeds, the final message is the
+// model's, and the failed summary settles to nothing consumable.
 func TestToolUseSummaryFailureSilent(t *testing.T) {
 	summarizer := &slowSummarizer{fail: true, delay: 20 * time.Millisecond}
 	a := newSummaryTestAgent(t, summarizer, true)
@@ -254,6 +270,10 @@ func TestToolUseSummaryFailureSilent(t *testing.T) {
 	}
 }
 
+// Given one summary settling after the turn,
+// When TakeReady is called immediately and again after settling,
+// Then it never blocks (legitimately empty while generation is in flight)
+// and returns the settled summary exactly once.
 func TestTakeReadyNonBlockingSemantics(t *testing.T) {
 	summarizer := &slowSummarizer{delay: 10 * time.Millisecond}
 	a := newSummaryTestAgent(t, summarizer, true)

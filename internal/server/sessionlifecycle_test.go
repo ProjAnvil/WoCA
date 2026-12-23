@@ -34,11 +34,12 @@ func steerCall(t *testing.T, command string) messages.Message {
 	}}}
 }
 
-// N10: a todo write in server 1 lands in a per-session sidecar; server 2,
-// started over the same SessionDir, shows the list in its activity snapshot
-// (live wins, else sidecar) and seeds the live store from the sidecar before
-// the session's next run, so TodoWrite's merge baseline includes the
-// pre-restart items.
+// Given a todo write in server 1 landing in a per-session sidecar (N10),
+// When server 2 starts over the same SessionDir and the session runs,
+// Then server 2's snapshot shows the sidecar list (live wins, else sidecar)
+// with the sidecar timestamp, and the live store seeds from the sidecar
+// before the next run so TodoWrite's merge appends to the pre-restart
+// items — not to an empty list.
 func TestTodosSidecarSurvivesServerRestart(t *testing.T) {
 	dir := t.TempDir()
 	newEnv := func() *activityEnv {
@@ -92,10 +93,14 @@ func TestTodosSidecarSurvivesServerRestart(t *testing.T) {
 	}
 }
 
-// N5/D2: deleting a session with running background items stops them (by
-// user), reports the counts in the response, drops the todo sidecar with the
-// transcript, prunes the wake driver's bookkeeping — and no run ever starts
-// for the session again, even when a completion arrives after the delete.
+// Given a session with running background items and tracked wake
+// bookkeeping (N5/D2),
+// When the session is deleted and a completion arrives afterwards,
+// Then the delete stops the shell (user attribution) reporting the counts,
+// drops the todo sidecar with the transcript, removes the shell record
+// entirely (F4), prunes the wake maps, refuses the post-delete completion
+// outright, and no run ever starts for the session within the settle
+// window.
 func TestDeleteSessionStopsBackgroundWorkAndNeverWakes(t *testing.T) {
 	env := newActivityServer(t, 0, []messages.Message{messages.AI("ok"), messages.AI("noted")})
 	sid := "s1"
@@ -171,9 +176,11 @@ func TestDeleteSessionStopsBackgroundWorkAndNeverWakes(t *testing.T) {
 	}
 }
 
-// Tombstone guard: wakeLocked on a deleted session (a delete racing a run
-// still in flight can reach it without the agent-side release) drains and
-// discards whatever is queued instead of starting a run.
+// Given a queued notification on a deleted session (tombstone guard — a
+// delete racing a run still in flight can reach wakeLocked without the
+// agent-side release),
+// When wakeLocked passes,
+// Then it drains and discards whatever is queued and starts no run.
 func TestWakeSkipsDeletedSession(t *testing.T) {
 	a := newWakeAgent(t, 0, messages.AI("ok"))
 	s, _ := newWakeServer(t, a, nil)
@@ -190,9 +197,13 @@ func TestWakeSkipsDeletedSession(t *testing.T) {
 	}
 }
 
-// Store-level sidecar edge cases: roundtrip, cleared-to-empty, absent and
-// corrupt sidecars, mem-only stores, broken roots, and the no-resurrect rule
-// for tombstoned sessions.
+// Given the store-level todo sidecar across its edge cases (roundtrip,
+// cleared-to-empty, absent, corrupt, mem-only, broken roots, tombstones),
+// When save/load/delete run against each,
+// Then roundtrips preserve list and timestamp, a cleared list persists as
+// empty with ok=true, absent and corrupt sidecars load ok=false, delete
+// removes the sidecar and tombstones the id against resurrection, and
+// mem-only or broken-root stores degrade without panic or false reads.
 func TestSessionStoreTodosSidecar(t *testing.T) {
 	dir := t.TempDir()
 	st := newSessionStore(dir)
@@ -252,10 +263,13 @@ func TestSessionStoreTodosSidecar(t *testing.T) {
 	}
 }
 
-// Root-fix regression (review round 1): a steer posted to one session's
-// in-flight run rides only that session's runs. The unscoped form was
-// visibility-drained by ANY session's tool round — here A's — leaking B's
-// user input into A's transcript and starving B's run of it.
+// Given a steer posted to session B's in-flight run while session A also
+// runs a tool round (root-fix regression: the unscoped form was
+// visibility-drained by ANY session's round, leaking B's input into A and
+// starving B),
+// When both runs complete,
+// Then the steer rides only B's run — B's transcript carries it and B's
+// queue drains, A's transcript never sees it.
 func TestSteerScopedToItsSessionRun(t *testing.T) {
 	a := newWakeAgent(t, 0,
 		steerCall(t, "sleep 1"), // B round 1: hold B inside its tool round
@@ -313,11 +327,12 @@ func TestSteerScopedToItsSessionRun(t *testing.T) {
 	}
 }
 
-// Root-fix + defense regression (review round 1): deleting session A while
-// A's run is in flight must discard ONLY A's queued items. B's steer (HTTP,
-// for B's in-flight run) and B's background notification survive A's
-// tombstone wake discard and the post-release re-check, and are delivered
-// to B's run — not to A's, not dropped.
+// Given B's steer and background notification queued while session A is
+// deleted mid-run (root-fix + defense regression: A's tombstone wake
+// discard and post-release re-check must touch only A-scoped items),
+// When both runs complete,
+// Then both B items are delivered to B's run — not dropped, not routed to
+// A — no run starts for the deleted session, and B's queue drains fully.
 func TestDeleteSessionKeepsOtherSessionsQueuedInput(t *testing.T) {
 	a := newWakeAgent(t, 0,
 		steerCall(t, "sleep 2"),   // B round 1: hold B inside its tool round

@@ -8,10 +8,12 @@ import (
 	"testing"
 )
 
-// TestManagedPinsSearchChain: the enterprise overlay delivers a default
-// chain. The point of expressing enable/disable as a list is that a non-empty
-// list pins the exact allowed set — a bool could not, because false is
-// indistinguishable from "not managed".
+// Given a user-chosen provider chain and a managed overlay delivering its
+// own chain and endpoint, When Load runs, Then the managed chain wins; a
+// Save with a different set or endpoint is rejected with
+// ErrManagedLocked (a non-empty list pins the exact allowed set — a bool
+// could not, because false is indistinguishable from "not managed"),
+// while re-saving the managed value itself is fine.
 func TestManagedPinsSearchChain(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
@@ -51,8 +53,10 @@ func TestManagedPinsSearchChain(t *testing.T) {
 	}
 }
 
-// TestManagedSearchFieldsReportLocked: the frontend greys out exactly the
-// keys the organization owns.
+// Given a managed overlay setting providers and denied domains only, When
+// ManagedFields is read (the frontend greys out exactly these), Then it
+// lists exactly the keys the organization owns and not the untouched
+// search keys.
 func TestManagedSearchFieldsReportLocked(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
@@ -81,9 +85,11 @@ func TestManagedSearchFieldsReportLocked(t *testing.T) {
 	}
 }
 
-// TestManagedSearchDomainLists: an empty list cannot be delivered, so an
-// unrestricted allow-list is not expressible — only a pinned non-empty set.
-// This documents the constraint rather than papering over it.
+// Given a managed allow-list, When Load runs, Then the pinned list wins
+// and a Save with a different list is rejected with ErrManagedLocked — an
+// empty list cannot be delivered, so an unrestricted allow-list is not
+// expressible; the test documents that constraint rather than papering
+// over it.
 func TestManagedSearchDomainLists(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {

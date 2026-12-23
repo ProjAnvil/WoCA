@@ -21,6 +21,12 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
+// Given a real Nacos registry (opt-in via WOCA_NACOS_SMOKE), When
+// ping, registration, beat, instance listing, and pack delivery run,
+// Then the registration appears in the instance list, the published
+// pack settles to its content, the runtime applies the initial pack
+// and hot-applies a second delivery through the listener, and
+// deregistration succeeds.
 func TestSmokeRealNacos(t *testing.T) {
 	base := os.Getenv("WOCA_NACOS_SMOKE")
 	if base == "" {

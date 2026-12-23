@@ -9,8 +9,11 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
-// TestSettingsAPIDegradedPaths covers the endpoints without a settings store
-// and malformed update bodies.
+// Given the settings endpoints without a store and, with one, a malformed
+// update body,
+// When GET and PUT run against each,
+// Then both endpoints answer 503 without a store, and the malformed body is
+// a 400 with one.
 func TestSettingsAPIDegradedPaths(t *testing.T) {
 	ts := newTestServer(t, Config{})
 	t.Cleanup(ts.Close)
@@ -52,6 +55,10 @@ func TestSettingsAPIDegradedPaths(t *testing.T) {
 	}
 }
 
+// Given a RebuildModel hook that fails and a PUT carrying a float key,
+// When temperature is patched end to end,
+// Then the write persists 0.7 with the rebuild failure surfaced in
+// apply_error rather than failing the request.
 func TestSettingsFloatPatchAndRebuildModel(t *testing.T) {
 	var modelErr = errors.New("model rebuild failed")
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
@@ -78,6 +85,10 @@ func TestSettingsFloatPatchAndRebuildModel(t *testing.T) {
 	}
 }
 
+// Given one request touching both a model key and a memory key whose
+// rebuilds both fail,
+// When the PUT lands,
+// Then both failures are reported in apply_error joined with "; ".
 func TestSettingsRebuildErrorsConcatenate(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {
@@ -102,6 +113,9 @@ func TestSettingsRebuildErrorsConcatenate(t *testing.T) {
 	}
 }
 
+// Given a settings database closed underneath the server,
+// When a settings update is PUT,
+// Then the save fails with 500 and the settings stay unchanged.
 func TestSettingsSaveFailureAfterClose(t *testing.T) {
 	st, err := settingsstore.Open(t.TempDir() + "/s.db")
 	if err != nil {

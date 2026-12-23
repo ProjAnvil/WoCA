@@ -26,6 +26,8 @@ func newBareModel(t *testing.T) *Model {
 	return m
 }
 
+// Given each overlayKind value, When String runs, Then it returns the
+// stable label for every kind.
 func TestOverlayKindString(t *testing.T) {
 	cases := map[overlayKind]string{
 		overlayReview:  "review",
@@ -40,6 +42,8 @@ func TestOverlayKindString(t *testing.T) {
 	}
 }
 
+// Given an open review overlay, When esc, q, ctrl+c, or ctrl+d is
+// pressed, Then each chord closes the overlay.
 func TestOverlayKeyCloseChords(t *testing.T) {
 	for _, chord := range []string{"esc", "q", "ctrl+c", "ctrl+d"} {
 		m, _ := newCatalogModel(t)
@@ -52,6 +56,9 @@ func TestOverlayKeyCloseChords(t *testing.T) {
 	}
 }
 
+// Given each overlay kind open, an unknown kind, and no overlay, When the
+// view renders, Then every known kind renders non-empty, the unknown kind
+// renders nothing, and the base view returns.
 func TestOverlayViewDispatch(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	for _, open := range []func(){m.openReview, m.openPalette, m.openModels} {
@@ -72,6 +79,10 @@ func TestOverlayViewDispatch(t *testing.T) {
 	}
 }
 
+// Given an open review over four blocks, When up/down, pgup/pgdown, { },
+// enter/space, and unknown keys are pressed, Then the selection moves and
+// clamps, pages jump by ten, braces jump between user prompts, enter and
+// space toggle the fold, and unknown keys leave the overlay open.
 func TestReviewKeyNavigation(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	m.blocks = []block{
@@ -146,6 +157,11 @@ func TestReviewKeyNavigation(t *testing.T) {
 	}
 }
 
+// Given an open palette, When the full key walk runs (down, backspace on
+// an empty filter, a no-match filter, clearing, action entries, a command
+// entry, and an out-of-range enter), Then walking clamps, filters reset
+// the cursor and restore the list, actions open review/models/sidebar,
+// /help dispatches through the console, and bad enters are no-ops.
 func TestPaletteKeyFullWalk(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	m.openPalette()
@@ -249,6 +265,9 @@ func TestPaletteKeyFullWalk(t *testing.T) {
 	}
 }
 
+// Given an open palette and a filter matching nothing, When paletteView
+// renders, Then it lists its entries, shows the empty marker for the
+// no-match filter, and clamps the cursor.
 func TestPaletteViewRenders(t *testing.T) {
 	m, _ := newCatalogModel(t)
 	m.openPalette()
@@ -265,6 +284,11 @@ func TestPaletteViewRenders(t *testing.T) {
 	}
 }
 
+// Given a two-preset catalog picker, When the keys walk (down/up,
+// filtering, clearing, enter on an entry, enter on an empty catalog),
+// Then the selection moves, the filter narrows and restores, enter
+// switches models through the console, and the empty-catalog enter is a
+// no-op.
 func TestModelsKeyFullWalk(t *testing.T) {
 	m, _ := newCatalogModel(t,
 		wocadb.ModelPreset{ID: "p1", Name: "Fast", Provider: "anthropic", Model: "m-fast"},
@@ -316,6 +340,9 @@ func TestModelsKeyFullWalk(t *testing.T) {
 	}
 }
 
+// Given a picker whose catalog holds the current model and an empty
+// picker, When modelsView renders, Then the current row carries the *
+// marker and the empty catalog shows its marker.
 func TestModelsViewRenders(t *testing.T) {
 	m, _ := newCatalogModel(t,
 		wocadb.ModelPreset{ID: "p1", Name: "Fast", Provider: "anthropic", Model: "old-model"},
@@ -333,6 +360,9 @@ func TestModelsViewRenders(t *testing.T) {
 	}
 }
 
+// Given an empty needle, an over-long needle, and a scattered subsequence,
+// When fuzzyMatch runs, Then empty matches everything, the over-long
+// needle does not match, and the subsequence does.
 func TestFuzzyMatchEdges(t *testing.T) {
 	if !fuzzyMatch("anything", "") {
 		t.Fatal("empty needle matches everything")
@@ -347,6 +377,9 @@ func TestFuzzyMatchEdges(t *testing.T) {
 
 // --- ask.go decision branches ---
 
+// Given a zero-ask approval envelope and a zero-question ask, When the
+// interrupt begins, Then both self-resolve immediately instead of parking
+// the model on an unanswerable prompt.
 func TestPendingBeginEmptyBatchesSelfResolve(t *testing.T) {
 	// An approval envelope with zero asks resolves immediately (so the
 	// model never parks on an unanswerable interrupt).
@@ -384,6 +417,8 @@ func TestPendingBeginEmptyBatchesSelfResolve(t *testing.T) {
 	}
 }
 
+// Given an envelope ask that is a question-less AskUserQuestion, When the
+// envelope begins, Then the ask auto-allows and the envelope resolves.
 func TestApprovalEnvelopeAskUserAutoAllow(t *testing.T) {
 	// An envelope ask carrying an AskUserQuestion with zero questions
 	// auto-allows and walks on.
@@ -404,6 +439,9 @@ func TestApprovalEnvelopeAskUserAutoAllow(t *testing.T) {
 	}
 }
 
+// Given a one-ask envelope, When left, tab, shift+tab, enter, and Y run,
+// Then the highlight defaults to deny, left and tab reach allow,
+// shift+tab returns to deny, enter executes the highlight, and Y allows.
 func TestApprovalEnvelopeLeftRightEnter(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.ApprovalRequest{Asks: []agent.Ask{{
 		CallID: "c1", ToolName: "Bash", Reason: "runs a shell",
@@ -444,6 +482,8 @@ func TestApprovalEnvelopeLeftRightEnter(t *testing.T) {
 	}
 }
 
+// Given a two-ask envelope, When ctrl+c aborts mid-walk, Then the model
+// quits, every ask is denied, and pending clears.
 func TestApprovalEnvelopeAbortDeniesRemaining(t *testing.T) {
 	// ctrl+c mid-envelope denies the ask under the cursor and every ask
 	// after it, resolving the whole envelope.
@@ -466,6 +506,10 @@ func TestApprovalEnvelopeAbortDeniesRemaining(t *testing.T) {
 	}
 }
 
+// Given an envelope ask with a free-text question then an options
+// question, When the free text is typed, submitted with enter, and the
+// rest aborted with esc, Then the ask allows with the typed answer and an
+// empty answer for the aborted question.
 func TestApprovalEnvelopeAskUserFreeTextAndAbort(t *testing.T) {
 	// An envelope whose ask is a real AskUserQuestion: free-text answer,
 	// then esc aborts remaining questions with empty answers.
@@ -495,6 +539,8 @@ func TestApprovalEnvelopeAskUserFreeTextAndAbort(t *testing.T) {
 	}
 }
 
+// Given a multi-select question whose toggles cancel out, When enter
+// submits, Then the highlighted option is the fallback answer.
 func TestApprovalEnvelopeMultiSelectPickDefaults(t *testing.T) {
 	// Enter without toggling any pick falls back to the highlighted option.
 	m, answerCh := newPendingModel(t, agent.ApprovalRequest{Asks: []agent.Ask{{
@@ -515,6 +561,9 @@ func TestApprovalEnvelopeMultiSelectPickDefaults(t *testing.T) {
 	}
 }
 
+// Given an envelope whose ask index is past the end, When pendingPrompt
+// renders and keys arrive, Then the prompt falls back to "Continue?" and
+// the keys do not resolve the interrupt.
 func TestApprovalEnvelopePromptPastEndRendersContinue(t *testing.T) {
 	m, _ := newPendingModel(t, agent.ApprovalRequest{Asks: []agent.Ask{{
 		CallID: "c1", ToolName: "Bash", Reason: "runs a shell",
@@ -529,6 +578,8 @@ func TestApprovalEnvelopePromptPastEndRendersContinue(t *testing.T) {
 	}
 }
 
+// Given an ExitPlanMode ask, When the card renders, Then the plan
+// approval box shows with the plan text.
 func TestApprovalEnvelopeExitPlanModePrompt(t *testing.T) {
 	m, _ := newPendingModel(t, agent.ApprovalRequest{Asks: []agent.Ask{{
 		CallID: "c1", ToolName: "ExitPlanMode", Plan: "do the thing",
@@ -538,6 +589,11 @@ func TestApprovalEnvelopeExitPlanModePrompt(t *testing.T) {
 	}
 }
 
+// Given a multi-select question with a header and descriptions, a
+// past-end index, and an options-less question, When askUserPrompt
+// renders, Then it shows the (2/2) marker, header, picks, and
+// descriptions, past-end shows "Continue?", and no options shows the
+// free-text hint.
 func TestAskUserPromptRenderVariants(t *testing.T) {
 	m := New(nil, nil, configStub())
 	// Header + multi-question marker + selected option + description.
@@ -567,6 +623,8 @@ func TestAskUserPromptRenderVariants(t *testing.T) {
 	}
 }
 
+// Given a pending free-text ask, When ctrl+d is pressed, Then the model
+// quits and the batch aborts with no answers.
 func TestAskKeyCtrlDQuitsAndAborts(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.AskUserRequest{Questions: []tools.Question{
 		{Question: "free?"},
@@ -580,6 +638,8 @@ func TestAskKeyCtrlDQuitsAndAborts(t *testing.T) {
 	}
 }
 
+// Given an ask batch whose index is past the end, When enter is pressed,
+// Then askKey aborts the batch with no answers.
 func TestAskAbortOnBareAskWithoutQuestions(t *testing.T) {
 	// askKey with no current questions (askIdx past the end) aborts.
 	m, answerCh := newPendingModel(t, agent.AskUserRequest{Questions: []tools.Question{
@@ -596,6 +656,8 @@ func TestAskAbortOnBareAskWithoutQuestions(t *testing.T) {
 	}
 }
 
+// Given a pending interrupt carrying an unknown value, When keys arrive,
+// Then they are ignored and the interrupt stays parked.
 func TestResolvePendingKeyUnknownValueIsNoop(t *testing.T) {
 	m := New(nil, nil, configStub())
 	answerCh := make(chan any, 1)
@@ -607,6 +669,9 @@ func TestResolvePendingKeyUnknownValueIsNoop(t *testing.T) {
 	}
 }
 
+// Given permission, plan, and subagent interrupts, When left/right move
+// the highlight and enter, Y, and N execute, Then each kind resolves to
+// the highlighted option (allow or deny).
 func TestPermissionDecisionLeftRightEnter(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PermissionRequest{ToolName: "Bash", Reason: "runs a shell"})
 	m = press(m, key("left")) // deny -> allow

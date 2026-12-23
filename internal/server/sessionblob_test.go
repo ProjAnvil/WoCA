@@ -61,8 +61,10 @@ func (m *memBlobs) List(_ context.Context, prefix string) ([]string, error) {
 	return out, nil
 }
 
-// Transcripts must flow through the blobstore seam under the legacy key
-// layout (<id>.jsonl), and deletes must remove the blob.
+// Given a session store backed by a recording blobstore,
+// When a transcript is saved, loaded and the session deleted,
+// Then the transcript flows through the blob seam under the legacy key
+// layout (<id>.jsonl), loads back intact, and the delete removes the blob.
 func TestSessionStoreUsesBlobstoreSeam(t *testing.T) {
 	s := newSessionStore("")
 	blobs := newMemBlobs()
@@ -86,9 +88,11 @@ func TestSessionStoreUsesBlobstoreSeam(t *testing.T) {
 	}
 }
 
-// Migration: transcripts written by the legacy direct-file path (before the
-// blobstore seam) must load unchanged — the local store points at the same
-// directory with the same key layout, so no data migration is needed.
+// Given transcripts written by the legacy direct-file path (before the
+// blobstore seam — no data migration needed since the local store points at
+// the same directory with the same key layout),
+// When the store loads one,
+// Then it reads unchanged and is reconciled into the index.
 func TestLegacyTranscriptsLoadThroughBlobstore(t *testing.T) {
 	dir := t.TempDir()
 	if err := session.Save(filepath.Join(dir, "legacy.jsonl"),

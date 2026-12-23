@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// Given a live generation lease, When a competing generation claims the
+// key, Then it fails with ErrGenerationConflict while the holder stays
+// current; once the lease expires, Then the rival claims adopted+evicted,
+// the zombie is no longer current, and the key remains online.
 func TestGenerationClaimConflictAndExpiry(t *testing.T) {
 	now := time.Now()
 	r := NewGenerationRegistry()
@@ -37,6 +41,9 @@ func TestGenerationClaimConflictAndExpiry(t *testing.T) {
 	}
 }
 
+// Given a live generation re-polling with its own token, When it claims
+// again, Then neither adopted nor evicted fires and the lease refreshes;
+// unknown keys report offline.
 func TestGenerationClaimSameTokenRefreshes(t *testing.T) {
 	now := time.Now()
 	r := NewGenerationRegistry()
@@ -59,6 +66,9 @@ func TestGenerationClaimSameTokenRefreshes(t *testing.T) {
 	}
 }
 
+// Given a registered long poll, When the key is revoked, Then CancelPolls
+// wakes the poll with ErrRevoked as the context cause; after Drop, Then
+// the dropped generation registers no new polls and reports offline.
 func TestRegisterPollCancelWakes(t *testing.T) {
 	r := NewGenerationRegistry()
 	if _, _, err := r.Claim(7, "gen-a"); err != nil {

@@ -15,7 +15,8 @@ func setHomeError(t *testing.T) {
 	t.Cleanup(func() { homeDir = orig })
 }
 
-// Every home-dependent entry point must propagate the home lookup error.
+// Given a failing home lookup, When every home-dependent entry point
+// runs, Then each propagates the error instead of guessing a path.
 func TestHomeLookupErrorsPropagate(t *testing.T) {
 	setHomeError(t)
 	if _, err := SkillsDir(); err == nil {
@@ -35,7 +36,8 @@ func TestHomeLookupErrorsPropagate(t *testing.T) {
 	}
 }
 
-// ~/.claude/skills existing as a regular file is a read error, not "missing".
+// Given ~/.claude/skills existing as a regular file, When Skills lists,
+// Then it is a read error, not a "missing" empty result.
 func TestSkillsReadDirError(t *testing.T) {
 	home := setHome(t)
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
@@ -49,7 +51,8 @@ func TestSkillsReadDirError(t *testing.T) {
 	}
 }
 
-// ~/.claude.json existing as a directory is a read error, not "missing".
+// Given ~/.claude.json existing as a directory, When Servers reads,
+// Then it is a read error, not a "missing" empty result.
 func TestServersReadFileError(t *testing.T) {
 	home := setHome(t)
 	if err := os.MkdirAll(filepath.Join(home, ".claude.json"), 0o755); err != nil {
@@ -68,7 +71,8 @@ func skipIfRoot(t *testing.T) {
 	}
 }
 
-// Listing the dest dir requires read access to it.
+// Given a dest dir with no read permission, When SyncSkills lists it,
+// Then the listing error surfaces.
 func TestSyncSkillsReadDirError(t *testing.T) {
 	skipIfRoot(t)
 	home := setHome(t)
@@ -89,7 +93,9 @@ func TestSyncSkillsReadDirError(t *testing.T) {
 	}
 }
 
-// Removing a deselected managed link requires write access to the dest dir.
+// Given a synced skill and a dest dir made read-only, When SyncSkills
+// re-syncs with nothing selected, Then removing the stale managed link
+// errors.
 func TestSyncSkillsRemoveError(t *testing.T) {
 	skipIfRoot(t)
 	home := setHome(t)
@@ -110,7 +116,8 @@ func TestSyncSkillsRemoveError(t *testing.T) {
 	}
 }
 
-// Creating the symlink requires write access to the dest dir.
+// Given a dest dir made read-only, When SyncSkills creates a link,
+// Then the symlink error surfaces and nothing is reported linked.
 func TestSyncSkillsSymlinkError(t *testing.T) {
 	skipIfRoot(t)
 	home := setHome(t)
@@ -135,7 +142,8 @@ func TestSyncSkillsSymlinkError(t *testing.T) {
 	}
 }
 
-// Writing mcp.json.tmp requires write access to the woca root.
+// Given a woca root with no write permission, When WriteMCPConfig
+// writes its tmp file, Then the write error surfaces.
 func TestWriteMCPConfigWriteError(t *testing.T) {
 	skipIfRoot(t)
 	woca := t.TempDir()
@@ -150,7 +158,8 @@ func TestWriteMCPConfigWriteError(t *testing.T) {
 	}
 }
 
-// mcp.json existing as a directory is a read error, not "missing".
+// Given mcp.json existing as a directory, When LoadMCPConfig reads,
+// Then it is a read error, not a "missing" empty result.
 func TestLoadMCPConfigReadError(t *testing.T) {
 	woca := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(woca, "mcp.json"), 0o755); err != nil {
@@ -161,7 +170,9 @@ func TestLoadMCPConfigReadError(t *testing.T) {
 	}
 }
 
-// Entries that no longer parse are skipped, not fatal.
+// Given an mcp.json mixing an unparsable entry and a valid one, When
+// LoadMCPConfig reads, Then the bad entry is skipped (not fatal) and
+// the good spec loads.
 func TestLoadMCPConfigSkipsUnparsableEntry(t *testing.T) {
 	woca := t.TempDir()
 	doc := `{"mcpServers":{

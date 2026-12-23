@@ -21,6 +21,9 @@ func openStore(t *testing.T) *Store {
 	return st
 }
 
+// Given a store, When an asset is created, fetched, listed, and
+// deleted, Then create returns a named asset, get and list see it,
+// and the deleted asset is no longer readable.
 func TestAssetCRUD(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -51,6 +54,10 @@ func TestAssetCRUD(t *testing.T) {
 	}
 }
 
+// Given two publishes with distinct content, When a third publish
+// repeats v2's exact content, Then it is idempotent (no v3), the
+// versions list stays at two in ascending order, and content
+// overrides are impossible.
 func TestImmutableVersions(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -83,6 +90,9 @@ func TestImmutableVersions(t *testing.T) {
 	}
 }
 
+// Given production pinned to v1 and rolled forward to v2, When the
+// label resolves after each move and a rollback to v1, Then
+// resolution tracks the pin exactly.
 func TestLabelPublishAndRollback(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -119,6 +129,8 @@ func TestLabelPublishAndRollback(t *testing.T) {
 	}
 }
 
+// Given an asset with no label set, When ResolveLabel runs on the
+// missing label, Then it errors.
 func TestResolveUnknownLabelReturnsZero(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -130,6 +142,8 @@ func TestResolveUnknownLabelReturnsZero(t *testing.T) {
 	}
 }
 
+// Given a publish aimed at a nonexistent asset id, When it runs,
+// Then it errors.
 func TestPublishToUnknownAssetFails(t *testing.T) {
 	st := openStore(t)
 	if _, err := st.PublishVersion(t.Context(), "missing", "body", "c"); err == nil {
@@ -137,6 +151,8 @@ func TestPublishToUnknownAssetFails(t *testing.T) {
 	}
 }
 
+// Given a label pointed at a version that does not exist, When
+// SetLabel runs, Then it errors.
 func TestSetLabelUnknownVersionFails(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -146,6 +162,8 @@ func TestSetLabelUnknownVersionFails(t *testing.T) {
 	}
 }
 
+// Given an asset with a published version and a label, When the asset
+// is deleted, Then its versions are gone with it.
 func TestDeleteAssetCascadesVersions(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -160,6 +178,9 @@ func TestDeleteAssetCascadesVersions(t *testing.T) {
 	}
 }
 
+// Given production pinned to v1 and canary to v2, When Labels maps
+// the asset's labels, Then both entries resolve to their pinned
+// versions.
 func TestResolveForTenant(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -179,7 +200,9 @@ func TestResolveForTenant(t *testing.T) {
 	}
 }
 
-// A closed database surfaces errors on every path (deep error sweep).
+// A closed database surfaces errors on every path (deep error
+// sweep). Given a store over a closed handle, When every store
+// operation runs, Then each returns an error instead of succeeding.
 func TestClosedDBSurfacesErrors(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "c.db"))
 	if err != nil {
@@ -214,6 +237,9 @@ func TestClosedDBSurfacesErrors(t *testing.T) {
 }
 
 // Input validation rejects blank fields before touching the store.
+// Given blank and whitespace names, blank bodies, and blank labels,
+// When each operation runs, Then all are rejected and duplicate
+// asset names error too.
 func TestInputValidation(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()
@@ -236,7 +262,10 @@ func TestInputValidation(t *testing.T) {
 	}
 }
 
-// Labels map carries both production and canary for cohort-based resolution.
+// Labels map carries both production and canary for cohort-based
+// resolution. Given both labels set and canary overwritten to v1,
+// When Labels maps them, Then exactly two entries exist and canary
+// resolves to the overwritten body.
 func TestLabelsMapComplete(t *testing.T) {
 	st := openStore(t)
 	ctx := t.Context()

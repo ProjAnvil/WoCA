@@ -6,6 +6,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// Given an assistant message carrying content and a tool call,
+// When messageFrom projects it, Then the role becomes "assistant", the
+// content carries over, and the tool call keeps its name and args.
 func TestMessageFromAssistantWithToolCalls(t *testing.T) {
 	m := messages.Message{
 		Role:    messages.RoleAI,

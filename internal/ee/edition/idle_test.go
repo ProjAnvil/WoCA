@@ -10,8 +10,11 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
-// IdleWaiter surfaces the waiter edition.Plane embedded; nil, foreign and
-// absent planes yield no waiter (the loop falls back to its poll cadence).
+// IdleWaiter surfaces the waiter edition.Plane embedded; nil, foreign
+// and absent planes yield no waiter (the loop falls back to its poll
+// cadence). Given a nil plane, a foreign MsgPlane, and an edition
+// plane, When IdleWaiter is called on each, Then nil and foreign
+// yield no waiter and the edition plane yields its embedded waiter.
 func TestIdleWaiter(t *testing.T) {
 	if w := IdleWaiter(nil); w != nil {
 		t.Fatal("IdleWaiter(nil) != nil")

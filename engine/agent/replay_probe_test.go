@@ -14,9 +14,12 @@ import (
 	"github.com/projanvil/woca/engine/config"
 )
 
-// Two-round replay against the live deepseek anthropic endpoint through
-// woca's own stream merge: locates which layer drops the thinking block
-// (the adapter replay, or the graph/history assembly above this probe).
+// TestDeepSeekTwoRoundReplayProbe: given a live deepseek anthropic endpoint
+// (skipped without a key) and woca's own stream merge,
+// When a two-round tool replay runs — the full round-1 reply replayed, then
+// one with the thinking block stripped —
+// Then the probe locates which layer drops the thinking block: the adapter
+// replay, or the graph/history assembly above this probe.
 func TestDeepSeekTwoRoundReplayProbe(t *testing.T) {
 	model := os.Getenv("PROBE_MODEL")
 	if model == "" {
@@ -38,7 +41,7 @@ func TestDeepSeekTwoRoundReplayProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	echo, err := coretools.FromFunc("Echo", "Echo the text back.",

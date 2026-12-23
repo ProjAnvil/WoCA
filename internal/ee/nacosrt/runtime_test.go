@@ -29,6 +29,13 @@ func newTestRuntime(t *testing.T) *Runtime {
 	return rt
 }
 
+// materializeTables sandbox tests (design §10.2 M-2): the pack carries
+// the FULL backend inventory — rows absent from a later pack are
+// deleted (full-manifest semantics, including the enabled row). Given
+// a two-row pack, a one-row pack, and an empty pack, When each is
+// applied, Then the table tracks the manifest exactly — two rows with
+// sb-1 enabled, the shrink deleting absent sb-1, and the empty pack
+// clearing everything with EnabledSandbox nil.
 func TestMaterializeSandboxBackends(t *testing.T) {
 	rt := newTestRuntime(t)
 	ctx := context.Background()
@@ -105,7 +112,9 @@ func TestMaterializeSandboxBackends(t *testing.T) {
 	}
 }
 
-// TestEnabledSandboxNone: no enabled row → nil, no error.
+// TestEnabledSandboxNone: no enabled row → nil, no error. Given a
+// table with only a disabled backend, When EnabledSandbox runs, Then
+// it returns nil.
 func TestEnabledSandboxNone(t *testing.T) {
 	rt := newTestRuntime(t)
 	// A pack with one disabled backend (the ensure-DDL creates the table).
@@ -125,7 +134,10 @@ func TestEnabledSandboxNone(t *testing.T) {
 }
 
 // LastGeneration exposes the last applied pack's generation (the
-// capability heartbeat rewrites the ack row with it between deliveries).
+// capability heartbeat rewrites the ack row with it between
+// deliveries). Given an empty runtime and then a stored pack, When
+// LastGeneration reads it, Then it returns "" and then the pack's
+// generation.
 func TestLastGeneration(t *testing.T) {
 	r := &Runtime{}
 	if got := r.LastGeneration(); got != "" {
@@ -137,11 +149,14 @@ func TestLastGeneration(t *testing.T) {
 	}
 }
 
-// TestRuntimePackConcurrent: pack swaps (the subscription loop's apply,
-// Loop's goroutine) race against LastGeneration readers (the scheduler's
-// and worker's heartbeat goroutines call it every 10s) — the whole-pack
-// pointer swap must be atomic. The old plain field made this a data race
-// the -race detector flags here.
+// TestRuntimePackConcurrent: pack swaps (the subscription loop's
+// apply, Loop's goroutine) race against LastGeneration readers (the
+// scheduler's and worker's heartbeat goroutines call it every 10s) —
+// the whole-pack pointer swap must be atomic. The old plain field
+// made this a data race the -race detector flags here. Given four
+// writers churning packs and four readers polling the generation,
+// When they run concurrently, Then every observed generation is a
+// well-formed value.
 func TestRuntimePackConcurrent(t *testing.T) {
 	rt, err := New(Config{
 		Server: "http://nacos", Service: "woca-scheduler", Advertise: "127.0.0.1:8080",

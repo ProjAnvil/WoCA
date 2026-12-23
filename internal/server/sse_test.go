@@ -63,9 +63,11 @@ func openRunEventsStream(t *testing.T, url string) *http.Response {
 	return resp
 }
 
-// TestRunEventsWritesImmediately covers the in-memory run SSE path
-// (handleEvents): a freshly started run produces no event until the first
-// model call, so the initial frame must be the SSE comment.
+// Given the in-memory run SSE path (handleEvents) subscribed to a freshly
+// started run producing no event until its first model call,
+// When the stream opens,
+// Then the initial frame is the SSE comment (the tunneled response head
+// commits at the first Write, design §6.3).
 func TestRunEventsWritesImmediately(t *testing.T) {
 	a := newScriptedAgent(t, "reply")
 	s := New(Config{
@@ -97,9 +99,10 @@ func TestRunEventsWritesImmediately(t *testing.T) {
 	}
 }
 
-// TestLedgerRunEventsWritesImmediately covers the cross-instance ledger
-// path (serveLedgerRunEvents): a foreign run with no mirrored events idles
-// in the poll loop, so the initial frame must be the SSE comment.
+// Given the cross-instance ledger path (serveLedgerRunEvents) subscribed
+// to a foreign run idling in the poll loop with no mirrored events,
+// When the stream opens,
+// Then the initial frame is the SSE comment.
 func TestLedgerRunEventsWritesImmediately(t *testing.T) {
 	a := newScriptedAgent(t, "unused")
 	ledger := openRunLedger(t)

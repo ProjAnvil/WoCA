@@ -58,6 +58,10 @@ func claimsSeg(t *testing.T, htm, htu, token string, at time.Time) string {
 	return base64.RawURLEncoding.EncodeToString(claims)
 }
 
+// Given proofs whose header is not base64, not JSON, or carries a
+// wrong typ, wrong alg, undecodable coordinates, an off-curve point,
+// or a corrupt signature segment, When Verify runs on each, Then
+// every case is rejected with ErrInvalidProof.
 func TestVerifyHeaderDecodeFailures(t *testing.T) {
 	key := newTestKey(t)
 	now := time.Now()
@@ -98,6 +102,9 @@ func TestVerifyHeaderDecodeFailures(t *testing.T) {
 	}
 }
 
+// Given proofs with a genuine header whose payload is not base64,
+// decodes to non-JSON, or omits the jti claim, When Verify runs on
+// each, Then every case is rejected with ErrInvalidProof.
 func TestVerifyClaimsDecodeFailures(t *testing.T) {
 	key := newTestKey(t)
 	now := time.Now()
@@ -119,6 +126,11 @@ func TestVerifyClaimsDecodeFailures(t *testing.T) {
 	}
 }
 
+// Given a replay cache of capacity three, When jtis are added and
+// re-added over time, Then residents within the TTL are rejected,
+// adding past capacity evicts the oldest entry, an evicted jti is
+// accepted again, and a resident jti becomes acceptable after the TTL
+// elapses.
 func TestReplayCacheEvictsOldest(t *testing.T) {
 	c := newReplayCache(3, time.Hour)
 	t0 := time.Now()
@@ -147,6 +159,8 @@ func TestReplayCacheEvictsOldest(t *testing.T) {
 	}
 }
 
+// Given a JWK whose kty field is numeric, When ParseJWKThumbprint
+// runs, Then the wrong-typed field is rejected.
 func TestParseJWKThumbprintRejectsBadFieldTypes(t *testing.T) {
 	// Unmarshals into map[string]json.RawMessage but not into the jwk struct.
 	if _, err := ParseJWKThumbprint([]byte(`{"kty":123,"crv":"P-256","x":"AA","y":"AA"}`)); err == nil {

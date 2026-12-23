@@ -16,10 +16,13 @@ import (
 	"github.com/projanvil/woca/internal/runstate"
 )
 
-// TestDispatchRunContextCarriesRequestTenant: enqueueing with a
-// tenant-carrying context produces a queued ledger row whose run context
-// carries the same tenant, while keeping the rootCtx liveness parent
-// (server shutdown still cancels the dispatched run).
+// Given a run enqueued with a tenant-carrying context (T6 enqueue-site
+// half — the worker half lives in internal/ee/worker, the RLS round trip
+// in runstate's pg-live test),
+// When the ledger row is read and rootCtx cancelled,
+// Then the row lands queued, the run ctx carries the request's tenant
+// identity over the rootCtx liveness parent (server shutdown still ends
+// the dispatched run).
 func TestDispatchRunContextCarriesRequestTenant(t *testing.T) {
 	s, ledger, _ := newDispatchServer(t, false)
 
@@ -50,9 +53,10 @@ func TestDispatchRunContextCarriesRequestTenant(t *testing.T) {
 	}
 }
 
-// TestDispatchRunContextWithoutTenant: a tenantless request (local,
-// unauthenticated forms) enqueues without injecting any tenant value — the
-// ledger then keeps its 'local' default, the personal-edition posture.
+// Given a tenantless request (local, unauthenticated forms),
+// When the run is enqueued,
+// Then the dispatched run context injects no tenant value — the ledger
+// keeps its 'local' default, the personal-edition posture.
 func TestDispatchRunContextWithoutTenant(t *testing.T) {
 	s, _, _ := newDispatchServer(t, false)
 

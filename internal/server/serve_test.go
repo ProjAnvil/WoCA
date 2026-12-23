@@ -117,6 +117,9 @@ func waitForRunInterrupt(t *testing.T, base, runID string) (*http.Response, *buf
 	}
 }
 
+// Given a Serve serving on a port and its context cancelled shortly after,
+// When cancellation lands,
+// Then Serve returns nil (a graceful shutdown, not an error) within bounds.
 func TestServeGracefulShutdown(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -136,6 +139,9 @@ func TestServeGracefulShutdown(t *testing.T) {
 	}
 }
 
+// Given Serve pointed at an invalid address (no network egress),
+// When ListenAndServe fails immediately,
+// Then Serve surfaces the listen error rather than treating it as shutdown.
 func TestServeListenError(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	// An invalid port fails ListenAndServe immediately (no network egress);
@@ -146,6 +152,9 @@ func TestServeListenError(t *testing.T) {
 	}
 }
 
+// Given a model whose every call fails,
+// When a run streams to its terminal event,
+// Then the terminal is an error event carrying the model failure.
 func TestRunModelErrorEmitsErrorEvent(t *testing.T) {
 	s := New(Config{Agent: newFailingAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -158,8 +167,13 @@ func TestRunModelErrorEmitsErrorEvent(t *testing.T) {
 	}
 }
 
-// A run cancelled while parked at an interrupt must finish with a "done"
-// event flagged cancelled — not an error.
+// Given a run parked at an interrupt (an unknown run's cancel 404s, the
+// live one's succeeds),
+// When the run is cancelled,
+// Then it finishes with a "done" event flagged cancelled:true — not an
+// error — and the payload carries the user_stop reason next to cancelled
+// (cancel-semantics gap 2: the live UI distinguishes stop reasons without
+// waiting for the reload's tag).
 func TestRunCancelWhileParked(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -198,6 +212,12 @@ func TestRunCancelWhileParked(t *testing.T) {
 	}
 }
 
+// Given interrupt values of every kind (unknown, permission, ask, plan,
+// subagent-wrapped permission),
+// When each parks and is answered,
+// Then unknown values error outright, every known kind parks under its
+// recorded kind with a payload, a malformed answer errors leaving the
+// interrupt parked, and the proper answer resumes it.
 func TestHandleInterruptParksEachKind(t *testing.T) {
 	mkRun := func() (*Run, context.CancelFunc) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -261,6 +281,11 @@ func TestHandleInterruptParksEachKind(t *testing.T) {
 	}
 }
 
+// Given a subagent-wrapped permission interrupt,
+// When it parks and is answered,
+// Then the payload stays flat for the frontend — the permission fields plus
+// the subagent name as an extra flat field, no nesting — and the approve
+// body resumes it.
 func TestHandleInterruptSubagentFlatPayload(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -299,12 +324,13 @@ func TestHandleInterruptSubagentFlatPayload(t *testing.T) {
 	<-done
 }
 
-// TestHandleInterruptApprovalEnvelope parks the Task-5 ask envelope: a
-// single ask parks under the ask's LEGACY kind with the legacy flat payload
-// (the current InterruptModal keeps working; audit M4) plus the embedded
-// asks; a multi-ask envelope parks as the new "approvals" kind whose answer
-// builds a per-ask ApprovalAnswer (with the legacy {approve} body fanned out
-// to every ask).
+// Given the Task-5 ask envelope parked every which way (audit M4),
+// When single-ask, multi-ask and legacy-body answers land,
+// Then a single ask parks under its LEGACY kind with the flat payload plus
+// embedded asks (the current InterruptModal keeps working), plan and
+// ask_user park under their legacy kinds, a multi-ask envelope parks as
+// "approvals" decoding per-ask decisions into an ApprovalAnswer, and the
+// legacy {approve} body fans out to every ask failing closed.
 func TestHandleInterruptApprovalEnvelope(t *testing.T) {
 	mkRun := func() (*Run, context.CancelFunc) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -499,6 +525,12 @@ func (w *noFlushWriter) Header() http.Header         { return w.header }
 func (w *noFlushWriter) Write(b []byte) (int, error) { return w.buf.Write(b) }
 func (w *noFlushWriter) WriteHeader(code int)        { w.status = code }
 
+// Given an unknown run, a ResponseWriter that cannot flush, and an event
+// whose data cannot be marshaled,
+// When the events endpoint serves each,
+// Then the unknown run is 404 before streaming setup, the non-flusher is
+// 500, and the unmarshalable event ends the stream silently without being
+// emitted.
 func TestHandleEventsDegradedPaths(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -545,8 +577,9 @@ func TestHandleEventsDegradedPaths(t *testing.T) {
 	getResp.Body.Close()
 }
 
-// A client disconnecting from a live (parked) run must unblock the handler
-// through the request-context branch.
+// Given a client subscribed to a live parked run,
+// When the client disconnects (request ctx cancelled),
+// Then the handler's select observes ctx.Done and tears the stream down.
 func TestHandleEventsClientDisconnect(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -586,6 +619,11 @@ func TestHandleEventsClientDisconnect(t *testing.T) {
 	t.Fatal("stream stayed open after client disconnect")
 }
 
+// Given the answer endpoint facing an unknown run, an idle run, and a body
+// that fails mid-read,
+// When answers are posted,
+// Then the unknown run is 404, the interrupt-less run is 400, and the
+// failing body is 400 without a panic.
 func TestAnswerEndpointErrors(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -630,6 +668,9 @@ type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("body boom") }
 
+// Given a run built without a cancel func,
+// When it is cancelled in-process and through the endpoint,
+// Then neither panics and the cancel answers 200.
 func TestCancelRunWithoutCancelFunc(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	// A run built without a cancel func must not panic on cancel.
@@ -649,6 +690,8 @@ func TestCancelRunWithoutCancelFunc(t *testing.T) {
 	}
 }
 
+// Given a queued-input endpoint, When a malformed JSON body is posted,
+// Then it answers 400.
 func TestQueueInputBadJSON(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -666,6 +709,10 @@ func TestQueueInputBadJSON(t *testing.T) {
 	}
 }
 
+// Given run-creation bodies with bad JSON, an empty prompt, too many
+// attachments and invalid base64,
+// When each is posted,
+// Then every one is rejected with 400.
 func TestCreateRunValidation(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -700,9 +747,11 @@ func TestCreateRunValidation(t *testing.T) {
 	}
 }
 
-// /undo whose restore cannot hit the disk (the target's parent became a
-// regular file) surfaces the harness error in the streamed output instead of
-// failing the run.
+// Given a file written and modified across two turns, then its parent dir
+// replaced by a regular file so the /undo restore cannot hit the disk,
+// When /undo runs,
+// Then the harness error surfaces in the streamed output with an Error:
+// prefix instead of failing the run.
 func TestUndoCommandErrorPath(t *testing.T) {
 	dir := t.TempDir()
 	nested := dir + "/nested"
@@ -774,6 +823,11 @@ func TestUndoCommandErrorPath(t *testing.T) {
 	}
 }
 
+// Given the static and session handlers at their edges,
+// When a non-GET hits a static path, an unknown session is fetched, and
+// fileExists runs on the root path,
+// Then the mutation is 404 (no SPA fallback), the unknown session yields an
+// empty [] transcript rather than 404, and fileExists degenerates to true.
 func TestSessionAndStaticHandlerEdges(t *testing.T) {
 	static := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("app")}}
 	s := New(Config{Agent: newTestAgent(t), Static: static, Logger: zerolog.Nop()})
@@ -812,6 +866,11 @@ func TestSessionAndStaticHandlerEdges(t *testing.T) {
 	}
 }
 
+// Given a server with no persistence and one whose session dir is a
+// regular file,
+// When /api/sessions is listed on both,
+// Then the first returns [] rather than null, and the unreadable dir
+// degrades to a 200 empty list (list reads only the in-memory index).
 func TestListSessionsDegradedPaths(t *testing.T) {
 	// No persistence: the list endpoint returns [] rather than null.
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
@@ -854,6 +913,8 @@ func TestListSessionsDegradedPaths(t *testing.T) {
 	}
 }
 
+// Given no workdir configured, When GET /api/workspace is served,
+// Then the tree renders as JSON null.
 func TestWorkspaceTreeEmptyWithoutWorkDir(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -870,6 +931,10 @@ func TestWorkspaceTreeEmptyWithoutWorkDir(t *testing.T) {
 	}
 }
 
+// Given a skill named exactly like a builtin command,
+// When completions are listed,
+// Then the builtin shadows the skill — one "goal" entry, the skill not
+// duplicating it.
 func TestCompletionsBuiltinShadowsSkill(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	// A skill named like a builtin command must not duplicate the entry.
@@ -905,6 +970,10 @@ func TestCompletionsBuiltinShadowsSkill(t *testing.T) {
 	}
 }
 
+// Given a 250-rune prompt preview and a short one,
+// When previewForLog bounds them,
+// Then the long one truncates to 200 runes plus an ellipsis and the short
+// one passes through unchanged.
 func TestPreviewForLogTruncates(t *testing.T) {
 	long := strings.Repeat("あ", 250)
 	got := previewForLog(long)
@@ -916,6 +985,9 @@ func TestPreviewForLogTruncates(t *testing.T) {
 	}
 }
 
+// Given an attachment with valid base64 decoding past maxAttachmentBytes,
+// When the run is created,
+// Then it is rejected 400 before the run starts.
 func TestAttachmentSizeLimit(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -944,6 +1016,10 @@ func (w *failFlushWriter) Write([]byte) (int, error) { return 0, errors.New("wri
 func (w *failFlushWriter) WriteHeader(int)           {}
 func (w *failFlushWriter) Flush()                    {}
 
+// Given a ResponseWriter whose every write fails (the SSE write-error
+// branch) and a run with an emitted event,
+// When the events handler serves it,
+// Then it returns without panicking.
 func TestHandleEventsWriteError(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	run := newRun("write-fail", nil, t.Context(), func() {})
@@ -956,6 +1032,9 @@ func TestHandleEventsWriteError(t *testing.T) {
 	s.handleEvents(w, req) // must return without panicking on the failed write
 }
 
+// Given a file over the workspace preview cap,
+// When the file endpoint fetches it,
+// Then it answers 413 Request Entity Too Large.
 func TestWorkspaceFileTooLargeEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "huge.txt"), make([]byte, workspaceMaxFilePreview+1), 0o644); err != nil {
@@ -975,9 +1054,11 @@ func TestWorkspaceFileTooLargeEndpoint(t *testing.T) {
 	}
 }
 
-// ServeStarted drives an http.Server the caller already started: it waits
-// for serveErr or ctx cancellation, then stops admission and shuts the
-// server down gracefully — the shutdown half `Serve` uses internally.
+// Given an http.Server the caller already started and ServeStarted driving
+// it (the shutdown half `Serve` uses internally),
+// When the server answers health checks until the ctx is cancelled,
+// Then cancellation stops admission, returns nil after a graceful shutdown,
+// and the serve goroutine reports ErrServerClosed.
 func TestServeStartedShutdown(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), WorkDir: t.TempDir()})
 

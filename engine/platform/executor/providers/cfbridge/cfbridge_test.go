@@ -303,6 +303,10 @@ func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) 
 
 // --- SSE parser unit tests ---------------------------------------------------
 
+// Given an SSE stream with spaced and unspaced colons, CRLF lines,
+// keepalive comments, multi-line data, and an unterminated tail block,
+// When scanSSE parses it, Then each event arrives with its data joined
+// and nothing is lost.
 func TestScanSSE(t *testing.T) {
 	stream := "event: stdout\ndata: aGk=\n\n" +
 		": keepalive comment\n\n" +
@@ -333,6 +337,9 @@ func TestScanSSE(t *testing.T) {
 	}
 }
 
+// Given a callback that returns false after the first event, When
+// scanSSE runs over a two-event stream, Then it stops early and the
+// callback fires exactly once.
 func TestScanSSEStopEarly(t *testing.T) {
 	stream := "event: a\ndata: 1\n\nevent: b\ndata: 2\n\n"
 	n := 0
@@ -348,6 +355,8 @@ func TestScanSSEStopEarly(t *testing.T) {
 	}
 }
 
+// Given an empty stream, When scanSSE runs, Then it returns without
+// error and never invokes the callback.
 func TestScanSSEEmpty(t *testing.T) {
 	err := scanSSE(strings.NewReader(""), func(name, data string) bool { t.Fatal("no events expected"); return true })
 	if err != nil {
@@ -357,6 +366,10 @@ func TestScanSSEEmpty(t *testing.T) {
 
 // --- lifecycle ---------------------------------------------------------------
 
+// Given a fake bridge, When New provisions, Running polls, and Close
+// destroys (twice), Then create happens exactly once with bearer auth,
+// Running reports true, and Close issues a single DELETE — it is
+// idempotent.
 func TestNewCreatesSandboxAndCloseDestroys(t *testing.T) {
 	fb := newFake(t)
 	b, err := New(Config{Endpoint: fb.addr, APIKey: "k1", Timeout: 5 * time.Second})
@@ -403,6 +416,8 @@ func TestNewCreatesSandboxAndCloseDestroys(t *testing.T) {
 	}
 }
 
+// Given a bridge reporting its sandbox as not running, When Running
+// polls the endpoint, Then it returns false without error.
 func TestRunningFalse(t *testing.T) {
 	fb := newFake(t)
 	fb.mu.Lock()
@@ -418,6 +433,8 @@ func TestRunningFalse(t *testing.T) {
 	}
 }
 
+// Given empty, scheme-less, and incomplete endpoints, When New is
+// called, Then each is rejected as unparseable.
 func TestNewInvalidEndpoint(t *testing.T) {
 	for _, ep := range []string{"", "localhost:8080", "http://"} {
 		_, err := New(Config{Endpoint: ep})
@@ -429,6 +446,11 @@ func TestNewInvalidEndpoint(t *testing.T) {
 
 // --- Exec --------------------------------------------------------------------
 
+// Given an exec stream emitting stdout chunks, stderr, and exit 0, When
+// Exec runs with Dir, env, and stdin set, Then stdout/stderr aggregate in
+// order with exit 0; the wire body is exactly {argv, cwd, timeout_ms} —
+// env and stdin are unsupported and omitted — with bearer auth on every
+// request.
 func TestExecAggregatesSSE(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -483,6 +505,9 @@ func TestExecAggregatesSSE(t *testing.T) {
 	fb.requireAuth(t, "Bearer k1")
 }
 
+// Given a command exiting 3 with stderr "boom", When Exec runs, Then
+// the non-zero exit comes back as a result (code 3 + stderr), not an
+// error.
 func TestExecNonZeroExitIsAResult(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -502,6 +527,8 @@ func TestExecNonZeroExitIsAResult(t *testing.T) {
 	}
 }
 
+// Given an SSE "error" event instead of an exit, When Exec runs, Then
+// it returns a result with exit code -1 and the error message on stderr.
 func TestExecErrorEvent(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -520,6 +547,8 @@ func TestExecErrorEvent(t *testing.T) {
 	}
 }
 
+// Given a stream that ends without an exit event, When Exec runs, Then
+// it errors and mentions the missing exit.
 func TestExecStreamWithoutExitEvent(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -535,6 +564,9 @@ func TestExecStreamWithoutExitEvent(t *testing.T) {
 	}
 }
 
+// Given an exec endpoint answering 500 with a JSON error body, When
+// Exec runs, Then it errors carrying both the status and the body
+// message.
 func TestExecHTTPError(t *testing.T) {
 	fb := newFake(t)
 	fb.mu.Lock()
@@ -551,6 +583,8 @@ func TestExecHTTPError(t *testing.T) {
 	}
 }
 
+// Given an exec response whose content type is not text/event-stream,
+// When Exec runs, Then it errors rather than misparsing the body.
 func TestExecNonSSEContentType(t *testing.T) {
 	fb := newFake(t)
 	fb.mu.Lock()
@@ -565,6 +599,10 @@ func TestExecNonSSEContentType(t *testing.T) {
 
 // --- Start / Process ---------------------------------------------------------
 
+// Given a started process whose SSE stream emits stdout then exits 0,
+// When stdout is read to EOF and the captured body inspected, Then the
+// chunks arrive in order, Wait succeeds, and the start body is exactly
+// {argv, cwd} — no timeout_ms, the stream is the process lifetime.
 func TestStartStreamsUntilExit(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -601,6 +639,8 @@ func TestStartStreamsUntilExit(t *testing.T) {
 	}
 }
 
+// Given a stream ending with exit 7, When Wait runs on the started
+// process, Then it returns an *ExitError carrying code 7.
 func TestStartNonZeroExit(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -621,6 +661,9 @@ func TestStartNonZeroExit(t *testing.T) {
 	}
 }
 
+// Given a held-open SSE stream, When Kill aborts the client stream and
+// Wait runs, Then Kill succeeds, Wait returns nil (the server observes
+// the aborted request context), and the server can finish cleanly.
 func TestStartKill(t *testing.T) {
 	fb := newFake(t)
 	release := make(chan struct{})
@@ -654,6 +697,9 @@ type outputWriter func([]byte) (int, error)
 
 func (f outputWriter) Write(p []byte) (int, error) { return f(p) }
 
+// Given an output sink that blocks mid-write on stdout or stderr, When
+// Kill runs and the sink is then released, Then Wait does not return
+// before the writer finishes and reports no error afterwards.
 func TestStartWaitDrainsOutputAfterKill(t *testing.T) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		t.Run(stream, func(t *testing.T) {
@@ -709,6 +755,9 @@ func TestStartWaitDrainsOutputAfterKill(t *testing.T) {
 	}
 }
 
+// Given a sink on stdout or stderr that errors (io.ErrClosedPipe) or
+// short-writes (io.ErrShortWrite), When the process exits and Wait runs,
+// Then the sink failure is surfaced from Wait.
 func TestStartWaitReportsOutputErrors(t *testing.T) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		for _, shortWrite := range []bool{false, true} {
@@ -746,6 +795,8 @@ func TestStartWaitReportsOutputErrors(t *testing.T) {
 	}
 }
 
+// Given a process started under a cancelable context, When the context
+// is canceled, Then the SSE stream aborts and Wait returns nil.
 func TestStartCtxCancelKills(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -768,6 +819,9 @@ func TestStartCtxCancelKills(t *testing.T) {
 	}
 }
 
+// Given StartOptions redirecting both streams into buffers, When the
+// process emits "A" and "B" and exits, Then Stdout() is nil (no pipe
+// exposed), both buffers receive their stream, and Wait succeeds.
 func TestStartOptsRedirect(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -795,6 +849,9 @@ func TestStartOptsRedirect(t *testing.T) {
 	}
 }
 
+// Given the bridge API has no stdin field, When a started process's
+// stdin is written and closed, Then writes are accepted (counted) and
+// discarded, and Wait succeeds.
 func TestStartStdinIsDiscarded(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -820,6 +877,11 @@ func TestStartStdinIsDiscarded(t *testing.T) {
 
 // --- file surface ------------------------------------------------------------
 
+// Given a path containing a space, When WriteFile then ReadFile
+// round-trip raw bytes, Then the PUT lands at the unescaped logical path
+// as application/octet-stream, the GET escapes per segment (a%20b), the
+// bytes round-trip, a missing file errors, and bearer auth is on every
+// request.
 func TestWriteReadFileRaw(t *testing.T) {
 	fb := newFake(t)
 	b := newBridge(t, fb)
@@ -855,6 +917,10 @@ func TestWriteReadFileRaw(t *testing.T) {
 	fb.requireAuth(t, "Bearer k1")
 }
 
+// Given a stat backend answering "mode size mtime type" lines, When
+// Stat runs on a file and a directory, Then name/mode/size/mtime map
+// correctly, the pinned command is stat -c "%a %s %Y %F" <path>, and
+// the dir reports IsDir.
 func TestStat(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -899,6 +965,8 @@ func TestStat(t *testing.T) {
 	}
 }
 
+// Given stat failing with exit 1 and "No such file" on stderr, When
+// Stat runs on a missing path, Then it errors carrying the stderr text.
 func TestStatMissingFile(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -915,6 +983,8 @@ func TestStatMissingFile(t *testing.T) {
 	}
 }
 
+// Given the fake bridge recording exec argv, When MkdirAll runs, Then
+// it succeeds via the pinned command mkdir -p <path>.
 func TestMkdirAll(t *testing.T) {
 	fb := newFake(t)
 	b := newBridge(t, fb)
@@ -927,6 +997,10 @@ func TestMkdirAll(t *testing.T) {
 	}
 }
 
+// Given find output mixing a .go file in a subdirectory with a .txt,
+// When Glob runs "/workspace/*.go", Then only the top-level match comes
+// back (* must not cross /) via the pinned command find <root> -path
+// <pattern>.
 func TestGlob(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -947,6 +1021,9 @@ func TestGlob(t *testing.T) {
 	}
 }
 
+// Given GNU grep NUL-format output (path\0line:text), When Grep runs,
+// Then each match decodes to path/line/text, and the pinned command is
+// grep -r -n -E -I --null --exclude-dir=.* <pattern> <root>.
 func TestGrep(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -974,6 +1051,8 @@ func TestGrep(t *testing.T) {
 	}
 }
 
+// Given grep exiting 1 (its "no matches" code), When Grep runs, Then
+// it returns an empty match set instead of an error.
 func TestGrepNoMatchIsNotAnError(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -989,6 +1068,9 @@ func TestGrepNoMatchIsNotAnError(t *testing.T) {
 	}
 }
 
+// Given output in the plain grep path:line:text format instead of the
+// NUL format, When Grep parses it, Then the colon fallback still yields
+// the correct path/line/text.
 func TestGrepColonFallback(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -1005,6 +1087,8 @@ func TestGrepColonFallback(t *testing.T) {
 	}
 }
 
+// Given a backend emitting 205 matches, When Grep runs, Then the result
+// is capped at the contract's 200 max_matches.
 func TestGrepCappedAt200(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -1025,6 +1109,8 @@ func TestGrepCappedAt200(t *testing.T) {
 	}
 }
 
+// Given grep exiting 2 with "Permission denied" on stderr, When Grep
+// runs, Then it errors carrying the stderr text.
 func TestGrepError(t *testing.T) {
 	fb := newFake(t)
 	fb.execFn = func(call execCall, w sseResp) {
@@ -1043,6 +1129,11 @@ func TestGrepError(t *testing.T) {
 
 // --- archives (persist / hydrate) --------------------------------------------
 
+// Given a gzip tar upload with one 0755 file, When PutArchive and
+// GetArchive run, Then the bridge receives the raw uncompressed tar as
+// application/x-tar (hydrate), the persist call carries excludes=.git,
+// and GetArchive returns gzip wrapping the bridge's raw tar with the
+// header and content intact.
 func TestArchiveRoundtrip(t *testing.T) {
 	fb := newFake(t)
 	b := newBridge(t, fb)
@@ -1120,6 +1211,9 @@ func TestArchiveRoundtrip(t *testing.T) {
 	}
 }
 
+// Given a gzip tar whose raw contents exceed the 32 MiB bridge hydrate
+// cap, When PutArchive runs, Then it is rejected client-side with an
+// error mentioning the cap and no hydrate request is sent.
 func TestHydrateTooLarge(t *testing.T) {
 	fb := newFake(t)
 	b := newBridge(t, fb)

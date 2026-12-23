@@ -15,6 +15,11 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
+// Given cron specs across step, weekday-range, dom, list, invalid-field, and
+// out-of-range shapes with matching and non-matching times,
+// When parseCron parses each and Matches evaluates,
+// Then valid specs parse and match only their expected minutes, and invalid
+// specs fail to parse.
 func TestCronParser(t *testing.T) {
 	cases := []struct {
 		spec  string
@@ -71,6 +76,12 @@ func newCronAgent(t *testing.T) *Agent {
 	return a
 }
 
+// Given a scheduled every-minute cron on an agent,
+// When fireDueCron runs at a minute, again seconds later, the next minute,
+// and after deletion,
+// Then the fire queues one scheduled-task notification carrying the prompt,
+// the same minute never double-fires while the next minute does, and the
+// deleted entry goes silent.
 func TestScheduleCronFiresNotifications(t *testing.T) {
 	a := newCronAgent(t)
 	id, err := a.addCron(t.Context(), "check", "run the checks", "* * * * *")
@@ -108,6 +119,10 @@ func TestScheduleCronFiresNotifications(t *testing.T) {
 	}
 }
 
+// Given the registered ScheduleCron tool,
+// When it creates, lists, deletes twice, and creates with a bogus spec,
+// Then create announces the id, list shows the entry, the first delete
+// succeeds while the second errors, and the bad spec errors.
 func TestScheduleCronToolLifecycle(t *testing.T) {
 	a := newCronAgent(t)
 	tool, ok := a.toolByName["ScheduleCron"]
@@ -145,9 +160,12 @@ func TestScheduleCronToolLifecycle(t *testing.T) {
 	}
 }
 
-// TestCronVixieDayFieldRule pins the Vixie cron semantics: when day-of-month
-// and day-of-week are both restricted, a time matches when EITHER field
-// matches (OR); with only one restricted, both must match (AND).
+// TestCronVixieDayFieldRule pins the Vixie cron semantics: given specs with
+// both day fields restricted ("0 0 13 * 5") and with only dom restricted,
+// When times on the 13th, a Friday, and neither are matched,
+// Then both-restricted matches on EITHER field (OR) — Friday the 14th via
+// dow, the 13th via dom, no match otherwise — while single-restricted keeps
+// AND semantics.
 func TestCronVixieDayFieldRule(t *testing.T) {
 	// 2026-08-13 is a Thursday, 2026-08-14 a Friday, 2026-08-15 a Saturday.
 	m, err := parseCron("0 0 13 * 5") // 13th OR Friday
@@ -177,8 +195,10 @@ func TestCronVixieDayFieldRule(t *testing.T) {
 	}
 }
 
-// TestCronRangeRejectsTrailingGarbage ensures "1-5x" style ranges fail
-// instead of silently parsing as 1-5.
+// TestCronRangeRejectsTrailingGarbage: given "1-5x"-style ranges with
+// trailing garbage in any field position,
+// When parseCron runs,
+// Then they fail instead of silently parsing as 1-5.
 func TestCronRangeRejectsTrailingGarbage(t *testing.T) {
 	for _, spec := range []string{"0 9 * * 1-5x", "0 9 1-3x * *", "0 9 1x-3 * *"} {
 		if _, err := parseCron(spec); err == nil {
@@ -187,9 +207,13 @@ func TestCronRangeRejectsTrailingGarbage(t *testing.T) {
 	}
 }
 
-// TestCronSchedulerSessionScoped pins that a firing entry carries the session
-// it was created for: the sink's first argument is the entry's captured
-// session, so a multi-session host delivers each notification to its owner.
+// TestCronSchedulerSessionScoped pins that a firing entry carries the
+// session it was created for: given an entry Added for s1 on a sink-taking
+// scheduler,
+// When it fires,
+// Then the sink's first argument is the entry's captured session (s1,
+// scheduled-task, the prompt), so a multi-session host delivers each
+// notification to its owner.
 func TestCronSchedulerSessionScoped(t *testing.T) {
 	var mu sync.Mutex
 	fired := [][3]string{}
@@ -212,8 +236,12 @@ func TestCronSchedulerSessionScoped(t *testing.T) {
 	}
 }
 
-// TestCronSchedulerStandalone pins the component contract: the scheduler
-// works without an Agent, delivering through the injected sink only.
+// TestCronSchedulerStandalone pins the component contract: given a
+// scheduler with no Agent around it and an injected sink,
+// When an entry is Added, fired across minutes, and deleted,
+// Then it delivers through the sink only — same-minute fires are
+// suppressed, the next minute fires again, delete succeeds exactly once,
+// and a deleted entry stays silent.
 func TestCronSchedulerStandalone(t *testing.T) {
 	var mu sync.Mutex
 	fired := []string{}
@@ -242,8 +270,13 @@ func TestCronSchedulerStandalone(t *testing.T) {
 }
 
 // TestCronMatcherNext pins the next-fire minute scan (AC7) against a fixed
-// clock: strictly-after semantics, local-time wall matching, and no-match
-// within the horizon for impossible dates.
+// clock: given step and weekday specs anchored after mid-minute, exact
+// matching, and boundary times, plus impossible dates and tight horizons,
+// When Next scans,
+// Then it uses strictly-after semantics with local-time wall matching
+// (10:30:12 → 10:45, an exact matching minute counts only for later
+// afters), skips to the next weekday, and reports no match within the
+// horizon for impossible dates or real matches beyond it.
 func TestCronMatcherNext(t *testing.T) {
 	// Anchors from TestCronVixieDayFieldRule: 2026-08-14 is a Friday,
 	// 2026-08-16 a Sunday, 2026-08-17 a Monday.
@@ -283,12 +316,14 @@ func TestCronMatcherNext(t *testing.T) {
 	}
 }
 
-// TestCronInfoForSessionScopedTimestampsAndOrder covers InfoFor: the §4.1
-// visibility rule, numeric id order (cron-2 before cron-10), created_at /
-// last_fired_at facts and next_fire_at read from the per-entry cache (F5:
-// computed at Add — unfired entries report a value near the test's real
-// start time, independent of the caller's clock — recomputed on fire;
-// `0 0 31 2 *` caches and renders a zero NextFireAt).
+// TestCronInfoForSessionScopedTimestampsAndOrder covers InfoFor: given
+// entries across two sessions plus unscoped, some fired at a fixed minute,
+// When each viewer lists,
+// Then the §4.1 visibility rule holds (own + unscoped; "" sees all) in
+// numeric id order (cron-2 before cron-10), created_at/last_fired_at record
+// the facts (never-fired stays zero), and next_fire_at is read from the
+// per-entry cache (F5) — computed at Add, independent of the caller's
+// clock, recomputed on fire, with `0 0 31 2 *` caching a zero NextFireAt.
 func TestCronInfoForSessionScopedTimestampsAndOrder(t *testing.T) {
 	s := newCronScheduler(func(session, tag, text string) {})
 	t0 := time.Now()
@@ -367,9 +402,10 @@ func TestCronInfoForSessionScopedTimestampsAndOrder(t *testing.T) {
 }
 
 // TestCronInfoForConcurrentWithFire locks InfoFor's snapshot against the
-// mutating paths (fireDue writes lastFired and the next-fire cache,
-// Add/Delete reshape the slice): parallel readers and writers must stay
-// race-detector-clean.
+// mutating paths: given parallel fireDue (writing lastFired and the
+// next-fire cache), InfoFor readers, and Add/Delete (reshaping the slice),
+// When all three race for 25 rounds,
+// Then readers and writers stay race-detector-clean.
 func TestCronInfoForConcurrentWithFire(t *testing.T) {
 	s := newCronScheduler(func(session, tag, text string) {})
 	if _, err := s.Add("sess-A", "a", "p", "* * * * *"); err != nil {
@@ -412,9 +448,12 @@ func TestCronInfoForConcurrentWithFire(t *testing.T) {
 	wg.Wait()
 }
 
-// TestCronSetOnChange pins the change-hook contract: fires on Add, on an
-// actual Delete (never for a foreign id that reads as not-found), and on
-// every fire — always with the owning session id.
+// TestCronSetOnChange pins the change-hook contract: given a hook-wired
+// scheduler and entries in two sessions,
+// When entries are Added, fired, foreign-deleted, and owner-deleted,
+// Then the hook fires on Add, on an actual Delete, and on every fire —
+// always with the owning session id — but never for a foreign id that reads
+// as not-found.
 func TestCronSetOnChange(t *testing.T) {
 	var mu sync.Mutex
 	var fired []string
@@ -471,11 +510,14 @@ func TestCronSetOnChange(t *testing.T) {
 }
 
 // TestScheduleCronListDeleteSessionScoped mirrors the queue's
-// TestQueueNotificationForOtherSessionStaysQueuedMidRun: one Agent serves
-// many web sessions, so session B's model must not see or delete session
-// A's entries — a foreign id reads as not-found and the entry survives.
-// Unscoped ("") entries — the TUI/REPL single-session case — stay visible
-// and deletable for every session, and the unscoped caller sees everything.
+// TestQueueNotificationForOtherSessionStaysQueuedMidRun: given one Agent
+// serving many web sessions with entries owned by sess-a, sess-b, and
+// unscoped,
+// When session B lists and deletes through the ScheduleCron tool,
+// Then B's model must not see or delete A's entries — a foreign id reads as
+// not-found and the entry survives; B deletes its own; unscoped ("")
+// entries — the TUI/REPL single-session case — stay visible and deletable
+// for every session, and the unscoped caller sees everything.
 func TestScheduleCronListDeleteSessionScoped(t *testing.T) {
 	a := newCronAgent(t)
 	tool := a.toolByName["ScheduleCron"]
@@ -546,10 +588,14 @@ func TestScheduleCronListDeleteSessionScoped(t *testing.T) {
 	}
 }
 
-// TestCronNextFireAtCached pins F5: next_fire_at is computed once per entry
-// (at Add), recomputed after each fire, and read from the cache by
-// snapshots — the caller's clock is irrelevant — and an impossible spec pays
-// its single full-horizon scan at Add, then caches the zero forever.
+// TestCronNextFireAtCached pins F5: given a */10 entry, an impossible spec,
+// and a fire at a fixed minute,
+// When Add, fireDue, snapshots, and delete run,
+// Then next_fire_at is computed once per entry (at Add, on the entry's own
+// clock — the caller's is irrelevant), recomputed after each fire, and read
+// from the cache by snapshots; the impossible spec pays its single
+// full-horizon scan at Add and caches the zero forever (300 snapshots stay
+// cheap), and delete drops the cache with the entry.
 func TestCronNextFireAtCached(t *testing.T) {
 	s := newCronScheduler(func(session, tag, text string) {})
 

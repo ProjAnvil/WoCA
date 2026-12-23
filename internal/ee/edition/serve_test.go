@@ -97,17 +97,21 @@ func baseOpts(t *testing.T, url string) assembly.Options {
 }
 
 // TestAuthnRequiresDB keeps the missing-database error observable.
+// Given a nil settings store, When Authn is called, Then it errors.
 func TestAuthnRequiresDB(t *testing.T) {
 	if _, _, err := Authn(nil); err == nil {
 		t.Fatal("nil settings store accepted")
 	}
 }
 
-// TestServeAPIKeyAuthEndToEnd: `--auth apikey` through the real edition
-// assembly — the server authenticates against the tenant store on the
-// settings DB; requests without a key get 401, a local-tenant viewer key
-// gets read access, its missing write scope is enforced, and a remote
-// tenant is denied on host surfaces.
+// TestServeAPIKeyAuthEndToEnd: `--auth apikey` through the real
+// edition assembly — the server authenticates against the tenant
+// store on the settings DB. Given an isolated home seeded with local
+// viewer and remote-admin keys, When the real server is started and
+// endpoints are probed, Then health is open, keyless requests get
+// 401, the local viewer key reads sessions but gets 403 on admin
+// settings, and the remote tenant key is default-denied on host
+// surfaces.
 func TestServeAPIKeyAuthEndToEnd(t *testing.T) {
 	home := isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

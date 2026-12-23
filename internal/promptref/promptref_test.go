@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Given a prompt mentioning an existing workspace file, When Expand runs,
+// Then the mention becomes a woca-file marker wrapping the file's
+// contents.
 func TestExpandIncludesWorkspaceFile(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "note.txt")
@@ -26,6 +29,8 @@ func TestExpandIncludesWorkspaceFile(t *testing.T) {
 	}
 }
 
+// Given a prompt mentioning a subagent rather than a file, When Expand
+// runs, Then the mention passes through unchanged.
 func TestExpandLeavesSubagentMentionUntouched(t *testing.T) {
 	got, err := Expand("delegate this to @reviewer", t.TempDir())
 	if err != nil {
@@ -36,6 +41,8 @@ func TestExpandLeavesSubagentMentionUntouched(t *testing.T) {
 	}
 }
 
+// Given a prompt mentioning a workspace directory, When Expand runs, Then
+// every file inside is inlined wrapped in file markers, ordered by path.
 func TestExpandIncludesDirectoryFilesInPathOrder(t *testing.T) {
 	workspace := t.TempDir()
 	if err := os.Mkdir(filepath.Join(workspace, "docs"), 0o755); err != nil {
@@ -59,6 +66,9 @@ func TestExpandIncludesDirectoryFilesInPathOrder(t *testing.T) {
 	}
 }
 
+// Given a prompt referencing a file via a path that escapes the
+// workspace, When Expand runs, Then it fails with the
+// "outside the workspace" boundary error.
 func TestExpandRejectsReferenceOutsideWorkspace(t *testing.T) {
 	workspace := t.TempDir()
 	outside := filepath.Join(filepath.Dir(workspace), "outside.txt")
@@ -73,6 +83,9 @@ func TestExpandRejectsReferenceOutsideWorkspace(t *testing.T) {
 	}
 }
 
+// Given a workspace with a directory and a file under a prefix, When
+// Candidates runs with that prefix, Then matching workspace-relative
+// paths come back with the dir first and IsDir set only on it.
 func TestCandidatesReturnsWorkspacePathsMatchingPrefix(t *testing.T) {
 	workspace := t.TempDir()
 	if err := os.Mkdir(filepath.Join(workspace, "docs"), 0o755); err != nil {

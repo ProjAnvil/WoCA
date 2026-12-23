@@ -10,6 +10,11 @@ import (
 	"github.com/projanvil/woca/engine/obslog"
 )
 
+// Given a blank objective, a running loop, and non-positive budgets,
+// When SetGoal validates each,
+// Then the blank objective and the running-loop replacement error, and the
+// non-positive budgets fall back to the defaults with the session and
+// GoalActive status recorded.
 func TestSetGoalValidation(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	if _, err := a.SetGoal("   ", "", 0, 0); err == nil {
@@ -39,6 +44,11 @@ func TestSetGoalValidation(t *testing.T) {
 	}
 }
 
+// Given a nil goal, a blank objective, a running loop, and an existing
+// goal,
+// When RestoreGoal validates each,
+// Then all four error; a valid active goal from a fresh process restores as
+// paused (cannot resume mid-loop), gets timestamps stamped, and resumes.
 func TestRestoreGoalValidation(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	if err := a.RestoreGoal(nil); err == nil {
@@ -81,6 +91,14 @@ func TestRestoreGoalValidation(t *testing.T) {
 	}
 }
 
+// Given the goal manager without a goal and then with one,
+// When every mutator runs — Pause/SetBudget/claim/blocked/setStatus on no
+// goal, budget updates and zero-value keeps, blank and overflowing notes,
+// blocked-on-paused, claims, and each terminal status,
+// Then the no-goal guards all fail cleanly, budgets apply and zero values
+// keep, notes skip blanks and cap at 20, terminal statuses land their
+// evidence/reason fields, a budget-limited goal resumes, and ClearGoal
+// reports true once and false twice.
 func TestGoalManagerEdgeTransitions(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 
@@ -180,6 +198,11 @@ func TestGoalManagerEdgeTransitions(t *testing.T) {
 	}
 }
 
+// Given no run in flight and then one streaming,
+// When GoalRunID is read and AbandonGoalRun fires with a stale and the
+// current id,
+// Then the id is 0 idle and non-zero mid-run, a stale abandon clears
+// nothing, and the current one clears the run.
 func TestGoalRunBookkeeping(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	a.SetGoal("bk", "", 5, 1_000_000)
@@ -210,6 +233,10 @@ func TestGoalRunBookkeeping(t *testing.T) {
 	}
 }
 
+// Given GoalStream called with no goal, on a paused goal, while a run is
+// in flight, and GoalResume without a live inner stream,
+// When each runs,
+// Then every case errors — the guards refuse each invalid entry point.
 func TestGoalStreamGuardErrors(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	if _, err := a.GoalStream(t.Context(), nil); err == nil {
@@ -239,6 +266,9 @@ func TestGoalStreamGuardErrors(t *testing.T) {
 	}
 }
 
+// Given a goal with a 50-token cap and an assess turn worth 1000 tokens,
+// When the first cycle evaluates,
+// Then the loop ends budget_limited with a "token budget reached" reason.
 func TestGoalBudgetLimitedByTokens(t *testing.T) {
 	assess := messages.AI("plan")
 	assess.UsageMetadata = messages.UsageMetadata{InputTokens: 900, OutputTokens: 100, TotalTokens: 1000}
@@ -265,6 +295,10 @@ func TestGoalBudgetLimitedByTokens(t *testing.T) {
 	}
 }
 
+// Given a goal whose model fails on the assess call,
+// When GoalStream drains,
+// Then the model error surfaces from the stream and the run bookkeeping
+// clears.
 func TestGoalModelErrorEndsRun(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	a.SetGoal("boom", "", 5, 1_000_000)
@@ -292,6 +326,11 @@ func TestGoalModelErrorEndsRun(t *testing.T) {
 	}
 }
 
+// Given clean JSON, JSON wrapped in prose, unknown verdicts, unparsable
+// bodies, type errors, broken braces, and brace-less text,
+// When parseGoalVerdict parses each,
+// Then clean and embedded JSON parse, unknown/unparsable coerce to
+// "continue", and brace-less text keeps a truncated copy as evidence.
 func TestParseGoalVerdictLenient(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -316,6 +355,14 @@ func TestParseGoalVerdictLenient(t *testing.T) {
 	}
 }
 
+// Given token counts, strings needing trim/truncate, optionals, terminal
+// statuses, message tails, and cycle slicing,
+// When the goal formatting helpers render each,
+// Then tokens format as M/k/raw, goalTruncate trims or cuts with an
+// ellipsis at rune bounds, orString falls back, goalReport renders every
+// terminal status, goalMessageTail bounds to the last messages with roles
+// formatted, and goalCycleMessages slices from the last cycle marker (or a
+// 30-message tail).
 func TestGoalFormattingHelpers(t *testing.T) {
 	if got := FormatGoalTokens(1_500_000); got != "1M" {
 		t.Fatalf("FormatGoalTokens = %q", got)
@@ -398,6 +445,12 @@ func TestGoalFormattingHelpers(t *testing.T) {
 	}
 }
 
+// Given a nil goal and goals that are claimed, blocked, complete,
+// budget-limited, paused, and carry notes plus seven progress cycles,
+// When FormatGoal renders each,
+// Then nil renders "no goal set", each status shows its hint (claim
+// awaiting verification, blocked reason, evidence, /goal budget, /goal
+// resume), notes render, and only the last five cycles stay in the window.
 func TestFormatGoalRendering(t *testing.T) {
 	if got := FormatGoal(nil); !strings.Contains(got, "no goal set") {
 		t.Fatalf("nil goal = %q", got)
@@ -458,6 +511,11 @@ func TestFormatGoalRendering(t *testing.T) {
 	}
 }
 
+// Given the verb aliases (help/continue/stop/start), budget subcommands,
+// and --tokens/--cycles flags in valid and malformed forms,
+// When ParseGoalCommand parses each,
+// Then aliases map to their verbs, valid budgets and flags land in their
+// fields, and every malformed budget/flag form errors.
 func TestParseGoalCommandBudgetAndFlags(t *testing.T) {
 	if cmd, err := ParseGoalCommand([]string{"help"}); err != nil || cmd.Verb != "help" {
 		t.Fatalf("help = %+v, %v", cmd, err)
@@ -503,6 +561,14 @@ func TestParseGoalCommandBudgetAndFlags(t *testing.T) {
 	}
 }
 
+// Given the UpdateGoal tool executed without a goal, with one but missing
+// required fields, blocked via a note fallback, on a deactivated goal, with
+// messy casing, and GetGoal afterward,
+// When each invocation runs,
+// Then no-goal actions yield error results (not Go errors), missing
+// note/evidence/reason error, the note falls back as the blocked reason and
+// deactivates the goal, further blocked actions report not-active, actions
+// match case/whitespace-insensitively, and GetGoal renders the JSON.
 func TestGoalUpdateToolValidation(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	// Every action without a goal reports an error result (not a Go error).
@@ -550,6 +616,9 @@ func TestGoalUpdateToolValidation(t *testing.T) {
 	}
 }
 
+// Given an agent with obs configured (buildGoalGraph wires the observer),
+// When the goal loop runs,
+// Then it still completes without error or pause.
 func TestGoalGraphWithObserver(t *testing.T) {
 	// buildGoalGraph wires the observer when obs is configured; the loop
 	// still runs to completion.
@@ -572,6 +641,9 @@ func TestGoalGraphWithObserver(t *testing.T) {
 	}
 }
 
+// Given a goal run completing after a recorded timestamp,
+// When the loop drains,
+// Then UpdatedAt is refreshed past it (the zero-turns path still stamps).
 func TestGoalStampsAndZeroTurns(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess"),

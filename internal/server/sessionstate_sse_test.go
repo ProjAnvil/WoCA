@@ -31,6 +31,10 @@ import (
 
 // --- session-state unit gaps -------------------------------------------
 
+// Given a dbSessionState over a live store and then a closed one,
+// When Set/ClearIfRun/Snapshot run against each,
+// Then the live paths behave (matching run clears) and every closed-DB
+// method degrades silently — false clears, empty snapshots, no panics.
 func TestDBSessionStateClosedDB(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "st.db"))
 	if err != nil {
@@ -54,6 +58,11 @@ func TestDBSessionStateClosedDB(t *testing.T) {
 	}
 }
 
+// Given the in-memory session state across its lifecycle,
+// When mismatched, matching and unknown runs are cleared and a session is
+// set then deleted,
+// Then only the matching run id clears, unknown sessions never clear, and
+// the snapshot empties after the delete.
 func TestMemSessionStateLifecycle(t *testing.T) {
 	s := newMemSessionState()
 	s.Set(t.Context(), wocadb.SessionState{SessionID: "s1", RunID: "r1", Status: wocadb.SessionRunning})
@@ -73,6 +82,11 @@ func TestMemSessionStateLifecycle(t *testing.T) {
 	}
 }
 
+// Given owner strings (malformed, valid, non-numeric) and an
+// unmarshalable SSE event,
+// When parseOwner and writeSSE handle them,
+// Then malformed and non-numeric owners yield zero pid, the valid one
+// splits pid@host, and the unmarshalable event writes nothing.
 func TestParseOwnerAndWriteSSE(t *testing.T) {
 	if pid, host := parseOwner("no-at-sign"); pid != 0 || host != "" {
 		t.Fatalf("malformed owner = %d %q", pid, host)
@@ -93,6 +107,11 @@ func TestParseOwnerAndWriteSSE(t *testing.T) {
 
 // --- workspace helpers ---------------------------------------------------
 
+// Given workspace helpers facing an empty root, empty relative path and a
+// traversal path,
+// When buildWorkspaceTree and readWorkspaceFile handle them,
+// Then the empty root yields a nil tree and every invalid read reports
+// errNotFound.
 func TestWorkspaceHelperGuards(t *testing.T) {
 	if got := buildWorkspaceTree(""); got != nil {
 		t.Fatalf("empty root = %v", got)
@@ -111,6 +130,8 @@ func TestWorkspaceHelperGuards(t *testing.T) {
 
 // --- HTTP-level gaps -----------------------------------------------------
 
+// Given a server with no agent, When the session context endpoint is hit,
+// Then it answers 503.
 func TestSessionContextWithoutAgent(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	srv := httptest.NewServer(s.Handler())
@@ -126,6 +147,9 @@ func TestSessionContextWithoutAgent(t *testing.T) {
 	}
 }
 
+// Given a server whose settings database is closed underneath it,
+// When plugin selections and settings are PUT,
+// Then both writes surface the store failure as 500.
 func TestPutPluginsAndSettingsOnClosedDB(t *testing.T) {
 	st, err := settingsstore.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
@@ -224,8 +248,10 @@ func streamSince(t *testing.T, base, runID, lastEventID string, untilDone bool) 
 	return out
 }
 
-// TestSSELastEventIDReplayAndGap: replaying a finished run by Last-Event-ID
-// returns the missed tail; an id outside retention signals a resync.
+// Given a finished run on a ledger server (its transcript save awaited so
+// cleanup cannot race the WithoutCancel write),
+// When its stream is replayed by Last-Event-ID,
+// Then the missed tail replays through the terminal done event.
 func TestSSELastEventIDReplayAndGap(t *testing.T) {
 	a := newScriptedAgent(t, "done-reply")
 	s, srv, _ := newLedgerServer(t, a)
@@ -250,8 +276,11 @@ func TestSSELastEventIDReplayAndGap(t *testing.T) {
 	}
 }
 
-// TestCancelWhileQueued: a queued run cancelled before admission finishes
-// as done/cancelled instead of executing.
+// Given a queued run cancelled before admission (both transcripts — the
+// holder's and the cancelled run's derived stop-notice history (F1) —
+// persisted, two saves drained),
+// When the cancelled run's stream is replayed,
+// Then the run finished done/cancelled instead of ever executing.
 func TestCancelWhileQueued(t *testing.T) {
 	a := newScriptedAgent(t, "first-reply")
 	s, srv, _ := newLedgerServer(t, a)
@@ -291,6 +320,12 @@ func TestCancelWhileQueued(t *testing.T) {
 	}
 }
 
+// Given ServeStarted fed an ErrServerClosed, a real serve error, and a
+// pre-cancelled ctx with a ledger wired,
+// When each branch runs,
+// Then ErrServerClosed is a clean nil stop, a real error propagates, and
+// ctx cancellation shuts the http server down gracefully (reconciler loop
+// stopped too).
 func TestServeStartedShutdownBranches(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 

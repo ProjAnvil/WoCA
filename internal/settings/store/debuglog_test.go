@@ -20,6 +20,10 @@ func newTestStore(t *testing.T) *Store {
 	return &Store{db: db}
 }
 
+// Given the debug-log setting, When it defaults, applies, saves, and
+// loads, Then it starts off, "on" enables and persists, an explicit
+// "false" also persists (empty-means-skip must not apply to bools),
+// "maybe" is rejected, and KeyValue renders the stored value.
 func TestDebugLogSettingRoundTrip(t *testing.T) {
 	st := newTestStore(t)
 

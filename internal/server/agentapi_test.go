@@ -36,6 +36,14 @@ func newAgentAPIServer(t *testing.T, cfg config.Config, setThinking func(int) er
 	return s, ts.URL
 }
 
+// Given a server whose live config is Anthropic claude-sonnet-4-5 with
+// medium thinking,
+// When GET /api/agent reports state, permission modes are switched and an
+// invalid mode is posted,
+// Then the GET shows the mode, thinking level/budget and the provider
+// template's thinking capability (supported, 3 levels starting "low"),
+// every valid mode switch is 200, an unknown mode is 400, and the final
+// "default" POST leaves the mode back on default.
 func TestAgentStateAndPermissionMode(t *testing.T) {
 	_, url := newAgentAPIServer(t, config.Config{
 		Provider:       config.ProviderAnthropic,
@@ -103,6 +111,12 @@ func TestAgentStateAndPermissionMode(t *testing.T) {
 	}
 }
 
+// Given a server with a persistence hook wired for the thinking budget,
+// When levels high/off, an explicit budget, an unknown level, a too-small
+// budget and an empty body are posted,
+// Then the hook receives the mapped budgets (high→max, off→0, 4096→4096)
+// with 200s and the invalid bodies answer 400; a non-thinking model rejects
+// a level with 400 while a reasoning model maps high onto the max budget.
 func TestSetThinkingLevels(t *testing.T) {
 	got := -1
 	_, url := newAgentAPIServer(t, config.Config{Provider: config.ProviderAnthropic, Model: "claude-sonnet-4-5"}, func(b int) error {
@@ -164,6 +178,12 @@ func TestSetThinkingLevels(t *testing.T) {
 	}
 }
 
+// Given a quota callback that returns pro-tier info,
+// When GET /api/quota is served with that callback and then with a nil
+// callback,
+// Then the quota is echoed alongside the session model, and without a
+// callback the quota degrades to unavailable while the session usage stays
+// intact.
 func TestQuotaEndpoint(t *testing.T) {
 	info := quota.Info{Available: true, Level: "pro", Windows: []quota.Window{
 		{Kind: "5h", UsedPercent: 42},
@@ -215,6 +235,13 @@ func jsonReader(v any) *strings.Reader {
 	return strings.NewReader(string(b))
 }
 
+// Given servers wired with degraded dependencies (no agent, no live-config
+// closure, no or failing thinking hook),
+// When the agent endpoints are called and malformed bodies are posted,
+// Then missing-agent endpoints answer 503 (quota still answers with an
+// empty non-nil session), a missing config closure yields zero-valued
+// provider state, malformed bodies are 400s (decoded before the
+// availability check), a missing hook is 503, and a failing hook is 500.
 func TestAgentAPIDegradedAndValidation(t *testing.T) {
 	// No agent wired: every endpoint reports 503 rather than panicking.
 	bare := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
@@ -336,10 +363,13 @@ func TestAgentAPIDegradedAndValidation(t *testing.T) {
 	}
 }
 
-// TestSetPermissionModeSessionScoped: the permissions endpoint takes an
-// optional session id. A session-scoped switch lands in that session's
-// policy only (the base view other sessions inherit is untouched); a
-// session-less switch (legacy clients) updates the base policy.
+// Given a per-session policy source over the permissions endpoint's
+// optional session id,
+// When a session-scoped switch is posted (and the base view is checked),
+// Then the mode lands only in that session's policy (sess-1 bypasses while
+// the base view stays default); a session-less switch (legacy clients)
+// updates the base policy that fresh sessions inherit, and sess-1 keeps its
+// explicit mode.
 func TestSetPermissionModeSessionScoped(t *testing.T) {
 	a, err := agent.New(agent.Config{
 		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -405,6 +435,9 @@ func TestSetPermissionModeSessionScoped(t *testing.T) {
 	}
 }
 
+// Given a quota callback that fails,
+// When GET /api/quota is served,
+// Then the quota reports available=false with the backend error in reason.
 func TestQuotaFetchError(t *testing.T) {
 	_, url := newAgentAPIServer(t, config.Config{Model: "glm-5.3"}, nil, func(ctx context.Context) (quota.Info, error) {
 		return quota.Info{}, errors.New("quota backend down")

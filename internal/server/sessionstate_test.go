@@ -126,9 +126,11 @@ func createSessionViaAPI(t *testing.T, ts *httptest.Server) string {
 	return created.SessionID
 }
 
-// TestSessionRunStateLifecycle drives one full run — start, interrupt park,
-// answer, terminal — and verifies the durable state (via the session list)
-// and the global event stream at every transition.
+// Given one full run driven start → interrupt park → answer → terminal,
+// When each transition lands,
+// Then the ordered global event stream carries running, awaiting, running
+// again and cleared, and the durable session list agrees at the stable
+// states (awaiting during the park, empty at the end).
 func TestSessionRunStateLifecycle(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})
 	ts := httptest.NewServer(s.Handler())
@@ -186,8 +188,9 @@ func waitRunEvent(t *testing.T, base, runID, want string) {
 	}
 }
 
-// TestInterruptResolvedInReplay guards the refresh path: a client replaying
-// the stream must see interrupt_resolved after the answered interrupt, so a
+// Given an answered interrupt on a finished run (the refresh path guard),
+// When a client replays the stream from scratch,
+// Then the replay carries interrupt_resolved after the interrupt — a
 // rebuilt UI does not resurrect a satisfied interrupt card.
 func TestInterruptResolvedInReplay(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir(), WorkDir: t.TempDir()})
@@ -230,8 +233,9 @@ func TestInterruptResolvedInReplay(t *testing.T) {
 	}
 }
 
-// TestGlobalEventsSeedsSnapshot verifies a fresh /api/events connection first
-// receives the current state, so connecting is itself a resync.
+// Given a session marked awaiting before any subscriber exists,
+// When a fresh /api/events connection opens,
+// Then it first receives the current state — connecting is itself a resync.
 func TestGlobalEventsSeedsSnapshot(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir()})
 	ts := httptest.NewServer(s.Handler())
@@ -244,9 +248,11 @@ func TestGlobalEventsSeedsSnapshot(t *testing.T) {
 	expectGlobal(t, events, "sess-x", "awaiting")
 }
 
-// TestReconcileStaleSessionState clears rows whose owning process died (a
-// crash between mark and clear) and keeps rows owned by live or remote
-// processes.
+// Given seeded session-state rows owned by a dead pid, this process and a
+// remote process (a crash between mark and clear),
+// When a fresh server reconciles at startup,
+// Then only the dead-owner row is cleared and live and remote rows
+// survive.
 func TestReconcileStaleSessionState(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -282,7 +288,9 @@ func TestReconcileStaleSessionState(t *testing.T) {
 	}
 }
 
-// TestDeleteSessionForgetsState: deleting a session drops its run-state row.
+// Given a session with a marked run-state row,
+// When the session is deleted,
+// Then the state row is dropped with it.
 func TestDeleteSessionForgetsState(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir()})
 	ts := httptest.NewServer(s.Handler())
@@ -306,11 +314,12 @@ func TestDeleteSessionForgetsState(t *testing.T) {
 	}
 }
 
-// TestGlobalEventsWritesImmediately verifies an /api/events connection
-// receives an initial frame even when the snapshot is empty: the relay
-// tunnel's streamRecorder commits response headers at the first Write
-// (design §6.3), so a silent stream would hang the tunneled response
-// head — the browser's EventSource would sit in "connecting" forever.
+// Given an /api/events connection over an empty snapshot (the relay
+// tunnel's streamRecorder commits response headers at the first Write,
+// design §6.3 — a silent stream would hang the tunneled response head and
+// leave the browser's EventSource connecting forever),
+// When the stream opens,
+// Then an initial SSE comment frame arrives immediately.
 func TestGlobalEventsWritesImmediately(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: t.TempDir()})
 	ts := httptest.NewServer(s.Handler())

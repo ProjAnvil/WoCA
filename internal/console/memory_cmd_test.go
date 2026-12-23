@@ -58,6 +58,10 @@ func (f *fakeMemEngine) Consolidate(ctx context.Context, ws string, since float6
 func (f *fakeMemEngine) Description() string { return "ladym fake.db" }
 func (f *fakeMemEngine) Close() error        { return nil }
 
+// Given a console over a fake memory engine holding one hit, When
+// /memory recall, stats, remember, consolidate, and list run, Then
+// recall renders the scored hit, stats shows the engine and layer counts,
+// remember stores, consolidate cycles, and list shows the hit.
 func TestMemoryCmdEngineSubcommands(t *testing.T) {
 	c := New(Deps{
 		MemoryEngine:    &fakeMemEngine{hits: []memory.Hit{{ID: "m1", Layer: "L2_semantic", Type: "fact", Summary: "JWT fact", Score: 0.8}}},
@@ -92,6 +96,8 @@ func TestMemoryCmdEngineSubcommands(t *testing.T) {
 	}
 }
 
+// Given a console with no memory engine and no KV store, When /memory
+// list runs, Then it fails with a helpful memory-related error.
 func TestMemoryCmdEngineNilFallsBackToKVMessage(t *testing.T) {
 	c := New(Deps{}) // no engine, no KV store
 	_, err := c.Execute(t.Context(), "memory", []string{"list"}, &Session{})
@@ -100,6 +106,11 @@ func TestMemoryCmdEngineNilFallsBackToKVMessage(t *testing.T) {
 	}
 }
 
+// Given a console wired to the full memory engine, When the /memory
+// surface is walked (list, recall, remember incl. a gated drop, stats,
+// forget, consolidate, index) plus usage and unknown-subcommand cases,
+// Then each command reports its result, forget reaches the engine, and
+// the bad invocations error.
 func TestMemoryEngineCommandSurface(t *testing.T) {
 	c, eng := newFullConsole(t)
 	ctx := t.Context()
@@ -153,6 +164,11 @@ func TestMemoryEngineCommandSurface(t *testing.T) {
 	}
 }
 
+// Given a console over an all-failing memory engine, an engine-less KV
+// fallback, and an empty engine, When every /memory subcommand, kv list,
+// and a bare list run, Then each subcommand surfaces the engine error,
+// kv without a store errors, and the empty engine reports "no memories
+// yet".
 func TestMemoryEngineErrorPaths(t *testing.T) {
 	home := t.TempDir()
 	acfg := agent.Config{

@@ -19,6 +19,10 @@ func testSPA() fstest.MapFS {
 	}
 }
 
+// Given bind addresses across the TLS/dev/behind-proxy matrix, When
+// CheckBind validates them, Then public binds (wildcard IPv6 included)
+// refuse plain HTTP while loopback, dev opt-in, behind-proxy, and TLS
+// binds pass.
 func TestCheckBindFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -44,6 +48,11 @@ func TestCheckBindFailClosed(t *testing.T) {
 	}
 }
 
+// Given a fresh relay with one created key, When anonymous requests hit
+// health, the SPA shell, client-side routes, assets, other /api paths,
+// login, and me, Then exactly the whitelist (health, SPA, login) answers
+// anonymously, client routes fall back to the app shell, and everything
+// else gets 401 with code unauthorized.
 func TestRelaySkeletonSurface(t *testing.T) {
 	ks := openTestKeyStore(t)
 	_, raw, err := ks.CreateKey(t.Context(), "home-mac")
@@ -107,6 +116,8 @@ func TestRelaySkeletonSurface(t *testing.T) {
 	}
 }
 
+// Given binds without a port (bare hosts), When CheckBind parses them,
+// Then a public hostname refuses plain HTTP and localhost passes.
 func TestCheckBindBareHostname(t *testing.T) {
 	// A bind without a port parses as a bare host: public unless loopback.
 	if err := CheckBind("relay.example.com", false, false, false, testLogger()); err == nil {
@@ -117,6 +128,9 @@ func TestCheckBindBareHostname(t *testing.T) {
 	}
 }
 
+// Given AttachRevocation wired to an audit log, When a bridge first polls
+// and later a competing generation evicts it after the test clock expires
+// the lease, Then the log records bridge_up and bridge_down for the key.
 func TestAttachRevocationAuditsBridgeChanges(t *testing.T) {
 	tr := newTestRelay(t)
 	auditPath := filepath.Join(t.TempDir(), "audit.log")

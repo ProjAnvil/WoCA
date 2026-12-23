@@ -7,6 +7,10 @@ import (
 	"testing"
 )
 
+// Given the search chain fully configured (providers, SearXNG and custom
+// endpoints, allowed and denied domains) and saved, When Load runs, Then
+// every field round-trips with the provider order preserved (it is the
+// failover order).
 func TestSearchSettingsRoundTrip(t *testing.T) {
 	st := openTest(t)
 	cfg := settings.Default()
@@ -37,9 +41,10 @@ func TestSearchSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSearchSettingsClearingPersists guards the empty-means-skip trap: the
-// Save loop skips empty values, so a removed endpoint needs an explicit
-// delete or it comes back on the next load.
+// Given a saved search chain and a second Save with all search fields
+// emptied, When Load runs afterwards, Then the cleared state persists —
+// the Save loop skips empty values, so each removed field needs an
+// explicit delete or it would come back on the next load.
 func TestSearchSettingsClearingPersists(t *testing.T) {
 	st := openTest(t)
 
@@ -75,6 +80,8 @@ func TestSearchSettingsClearingPersists(t *testing.T) {
 	}
 }
 
+// Given a JSON provider list applied to settings, When settings.Apply
+// parses it, Then both providers land in order (searxng, ddg-html).
 func TestApplySearchProviders(t *testing.T) {
 	var cfg settings.Settings
 	if err := settings.Apply(&cfg, settings.KeySearchProviders, `["searxng","ddg-html"]`); err != nil {
@@ -85,8 +92,9 @@ func TestApplySearchProviders(t *testing.T) {
 	}
 }
 
-// TestApplySearchProvidersRejectsUnknown: a typo must not silently disable
-// the whole chain — same rule the plugin API applies.
+// Given an unknown provider id in the JSON list, When settings.Apply
+// runs, Then it errors naming the bad id — a typo must not silently
+// disable the whole chain (same rule the plugin API applies).
 func TestApplySearchProvidersRejectsUnknown(t *testing.T) {
 	var cfg settings.Settings
 	err := settings.Apply(&cfg, settings.KeySearchProviders, `["brave"]`)
@@ -98,6 +106,8 @@ func TestApplySearchProvidersRejectsUnknown(t *testing.T) {
 	}
 }
 
+// Given a JSON list repeating a provider, When settings.Apply runs, Then
+// duplicates are rejected.
 func TestApplySearchProvidersRejectsDuplicates(t *testing.T) {
 	var cfg settings.Settings
 	if err := settings.Apply(&cfg, settings.KeySearchProviders, `["ddg-html","ddg-html"]`); err == nil {
@@ -105,6 +115,10 @@ func TestApplySearchProvidersRejectsDuplicates(t *testing.T) {
 	}
 }
 
+// Given https/http URLs and empty (clearing) as endpoint values, When
+// settings.Apply runs, Then they are accepted; when the scheme is not
+// http(s), the scheme is missing, or the URL is bare "https://", Then
+// each is rejected.
 func TestApplySearchEndpointValidation(t *testing.T) {
 	cases := []struct {
 		value string
@@ -129,6 +143,9 @@ func TestApplySearchEndpointValidation(t *testing.T) {
 	}
 }
 
+// Given the search-custom-key setting, When settings.Apply tries to set
+// it, Then it is rejected (it is a secret) and settings.SecretFor
+// resolves it to the secret store.
 func TestApplySearchCustomKeyIsSecret(t *testing.T) {
 	var cfg settings.Settings
 	if err := settings.Apply(&cfg, settings.KeySearchCustomKey, "sk-test"); err == nil {
@@ -139,6 +156,9 @@ func TestApplySearchCustomKeyIsSecret(t *testing.T) {
 	}
 }
 
+// Given the custom-search-key secret set in the store, When GetSecret and
+// HasSecret run, Then the plaintext round-trips and the secret is
+// reported present.
 func TestSearchCustomKeyRoundTrip(t *testing.T) {
 	st := openTest(t)
 	if err := st.SetSecret(settings.SecretSearchCustomKey, "sk-live"); err != nil {
@@ -152,8 +172,9 @@ func TestSearchCustomKeyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSearchSettingsSurviveNormalize: Normalize must not clobber the search
-// fields, or a settings.settings edit elsewhere would silently reset the chain.
+// Given search settings with a provider chain and endpoint, When
+// Normalize runs, Then the search fields survive — otherwise a
+// settings.settings edit elsewhere would silently reset the chain.
 func TestSearchSettingsSurviveNormalize(t *testing.T) {
 	cfg := settings.Default()
 	cfg.SearchProviders = []string{"tavily"}
@@ -170,7 +191,8 @@ func TestSearchSettingsSurviveNormalize(t *testing.T) {
 	}
 }
 
-// TestKeyValueSearchKeys exercises the CLI/TUI read path.
+// Given a Settings with every search field populated, When KeyValue reads
+// each search key (the CLI/TUI path), Then no value is empty.
 func TestKeyValueSearchKeys(t *testing.T) {
 	cfg := settings.Settings{
 		SearchProviders:       []string{"ddg-html"},
@@ -189,8 +211,9 @@ func TestKeyValueSearchKeys(t *testing.T) {
 	}
 }
 
-// TestSearchKeysHaveHelp satisfies the settings.KeyNames/settings.KeyHelp consistency rule the
-// package enforces for every listed key.
+// Given every search key, When KeyHelp runs, Then each returns a real
+// help string (not empty or "unknown key"), satisfying the
+// KeyNames/KeyHelp consistency rule.
 func TestSearchKeysHaveHelp(t *testing.T) {
 	for _, k := range []string{
 		settings.KeySearchProviders, settings.KeySearchSearXNGEndpoint,
@@ -203,6 +226,8 @@ func TestSearchKeysHaveHelp(t *testing.T) {
 	}
 }
 
+// Given settings.KeyNames, When the search keys are looked up in it, Then
+// every one (including the secret key) is listed.
 func TestSearchKeysAreListed(t *testing.T) {
 	listed := map[string]bool{}
 	for _, k := range settings.KeyNames() {
@@ -219,10 +244,10 @@ func TestSearchKeysAreListed(t *testing.T) {
 	}
 }
 
-// TestKnownSearchProviderIDsPinned guards the provider id vocabulary
-// (searchproviders.go, arch-cleanup F6): websearch derives its provider ids
-// from these constants, so an accidental edit here silently changes what
-// counts as a valid SearchProviders entry.
+// Given the provider id vocabulary (websearch derives its ids from these
+// constants, so an accidental edit silently changes what counts as a
+// valid SearchProviders entry), When KnownSearchProviderIDs runs, Then
+// the list is exactly ddg-html, ddg-lite, searxng, tavily, generic.
 func TestKnownSearchProviderIDsPinned(t *testing.T) {
 	want := []string{"ddg-html", "ddg-lite", "searxng", "tavily", "generic"}
 	got := settings.KnownSearchProviderIDs()

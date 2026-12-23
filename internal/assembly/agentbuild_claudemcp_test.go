@@ -8,6 +8,10 @@ import (
 	"testing"
 )
 
+// Given no selection and no materialized file, ClaudeMCPStartupSpecs returns
+// no specs; given a .claude.json with two servers and a selection of alpha,
+// only alpha's spec is returned; an empty selection keeps the previously
+// materialized file, and unchecking everything clears it.
 func TestClaudeMCPStartupSpecs(t *testing.T) {
 	home := isolateEnv(t)
 	root := filepath.Join(home, ".woca")

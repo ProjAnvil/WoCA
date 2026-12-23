@@ -21,9 +21,10 @@ func echoModel(reply string) language.ChatModel {
 	return language.NewFakeChatModel(language.WithResponses(messages.AI(reply)))
 }
 
-// CancelTurn stops the in-flight turn without ending the session: the
-// cancelled subtype flushes, session-end hooks do NOT run, and the next
-// Ask works.
+// TestCancelTurnKeepsSession: Given a turn blocked on a never-answering
+// model, When CancelTurn fires, Then the in-flight turn stops without
+// ending the session — the cancelled subtype flushes, cancellation
+// propagates promptly, and the next Ask works.
 func TestCancelTurnKeepsSession(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -86,7 +87,9 @@ func (m *blockingModel) Stream(ctx context.Context, in []messages.Message, opts 
 }
 func (m *blockingModel) BindTools(bound []coretools.Tool) (language.ChatModel, error) { return m, nil }
 
-// ID is stable across the session and pins the checkpoint thread.
+// TestSessionIDStable: Given a session, When turns run, Then ID is
+// non-empty and stable across the session — it pins the checkpoint
+// thread.
 func TestSessionIDStable(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -112,8 +115,9 @@ func TestSessionIDStable(t *testing.T) {
 	}
 }
 
-// Transcript round-trip: turn one's conversation exports, seeds a fresh
-// session, and turn two's model SEES the imported history.
+// TestTranscriptRoundTrip: Given turn one's conversation exported via
+// Transcript and seeded into a fresh session with WithTranscript,
+// When turn two asks, Then its model SEES the imported history.
 func TestTranscriptRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -187,7 +191,9 @@ func (m *recordingModel) BindTools(bound []coretools.Tool) (language.ChatModel, 
 	return m, nil
 }
 
-// Stateless turns: turn two sees only its own prompt.
+// TestStatelessTurns: Given WithStatelessTurns and two prompts,
+// When the second turn runs, Then it sees only its own prompt — turn
+// one's prompt is gone.
 func TestStatelessTurns(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -214,8 +220,11 @@ func TestStatelessTurns(t *testing.T) {
 	}
 }
 
-// RunWithMessages: the host's complete slice is the turn's input; the
-// engine's system insertion is replaced by the host's system message.
+// TestRunWithMessages: Given a complete input slice (system, history,
+// current question), When the session's next ask runs, Then the host's
+// slice is the turn's input — the host's system message replaces the
+// engine's system insertion — and a slice with no system message first
+// errors.
 func TestRunWithMessages(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -251,9 +260,12 @@ func TestRunWithMessages(t *testing.T) {
 	}
 }
 
-// The deferred cycle: the permission pause parks, EventInterrupt lands
-// on the SAME stream with the card view, Resume("y") continues the run
-// to completion, and the stream then closes with the terminal result.
+// TestDeferredInterruptParkAndResume covers the deferred cycle: Given a
+// Write permission pause under WithDeferredInterrupts, When the run
+// parks, Then EventInterrupt lands on the SAME stream with the card
+// view, Resume("y") continues the run to completion (the Write executes),
+// and the stream then closes with the terminal result; a Resume with
+// nothing parked errors.
 func TestDeferredInterruptParkAndResume(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -341,10 +353,12 @@ consume:
 	}
 }
 
-// Deferred + Handler are mutually exclusive.
+// TestDeferredAndHandlerMutuallyExclusive: Given both WithDeferredInterrupts
+// and WithInterruptHandler, When New builds, Then the mutual-exclusion
+// error is returned.
 func TestDeferredAndHandlerMutuallyExclusive(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	_, err := New(context.Background(),
+	_, err := New(t.Context(),
 		WithChatModel(echoModel("x")),
 		WithDeferredInterrupts(),
 		WithInterruptHandler(func(ctx context.Context, i Interrupt) (any, error) { return "y", nil }),

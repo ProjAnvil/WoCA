@@ -65,8 +65,11 @@ func do(t *testing.T, ts *httptest.Server, method, path, token string) int {
 	return resp.StatusCode
 }
 
-// TestUnauthenticatedRejected: with a strict provider, every /api route
-// except the health probe demands a credential.
+// TestUnauthenticatedRejected: with a strict provider, every /api
+// route except the health probe demands a credential. Given a strict
+// provider, When /api routes are hit without a credential, Then
+// health stays 200 while sessions, settings, workspace files, run
+// events, and run creation all get 401.
 func TestUnauthenticatedRejected(t *testing.T) {
 	strict := authn.NewStatic("tok", tenancy.Context{TenantID: "t1"})
 	ts := newAuthTestServer(t, strict)
@@ -84,12 +87,15 @@ func TestUnauthenticatedRejected(t *testing.T) {
 	}
 }
 
-// TestRemoteTenantDeniedHostSurfaces: the Phase 1 default-deny posture — a
-// fully privileged non-local tenant is refused on every host surface (its
-// runs would execute unsandboxed tools, its workspace reads would reach
-// server-local paths, its settings reads would leak machine secrets). The
-// health probe stays open. This is the API-level two-tenants-invisible guarantee: tenant A
-// can never observe anything belonging to the machine or another tenant.
+// TestRemoteTenantDeniedHostSurfaces: the Phase 1 default-deny
+// posture — a fully privileged non-local tenant is refused on every
+// host surface (its runs would execute unsandboxed tools, its
+// workspace reads would reach server-local paths, its settings reads
+// would leak machine secrets). The health probe stays open. This is
+// the API-level two-tenants-invisible guarantee: tenant A can never
+// observe anything belonging to the machine or another tenant. Given
+// an all-scopes remote tenant, When GET and POST host surfaces are
+// hit, Then every one gets 403 while health and the SPA stay 200.
 func TestRemoteTenantDeniedHostSurfaces(t *testing.T) {
 	tenantA := authn.NewStatic("key-a", tenancy.Context{
 		TenantID: "t_aaa", UserID: "u1", Scopes: authz.AllScopes(),
@@ -128,9 +134,12 @@ func TestRemoteTenantDeniedHostSurfaces(t *testing.T) {
 }
 
 // TestWorkspaceFileUnauthorizedAccess: the Phase 1 acceptance case —
-// /api/workspace/file must not serve host paths to any non-local caller
-// (traversal, absolute, and plain relative variants all denied), while the
-// local machine tenant keeps today's behavior.
+// /api/workspace/file must not serve host paths to any non-local
+// caller (traversal, absolute, and plain relative variants all
+// denied), while the local machine tenant keeps today's behavior.
+// Given a remote tenant and the local posture, When workspace files
+// are requested, Then all remote variants get 403 and the local
+// caller still gets 200.
 func TestWorkspaceFileUnauthorizedAccess(t *testing.T) {
 	tenantB := authn.NewStatic("key-b", tenancy.Context{
 		TenantID: "t_bbb", UserID: "u1", Scopes: authz.AllScopes(),
@@ -156,9 +165,12 @@ func TestWorkspaceFileUnauthorizedAccess(t *testing.T) {
 	}
 }
 
-// TestScopeEnforcementLocalTenant: scopes bite for the local tenant too — a
-// viewer-scoped local key can read sessions but not create runs or touch
-// settings; the admin scope set can.
+// TestScopeEnforcementLocalTenant: scopes bite for the local tenant
+// too — a viewer-scoped local key can read sessions but not create
+// runs or touch settings; the admin scope set can. Given viewer and
+// admin local keys, When sessions, runs, settings, and memory
+// deletion are exercised, Then the viewer is 200/403/403/403 and the
+// admin reads settings with 200.
 func TestScopeEnforcementLocalTenant(t *testing.T) {
 	viewer := authn.NewStatic("v", tenancy.Context{
 		TenantID: "local", UserID: "u", Scopes: authz.ScopesForRole(authz.RoleViewer),
@@ -186,9 +198,10 @@ func TestScopeEnforcementLocalTenant(t *testing.T) {
 	}
 }
 
-// TestLocalModeUnchanged: the personal default (nil provider) keeps serving
-// everything without credentials — the regression baseline for the
-// single-binary form.
+// TestLocalModeUnchanged: the personal default (nil provider) keeps
+// serving everything without credentials — the regression baseline
+// for the single-binary form. Given no provider, When local API
+// routes are fetched, Then all answer 200.
 func TestLocalModeUnchanged(t *testing.T) {
 	ts := newAuthTestServer(t, nil)
 	for _, p := range []string{"/api/health", "/api/sessions", "/api/settings", "/api/workspace/file?path=hello.txt", "/api/memory", "/api/stats"} {
@@ -198,10 +211,14 @@ func TestLocalModeUnchanged(t *testing.T) {
 	}
 }
 
-// TestTenantAPIKeyProviderE2E: the shipped credential path — a key issued by
-// the tenant store authenticates the server; a non-local tenant receives the
-// default-deny posture, a "local" tenant key maps to the machine tenant
-// with its granted scopes.
+// TestTenantAPIKeyProviderE2E: the shipped credential path — a key
+// issued by the tenant store authenticates the server; a non-local
+// tenant receives the default-deny posture, a "local" tenant key maps
+// to the machine tenant with its granted scopes. Given remote-admin
+// and local-viewer keys, When the API is hit with each and with a
+// garbage key, Then the remote admin gets 403 on host surfaces, the
+// local viewer reads sessions but gets 403 on runs, and the garbage
+// key gets 401.
 func TestTenantAPIKeyProviderE2E(t *testing.T) {
 	ctx := t.Context()
 	st := openTenantStoreForTest(t)

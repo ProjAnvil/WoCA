@@ -69,6 +69,12 @@ func pumpGoalChunks(t *testing.T, s iter.Seq2[lggraph.StreamChunk, error]) goalP
 	return out
 }
 
+// Given a goal whose model assesses, executes, and evaluates complete with
+// evidence,
+// When GoalStream drains,
+// Then the goal lands GoalComplete with the evaluator's evidence and one
+// progress entry, the transcript carries the completion report and the
+// cycle's work, and the run flag clears.
 func TestGoalCompletesAfterVerification(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("done-criteria checklist\nThis cycle: implement the feature"),           // assess
@@ -115,6 +121,15 @@ func TestGoalCompletesAfterVerification(t *testing.T) {
 	}
 }
 
+// Given a goal execute cycle that outgrows the inner agent graph's
+// recursion limit (five full tool rounds exhaust the doubled cycle budget;
+// regression: "graph: recursion limit exceeded" used to end the run and
+// drop every message the cycle had produced),
+// When the limit trips mid-cycle,
+// Then the goal loop survives: the cycle's work is salvaged with the
+// cut-short marker, dangling tool calls are answered (the transcript stays
+// provider-valid), evaluation proceeds for both cycles, and the loop ends
+// on its own budget (budget_limited) with the run flag cleared.
 func TestGoalCycleSurvivesInnerRecursionLimit(t *testing.T) {
 	// A goal execute cycle that outgrows the inner agent graph's recursion
 	// limit must not kill the goal loop: the cycle's work is salvaged,
@@ -195,8 +210,13 @@ func TestGoalCycleSurvivesInnerRecursionLimit(t *testing.T) {
 	}
 }
 
-// TestGoalCycleStepBudgetAndLimitDetection pins the cycle-budget formula and
-// the typed detection of the runtime's recursion-limit error.
+// TestGoalCycleStepBudgetAndLimitDetection: given turn limits unset,
+// negative, unit, and explicit, plus typed/wrapped/lookalike/nil recursion
+// errors,
+// When goalCycleStepBudget computes and isRecursionLimit detects,
+// Then the budget doubling formula holds for every limit case, and
+// detection is typed — GraphRecursionError (wrapped included) matches while
+// string lookalikes and unrelated errors do not.
 func TestGoalCycleStepBudgetAndLimitDetection(t *testing.T) {
 	cases := []struct{ turnLimit, want int }{
 		{0, 200},   // unset → default superstep limit 100 (≈25 rounds), doubled
@@ -227,8 +247,12 @@ func TestGoalCycleStepBudgetAndLimitDetection(t *testing.T) {
 }
 
 // TestAnswerDanglingToolCalls covers the salvage path where the cut lands
-// between the model and tools nodes: the trailing unanswered tool-call
-// message gets synthetic results so the transcript stays provider-valid.
+// between the model and tools nodes: given a trailing unanswered tool-call
+// message, a clean tail, nil, and an already-answered tail,
+// When answerDanglingToolCalls runs,
+// Then the dangling calls get synthetic "never ran" results so the
+// transcript stays provider-valid, while clean, nil, and answered inputs
+// come back unaltered.
 func TestAnswerDanglingToolCalls(t *testing.T) {
 	call := func(id string) messages.ToolCall {
 		return messages.ToolCall{ID: id, Name: "Read", Args: map[string]any{"file_path": "x"}}
@@ -265,9 +289,12 @@ func TestAnswerDanglingToolCalls(t *testing.T) {
 	}
 }
 
-// TestStreamWithBudgetAppliesRecursionLimit proves the per-invocation budget
-// actually reaches the runtime: a looping model trips the limit and the typed
-// error reports the OVERRIDDEN limit, not the compiled one.
+// TestStreamWithBudgetAppliesRecursionLimit proves the per-invocation
+// budget actually reaches the runtime: given a looping model over a graph
+// compiled with limit 50,
+// When streamWithBudget runs with an override of 7,
+// Then the limit trips and the typed error reports the OVERRIDDEN limit,
+// not the compiled one.
 func TestStreamWithBudgetAppliesRecursionLimit(t *testing.T) {
 	loop := messages.Message{Role: messages.RoleAI, ToolCalls: []messages.ToolCall{{
 		ID: "1", Name: "Read", Args: map[string]any{"file_path": "x"},
@@ -306,6 +333,10 @@ func TestStreamWithBudgetAppliesRecursionLimit(t *testing.T) {
 	}
 }
 
+// Given a goal capped at one cycle whose evaluation says continue,
+// When GoalStream drains,
+// Then the loop stops at the cycle cap with status budget_limited — no
+// error, no pause.
 func TestGoalBudgetLimitedByCycles(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -325,6 +356,11 @@ func TestGoalBudgetLimitedByCycles(t *testing.T) {
 	}
 }
 
+// Given a goal whose execute cycles produce two consecutive zero-tool-round
+// cycles ("just talking"),
+// When GoalStream drains,
+// Then empty-cycle suppression blocks the goal — status GoalBlocked with a
+// "no observable progress" reason.
 func TestGoalStallBlockedAfterTwoEmptyCycles(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -350,6 +386,11 @@ func TestGoalStallBlockedAfterTwoEmptyCycles(t *testing.T) {
 	}
 }
 
+// Given a model that claims completion via UpdateGoal before the evaluator
+// verifies ("looks done to me", rejected; tests then run and verify),
+// When GoalStream drains,
+// Then the unverified claim is reset, the UpdateGoal tool result lands in
+// the transcript, and the goal completes only after re-verification.
 func TestGoalClaimNeedsEvaluatorVerification(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -391,6 +432,12 @@ func TestGoalClaimNeedsEvaluatorVerification(t *testing.T) {
 	}
 }
 
+// Given a default-permission goal whose execute cycle calls Write,
+// When the call interrupts, parks at the harness, and GoalResume approves,
+// Then the pause carries one Write ApprovalRequest, the resume completes
+// mid-cycle without redoing the assess stage, the approved write result
+// lands in the transcript, and the goal finishes complete with the run flag
+// cleared.
 func TestGoalInterruptResumesMidCycle(t *testing.T) {
 	// Default permission mode: the Write call inside the execute cycle must
 	// interrupt, park at the harness, and resume mid-cycle without redoing
@@ -466,6 +513,11 @@ func TestGoalInterruptResumesMidCycle(t *testing.T) {
 	}
 }
 
+// Given an active goal,
+// When PauseGoal, GoalStream, ResumeGoal, a second ResumeGoal, and
+// ClearGoal run in order,
+// Then the paused goal refuses GoalStream, the resumed one runs to
+// complete, resume refuses a completed goal, and clear removes it.
 func TestGoalPauseAndResume(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -504,6 +556,11 @@ func TestGoalPauseAndResume(t *testing.T) {
 	}
 }
 
+// Given a mid-loop ClearGoal issued while a multi-cycle stream drains,
+// When the loop observes the cleared goal,
+// Then it ends cleanly at the boundary — no terminal error, at most the
+// cycle already in flight (the clear lands asynchronously, so the bound is
+// ≤2 cycles instead of all 10).
 func TestGoalClearEndsLoopAtBoundary(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -541,6 +598,12 @@ func TestGoalClearEndsLoopAtBoundary(t *testing.T) {
 	}
 }
 
+// Given the GetGoal/UpdateGoal tools with no goal and then an active one,
+// When read, pause, clear, progress, claim, and blocked actions execute,
+// Then GetGoal reports "(no active goal)" unset, the model cannot
+// pause/resume/clear (unknown action), and progress notes, claims (which do
+// not complete the goal by themselves), and blocked reasons all apply and
+// show in snapshots.
 func TestGoalToolRestrictedActions(t *testing.T) {
 	a := newGoalAgent(t)
 	// No goal: read-only report.
@@ -574,6 +637,11 @@ func TestGoalToolRestrictedActions(t *testing.T) {
 	}
 }
 
+// Given verb forms, --cycles flags, malformed inputs, and free text without
+// a verb (whole sentences, flags, single words),
+// When ParseGoalCommand parses each,
+// Then verbs and objectives map as expected, malformed forms error, free
+// text becomes shorthand for "set", and --cycles lands in MaxCycles.
 func TestParseGoalCommand(t *testing.T) {
 	cases := []struct {
 		args    []string
@@ -619,6 +687,10 @@ func TestParseGoalCommand(t *testing.T) {
 	}
 }
 
+// Given a goal subscriber that unsubscribes after two events,
+// When SetGoal and PauseGoal fire and then ResumeGoal runs,
+// Then the subscriber sees exactly the active and paused notifications and
+// nothing after unsubscribing.
 func TestGoalSubscriptionNotifies(t *testing.T) {
 	a := newGoalAgent(t)
 	seen := []*Goal{}
@@ -638,6 +710,10 @@ func TestGoalSubscriptionNotifies(t *testing.T) {
 	}
 }
 
+// Given a model that blocks the goal via UpdateGoal ("missing API key"),
+// When GoalStream drains,
+// Then the loop ends with status GoalBlocked and the model's reason — no
+// error, no pause.
 func TestGoalBlockedByModelEndsLoop(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -683,9 +759,13 @@ func (f *structuredFake) BindTools(bt []coretools.Tool) (language.ChatModel, err
 	return &structuredFake{FakeChatModel: inner.(*language.FakeChatModel)}, nil
 }
 
-// TestGoalEvaluatorNativeStructuredOutput: with a StructuredCaller model the
-// evaluator hands the verdict schema upstream instead of relying on
-// prompt-guided JSON.
+// TestGoalEvaluatorNativeStructuredOutput: given a StructuredCaller model
+// (schema logged off the bound wrapper copy — the agent binds tools into a
+// fresh copy),
+// When the goal runs to its evaluation,
+// Then the evaluator hands the verdict schema upstream via the native
+// structured path instead of relying on prompt-guided JSON, and the goal
+// completes.
 func TestGoalEvaluatorNativeStructuredOutput(t *testing.T) {
 	inner := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),

@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// Given an armed heartbeat writer idle past its 60ms interval, When the
+// pipe drains after 200ms, Then ": ping" comment lines appeared —
+// standalone and never torn into data frames.
 func TestHeartbeatInjectsPingAfterIdle(t *testing.T) {
 	pr, pw := io.Pipe()
 	hb := newHeartbeatWriter(pw, 60*time.Millisecond)
@@ -33,6 +36,9 @@ func TestHeartbeatInjectsPingAfterIdle(t *testing.T) {
 	}
 }
 
+// Given frames flowing more often than the 150ms interval, When three
+// frames are written, Then no ping interleaves and all three frames
+// arrive intact.
 func TestHeartbeatResetsOnData(t *testing.T) {
 	pr, pw := io.Pipe()
 	hb := newHeartbeatWriter(pw, 150*time.Millisecond)
@@ -60,6 +66,8 @@ func TestHeartbeatResetsOnData(t *testing.T) {
 	}
 }
 
+// Given a writer that was never armed (non-SSE responses), When bytes are
+// written, Then it is a pure pass-through: identical output, no ping.
 func TestHeartbeatUnarmedIsPassThrough(t *testing.T) {
 	pr, pw := io.Pipe()
 	hb := newHeartbeatWriter(pw, 20*time.Millisecond)
@@ -80,6 +88,8 @@ func TestHeartbeatUnarmedIsPassThrough(t *testing.T) {
 	}
 }
 
+// Given a stopped heartbeat writer, When stop runs a second time, Then it
+// does not panic (execute defers stop on every path).
 func TestHeartbeatStopIsIdempotent(t *testing.T) {
 	hb := newHeartbeatWriter(io.Discard, time.Second)
 	hb.arm()
@@ -87,6 +97,8 @@ func TestHeartbeatStopIsIdempotent(t *testing.T) {
 	hb.stop() // must not panic (execute defers stop on every path)
 }
 
+// Given an already-armed writer, When arm runs again, Then the live timer
+// is not replaced.
 func TestHeartbeatArmTwiceIsNoop(t *testing.T) {
 	pr, pw := io.Pipe()
 	hb := newHeartbeatWriter(pw, 80*time.Millisecond)
@@ -120,6 +132,8 @@ func (w *errWriter) count() int {
 	return w.writes
 }
 
+// Given a writer failing every write, When the first ping errors, Then
+// the timer is not re-armed — no further writes after several intervals.
 func TestHeartbeatPingWriteErrorStopsRearm(t *testing.T) {
 	w := &errWriter{}
 	hb := newHeartbeatWriter(w, 30*time.Millisecond)
@@ -133,6 +147,8 @@ func TestHeartbeatPingWriteErrorStopsRearm(t *testing.T) {
 	}
 }
 
+// Given a writer stopped before its timer fired, When ping runs, Then it
+// returns without touching the closed pipe.
 func TestHeartbeatPingAfterStop(t *testing.T) {
 	pr, pw := io.Pipe()
 	hb := newHeartbeatWriter(pw, 20*time.Millisecond)

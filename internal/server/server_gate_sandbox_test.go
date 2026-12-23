@@ -55,6 +55,13 @@ func ackService(t *testing.T, db *wocadb.DB, role string, ageMs int64, capabilit
 	}
 }
 
+// Given the dynamic RunsOffHost gate (design §3.5/§4.5/§10.2 M-3) driven as
+// a matrix over offHost, sandbox-enabled, and executor-ack combinations,
+// When a remote tenant posts /api/runs,
+// Then the run surface stays 403 local-gated or fail-closed without a
+// sandbox, 503 without a live sandbox-capable executor ack (stale,
+// capability-less, or the worker role — only executor acks count), and 200
+// once a live executor with sandbox capability acks.
 func TestSandboxGateMatrix(t *testing.T) {
 	cases := []struct {
 		name           string
@@ -94,8 +101,10 @@ func TestSandboxGateMatrix(t *testing.T) {
 	}
 }
 
-// TestSandboxGateAckReadFailure: a config_acks read failure must fail
-// closed — an off-host run is never queued on an unknown executor state.
+// Given a live executor ack whose config_acks read now fails (closed
+// database) — an off-host run is never queued on an unknown executor state,
+// When a remote tenant posts /api/runs,
+// Then the gate fails closed with 503.
 func TestSandboxGateAckReadFailure(t *testing.T) {
 	s, db := newGateServer(t, true, func() bool { return true })
 	ackService(t, db, "executor", 5_000, "sandbox")
@@ -112,11 +121,12 @@ func TestSandboxGateAckReadFailure(t *testing.T) {
 	}
 }
 
-// TestSandboxGateBindingUnavailableFailsClosed: a session whose workspace
-// cannot be bound (proxy unreachable at enqueue time — a legacy session
-// with no recorded binding, or the proxy dropped between create and run)
-// never dispatches unbound: POST /api/runs answers 503, the fail-closed
-// class of the sandbox gate family.
+// Given a remote-tenant session whose workspace cannot be bound (the
+// binding proxy unreachable at enqueue time — a legacy session with no
+// recorded binding, or the proxy dropped between create and run),
+// When POST /api/runs tries to backfill the binding before dispatch,
+// Then it never dispatches unbound: the fail-closed sandbox gate family
+// answers 503.
 func TestSandboxGateBindingUnavailableFailsClosed(t *testing.T) {
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unreachable", http.StatusBadGateway)

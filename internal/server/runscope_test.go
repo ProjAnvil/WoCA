@@ -131,9 +131,11 @@ func trackSaves(s *Server) chan string {
 	return saved
 }
 
-// TestGoalRunCarriesRunScope: the goal run's EXECUTE cycle must see the
-// goal session's identity in its tool ctx — run id from the run, session id
-// from the session the goal belongs to.
+// Given a probe tool recording the run scope of its invocation ctx (N2
+// invariant) scripted into a goal run's execute cycle,
+// When the goal run executes,
+// Then the tool ctx carries the FINAL identity — the goal session's id and
+// that run's id — not an empty or stale scope.
 func TestGoalRunCarriesRunScope(t *testing.T) {
 	probe := &runScopeProbe{}
 	s, ts := newRunScopeTestServer(t, probe,
@@ -170,9 +172,11 @@ func TestGoalRunCarriesRunScope(t *testing.T) {
 	}
 }
 
-// TestRunWithoutSessionIDScopesGeneratedSession: POST /api/runs without a
-// session_id generates one; the run must execute scoped to THAT generated
-// session id (the one returned in the response), not to the empty input id.
+// Given POST /api/runs without a session_id (which generates one — the
+// historical bug tagged the ctx with the empty INPUT id before generation),
+// When the run executes its probe tool round,
+// Then the run ctx is scoped to the GENERATED session id and run id —
+// exactly the identity the response returned.
 func TestRunWithoutSessionIDScopesGeneratedSession(t *testing.T) {
 	probe := &runScopeProbe{}
 	s, ts := newRunScopeTestServer(t, probe,

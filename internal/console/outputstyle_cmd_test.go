@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestOutputStyleSaveKeepsLadyMBools guards against partial-Save clobbering:
-// /output-style must use Load-modify-Save so persisting the style does not
-// reset explicitly-written bools (ladym_autoretain, ladym_system2) to false.
+// Given a settings store with ladym_autoretain and ladym_system2 persisted
+// as true, When /output-style sets a style, Then the style persists and
+// the two bools survive the save (no partial-Save clobbering).
 func TestOutputStyleSaveKeepsLadyMBools(t *testing.T) {
 	c, _, _ := newObsConsole(t)
 	sess := &Session{}

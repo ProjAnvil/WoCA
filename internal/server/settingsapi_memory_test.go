@@ -72,6 +72,13 @@ func getSettings(t *testing.T, ts *httptest.Server) map[string]any {
 	return out
 }
 
+// Given the settings API over a rebuildMemory hook,
+// When the engine, topk, autoretain and embedding keys are PUT (valid,
+// bogus, out-of-range),
+// Then the default GET exposes normalized fields, an engine or embedding
+// switch rebuilds live (ok, no restart, hook called once each), bogus and
+// out-of-range values are 400 leaving the store unchanged, per-run keys
+// and booleans apply without a rebuild.
 func TestSettingsAPIMemoryEngineRebuild(t *testing.T) {
 	var calls atomic.Int64
 	ts := newMemorySettingsServer(t, func() error {
@@ -163,6 +170,10 @@ func TestSettingsAPIMemoryEngineRebuild(t *testing.T) {
 	}
 }
 
+// Given the Ladym embedding secret through the settings API,
+// When it is set and then cleared with an empty value,
+// Then the secret stores masked (key_set=true in GET) with a rebuild, and
+// the present-but-empty body clears it (key_set=false) rebuilding again.
 func TestSettingsAPILadyMSecretRebuild(t *testing.T) {
 	var calls atomic.Int64
 	ts := newMemorySettingsServer(t, func() error {
@@ -198,6 +209,10 @@ func TestSettingsAPILadyMSecretRebuild(t *testing.T) {
 	}
 }
 
+// Given a rebuildMemory hook that fails,
+// When an engine switch is PUT,
+// Then the write still reports ok with no restart required and the failure
+// surfaced in apply_error — reported, not fatal.
 func TestSettingsAPIMemoryRebuildError(t *testing.T) {
 	ts := newMemorySettingsServer(t, func() error { return errors.New("boom") })
 

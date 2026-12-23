@@ -86,7 +86,17 @@ func dockerLabExec(t *testing.T, ctx context.Context, c Container, cmd ...string
 	return res
 }
 
-// TestDockerLabSmoke walks the whole Backend surface against a real daemon.
+// TestDockerLabSmoke walks the whole Backend surface against a real
+// daemon. Given containers created under full and minimal hardening,
+// When the lifecycle runs, Then state and labels round-trip, exec
+// captures stdout/stderr and passes exit codes through, stdin piping
+// and EOF work, full hardening's read-only rootfs refuses writes
+// outside /tmp, an exec timeout runs the kill ladder fast without
+// killing the container, CopyIn accepts gzipped and plain tars and
+// CopyOut mirrors docker archive naming, List matches labels exactly,
+// the process handle streams with WriteStdin/Snapshot/CloseStdin, and
+// Kill on the pidfile ladder kills the session without a container
+// kill before graceful remove yields ErrRemoved afterwards.
 func TestDockerLabSmoke(t *testing.T) {
 	ctx := requireDaemonAndImage(t)
 	backend, err := NewDockerBackend(dockerLabHost())
@@ -363,9 +373,13 @@ func readDockerLabTar(t *testing.T, rc io.ReadCloser) (map[string]bool, map[stri
 // TestDockerLabWorkspaceBind verifies the mount semantics (spec §5.3)
 // against a real daemon: a WorkspaceDir create bind-mounts that host
 // directory onto /workspace — writable even under Full hardening's
-// read-only rootfs — so exec writes and CopyIn land on the host directory
-// in place, CopyOut reads them back, a missing directory fails Create
-// loudly, and Remove never deletes the workspace.
+// read-only rootfs — so exec writes and CopyIn land on the host
+// directory in place, CopyOut reads them back, a missing directory
+// fails Create loudly, and Remove never deletes the workspace. Given
+// a host directory mounted as the workspace, When execs, CopyIn,
+// CopyOut, a bad create, and a remove run, Then writes and unpacks
+// hit the host files in place, the copy-out matches, the missing
+// WorkspaceDir create fails, and the workspace survives removal.
 func TestDockerLabWorkspaceBind(t *testing.T) {
 	ctx := requireDaemonAndImage(t)
 	backend, err := NewDockerBackend(dockerLabHost())

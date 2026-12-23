@@ -13,6 +13,13 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given the known provider prompt-too-long messages (including the
+// backtick-quoted wire form), unrelated errors, nil, and a framework-
+// classified context overflow (wrapped),
+// When IsPromptTooLongError classifies each,
+// Then every known pattern matches (bare-word patterns would miss the
+// quoted wire form), unrelated errors and nil do not, and the classified
+// overflow is recognized through its wrapping.
 func TestIsPromptTooLongError(t *testing.T) {
 	pos := []string{
 		"prompt is too long: 137500 tokens > 135000 maximum",
@@ -72,6 +79,12 @@ func textScript(s string) agentStreamScript {
 	}()}}
 }
 
+// Given a model that fails the first turn with prompt-too-long and answers
+// after,
+// When Invoke runs on a long history,
+// Then the turn retries exactly once on the compacted history — the
+// transcript carries the summary message, ends with the recovered answer,
+// and is shorter than the original.
 func TestInvokePromptTooLongRecovery(t *testing.T) {
 	ptl := errors.New("prompt is too long: 137500 tokens > 135000 maximum")
 	model := &scheduledModel{scripts: []agentStreamScript{
@@ -117,6 +130,10 @@ func TestInvokePromptTooLongRecovery(t *testing.T) {
 	}
 }
 
+// Given a model that fails with prompt-too-long twice,
+// When Invoke runs,
+// Then the second error surfaces — exactly 2 stream calls, no retry loop
+// past one attempt.
 func TestInvokePromptTooLongSingleRetryGuard(t *testing.T) {
 	ptl := errors.New("prompt is too long: 200000 tokens > 135000 maximum")
 	model := &scheduledModel{scripts: []agentStreamScript{
@@ -143,6 +160,11 @@ func TestInvokePromptTooLongSingleRetryGuard(t *testing.T) {
 	}
 }
 
+// Given a single huge human message (compaction has no cut point) and a
+// prompt-too-long failure,
+// When Invoke runs,
+// Then the provider error surfaces without a pointless retry — exactly 1
+// stream call.
 func TestInvokePromptTooLongNothingToCompact(t *testing.T) {
 	ptl := errors.New("prompt is too long: 137500 tokens > 135000 maximum")
 	model := &scheduledModel{scripts: []agentStreamScript{
@@ -171,6 +193,9 @@ func TestInvokePromptTooLongNothingToCompact(t *testing.T) {
 	}
 }
 
+// Given a before/after pair that shrank, is identical, and grew,
+// When CompactionShrank compares,
+// Then only the shrink is detected.
 func TestCompactionShrank(t *testing.T) {
 	before := longHistory()
 	after := []messages.Message{before[0], before[len(before)-1]}

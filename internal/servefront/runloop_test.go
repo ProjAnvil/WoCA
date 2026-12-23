@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// TestServeRunLoopSeam: an edition's RunLoop is invoked exactly once, in its
-// own goroutine, with the fully-built deps — agent, settings store, run
-// ledger, shared session dir, logger; the plane/obs/generation fields stay
-// nil for an edition that injects none of them. The nil-RunLoop regression
-// is every other test in this package (they all run the zero Edition).
+// Given an edition injecting only a RunLoop, When ServeWithEdition builds
+// the stack, Then RunLoop is invoked exactly once, in its own goroutine,
+// with the fully-built deps — agent, settings store, run ledger, shared
+// session dir, logger — while the plane/obs/generation fields stay nil for
+// an edition that injects none of them (every other test here runs the
+// zero Edition, the nil-RunLoop regression).
 func TestServeRunLoopSeam(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

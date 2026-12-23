@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// startingHandler serves the pre-agent window of `woca serve`: /api/health
-// answers so the webd readiness probe passes while the (network-bound)
-// agent build is still running; everything else reports 503.
+// Given the pre-agent window of `woca serve`, When requests hit the
+// starting handler while the (network-bound) agent build is running, Then
+// /api/health answers 200 ok (the webd readiness probe passes), other
+// APIs report 503, and the UI serves 200 with a meta-refresh so it
+// reloads itself until boot completes.
 func TestStartingHandler(t *testing.T) {
 	rec := httptest.NewRecorder()
 	startingHandler(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))

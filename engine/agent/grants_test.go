@@ -22,6 +22,15 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given calls across Bash (segments, whitespace, empty/missing), WebFetch
+// (hosts, ports, casing, unparseable), WebSearch (queries), the file plane
+// (descending paths, root files, notebooks, escaping/absolute paths), and
+// other tools,
+// When GrantKey keys each,
+// Then Bash keys its first two command segments with a star, WebFetch keys
+// the lowercased host (no port), WebSearch its first two query words, a
+// descending write grants its top directory and a root file exactly itself,
+// and non-grantable inputs (empty, escaping, absolute, other tools) key "".
 func TestGrantKeyShapes(t *testing.T) {
 	cases := []struct {
 		name string
@@ -138,11 +147,15 @@ func TestGrantKeyShapes(t *testing.T) {
 	}
 }
 
-// TestGrantMutatorsCopyOnWrite pins the SessionPolicySource grant contract:
-// snapshots returned by For never share the grants map with the live entry
-// (Task 2's For aliased the map), mutations replace the map (copy-on-write),
-// the unnamed ("") session writes the inherited base, and a named session's
-// grants are isolated once its entry exists.
+// TestGrantMutatorsCopyOnWrite pins the SessionPolicySource grant contract
+// (Task 2's aliasing fix): given grants added to the base and a snapshot
+// taken by For,
+// When further mutations land and named sessions enter the picture,
+// Then snapshots never share (or observe) the live grants map — mutations
+// are copy-on-write — the "" session writes the inherited base, a named
+// session reads the base until its entry exists and then freezes that
+// inheritance, RevokeGrant removes exactly the named key and revoking an
+// absent key creates no entry, and the empty key is never stored.
 func TestGrantMutatorsCopyOnWrite(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 
@@ -201,9 +214,12 @@ func TestGrantMutatorsCopyOnWrite(t *testing.T) {
 	}
 }
 
-// TestDefaultSourceGrantsAgentGlobal pins the default adapter: without an
-// injected store, grants live on the agent's own fields and the gate sees
-// them — the TUI/CLI single-session surface keeps working.
+// TestDefaultSourceGrantsAgentGlobal pins the default adapter: given an
+// agent with no injected store,
+// When a grant is added and a snapshot taken,
+// Then grants live on the agent's own fields and the gate sees them (the
+// granted call is allowed), the adapter's For stays snapshot-isolated, and
+// the TUI/CLI single-session surface keeps working.
 func TestDefaultSourceGrantsAgentGlobal(t *testing.T) {
 	a := &Agent{mode: config.ModeDefault, perms: nil}
 	src := a.PolicySource()
@@ -223,11 +239,12 @@ func TestDefaultSourceGrantsAgentGlobal(t *testing.T) {
 	}
 }
 
-// TestGrantSuppressesReAsk pins the once-vs-session behavior end to end: the
-// first non-read-only Bash call asks; once the session carries the call's
-// grant key (here pre-seeded through the mutator — the approval envelope
-// learns to answer Grant=session in Task 5), an identical second call runs
-// without asking.
+// TestGrantSuppressesReAsk pins the once-vs-session behavior end to end:
+// given a default-mode non-read-only Bash call asked in round 1 and
+// approved for the session THROUGH the envelope (Task 5's Grant field),
+// When the identical call runs in round 2,
+// Then it does not ask again — the session grant suppresses the re-ask and
+// both rounds execute their command.
 func TestGrantSuppressesReAsk(t *testing.T) {
 	workdir := t.TempDir()
 	marker := filepath.Join(workdir, "marker.txt")
@@ -293,11 +310,13 @@ func TestGrantSuppressesReAsk(t *testing.T) {
 	}
 }
 
-// TestPlainAllowAnswerIsOncePerCall pins the once-semantics of a plain allow
-// (Task 3 review ruling #3): a permission ask answered "y" WITHOUT a grant
-// permits only that call — the identical next call asks again. Today's
-// behavior, pinned so Task 5's approval envelope cannot regress it: only an
-// explicit "allow for session" answer may add a grant.
+// TestPlainAllowAnswerIsOncePerCall pins the once-semantics of a plain
+// allow (Task 3 review ruling #3): given a permission ask answered "y"
+// WITHOUT a grant,
+// When the identical call runs in round 2,
+// Then it asks again — a plain allow permits only that call, and only an
+// explicit "allow for session" answer may add a grant (pinned so Task 5's
+// approval envelope cannot regress it).
 func TestPlainAllowAnswerIsOncePerCall(t *testing.T) {
 	workdir := t.TempDir()
 	marker := filepath.Join(workdir, "marker.txt")
@@ -356,9 +375,11 @@ func TestPlainAllowAnswerIsOncePerCall(t *testing.T) {
 	}
 }
 
-// TestDenyRuleBeatsSessionGrant pins review-focus #2: a session grant must
-// never override an explicit deny rule — the gate consults grants only after
-// the explicit rules.
+// TestDenyRuleBeatsSessionGrant pins review-focus #2: given a Bash call
+// with both a deny rule and a session grant,
+// When the gate and speculativeAllowed evaluate it,
+// Then the grant never overrides the explicit deny — the gate consults
+// grants only after the explicit rules, and a denied call never pre-starts.
 func TestDenyRuleBeatsSessionGrant(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	a := &Agent{mode: config.ModeDefault, perms: &permissions.Rules{Deny: []string{"Bash"}}}
@@ -375,8 +396,11 @@ func TestDenyRuleBeatsSessionGrant(t *testing.T) {
 	}
 }
 
-// TestAskRuleStillAsksWithGrant: an explicit ask rule wins over a session
-// grant — the grant may only lift the mode-arm ask, never an explicit ask.
+// TestAskRuleStillAsksWithGrant: given a Bash call with both an ask rule
+// and a session grant,
+// When the gate and speculativeAllowed evaluate it,
+// Then the explicit ask wins — the grant may only lift the mode-arm ask,
+// never an explicit ask, and the call still never pre-runs.
 func TestAskRuleStillAsksWithGrant(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	a := &Agent{mode: config.ModeDefault, perms: &permissions.Rules{Ask: []string{"Bash"}}}
@@ -392,10 +416,15 @@ func TestAskRuleStillAsksWithGrant(t *testing.T) {
 	}
 }
 
-// TestSpeculativeAllowedHonorsGrant pins §3.1's "grants consulted here AND in
-// speculativeAllowed": grants occupy the same slot as in the gate — after the
-// explicit rules, before the read-only classification — and never lift the
-// read-only speculation gate.
+// TestSpeculativeAllowedHonorsGrant pins §3.1's "grants consulted here AND
+// in speculativeAllowed": given granted read-only Bash and WebFetch calls,
+// a granted non-read-only write, and another session's grant,
+// When speculativeAllowed and the gate evaluate each,
+// Then grants occupy the same slot as in the gate — after the explicit
+// rules, before the read-only classification: granted read-only calls
+// still speculate and pass the gate, the granted write never speculates
+// (speculation stays read-only-gated whatever permitted it) but the gate
+// allows it, and grants stay session-scoped (no cross-session leak).
 func TestSpeculativeAllowedHonorsGrant(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	a := &Agent{mode: config.ModeDefault, perms: nil}
@@ -444,11 +473,12 @@ func TestSpeculativeAllowedHonorsGrant(t *testing.T) {
 	}
 }
 
-// TestPlanBeatsBypassDirect (parked from Task 4): enforced plan mode
-// overrides even bypass — the pure gate evaluator must route a non-read-only
-// call to ask (not allow) while the plan flag is on, whatever the session's
-// base mode. The hooks node turns that ask into an ApprovalRequest ask; it
-// must never silently allow under bypass.
+// TestPlanBeatsBypassDirect (parked from Task 4): given a bypass-mode
+// session with the plan flag on and a non-read-only call,
+// When evalPermission evaluates it and again after the flag flips off,
+// Then enforced plan mode overrides even bypass — the ask routes (never
+// silently allowed; the hooks node turns it into an ApprovalRequest) —
+// while post-approval bypass allows the same call outright.
 func TestPlanBeatsBypassDirect(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeBypass)
 	a := &Agent{mode: config.ModeBypass}
@@ -471,10 +501,12 @@ func TestPlanBeatsBypassDirect(t *testing.T) {
 	}
 }
 
-// TestSpeculativeGrantPlanClampDirect (parked from Task 4): a session grant
-// never lifts the plan-mode restriction in the speculative path either —
-// speculativeAllowed keeps its read-only clamp while the plan flag is on,
-// and grants do not punch through.
+// TestSpeculativeGrantPlanClampDirect (parked from Task 4): given a
+// plan-flag session with granted write and read calls,
+// When speculativeAllowed and evalPermission evaluate each,
+// Then a session grant never lifts the plan-mode restriction in the
+// speculative path — the read-only clamp holds and plan denies before
+// grants lift — while granted read-only calls still speculate.
 func TestSpeculativeGrantPlanClampDirect(t *testing.T) {
 	src := NewPerSessionPolicySource(config.ModeDefault)
 	a := &Agent{mode: config.ModeDefault}

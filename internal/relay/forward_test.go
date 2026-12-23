@@ -20,6 +20,8 @@ func (failWriter) Write([]byte) (int, error) {
 }
 func (failWriter) WriteHeader(int) {}
 
+// Given a writer that fails every write, When streamChunks copies a chunk
+// into it, Then the write error surfaces to the caller.
 func TestStreamChunksWriteError(t *testing.T) {
 	err := streamChunks(failWriter{}, nil, strings.NewReader("chunk"))
 	if err == nil {
@@ -38,6 +40,9 @@ func (r *errAfterDataReader) Read(p []byte) (int, error) {
 	return copy(p, "chunk"), nil
 }
 
+// Given a source yielding one chunk then a non-EOF read error, When
+// streamChunks streams it, Then the error surfaces and the partial chunk
+// already written is preserved.
 func TestStreamChunksReadError(t *testing.T) {
 	rec := &flushRecorder{header: http.Header{}}
 	err := streamChunks(rec, rec, &errAfterDataReader{})
@@ -63,6 +68,8 @@ func (r *flushRecorder) Write(p []byte) (int, error) {
 }
 func (r *flushRecorder) Flush() { r.flush++ }
 
+// Given a handcrafted request with a nil body, When readCappedBody runs,
+// Then it returns a nil body and no error.
 func TestReadCappedBodyNil(t *testing.T) {
 	// A nil body (handcrafted request) reads as empty, no error.
 	body, err := readCappedBody(&flushRecorder{header: http.Header{}}, &http.Request{})
@@ -71,6 +78,9 @@ func TestReadCappedBodyNil(t *testing.T) {
 	}
 }
 
+// Given a parking queue already full of unanswered client requests, When
+// one more arrives, Then it is answered 503 bridge_offline; when those
+// parked clients hang up mid-park, Then the queue drains back to empty.
 func TestForwardBridgeBusyQueueFull(t *testing.T) {
 	tr := newTestRelay(t)
 	tr.claimGen(t, "g1")

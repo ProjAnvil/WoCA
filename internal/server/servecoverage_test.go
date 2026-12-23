@@ -14,9 +14,13 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// serveLedgerRunEvents branches: unknown run → 404; terminal row without
-// terminal event → resync; ledger unavailable → resync; streaming
-// unsupported → 500; replay error → resync.
+// Given the serveLedgerRunEvents edge branches (unknown run; terminal row
+// without a terminal event; ledger unavailable; streaming unsupported;
+// replay error),
+// When an unknown run and a terminal row carrying no mirrored events are
+// streamed here,
+// Then the unknown run answers 404 and the event-less terminal row answers
+// with a resync frame.
 func TestLedgerSSEEdgeCases(t *testing.T) {
 	ledger := openRunLedger(t)
 	s := New(Config{
@@ -48,7 +52,10 @@ func TestLedgerSSEEdgeCases(t *testing.T) {
 	}
 }
 
-// ServeStarted exercises the shutdown paths (ctx cancel).
+// Given ServeStarted handed a pre-cancelled ctx (its shutdown path, ctx
+// cancel),
+// When it is invoked,
+// Then it shuts down immediately and returns nil.
 func TestServeStartedPreCancelled(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "x"), Static: fstest.MapFS{}, Logger: zerolog.Nop(),
@@ -64,7 +71,9 @@ func TestServeStartedPreCancelled(t *testing.T) {
 	}
 }
 
-// handleListSessions with an empty store returns an empty list.
+// Given handleListSessions with an empty store,
+// When GET /api/sessions is served,
+// Then the response decodes as an empty (or null) list without error.
 func TestListSessionsEmpty(t *testing.T) {
 	s := New(Config{
 		Agent: newScriptedAgent(t, "x"), Static: fstest.MapFS{}, Logger: zerolog.Nop(),
@@ -84,7 +93,10 @@ func TestListSessionsEmpty(t *testing.T) {
 	_ = sessions // may be null or empty
 }
 
-// trackRunLeases heartbeat error path (closed ledger).
+// Given a started ledger row for trackRunLeases' heartbeat error path,
+// When the server is constructed with the ledger configured,
+// Then trackRunLease sets up the mirror and heartbeat without panicking
+// (the full lifecycle is exercised by the runledger tests).
 func TestTrackRunLeaseErrorPath(t *testing.T) {
 	ledger := openRunLedger(t)
 	s := New(Config{

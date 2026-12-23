@@ -44,6 +44,9 @@ func newPendingModel(t *testing.T, value any) (*Model, chan any) {
 	return m, answerCh
 }
 
+// Given a pending Bash permission card, When 'y' is pressed, Then the
+// view shows the approval box, the answer channel carries y, pending
+// clears, the box stops rendering, and the transcript echoes the approval.
 func TestPendingPermissionApprove(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PermissionRequest{ToolName: "Bash", Reason: "runs a shell command"})
 	if v := m.View(); !strings.Contains(v, "Allow Bash?") || !strings.Contains(v, "awaiting your decision") {
@@ -73,6 +76,8 @@ func TestPendingPermissionApprove(t *testing.T) {
 	}
 }
 
+// Given a pending Write permission card, When 'n' is pressed, Then the
+// answer is n and the transcript echoes the denial.
 func TestPendingPermissionDenyViaN(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PermissionRequest{ToolName: "Write", Reason: "writes a file"})
 	model, _ := m.Update(key("n"))
@@ -86,6 +91,8 @@ func TestPendingPermissionDenyViaN(t *testing.T) {
 	}
 }
 
+// Given a pending Bash permission card, When esc is pressed, Then the
+// answer is n (deny).
 func TestPendingPermissionDenyViaEsc(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PermissionRequest{ToolName: "Bash", Reason: "x"})
 	m.Update(key("esc"))
@@ -94,6 +101,9 @@ func TestPendingPermissionDenyViaEsc(t *testing.T) {
 	}
 }
 
+// Given a pending plan approval, When enter runs on the default highlight
+// and again after moving right onto allow, Then enter executes the
+// highlighted option: deny by default, allow once highlighted.
 func TestPendingPlanApproval(t *testing.T) {
 	m, answerCh := newPendingModel(t, agent.PlanApprovalRequest{Plan: "do the thing"})
 	if v := m.View(); !strings.Contains(v, "Approve this plan?") {
@@ -117,6 +127,10 @@ func TestPendingPlanApproval(t *testing.T) {
 	}
 }
 
+// Given a pending one-question ask, When runes are typed and enter
+// pressed, Then the view shows the question, typing edits the answer line
+// (not a new prompt), and the reply is an AskUserAnswer carrying the
+// selected option.
 func TestPendingAskUserQuestion(t *testing.T) {
 	q := agent.AskUserRequest{Questions: []tools.Question{{Question: "pick one"}}}
 	m, answerCh := newPendingModel(t, q)
@@ -136,6 +150,11 @@ func TestPendingAskUserQuestion(t *testing.T) {
 	}
 }
 
+// Given a pending subagent permission card, When the view renders and
+// enter then y run, Then the card names the subagent and tool with the
+// approval box, enter executes the deny default and clears pending, and
+// y approves with the same answer semantics and transcript echo as a
+// plain permission.
 func TestPendingSubagentPermission(t *testing.T) {
 	sub := agent.SubagentInterrupt{
 		Subagent: "reviewer",
@@ -169,10 +188,10 @@ func TestPendingSubagentPermission(t *testing.T) {
 	}
 }
 
-// TestRunInterruptApprovalEndToEnd drives a full run whose model calls Write
-// in default mode: the TUI must surface the permission interrupt, the user
-// approves with 'y', and the run resumes to completion with the tool
-// executed exactly once.
+// Given a full run whose model calls Write in default mode, When the TUI
+// surfaces the permission interrupt and 'y' approves, Then the run
+// resumes to completion with the final answer and the tool executed
+// exactly once (the file is on disk).
 func TestRunInterruptApprovalEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	model := language.NewFakeChatModel(
@@ -259,8 +278,9 @@ func TestRunInterruptApprovalEndToEnd(t *testing.T) {
 	}
 }
 
-// TestPendingApprovalEnvelope walks a Task-5 ApprovalRequest one ask at a
-// time (permission, plan, ask_user) and resolves the whole envelope with ONE
+// Given a three-ask ApprovalRequest (permission, plan, ask_user), When
+// each ask is answered in turn (y, n, typed option + enter), Then the
+// card walks ask 1/3 through 3/3 and resolves the whole envelope with ONE
 // ApprovalAnswer carrying per-ask decisions.
 func TestPendingApprovalEnvelope(t *testing.T) {
 	env := agent.ApprovalRequest{Asks: []agent.Ask{
@@ -314,8 +334,9 @@ func TestPendingApprovalEnvelope(t *testing.T) {
 	}
 }
 
-// TestPendingApprovalEnvelopeSingleAsk: a one-ask envelope behaves like the
-// legacy permission card (same keys, one decision).
+// Given a one-ask ApprovalRequest, When the legacy permission keys run,
+// Then the view behaves like the legacy card (no 1/1 marker), enter
+// executes the deny default, and the single decision clears pending.
 func TestPendingApprovalEnvelopeSingleAsk(t *testing.T) {
 	env := agent.ApprovalRequest{Asks: []agent.Ask{
 		{CallID: "w1", ToolName: "Write", Reason: "writes a file", Origin: agent.OriginMain},
@@ -337,9 +358,10 @@ func TestPendingApprovalEnvelopeSingleAsk(t *testing.T) {
 	}
 }
 
-// TestPendingMultiCardWalk: a pause with several pending cards (parallel
-// subagent approvals) walks one card at a time — each y/n answers ITS card
-// and advances; only the last reply unblocks the run, as the NS-keyed map.
+// Given a pause with several pending cards (parallel subagent approvals),
+// When y and n answer the cards in turn, Then each key answers ITS card
+// and advances without replying, and only the last reply unblocks the run
+// with the NS-keyed map of both answers.
 func TestPendingMultiCardWalk(t *testing.T) {
 	cards := []agent.PauseCard{
 		{NS: "subagent:researcher-ad33:se1", ID: "i1", Value: agent.ApprovalRequest{Asks: []agent.Ask{

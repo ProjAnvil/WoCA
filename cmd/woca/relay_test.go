@@ -54,6 +54,8 @@ func relayConfig(t *testing.T) (url, key string) {
 	return relayclient.ResolveConfig(st)
 }
 
+// Given the relay command, When it runs bare and with --help, Then
+// both succeed.
 func TestRelayCmdHelp(t *testing.T) {
 	if err := execCmd(t, "relay"); err != nil {
 		t.Fatal(err)
@@ -63,6 +65,12 @@ func TestRelayCmdHelp(t *testing.T) {
 	}
 }
 
+// Given relay connect invoked without both flags, with a non-wcr key
+// prefix, with a valid pair, with env-supplied defaults, with an
+// unopenable settings DB, and with --db none, When each variant runs,
+// Then the invalid ones fail with their specific errors, the valid
+// pair persists canonicalized (trailing slash stripped), and the env
+// defaults persist unchanged.
 func TestRelayConnect(t *testing.T) {
 	t.Run("requires url and key", func(t *testing.T) {
 		isolateRelayEnv(t)
@@ -142,6 +150,9 @@ func TestRelayConnect(t *testing.T) {
 	})
 }
 
+// Given a stub status server returning a fully populated status, When
+// relay status --server runs against it, Then every populated field
+// prints and the empty last_error line is omitted.
 func TestRelayStatusLive(t *testing.T) {
 	isolateRelayEnv(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +183,11 @@ func TestRelayStatusLive(t *testing.T) {
 	}
 }
 
+// Given the status server unreachable, When relay status runs
+// unconfigured, with persisted config, and with an unopenable settings
+// DB, Then it reports configured/connected false, falls back to the
+// persisted url and key prefix, and errors on the unopenable DB
+// respectively.
 func TestRelayStatusFallback(t *testing.T) {
 	const down = "http://127.0.0.1:1"
 
@@ -224,6 +240,11 @@ func TestRelayStatusFallback(t *testing.T) {
 	})
 }
 
+// Given a persisted relay config, When disconnect runs against a live
+// server, a down server, and an unparseable server URL, Then each
+// prints "relay disconnected" and clears the config, the live case
+// POSTs /api/relay/disconnect exactly once, and an unopenable settings
+// DB errors.
 func TestRelayDisconnect(t *testing.T) {
 	t.Run("clears config and stops live tunnel", func(t *testing.T) {
 		isolateRelayEnv(t)
@@ -308,6 +329,10 @@ func TestRelayDisconnect(t *testing.T) {
 	})
 }
 
+// Given servers answering valid JSON, nothing (refused), a 404, and
+// bad JSON, When fetchRelayStatus calls each, Then the valid one
+// decodes into the status and the others fail with dial, HTTP 404, and
+// decode errors respectively.
 func TestFetchRelayStatus(t *testing.T) {
 	t.Run("ok", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -351,6 +376,10 @@ func TestFetchRelayStatus(t *testing.T) {
 	})
 }
 
+// Given a fully populated and a zero-valued relay status, When
+// printRelayStatus renders each, Then every populated field prints and
+// the minimal one omits the key_prefix, generation, and last_error
+// lines.
 func TestPrintRelayStatus(t *testing.T) {
 	out, err := captureStdout(t, func() error {
 		printRelayStatus(relayclient.Status{

@@ -31,6 +31,10 @@ func loginFor(t *testing.T, a *AuthService, apiKey string) *httptest.ResponseRec
 	return rec
 }
 
+// Given a valid API key, When the client logs in, Then the response sets
+// an HttpOnly SameSite=Lax session cookie and a body token with expiry,
+// user id, remark, and role — and /api/auth/me answers through both the
+// Bearer header and the cookie channel.
 func TestLoginCookieAndBodyToken(t *testing.T) {
 	a, raw := newTestAuth(t)
 	rec := loginFor(t, a, raw)
@@ -87,6 +91,9 @@ func TestLoginCookieAndBodyToken(t *testing.T) {
 	}
 }
 
+// Given an unknown key, When login is attempted, Then it returns 401 with
+// code "unauthorized"; given that key later revoked, When its true
+// credential logs in, Then 401 carries code "revoked" for the SPA notice.
 func TestLoginFailureShapes(t *testing.T) {
 	a, raw := newTestAuth(t)
 	if rec := loginFor(t, a, "wcr_"+strings.Repeat("A", 43)); rec.Code != http.StatusUnauthorized ||
@@ -105,6 +112,8 @@ func TestLoginFailureShapes(t *testing.T) {
 	}
 }
 
+// Given a logged-in session, When logout is called with the Bearer token,
+// Then it answers 204 and the session no longer resolves server-side.
 func TestLogoutDualChannel(t *testing.T) {
 	a, raw := newTestAuth(t)
 	rec := loginFor(t, a, raw)
@@ -127,6 +136,9 @@ func TestLogoutDualChannel(t *testing.T) {
 	}
 }
 
+// Given plain-HTTP requests, When SecureCookie is consulted, Then direct
+// HTTP is not Secure and a client-forged X-Forwarded-Proto: https is not
+// trusted either; only behind-proxy mode trusts the front's statement.
 func TestSecureCookieProxyModel(t *testing.T) {
 	a, _ := newTestAuth(t)
 	r := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
@@ -147,6 +159,8 @@ func TestSecureCookieProxyModel(t *testing.T) {
 	}
 }
 
+// Given ten failed logins from one source IP, When an eleventh arrives
+// inside the window, Then it is rejected with 429 Too Many Requests.
 func TestLoginRateLimit(t *testing.T) {
 	ks := openTestKeyStore(t)
 	a := NewAuthService(ks, false, testLogger())
@@ -161,6 +175,8 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+// Given a login request whose body is not JSON, When HandleLogin runs,
+// Then it answers 400 Bad Request.
 func TestLoginMalformedBody(t *testing.T) {
 	a, _ := newTestAuth(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader("{not json"))
@@ -171,6 +187,8 @@ func TestLoginMalformedBody(t *testing.T) {
 	}
 }
 
+// Given a trigger failing every session insert, When a valid key logs in,
+// Then the key resolves but the session mint fails and login answers 500.
 func TestLoginSessionStoreFailure(t *testing.T) {
 	a, raw := newTestAuth(t)
 	// Fail session inserts at the storage layer: the key resolves, the
@@ -184,6 +202,10 @@ func TestLoginSessionStoreFailure(t *testing.T) {
 	}
 }
 
+// Given requests with peer addresses and X-Forwarded-For, When ClientIP
+// resolves them, Then the peer host is used (raw value when the port is
+// missing), XFF is ignored without behind-proxy, and with behind-proxy the
+// first XFF hop wins unless blank, falling back to the peer.
 func TestClientIP(t *testing.T) {
 	a, _ := newTestAuth(t)
 
@@ -215,6 +237,8 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+// Given a request arriving over direct TLS, When SecureCookie is
+// consulted, Then the cookie is marked Secure with no proxy involved.
 func TestSecureCookieDirectTLS(t *testing.T) {
 	a, _ := newTestAuth(t)
 	r := httptest.NewRequest(http.MethodPost, "https://relay.example.com/api/auth/login", nil)

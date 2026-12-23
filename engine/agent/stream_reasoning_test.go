@@ -11,6 +11,14 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 )
 
+// TestMergeStreamChunksReasoningFragments: given one wire index's thinking
+// fragments — per-delta ReasoningBlocks (float64-decoded indexes included),
+// empty-text signature carriers, and a FinishToolCallMerge cleanup,
+// When the chunks merge,
+// Then the merged message carries ONE complete block per wire index
+// (concatenated text, concatenated signature slices) — fragment blocks
+// would serialize as a broken multi-thinking chain on replay — and the
+// finished-message cleanup drops tool fragments only.
 func TestMergeStreamChunksReasoningFragments(t *testing.T) {
 	var full messages.Message
 	chunks := []messages.Message{
@@ -62,6 +70,13 @@ func TestMergeStreamChunksReasoningFragments(t *testing.T) {
 	}
 }
 
+// TestMergeStreamChunksReasoningDistinctIndexes: given chunks carrying
+// reasoning at indexes 0 and 2, a text block at 1, and a tool-call chunk at
+// the wire ordinal 2,
+// When they merge and the stream finishes,
+// Then each index accumulates its own block (1/1), the text block is
+// untouched, the tool fragment feeds the accumulator at its ordinal position
+// behind placeholders, and finishing compacts the placeholders away.
 func TestMergeStreamChunksReasoningDistinctIndexes(t *testing.T) {
 	var full messages.Message
 	chunks := []messages.Message{

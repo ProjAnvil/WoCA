@@ -49,6 +49,8 @@ func pinPlatform(t *testing.T, goosVal, goarchVal string) {
 	t.Cleanup(func() { goosPinned, goarchPinned = oldOS, oldArch })
 }
 
+// Given plan9/mips pinned as the platform, platformChecksum, uvAssetNames,
+// and pinchtabAssetName all fail with unsupported-platform errors.
 func TestPlatformLookupUnsupported(t *testing.T) {
 	pinPlatform(t, "plan9", "mips")
 	if _, err := platformChecksum(uvChecksums, "uv"); err == nil || !strings.Contains(err.Error(), "unsupported platform plan9-mips") {
@@ -62,6 +64,9 @@ func TestPlatformLookupUnsupported(t *testing.T) {
 	}
 }
 
+// Given windows/amd64 pinned as the platform, asset names and checksums
+// resolve to the Windows variants and the runtime helpers return
+// .exe-decorated paths (pinchtab.exe, uv.exe, venv Scripts python.exe).
 func TestWindowsPathAndAssetNames(t *testing.T) {
 	pinPlatform(t, "windows", "amd64")
 	if name, err := uvAssetNames(); err != nil || name != "uv-x86_64-pc-windows-msvc.zip" {
@@ -87,6 +92,9 @@ func TestWindowsPathAndAssetNames(t *testing.T) {
 	}
 }
 
+// Given a 404 server, a canceled context, a destination below a regular
+// file, a read-only destination directory, and a body truncated mid-download,
+// fetchVerified fails in each case and removes its temp file on truncation.
 func TestFetchVerifiedFailurePaths(t *testing.T) {
 	dir := t.TempDir()
 
@@ -168,6 +176,9 @@ func buildTarGz(t *testing.T, path, dir string, members map[string]string) {
 	}
 }
 
+// Given a tar.gz whose members live under a wrapper directory (including
+// directory and duplicate-name entries), extractArchiveMembers pulls the
+// requested members into the destination with executable 0755 permissions.
 func TestExtractArchiveMembersTarGz(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "uv-x86_64.tar.gz")
@@ -189,6 +200,10 @@ func TestExtractArchiveMembersTarGz(t *testing.T) {
 	}
 }
 
+// Given a missing requested member, a destination member occupied by a
+// directory, a missing archive file, non-gzip bytes, and gzip wrapping tar
+// garbage, extractArchiveMembers fails with the specific error; an absent
+// optional uvx is tolerated.
 func TestExtractArchiveMembersErrors(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.tar.gz")
@@ -260,6 +275,8 @@ func buildZip(t *testing.T, path string, members map[string]string) {
 	}
 }
 
+// Given a zip with wrapped members, extraction lands the requested files;
+// a missing member and a non-zip file both fail extraction.
 func TestExtractZipMembers(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "uv.zip")
@@ -288,6 +305,9 @@ func TestExtractZipMembers(t *testing.T) {
 	}
 }
 
+// Given required and available name sets, checkFound errors when a required
+// name is absent from the archive and passes when only optional names are
+// missing.
 func TestCheckFound(t *testing.T) {
 	if err := checkFound(map[string]bool{"uvx": true}, map[string]bool{"uv": true, "uvx": true}); err == nil ||
 		!strings.Contains(err.Error(), `did not contain "uv"`) {
@@ -298,6 +318,9 @@ func TestCheckFound(t *testing.T) {
 	}
 }
 
+// Given pinchtab's whole preferred port range occupied by listeners,
+// pickPort still returns a positive port, falling back outside the range
+// when all eleven preferred ports were actually held.
 func TestPickPortRangeExhausted(t *testing.T) {
 	// Occupy pinchtab's whole preferred range so the ephemeral fallback runs.
 	var listeners []net.Listener
@@ -328,6 +351,8 @@ func TestPickPortRangeExhausted(t *testing.T) {
 	}
 }
 
+// Given the pinned checksum tables, every uv and pinchtab entry is valid
+// hex (typo-guard for the release manifests).
 func TestChecksumTablesWellFormed(t *testing.T) {
 	for key, sum := range uvChecksums {
 		if _, err := hex.DecodeString(sum); err != nil {
@@ -341,6 +366,8 @@ func TestChecksumTablesWellFormed(t *testing.T) {
 	}
 }
 
+// Given a server resetting the connection mid-body, fetchVerified fails the
+// streaming copy and leaves no .download-* temp files behind.
 func TestFetchVerifiedBodyReset(t *testing.T) {
 	// A connection reset mid-body fails the streaming copy and leaves no
 	// temp files behind.
@@ -358,6 +385,8 @@ func TestFetchVerifiedBodyReset(t *testing.T) {
 	}
 }
 
+// Given a zip that stores a directory entry ahead of the uv member,
+// extraction skips the dir entry and writes uv's content to the destination.
 func TestExtractZipSkipsDirEntries(t *testing.T) {
 	dir := t.TempDir()
 	var buf bytes.Buffer
@@ -389,6 +418,8 @@ func TestExtractZipSkipsDirEntries(t *testing.T) {
 	}
 }
 
+// Given a destination directory placed below a regular file, extraction
+// fails when writeMember's MkdirAll hits the blocker.
 func TestExtractArchiveDestUnwritable(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "g.tar.gz")
@@ -403,6 +434,9 @@ func TestExtractArchiveDestUnwritable(t *testing.T) {
 	}
 }
 
+// Given the builtin catalog, the browser builtin resolves at golang/browser,
+// PythonBuiltins lists office then pdf as python-kind builtins with
+// python/<name> dirs, and unknown names do not resolve.
 func TestBuiltinDirAndPythonBuiltins(t *testing.T) {
 	browser := mustBuiltin(t, "browser")
 	if browser.Dir() != "golang/browser" {
@@ -428,6 +462,9 @@ func TestBuiltinDirAndPythonBuiltins(t *testing.T) {
 	}
 }
 
+// Given a URL containing a control character, fetchVerified fails while
+// building the request; given a valid 200 server but an unwritable
+// destination directory, CreateTemp fails after a successful response.
 func TestFetchVerifiedRequestAndTempFailures(t *testing.T) {
 	dir := t.TempDir()
 	// A control character in the URL fails request construction.
@@ -450,6 +487,8 @@ func TestFetchVerifiedRequestAndTempFailures(t *testing.T) {
 	}
 }
 
+// Given a zip member whose destination path is occupied by a directory,
+// extraction fails on the member write.
 func TestExtractZipMemberWriteFails(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "u.zip")
@@ -479,6 +518,9 @@ func pinChecksum(t *testing.T, table map[string]string, sum string) {
 	})
 }
 
+// Given a local release server serving a checksum-pinned pinchtab binary,
+// Install downloads it, verifies sha256, lands the exact bytes at
+// binaryPath, and a second Install is a no-op.
 func TestBrowserInstallFromLocalRelease(t *testing.T) {
 	bin := []byte("#!/bin/sh\necho local-pinchtab\n")
 	sum := sha256.Sum256(bin)
@@ -524,6 +566,9 @@ func pinchtabAssetNameOf(t *testing.T) string {
 	return name
 }
 
+// Given a release server serving a digest-valid uv archive whose member is
+// the fake uv script, Install downloads and verifies it, extracts uv, runs
+// the venv steps through it, removes the archive, and leaves the env Ready.
 func TestPythonInstallDownloadsUV(t *testing.T) {
 	// Serve a release archive whose uv member is the fake uv script: the
 	// runtime downloads it, verifies the digest, extracts it and then runs
@@ -578,6 +623,8 @@ func TestPythonInstallDownloadsUV(t *testing.T) {
 	}
 }
 
+// Given a digest-valid archive that lacks the uv member, Install's download
+// succeeds but extraction rejects it with an extract-uv error.
 func TestPythonInstallArchiveMissingUV(t *testing.T) {
 	// A digest-valid archive without the uv member: the download succeeds
 	// and the extraction step rejects it.

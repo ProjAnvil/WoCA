@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// Given a deep dir inside a git repo, When WorkspaceDirs walks up,
+// Then it lists the chain down to the repo root and stops there.
 func TestWorkspaceDirsStopsAtGitRoot(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
@@ -24,6 +26,9 @@ func TestWorkspaceDirsStopsAtGitRoot(t *testing.T) {
 	}
 }
 
+// Given a worktree whose .git is a file pointing at the main repo, When
+// WorkspaceDirs walks from below it, Then the worktree root is honored
+// as the stop point.
 func TestWorkspaceDirsWorktreeGitFile(t *testing.T) {
 	main := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(main, ".git"), 0o755); err != nil {
@@ -48,6 +53,8 @@ func TestWorkspaceDirsWorktreeGitFile(t *testing.T) {
 	}
 }
 
+// Given a directory outside any git repo, When WorkspaceDirs walks,
+// Then it yields only the work dir itself.
 func TestWorkspaceDirsNonGitOnlyWorkDir(t *testing.T) {
 	dir := t.TempDir()
 	ResetWorkspaceCache()
@@ -57,6 +64,8 @@ func TestWorkspaceDirsNonGitOnlyWorkDir(t *testing.T) {
 	}
 }
 
+// Given a cached WorkspaceDirs result that a caller mutates, When
+// WorkspaceDirs runs again, Then the cache returns an unmutated copy.
 func TestWorkspaceDirsReturnsCopy(t *testing.T) {
 	dir := t.TempDir()
 	ResetWorkspaceCache()

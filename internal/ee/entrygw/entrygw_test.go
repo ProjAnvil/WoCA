@@ -84,7 +84,13 @@ func get(t *testing.T, url, token string) int {
 	return resp.StatusCode
 }
 
-// TestEnrollPullHeartbeatRevoke walks the full channel acceptance shape.
+// TestEnrollPullHeartbeatRevoke walks the full channel acceptance
+// shape. Given an enrolled bridge with an access token, When it pulls
+// config, long-polls an unchanged version, heartbeats, renews, and is
+// revoked, Then config serves gen-7, the unchanged version gets 304
+// (never a cache-clearing signal, §3.2), the heartbeat records 204,
+// anonymous requests get 401, renewal rotates the token and kills the
+// old one, and revocation immediately kills the renewed token.
 func TestEnrollPullHeartbeatRevoke(t *testing.T) {
 	store, ts := newGW(t)
 	access, bridgeID := enrollBridge(t, store, ts)
@@ -159,7 +165,9 @@ func TestEnrollPullHeartbeatRevoke(t *testing.T) {
 	}
 }
 
-// TestExpiredEnrollmentRejected: stale tokens cannot enroll.
+// TestExpiredEnrollmentRejected: stale tokens cannot enroll. Given an
+// enrollment token issued already expired, When it is consumed at
+// /gw/enroll, Then the attempt gets 401.
 func TestExpiredEnrollmentRejected(t *testing.T) {
 	store, ts := newGW(t)
 	token, err := store.IssueEnrollment(t.Context(), -time.Second)
@@ -183,7 +191,9 @@ func httpGetAuth(url, token string) (*http.Response, error) {
 }
 
 // TestBlockingConfigQuery: a parked long poll returns the moment the
-// version moves (push semantics over the pull channel, §2.3).
+// version moves (push semantics over the pull channel, §2.3). Given a
+// long poll parked on v1, When the version moves to v2, Then the
+// parked query promptly returns 200 with the new version.
 func TestBlockingConfigQuery(t *testing.T) {
 	var mu sync.Mutex
 	version := "v1"
@@ -233,8 +243,13 @@ func TestBlockingConfigQuery(t *testing.T) {
 	}
 }
 
-// TestWorkerLedEnrollment: request → pending list → approve → the bridge's
-// status poll delivers the token (zero pre-shared secrets).
+// TestWorkerLedEnrollment: request → pending list → approve → the
+// bridge's status poll delivers the token (zero pre-shared secrets).
+// Given a machine posting an enrollment request with its public key,
+// When the request is pending and then the operator approves it,
+// Then the status poll says 202 while pending, returns a valid
+// enrollment token once approved, and that token completes the normal
+// enrollment path.
 func TestWorkerLedEnrollment(t *testing.T) {
 	store, ts := newGW(t)
 
@@ -294,8 +309,11 @@ func TestWorkerLedEnrollment(t *testing.T) {
 	}
 }
 
-// TestGatewaySettingsAndHello: the allow_insecure policy persists and the
-// anonymous hello probe reports the posture to bridges/operators.
+// TestGatewaySettingsAndHello: the allow_insecure policy persists and
+// the anonymous hello probe reports the posture to bridges/operators.
+// Given a fresh gateway, When /gw/hello is fetched before and after
+// the allow_insecure setting is persisted, Then hello reports the
+// service with allow_insecure false and then true.
 func TestGatewaySettingsAndHello(t *testing.T) {
 	store, ts := newGW(t)
 
@@ -330,8 +348,13 @@ func TestGatewaySettingsAndHello(t *testing.T) {
 	}
 }
 
-// TestResolveAndBridges: the core-internal routes the edge calls home on
-// (R7) — token-hash resolution and the live bridge inventory.
+// TestResolveAndBridges: the core-internal routes the edge calls
+// home on (R7) — token-hash resolution and the live bridge inventory.
+// Given an enrolled bridge, When its hashed token is resolved, Then
+// the bridge id comes back while unknown and malformed hashes get
+// 404 and 400; and When the inventory is listed, heartbeated, and
+// the bridge revoked, Then the bridge shows not-live, live, and is
+// removed from the inventory with its token killed.
 func TestResolveAndBridges(t *testing.T) {
 	store, ts := newGW(t)
 	access, bridgeID := enrollBridge(t, store, ts)
@@ -407,8 +430,10 @@ func TestResolveAndBridges(t *testing.T) {
 }
 
 // TestConfigPullWakeChannel: with Wake wired, a parked blocking query
-// returns within milliseconds of a config write instead of waiting out
-// the 400ms safety-net tick.
+// returns within milliseconds of a config write instead of waiting
+// out the 400ms safety-net tick. Given a parked long poll and a
+// closed wake channel broadcast, When the config version changes,
+// Then the query returns promptly after the signal, not on a tick.
 func TestConfigPullWakeChannel(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gw.db"))
 	if err != nil {

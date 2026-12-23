@@ -32,6 +32,10 @@ func writeSkill(t *testing.T, home, name, frontmatter string) {
 	}
 }
 
+// Given ~/.claude/skills holding two SKILL.md dirs (one without a name
+// key) and one dir without SKILL.md, When Skills lists them, Then only
+// the two real skills appear with frontmatter-derived names and
+// descriptions.
 func TestSkillsDetection(t *testing.T) {
 	home := setHome(t)
 	writeSkill(t, home, "alpha", "---\nname: alpha\ndescription: does alpha things\n---")
@@ -56,6 +60,10 @@ func TestSkillsDetection(t *testing.T) {
 	}
 }
 
+// Given a selection of Claude skills synced into ~/.woca/skills, When
+// SyncSkills runs and the selection changes, Then selected skills get
+// absolute symlinks, deselected links are removed, and a real directory
+// in ~/.woca/skills is never touched.
 func TestSyncSkillsLinksAndUnlinks(t *testing.T) {
 	home := setHome(t)
 	writeSkill(t, home, "alpha", "")
@@ -116,6 +124,10 @@ func writeClaudeJSON(t *testing.T, home string, servers map[string]any) {
 	}
 }
 
+// Given .claude.json holding an http server and a stdio server with env,
+// When Servers reads them, Then types/urls decode, the display command
+// is env-free while Spec keeps secrets for launch, and specs quote
+// values without over-quoting.
 func TestServersAndSpecs(t *testing.T) {
 	home := setHome(t)
 	writeClaudeJSON(t, home, map[string]any{
@@ -176,6 +188,9 @@ func index(s, sub string) int {
 	return -1
 }
 
+// Given servers read from .claude.json, When WriteMCPConfig writes and
+// LoadMCPConfig reads back mcp.json, Then the file exists with the
+// selected server and the specs round-trip.
 func TestMCPConfigRoundTrip(t *testing.T) {
 	home := setHome(t)
 	writeClaudeJSON(t, home, map[string]any{
@@ -210,6 +225,8 @@ func TestMCPConfigRoundTrip(t *testing.T) {
 	}
 }
 
+// Given no .claude.json, When Servers reads it,
+// Then it returns nil with no error.
 func TestServersMissingFile(t *testing.T) {
 	setHome(t)
 	list, err := Servers()

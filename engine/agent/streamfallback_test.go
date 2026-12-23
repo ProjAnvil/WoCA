@@ -106,11 +106,14 @@ func (s *scheduledStream) Next(_ context.Context) (messages.Message, bool, error
 func (s *scheduledStream) Close() error { return nil }
 
 // TestStreamFallbackCleanMessage verifies the agent-level semantics of a
-// mid-stream model fallback: the failed attempt's partial text is discarded
-// from the final message, speculative tool calls from the failed attempt are
-// cancelled, and the fallback attempt's tool call runs exactly once.
-// speculative tool calls from the failed attempt are cancelled, and the
-// fallback attempt's tool call runs exactly once.
+// mid-stream model fallback: given a primary failing twice mid-stream (after
+// text + a speculative tool call) and a fallback recovering with its own
+// call,
+// When the run completes,
+// Then the failed attempts' partial text is discarded from the final
+// message and their speculative tool calls cancelled (2 cancelled + the
+// fallback's 1 completed = 3 starts), the fallback turn carries only its own
+// tool call, onFallback fires once, and the speculative registry drains.
 func TestStreamFallbackCleanMessage(t *testing.T) {
 	errOverload := errors.New("529 overloaded_error")
 

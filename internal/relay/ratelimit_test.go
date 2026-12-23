@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// Given a 10-per-minute limiter, When the 11th attempt lands inside the
+// window, Then it is denied while another IP keeps its own allowance, and
+// the same IP is allowed again after 61 seconds refill the window.
 func TestRateLimiterWindow(t *testing.T) {
 	now := time.Now()
 	l := NewRateLimiter(10, 100)
@@ -29,6 +32,9 @@ func TestRateLimiterWindow(t *testing.T) {
 	}
 }
 
+// Given 500 distinct source IPs against a 50-entry limiter, When all are
+// allowed, Then the entry table stays bounded at maxEntries (memory-DoS
+// posture, design §4.4).
 func TestRateLimiterBounded(t *testing.T) {
 	l := NewRateLimiter(10, 50)
 	// A spray of distinct source IPs must not grow the table without
@@ -44,6 +50,9 @@ func TestRateLimiterBounded(t *testing.T) {
 	}
 }
 
+// Given two buckets idle past the ten-minute eviction horizon, When a
+// third key is allowed, Then the idle entries are evicted rather than live
+// ones, leaving just the fresh key.
 func TestRateLimiterEvictsIdleEntries(t *testing.T) {
 	now := time.Now()
 	l := NewRateLimiter(10, 2)

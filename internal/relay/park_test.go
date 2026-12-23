@@ -14,6 +14,9 @@ func testRequest(id string) ParkedRequest {
 	return ParkedRequest{ID: id, Method: "GET", Path: "/api/sessions", Headers: map[string][]string{}}
 }
 
+// Given a parked client request, When the bridge takes it and completes a
+// respond, Then the client receives that response, streamDone stays open
+// until the client's done() runs, and done() then closes it.
 func TestParkTakeComplete(t *testing.T) {
 	q := NewParkingQueue(ParkCapacity)
 	ctx := context.Background()
@@ -68,6 +71,8 @@ func TestParkTakeComplete(t *testing.T) {
 	}
 }
 
+// Given a capacity-2 queue already holding two parks, When a third request
+// parks, Then it fails with ErrQueueFull (the client sees 503).
 func TestParkQueueFull(t *testing.T) {
 	q := NewParkingQueue(2)
 	ctx := t.Context()
@@ -89,6 +94,9 @@ func TestParkQueueFull(t *testing.T) {
 	}
 }
 
+// Given a parked request whose client hangs up after the bridge took it,
+// When the bridge responds, Then it gets ErrClientGone and the voided item
+// leaves the queue empty.
 func TestParkClientCancelThenRespondGone(t *testing.T) {
 	q := NewParkingQueue(ParkCapacity)
 	ctx := context.Background()
@@ -117,6 +125,8 @@ func TestParkClientCancelThenRespondGone(t *testing.T) {
 	}
 }
 
+// Given an empty queue, When Take waits out its 50ms window, Then it
+// returns ErrTakeTimeout (204) and never before the window elapses.
 func TestTakeTimeout(t *testing.T) {
 	q := NewParkingQueue(ParkCapacity)
 	start := time.Now()
@@ -129,10 +139,11 @@ func TestTakeTimeout(t *testing.T) {
 	}
 }
 
-// TestDoneFailAllConcurrentNoDoubleClose fires the revocation-during-stream
-// race: a client's done() and a FailAll drain closing the same item's
-// streamDone concurrently must not panic with "close of closed channel"
-// (a panic in any goroutine crashes the test binary).
+// Given a client's done() racing FailAll drains on the same completed item
+// (8 done and 2 FailAll goroutines, 100 rounds), When both sides close the
+// item's streamDone concurrently, Then no "close of closed channel" panic
+// fires (a panic in any goroutine crashes the test binary) and streamDone
+// ends closed.
 func TestDoneFailAllConcurrentNoDoubleClose(t *testing.T) {
 	for range 100 {
 		q := NewParkingQueue(ParkCapacity)
@@ -173,10 +184,11 @@ func TestDoneFailAllConcurrentNoDoubleClose(t *testing.T) {
 	}
 }
 
-// TestCompleteDuplicateIsNoOp covers a bridge responding more than once to
-// the same id: duplicates must be no-ops (nil error, the first respond
-// wins) instead of sending into the full result channel while holding the
-// queue mutex — which would freeze every Park/Take/Len.
+// Given a bridge responding twice to the same parked id whose client
+// already consumed the first respond, When the duplicates complete, Then
+// they are no-ops (nil error, first respond wins) instead of blocking on
+// the full result channel while holding the queue mutex — which would
+// freeze every Park/Take/Len.
 func TestCompleteDuplicateIsNoOp(t *testing.T) {
 	q := NewParkingQueue(ParkCapacity)
 	ctx := context.Background()
@@ -221,6 +233,8 @@ func TestCompleteDuplicateIsNoOp(t *testing.T) {
 	}
 }
 
+// Given two parked requests, When FailAll drains the key with ErrRevoked,
+// Then both parks return that error and the queue is left empty.
 func TestFailAll(t *testing.T) {
 	q := NewParkingQueue(ParkCapacity)
 	ctx := context.Background()
@@ -250,6 +264,9 @@ func TestFailAll(t *testing.T) {
 	}
 }
 
+// Given a parked request no generation ever took, When Complete targets it
+// under a wrong generation, Then it fails with ErrUnknownParkedID, and
+// cancelling the client releases the park with context.Canceled.
 func TestCompleteWithoutTake(t *testing.T) {
 	q := NewParkingQueue(2)
 	ctx, cancel := context.WithCancel(context.Background())

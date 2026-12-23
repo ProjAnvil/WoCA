@@ -11,16 +11,14 @@ import (
 	webdist "github.com/projanvil/woca/web"
 )
 
-// TestServeConfigPersonalMatchesTUIBase pins the two web construction paths
-// together (arch-cleanup 2026-11-08 F2): for the personal non-dispatch form,
-// serveConfig must agree with the TUI /web config (the bare base) on every
-// shared field, so the TUI's embedded web UI and `woca serve` cannot drift
-// apart again. The shared field set is not re-declared here: it is consumed
-// from assembly.SharedBaseConfigFields, the single canonical list next to
-// BaseServerConfig, so a new base field is covered by this test the moment
-// it joins the base. Func-typed fields cannot be compared for identity in
-// Go; for those the test asserts both sides are wired (non-nil), which is
-// the observable contract of the shared base.
+// Given the TUI /web config (the bare base) and the personal
+// non-dispatch serveConfig form, When every field in
+// assembly.SharedBaseConfigFields is compared (the canonical list next to
+// BaseServerConfig, so new base fields are covered the moment they join),
+// Then the two agree — func-typed fields need only be wired (non-nil) on
+// both sides — pinning the two web construction paths together so the
+// TUI's embedded web UI and `woca serve` cannot drift apart
+// (arch-cleanup 2026-11-08 F2).
 func TestServeConfigPersonalMatchesTUIBase(t *testing.T) {
 	isolateEnv(t)
 	seedSettings(t, [2]string{"memory-engine", "none"})

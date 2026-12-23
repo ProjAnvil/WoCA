@@ -2,6 +2,9 @@ package tools
 
 import "testing"
 
+// Given nil allow and deny lists,
+// When NewCommandPolicy constructs the policy,
+// Then both slices are non-nil and empty.
 func TestNewCommandPolicy(t *testing.T) {
 	p := NewCommandPolicy(nil, nil)
 	if len(p.Allowlist) != 0 || len(p.Denylist) != 0 {
@@ -12,6 +15,10 @@ func TestNewCommandPolicy(t *testing.T) {
 	}
 }
 
+// Given policies across empty, allowlist, denylist, and combined forms,
+// When Allow evaluates each command,
+// Then prefix/wrapper/cd-chain matches pass, denylist substrings block
+// case-insensitively, and the denylist wins over the allowlist.
 func TestCommandPolicyAllow(t *testing.T) {
 	cases := []struct {
 		name       string

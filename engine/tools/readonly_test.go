@@ -2,6 +2,10 @@ package tools
 
 import "testing"
 
+// Given commands across read-only, write, wrapper, cd-chain, compound,
+// redirection, git, and ops-CLI shapes,
+// When IsReadOnlyCommand classifies each,
+// Then every verdict matches the table and unknown commands fail closed.
 func TestIsReadOnlyCommand(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -161,6 +165,10 @@ func TestIsReadOnlyCommand(t *testing.T) {
 	}
 }
 
+// Given destructive commands (deletion, disk-level, git rewrites, SQL
+// drops, wrapped chains) and benign look-alikes,
+// When IsDestructiveCommand classifies each,
+// Then every verdict matches the table.
 func TestIsDestructiveCommand(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -232,6 +240,10 @@ func TestIsDestructiveCommand(t *testing.T) {
 	}
 }
 
+// Given tool names with and without args,
+// When IsReadOnly classifies each,
+// Then Read and TodoWrite are read-only, Write is not, and Bash follows its
+// command's verdict.
 func TestIsReadOnlyTool(t *testing.T) {
 	if !IsReadOnly("Read", nil) {
 		t.Error("Read should be read-only")

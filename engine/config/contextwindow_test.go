@@ -2,10 +2,11 @@ package config
 
 import "testing"
 
-// TestContextWindowFor verifies the context-window lookup: known models map
-// to their public limits regardless of the provider they run behind (gateways
-// commonly host one vendor's models on another's API), unknown models report
-// 0 (the UI hides the bar).
+// Given a table of model names — known models, some behind a provider other
+// than their vendor's (gateways commonly host one vendor's models on
+// another's API) — plus unknown and blank names, When ContextWindowFor
+// looks each up, Then known models report their public limits regardless of
+// provider and unknowns report 0 (the UI hides the bar).
 func TestContextWindowFor(t *testing.T) {
 	cases := []struct {
 		model string

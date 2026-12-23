@@ -22,7 +22,11 @@ func newSweepServer(t *testing.T) (*Server, *httptest.Server) {
 	return s, srv
 }
 
-// Goal API: set/pause/resume/status/clear lifecycle through HTTP.
+// Given the goal API over HTTP,
+// When a goal is set and status, pause, resume and clear are driven,
+// Then set and status answer 200 and the pause/resume/clear transitions are
+// handled (a clear while the loop runs may 409 — the state guard; a repeat
+// clear on no goal is a no-op).
 func TestGoalAPISweep(t *testing.T) {
 	_, srv := newSweepServer(t)
 
@@ -72,7 +76,10 @@ func TestGoalAPISweep(t *testing.T) {
 	_, _ = post(map[string]any{"command": "/goal clear"})
 }
 
-// Goal API: invalid commands and unknown sessions error gracefully.
+// Given an unknown goal command and an empty request body,
+// When both are posted to the goal API,
+// Then the bogus command still answers 200 (handled gracefully) and the
+// missing body errors without a 5xx.
 func TestGoalAPIErrors(t *testing.T) {
 	_, srv := newSweepServer(t)
 
@@ -95,7 +102,9 @@ func TestGoalAPIErrors(t *testing.T) {
 	resp2.Body.Close()
 }
 
-// Native auth: activate with missing fields → 400.
+// Given a server with no NativeAuth configured,
+// When /api/native/activate is posted,
+// Then the endpoint is absent (404), proving the conditional registration.
 func TestNativeAuthValidationSweep(t *testing.T) {
 	_, srv := newSweepServer(t)
 
@@ -111,7 +120,9 @@ func TestNativeAuthValidationSweep(t *testing.T) {
 	}
 }
 
-// Context API: session context endpoint returns data.
+// Given the session context endpoint,
+// When it is fetched for a session that may not exist,
+// Then any non-5xx status is acceptable.
 func TestContextAPI(t *testing.T) {
 	_, srv := newSweepServer(t)
 	resp, err := http.Get(srv.URL + "/api/sessions/sess-ctx/context")
@@ -125,7 +136,8 @@ func TestContextAPI(t *testing.T) {
 	}
 }
 
-// Plugins API: list plugins.
+// Given the plugins API, When GET /api/plugins is called,
+// Then the request completes without error.
 func TestPluginsAPIList(t *testing.T) {
 	_, srv := newSweepServer(t)
 	resp, err := http.Get(srv.URL + "/api/plugins")
@@ -135,7 +147,8 @@ func TestPluginsAPIList(t *testing.T) {
 	resp.Body.Close()
 }
 
-// Workspace API: get workspace info.
+// Given the workspace API, When GET /api/workspace is called,
+// Then the request completes without error.
 func TestWorkspaceAPI(t *testing.T) {
 	_, srv := newSweepServer(t)
 	resp, err := http.Get(srv.URL + "/api/workspace")
@@ -145,7 +158,8 @@ func TestWorkspaceAPI(t *testing.T) {
 	resp.Body.Close()
 }
 
-// Completions API: get completions for @ and /.
+// Given the completions API, When completions are fetched with the "/" prefix,
+// Then the request completes without error.
 func TestCompletionsAPI(t *testing.T) {
 	_, srv := newSweepServer(t)
 	resp, err := http.Get(srv.URL + "/api/completions?prefix=/")
@@ -155,7 +169,9 @@ func TestCompletionsAPI(t *testing.T) {
 	resp.Body.Close()
 }
 
-// Memory API: list and remember.
+// Given the memory API, When memories are listed, a fact is remembered and
+// the stats are fetched,
+// Then all three requests complete without error.
 func TestMemoryAPISweep(t *testing.T) {
 	_, srv := newSweepServer(t)
 

@@ -13,6 +13,10 @@ import (
 	partnerLadyM "github.com/projanvil/woca/partners/memory/ladym"
 )
 
+// Given a seeded personal ladyM engine, When memory export writes the
+// workspace facts to a JSONL file and memory import posts them to a
+// fake enterprise endpoint, Then the export file contains the fact and
+// the import delivers its content under the mapped target workspace.
 func TestMemoryMigrateCmdExportImport(t *testing.T) {
 	isolateEnv(t)
 	dir := t.TempDir()
@@ -63,6 +67,8 @@ func TestMemoryMigrateCmdExportImport(t *testing.T) {
 	_ = url.Values{}
 }
 
+// Given memory export without --workspace and memory import of a
+// nonexistent file, When each runs, Then both fail validation.
 func TestMemoryMigrateCmdValidation(t *testing.T) {
 	isolateEnv(t)
 	if err := execCmd(t, "memory", "export"); err == nil {

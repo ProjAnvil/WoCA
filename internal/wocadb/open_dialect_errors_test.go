@@ -10,11 +10,11 @@ import (
 	"testing"
 )
 
-// TestOpenPostgresMigrateConnectFailure drives the postgres dialect end to
-// end against a refused loopback port: the pgx driver opens lazily, so Open
-// itself succeeds and the failure surfaces on the first migrate statement.
-// This still executes the whole postgres statement builder (tenant GUC
-// defaults, lgcp schema, ownership policies) before the first Exec fails.
+// Given the postgres dialect driven end to end against a refused loopback
+// port, When Open runs, Then it succeeds (pgx opens lazily) and the
+// failure surfaces from the first migrate statement — after executing the
+// whole postgres statement builder (tenant GUC defaults, lgcp schema,
+// ownership policies).
 func TestOpenPostgresMigrateConnectFailure(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -32,8 +32,9 @@ func TestOpenPostgresMigrateConnectFailure(t *testing.T) {
 	}
 }
 
-// TestOpenPostgresBadDSN: pgx parses the DSN lazily, so an invalid port
-// survives sql.Open and fails on the first migrate statement.
+// Given a postgres DSN with an invalid port, When Open runs, Then the
+// DSN survives sql.Open (pgx parses lazily) and fails on the first
+// migrate statement with an invalid-port error.
 func TestOpenPostgresBadDSN(t *testing.T) {
 	if _, err := Open("postgres://woca@127.0.0.1:notaport/woca"); err == nil {
 		t.Fatal("malformed DSN should fail at migrate time")
@@ -42,9 +43,9 @@ func TestOpenPostgresBadDSN(t *testing.T) {
 	}
 }
 
-// TestOpenSQLiteBadQueryEscape: an invalid percent-escape in the DSN query
-// (via a target that itself carries "?...%zz") is rejected when the first
-// connection opens, surfacing as a migrate failure.
+// Given a sqlite DSN query with an invalid percent-escape ("%zz"), When
+// Open runs, Then the escape is rejected when the first connection opens,
+// surfacing as a migrate failure naming the URL escape.
 func TestOpenSQLiteBadQueryEscape(t *testing.T) {
 	if _, err := Open("sqlite:" + filepath.Join(t.TempDir(), "q") + "?_pragma=%zz"); err == nil {
 		t.Fatal("invalid percent-escape in DSN query should fail")
@@ -53,9 +54,10 @@ func TestOpenSQLiteBadQueryEscape(t *testing.T) {
 	}
 }
 
-// TestSessionStatePostgresDialectPaths runs the postgres-flavored session
-// state queries. A closed DB masquerading as postgres deterministically fails
-// every Exec/Query, covering the error returns and the $N placeholder branch.
+// Given the postgres-flavored session state queries run against a closed
+// DB masquerading as postgres, When each Exec/Query runs, Then every one
+// deterministically fails, covering the error returns and the $N
+// placeholder branch.
 func TestSessionStatePostgresDialectPaths(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
@@ -80,8 +82,9 @@ func TestSessionStatePostgresDialectPaths(t *testing.T) {
 	}
 }
 
-// TestSessionStatesScanError inserts a non-numeric updated_at (SQLite keeps
-// it as TEXT under BIGINT affinity) so the scan into int64 fails.
+// Given a row whose updated_at is non-numeric text (SQLite keeps it as
+// TEXT under BIGINT affinity), When SessionStates scans it into int64,
+// Then the scan fails.
 func TestSessionStatesScanError(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "s2.db"))
 	if err != nil {
@@ -97,8 +100,9 @@ func TestSessionStatesScanError(t *testing.T) {
 	}
 }
 
-// TestRedactRefShapes covers the redaction helper's no-slash and
-// single-slash shapes directly.
+// Given refs without a slash, with a scheme and double slash, and with a
+// single slash, When redactRef runs, Then each shape truncates (or passes
+// through) as designed.
 func TestRedactRefShapes(t *testing.T) {
 	if got := redactRef("nocolon"); got != "nocolon" {
 		t.Fatalf("no-slash ref = %q", got)
@@ -125,8 +129,9 @@ func skipIfRootOrWindows(t *testing.T) {
 	}
 }
 
-// TestLoadOrCreateCryptoDirFailure covers the MkdirAll failure branch: the
-// key path sits under a read-only directory, so the parent cannot be created.
+// Given a key path under a read-only directory (the MkdirAll failure
+// branch), When LoadOrCreateCrypto runs, Then it fails with a
+// "create key dir" error.
 func TestLoadOrCreateCryptoDirFailure(t *testing.T) {
 	skipIfRootOrWindows(t)
 	dir := t.TempDir()
@@ -146,9 +151,10 @@ func TestLoadOrCreateCryptoDirFailure(t *testing.T) {
 	}
 }
 
-// TestLoadOrCreateCryptoWriteFailure covers the temp-key write failure: the
-// key directory exists but is read-only, so ReadFile misses (ENOENT) while
-// MkdirAll succeeds and WriteFile fails.
+// Given an existing but read-only key directory (the temp-key write
+// failure branch: ReadFile misses with ENOENT while MkdirAll succeeds and
+// WriteFile fails), When LoadOrCreateCrypto runs, Then it fails with a
+// key creation error.
 func TestLoadOrCreateCryptoWriteFailure(t *testing.T) {
 	skipIfRootOrWindows(t)
 	dir := t.TempDir()

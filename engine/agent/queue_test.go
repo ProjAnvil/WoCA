@@ -46,6 +46,11 @@ func newQueueTestAgent(t *testing.T, rec *recorder, sleepMS int) *Agent {
 	return a
 }
 
+// Given input queued mid-run (submitted while the tool is still sleeping —
+// run-start delivery only applies to pre-run input),
+// When the run completes,
+// Then the queued input attaches strictly after the tool results (API
+// ordering) and before the model's next response, and the queue drains.
 func TestQueuedInputInjectedAfterToolResults(t *testing.T) {
 	rec := &recorder{}
 	a := newQueueTestAgent(t, rec, 300)
@@ -96,6 +101,10 @@ func TestQueuedInputInjectedAfterToolResults(t *testing.T) {
 	}
 }
 
+// Given input submitted while a tool is executing,
+// When the run completes,
+// Then the mid-turn input is attached to the transcript and the tool still
+// ran exactly once (no re-execution).
 func TestQueuedInputDuringToolExecution(t *testing.T) {
 	rec := &recorder{}
 	a := newQueueTestAgent(t, rec, 300)
@@ -132,6 +141,10 @@ func TestQueuedInputDuringToolExecution(t *testing.T) {
 	}
 }
 
+// Given an empty queue,
+// When a run completes,
+// Then no queued-input message is injected and the transcript keeps exactly
+// its five natural messages.
 func TestNoQueuedInputNoExtraMessages(t *testing.T) {
 	a := newQueueTestAgent(t, &recorder{}, 10)
 	out, err := a.Invoke(t.Context(), []messages.Message{messages.Human("run the check")}, "t")
@@ -150,10 +163,11 @@ func TestNoQueuedInputNoExtraMessages(t *testing.T) {
 }
 
 // TestQueueNotificationForSessionDelivery verifies session-scoped delivery
-// end to end: with notifications queued for sessions "a" and "b", a run whose
-// ctx carries tracing.WithRun(ctx, "r1", "a") receives only the "a" one —
-// delivered at run start, ahead of the fresh user turn — and the "b" item
-// stays queued for its own session.
+// end to end: given notifications queued for sessions "a" and "b" and a run
+// whose ctx carries tracing.WithRun(ctx, "r1", "a"),
+// When the run completes,
+// Then it receives only the "a" one — delivered at run start, ahead of the
+// fresh user turn — while the "b" item stays queued for its own session.
 func TestQueueNotificationForSessionDelivery(t *testing.T) {
 	a := newQueueTestAgent(t, &recorder{}, 10)
 	a.QueueNotificationFor("a", "bg-done", "result for session a")
@@ -195,11 +209,13 @@ func TestQueueNotificationForSessionDelivery(t *testing.T) {
 	}
 }
 
-// TestQueueInputForScopedDelivery pins the web steer path's seam: input
-// queued for session "a" is delivered to a's runs only — another session's
-// drain never takes it — and DropScopedInputsFor (the wake driver's delete
-// discard) removes exactly the session's own items, leaving unscoped and
-// foreign items queued. QueueInput keeps its unscoped TUI semantics.
+// TestQueueInputForScopedDelivery pins the web steer path's seam: given
+// input queued for session "a", another session's drain, and a delete
+// discard against "b" with an unscoped item present,
+// When the counts, drains, and DropScopedInputsFor run,
+// Then a's input is delivered to a's runs only (b's drain never takes it),
+// the discard removes exactly b's own items leaving a's and unscoped ones
+// queued, and QueueInput keeps its unscoped TUI semantics.
 func TestQueueInputForScopedDelivery(t *testing.T) {
 	a := newQueueTestAgent(t, &recorder{}, 1)
 	a.QueueInputFor("a", "steer for a")
@@ -239,9 +255,11 @@ func TestQueueInputForScopedDelivery(t *testing.T) {
 	}
 }
 
-// TestQueueInputForReleasedSessionRefused: a steer for a released (deleted)
-// session is refused like any other queued item (D2) instead of lingering
-// where nothing will ever drain it.
+// TestQueueInputForReleasedSessionRefused: given a released (deleted)
+// session,
+// When a steer is queued for it,
+// Then the refusal applies like any other queued item (D2) — nothing
+// lingers where nothing would ever drain it.
 func TestQueueInputForReleasedSessionRefused(t *testing.T) {
 	a := newQueueTestAgent(t, &recorder{}, 1)
 	a.ReleaseSession("a")
@@ -252,8 +270,11 @@ func TestQueueInputForReleasedSessionRefused(t *testing.T) {
 }
 
 // TestPrependQueuedInsertion pins where run-start queued input lands in the
-// history: ahead of the trailing Human turn when there is one, appended at
-// the end otherwise, and a no-op on an empty queue.
+// history: given a history ending in Human, one not ending in Human, and an
+// empty queue,
+// When prependQueued inserts,
+// Then the items land ahead of the trailing Human turn, append at the end
+// otherwise, and an empty queue is a no-op.
 func TestPrependQueuedInsertion(t *testing.T) {
 	a := newQueueTestAgent(t, &recorder{}, 1)
 	ctx := tracing.WithRun(t.Context(), "r9", "s")
@@ -285,10 +306,12 @@ func TestPrependQueuedInsertion(t *testing.T) {
 	}
 }
 
-// TestQueueNotificationForOtherSessionStaysQueuedMidRun covers the toolsNode
-// attach point: a notification for session "b" arriving while session "a"'s
-// run is mid-turn must not leak into "a"'s transcript — it stays queued for
-// "b"'s own run.
+// TestQueueNotificationForOtherSessionStaysQueuedMidRun covers the
+// toolsNode attach point: given a notification for session "b" arriving
+// while session "a"'s run is mid-turn,
+// When the run completes,
+// Then it must not leak into "a"'s transcript — it stays queued for "b"'s
+// own run.
 func TestQueueNotificationForOtherSessionStaysQueuedMidRun(t *testing.T) {
 	rec := &recorder{}
 	a := newQueueTestAgent(t, rec, 300)

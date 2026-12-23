@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// Given the SSE path's flush-before-content-type ordering, When the
+// snapshot is taken, Then headers freeze at first write keeping the
+// content type, Content-Length is dropped from snapshots, isEventStream
+// matches, the implicit status is 200, and the body passes through.
 func TestRecorderFreezesAtFirstWrite(t *testing.T) {
 	pr, pw := io.Pipe()
 	rec := newStreamRecorder(pw)
@@ -44,6 +48,9 @@ func TestRecorderFreezesAtFirstWrite(t *testing.T) {
 	}
 }
 
+// Given a handler setting a header then calling WriteHeader twice, When
+// the recorder commits, Then the first status wins (418 over the ignored
+// 200) and the header set before the freeze is captured.
 func TestRecorderExplicitStatusFreezesOnce(t *testing.T) {
 	pr, pw := io.Pipe()
 	rec := newStreamRecorder(pw)
@@ -65,6 +72,8 @@ func TestRecorderExplicitStatusFreezesOnce(t *testing.T) {
 	_, _ = io.ReadAll(pr)
 }
 
+// Given a handler that never writes, When finish runs, Then the uploader
+// is released via ready and the empty response commits a 200 status.
 func TestRecorderEmptyResponse(t *testing.T) {
 	// A handler that never writes still releases the uploader via finish.
 	pr, pw := io.Pipe()

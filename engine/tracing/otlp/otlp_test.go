@@ -1,7 +1,6 @@
 package otlp
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -70,9 +69,12 @@ func attrOf(t *testing.T, sp map[string]any, key string) map[string]any {
 	return nil
 }
 
-// TestSinkIsGenericOTLP: the standard traces path, custom headers passed
-// through, and — unlike the Langfuse plugin — tags exported VERBATIM (no
-// langfuse.* renames, no observation.type).
+// Given a generic sink with custom headers and resource attrs, When two
+// same-run spans are recorded and exported, Then they POST to the
+// standard /v1/traces path with the headers passed through, share a
+// traceId, tags stay verbatim (no langfuse.* renames or
+// observation.type), and resource attributes plus service.name land in
+// the payload.
 func TestSinkIsGenericOTLP(t *testing.T) {
 	c, srv := newCapture(t)
 
@@ -87,12 +89,12 @@ func TestSinkIsGenericOTLP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Record(context.Background(), tracing.Span{
+	s.Record(t.Context(), tracing.Span{
 		Name: "chat", Kind: "llm", Start: time.Unix(1700000000, 0), DurationMS: 5,
 		Attributes: map[string]any{"gen_ai.request.model": "claude-sonnet-4-5"},
 		Tags:       map[string]string{"run_id": "r1", "session_id": "sess1", "user_id": "u1"},
 	})
-	s.Record(context.Background(), tracing.Span{
+	s.Record(t.Context(), tracing.Span{
 		Name: "chat", Kind: "llm", Start: time.Unix(1700000001, 0), DurationMS: 5,
 		Tags: map[string]string{"run_id": "r1"},
 	})
@@ -158,7 +160,9 @@ func TestSinkIsGenericOTLP(t *testing.T) {
 	}
 }
 
-// TestDecorate lets a backend plugin shape spans before export.
+// Given a sink configured with a Decorate hook, When a span is recorded
+// and exported, Then the decorator's tags reach the payload and run_id
+// still drives trace grouping.
 func TestDecorate(t *testing.T) {
 	c, srv := newCapture(t)
 	s, err := New(Config{
@@ -172,7 +176,7 @@ func TestDecorate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Record(context.Background(), tracing.Span{Name: "chat", Kind: "llm", Start: time.Unix(1, 0), Tags: map[string]string{"run_id": "r1"}})
+	s.Record(t.Context(), tracing.Span{Name: "chat", Kind: "llm", Start: time.Unix(1, 0), Tags: map[string]string{"run_id": "r1"}})
 	s.Close()
 	<-c.ready
 
@@ -186,6 +190,8 @@ func TestDecorate(t *testing.T) {
 	}
 }
 
+// Given a config with no endpoint, When New runs,
+// Then it fails.
 func TestNewValidates(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Fatal("empty endpoint must fail")

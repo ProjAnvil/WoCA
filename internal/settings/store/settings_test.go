@@ -27,6 +27,9 @@ func openTest(t *testing.T) *Store {
 	return st
 }
 
+// Given a fully populated Settings struct saved to the store, When Load
+// runs, Then every field (provider, model, tokens, temperature, base URL,
+// checkpoint backend and dir) comes back unchanged.
 func TestSettingsRoundTrip(t *testing.T) {
 	st := openTest(t)
 	cfg := settings.Settings{
@@ -50,6 +53,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+// Given an empty store, When Load runs, Then the default checkpoint
+// backend is sqlite and the default provider is anthropic.
 func TestDefaultBackends(t *testing.T) {
 	st := openTest(t)
 	got := st.Load()
@@ -61,6 +66,10 @@ func TestDefaultBackends(t *testing.T) {
 	}
 }
 
+// Given a stored API-key secret, When the raw secrets row is inspected,
+// Then the ciphertext is present and never the plaintext; GetSecret and
+// HasSecret reflect the plaintext value, and setting an empty value
+// removes the secret.
 func TestSecretsEncryptedAtRest(t *testing.T) {
 	st := openTest(t)
 	if err := st.SetSecret(settings.SecretAnthropicAPIKey, "sk-ant-plaintext"); err != nil {
@@ -89,6 +98,10 @@ func TestSecretsEncryptedAtRest(t *testing.T) {
 	}
 }
 
+// Given settings.Apply with invalid values, When an unknown provider,
+// unknown checkpoint backend, or negative max-tokens is applied, Then
+// validation rejects each; secret keys do not go through Apply (they must
+// route via SetSecret) and are mapped by settings.SecretFor.
 func TestApplyValidates(t *testing.T) {
 	var cfg settings.Settings
 	if err := settings.Apply(&cfg, settings.KeyProvider, "bogus"); err == nil {
@@ -108,6 +121,9 @@ func TestApplyValidates(t *testing.T) {
 	}
 }
 
+// Given a nil *Store, When secret reads and Load run, Then GetSecret
+// returns empty, HasSecret is false, and Load returns defaults instead of
+// panicking.
 func TestNilStoreBehaves(t *testing.T) {
 	var st *Store
 	if v := st.GetSecret("x"); v != "" {
@@ -121,6 +137,8 @@ func TestNilStoreBehaves(t *testing.T) {
 	}
 }
 
+// Given a Store on the postgres dialect, When q() rewrites a query, Then
+// ? placeholders become $1, $2, ... in order.
 func TestDialectPlaceholderRewrite(t *testing.T) {
 	st := &Store{db: &wocadb.DB{DB: &sql.DB{}, Dialect: wocadb.DialectPostgres}}
 	got := st.q(`SELECT * FROM t WHERE a = ? AND b = ?`)
@@ -142,6 +160,10 @@ func newCryptoStore(t *testing.T) *Store {
 	return st
 }
 
+// Given an empty Settings, When Normalize runs, Then it fills the
+// provider, checkpoint backend, memory engine, LadyM embedding/LLM
+// inherit values, and numeric defaults; when any of those fields holds an
+// unknown value, Then Normalize errors.
 func TestNormalizeDefaultsAndErrors(t *testing.T) {
 	out, err := settings.Settings{}.Normalize()
 	if err != nil {
@@ -170,6 +192,12 @@ func TestNormalizeDefaultsAndErrors(t *testing.T) {
 	}
 }
 
+// Given an empty store, When keys are applied and saved, Then defaults
+// load first, the written values (including name lists and bools) round
+// trip; given secrets set, listed, and cleared, Then an empty value
+// removes the secret, a corrupt ciphertext degrades to "", Clear drops a
+// key, UpdatedAt reports write times (zero for absent keys), and
+// Path/DB/Close behave.
 func TestStoreRoundTripAndSecrets(t *testing.T) {
 	st := newCryptoStore(t)
 
@@ -262,6 +290,11 @@ func TestStoreRoundTripAndSecrets(t *testing.T) {
 	}
 }
 
+// Given "none"/"off" targets, a database path under a regular file, and a
+// nil *Store, When Open or nil-store methods run, Then disabled targets
+// yield a nil store without error, the blocked path fails Open, and every
+// nil-store write fails while reads degrade safely (defaults, empty
+// secrets, no panics).
 func TestStoreDisabledAndOpenErrors(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -312,6 +345,9 @@ func TestStoreDisabledAndOpenErrors(t *testing.T) {
 	nilStore.SetManaged(settings.Settings{Provider: "x"}) // no panic
 }
 
+// Given a HOME that is a regular file, When Open runs (DB in a writable
+// temp dir, crypto key under the blocked home), Then the crypto key
+// creation fails the open.
 func TestOpenCryptoFailure(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -328,6 +364,9 @@ func TestOpenCryptoFailure(t *testing.T) {
 	}
 }
 
+// Given a Store whose database has been closed, When Load and the read
+// helpers run, Then reads fall back to defaults/empty instead of crashing
+// and writes (Save, Clear, SetSecret) fail with errors.
 func TestStoreClosedDBDegradation(t *testing.T) {
 	st := newCryptoStore(t)
 	if err := st.Close(); err != nil {
@@ -352,6 +391,9 @@ func TestStoreClosedDBDegradation(t *testing.T) {
 	_ = st.UpdatedAt("k")
 }
 
+// Given JSON and non-JSON strings, When parseNameList runs, Then a valid
+// JSON array parses to its elements and anything else (including empty)
+// yields nil.
 func TestParseNameList(t *testing.T) {
 	if parseNameList("bad") != nil || parseNameList("") != nil || len(parseNameList(`["a"]`)) != 1 {
 		t.Error("parseNameList")

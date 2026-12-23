@@ -61,15 +61,14 @@ func postTruncate(t *testing.T, base, sid string, body string) (kept int, status
 	return out.Kept, status
 }
 
-// Core regression (F1): a gated run in flight on session S, a
-// drop_last_turn truncate arrives mid-flight. The truncate must order
-// against the holder (it is a full-overwrite session writer): after both
-// settle, the transcript is the holder's final output MINUS its last turn
-// — the pre-seeded turns survive, the holder's prompt+reply are dropped —
-// and `kept` is exact at response time. Pre-fix, the truncate snapshotted
-// the pre-holder history ([one, two] → keep=0), and the holder's later
-// completion save resurrected its whole turn on top: kept=0 plus a final
-// transcript of 4 messages, both asserted against here.
+// Given a gated run in flight (the F1 core regression: the ungated
+// truncate raced last-writer-wins — kept=0 and a resurrected holder turn,
+// both asserted against here) and a drop_last_turn truncate arriving
+// mid-flight,
+// When the truncate orders against the holder and both settle,
+// Then the transcript is the holder's final output MINUS its last turn
+// (pre-seeded turns survive, holder prompt+reply dropped, never a mixed
+// loss) and `kept` is exact at response time.
 func TestTruncateWaitsForInFlightRun(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -119,9 +118,10 @@ func TestTruncateWaitsForInFlightRun(t *testing.T) {
 	}
 }
 
-// Idle-session fast path: an idle session grants the gate on the spot, so
-// drop_last_turn stays an immediate exact answer (the pre-existing
-// behavior, now inside the gate window).
+// Given an idle session (the gate grants on the spot),
+// When a drop_last_turn truncate arrives,
+// Then it stays an immediate exact answer — kept=2 and the transcript
+// truncated (the pre-existing behavior, now inside the gate window).
 func TestTruncateDropLastTurnIdleSession(t *testing.T) {
 	s, _ := newChangesServer(t)
 	const sid = "s-trunc-idle"
@@ -146,10 +146,12 @@ func TestTruncateDropLastTurnIdleSession(t *testing.T) {
 	}
 }
 
-// Runaway-client guard: the truncate queues for the gate like any waiter,
-// so a session at maxQueuedPerSession refuses it with the same 409 the run
-// surface returns — and the refusal consumes no queue slot (the queued runs
-// all still complete afterwards).
+// Given a session whose queue is full (the runaway-client guard — the
+// truncate queues for the gate like any waiter),
+// When the truncate arrives and the queued runs then settle,
+// Then the truncate is refused with the same 409 the run surface returns,
+// consuming no queue slot and writing nothing — every queued command turn
+// still completes.
 func TestTruncateQueueFullRefused(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -192,11 +194,13 @@ func TestTruncateQueueFullRefused(t *testing.T) {
 	}
 }
 
-// Abandoned waiter: a truncate queued behind a holder whose client goes
-// away before promotion must answer 503, leave the gate untouched — no
-// write, no leaked hold — so the session's next run still executes
-// normally. The 503 is asserted through a recorder because a client that
-// canceled its request context can no longer read the response it caused.
+// Given a truncate queued behind a holder whose client disconnects before
+// promotion (asserted through a recorder — a cancelled client can no
+// longer read the response it caused),
+// When the waiter is abandoned,
+// Then it answers 503 and leaves the gate untouched — no write, no leaked
+// hold — so the holder settles and the session's next run is granted at
+// position 0.
 func TestTruncateAbandonedWhileQueuedReleasesNothing(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -249,12 +253,14 @@ func TestTruncateAbandonedWhileQueuedReleasesNothing(t *testing.T) {
 	}
 }
 
-// Finalizer interplay: a queued run cancelled before promotion persists its
-// derived turn through the holder's save→release window (the T1 finalizer
-// queue). The truncate queued behind all of that must snapshot the FULLY
-// settled history — holder reply plus the cancelled turn — and drop the
-// last turn from it, instead of racing past the deferred save. The settled
-// transcript keeps the holder's turn and drops the cancelled run's turn.
+// Given a queued run cancelled before promotion (its derived turn drains
+// through the holder's save→release window, the T1 finalizer queue) and a
+// truncate queued behind all of that,
+// When the truncate snapshots (it must wait for the FULLY settled history,
+// not race past the deferred save),
+// Then the snapshot saw the finalizer's writes (kept anchors on the last
+// human — the stop notice), the settled transcript keeps the holder's turn
+// and drops the cancelled run's turn.
 func TestTruncateDrainsPendingFinalizerBeforeSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)
@@ -355,18 +361,14 @@ func (d *disconnectAwareStore) List(ctx context.Context, prefix string) ([]strin
 	return d.inner.List(ctx, prefix)
 }
 
-// Disconnect AFTER promotion: the waiter survives (unlike the 503 case, the
-// client is gone only once the gate already handed it the session), so the
-// in-window load+save must run detached from the connection — the same
-// persistence posture as completeRun (WithoutCancel: keep the ctx values,
-// drop the cancellation). Pre-fix the in-window save used r.Context():
-// sessionStore.save published the truncated transcript to memory (mem write
-// comes first), then the blob Put failed on any ctx-honoring store — mem and
-// disk forked (memory truncated, disk still the full holder history) and the
-// handler answered 500 into a dead connection. The regression pins the
-// disconnect between promotion and the truncate's Put via the store wrapper
-// and requires: 200 (the write completed), disk equal to memory (no fork),
-// and the gate released (the next run is admitted immediately).
+// Given a client disconnecting AFTER promotion (the waiter survives — the
+// gate already handed it the session — so the in-window load+save must run
+// detached, the completeRun WithoutCancel posture; pre-fix the save used
+// r.Context() and forked mem from disk on any ctx-honoring store),
+// When the disconnect lands exactly between promotion and the truncate's
+// Put (pinned via the store wrapper),
+// Then the write completes 200 with the exact kept, disk equals memory (no
+// fork), and the gate is released for the next run immediately.
 func TestTruncateSaveDetachedFromDisconnectAfterPromotion(t *testing.T) {
 	dir := t.TempDir()
 	s, ts := newGatedUndoServer(t, dir, 400*time.Millisecond)

@@ -44,6 +44,10 @@ func notebookSources(t *testing.T, path string) []string {
 	return out
 }
 
+// Given a notebook with two cells,
+// When NotebookEdit rewrites the second cell by id,
+// Then the source updates, the edit is undoable through file history, and
+// undo restores the original notebook.
 func TestNotebookEditByCellID(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -81,6 +85,9 @@ func TestNotebookEditByCellID(t *testing.T) {
 	}
 }
 
+// Given a notebook with two cells,
+// When NotebookEdit rewrites cell 0 by index,
+// Then exactly that cell's source changes.
 func TestNotebookEditByCellIndex(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -102,6 +109,10 @@ func TestNotebookEditByCellIndex(t *testing.T) {
 	}
 }
 
+// Given missing notebooks, non-JSON content, unknown cell ids, and
+// out-of-range indexes,
+// When NotebookEdit invokes each case,
+// Then the matching error message surfaces.
 func TestNotebookEditErrors(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -153,6 +164,9 @@ func TestNotebookEditErrors(t *testing.T) {
 	}
 }
 
+// Given a notebook made read-only itself (the directory stays writable),
+// When NotebookEdit edits a cell,
+// Then the rewrite fails with a write error naming the notebook.
 func TestNotebookEditWriteFailure(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: permissions do not block writes")
@@ -174,6 +188,10 @@ func TestNotebookEditWriteFailure(t *testing.T) {
 	}
 }
 
+// Given inputs across empty, single, unterminated, terminated, and
+// lone-newline strings,
+// When splitLines splits them,
+// Then line terminators stay attached exactly as specified.
 func TestSplitLines(t *testing.T) {
 	cases := []struct {
 		in   string

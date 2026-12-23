@@ -9,9 +9,12 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// Error-sweep: exercise error and edge branches across the Agent's
-// non-graph surface (accessors, counters, memory store, task list) that
-// the happy-path tests don't reach.
+// TestAgentAccessorSweep is the error-sweep: given a fresh agent,
+// When the non-graph surface is exercised — accessors and counters, mode
+// transitions, the plan toggle, todos round-trip, the unwired memory
+// engine, workspace ctx helpers, one invoke, and file history counts —
+// Then every edge branch holds: zero values on fresh state, round-trips
+// stick, and LastThreadID records the run's thread.
 func TestAgentAccessorSweep(t *testing.T) {
 	a, err := New(Config{
 		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),

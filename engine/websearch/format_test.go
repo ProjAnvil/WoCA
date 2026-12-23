@@ -2,6 +2,8 @@ package websearch
 
 import "testing"
 
+// Given two results, When Format renders them, Then each becomes a
+// numbered block of title, URL, and snippet in the exact pinned layout.
 func TestFormat(t *testing.T) {
 	got := Format([]Result{
 		{Title: "First", URL: "https://a.example", Snippet: "one"},
@@ -13,6 +15,8 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+// Given a result without a snippet, When Format renders it, Then the
+// snippet line is omitted rather than emitted blank.
 func TestFormatSkipsEmptySnippet(t *testing.T) {
 	got := Format([]Result{{Title: "T", URL: "https://a.example"}})
 	want := "1. T\n   https://a.example\n"
@@ -21,9 +25,9 @@ func TestFormatSkipsEmptySnippet(t *testing.T) {
 	}
 }
 
-// TestFormatOmitsContent: body excerpts are populated by providers but must not
-// reach the model through search output — that is WebFetch's job, and it has a
-// budget for it.
+// Given a result carrying a provider-populated body excerpt, When
+// Format renders it, Then Content never reaches the output — fetching
+// bodies is WebFetch's job, and it has a budget for it.
 func TestFormatOmitsContent(t *testing.T) {
 	got := Format([]Result{{Title: "T", URL: "https://a.example", Snippet: "s", Content: "long body"}})
 	if want := "1. T\n   https://a.example\n   s\n"; got != want {
@@ -31,6 +35,7 @@ func TestFormatOmitsContent(t *testing.T) {
 	}
 }
 
+// Given no results, When Format runs, Then it returns an empty string.
 func TestFormatEmpty(t *testing.T) {
 	if got := Format(nil); got != "" {
 		t.Fatalf("Format(nil) = %q, want empty", got)

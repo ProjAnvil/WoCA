@@ -21,6 +21,9 @@ func withResolver(t *testing.T) {
 
 // TestOpenViaNacos verifies the §12.1 VM-deployment path: a registry
 // reference in the DB target resolves before the dialect is chosen.
+// Given the discovery resolver installed and a stub serving a sqlite
+// DSN, When wocadb.Open is called with a nacos:// target, Then the
+// database opens on the resolved sqlite path.
 func TestOpenViaNacos(t *testing.T) {
 	withResolver(t)
 	home := t.TempDir()
@@ -39,7 +42,10 @@ func TestOpenViaNacos(t *testing.T) {
 	}
 }
 
-// TestOpenViaRegistryError keeps the error path observable and redacted.
+// TestOpenViaRegistryError keeps the error path observable and
+// redacted. Given a resolver whose registry answers 404, When Open is
+// called with a consul:// target, Then it fails and the error never
+// leaks the registry host.
 func TestOpenViaRegistryError(t *testing.T) {
 	withResolver(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -57,8 +63,10 @@ func TestOpenViaRegistryError(t *testing.T) {
 }
 
 // TestOpenWithoutResolver pins the personal-edition posture: with no
-// resolver installed, registry references fail with a clear error instead
-// of silently passing through.
+// resolver installed, registry references fail with a clear error
+// instead of silently passing through. Given no DSNResolver
+// installed, When Open is called with a nacos:// target, Then it
+// fails with the missing-resolver error.
 func TestOpenWithoutResolver(t *testing.T) {
 	if wocadb.DSNResolver != nil {
 		t.Skip("resolver installed by a parallel test")

@@ -15,6 +15,10 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// Given the RequestID middleware, When an inbound valid id arrives, Then
+// it is echoed on the response header; when hostile ids arrive (empty,
+// oversized, multiline, path-carrying), Then each is replaced by a
+// generated id that passes the sanitizer rather than echoed verbatim.
 func TestRequestIDSanitizeGenerateEcho(t *testing.T) {
 	r := New(Options{})
 	r.GET("/x", func(c *Ctx) { c.Status(200) })
@@ -54,6 +58,10 @@ func TestRequestIDSanitizeGenerateEcho(t *testing.T) {
 	}
 }
 
+// Given the Logger middleware, When requests are served, Then the log
+// line carries route (pattern, "unmatched" for misses), status, method,
+// path, tenant, and request id; 4xx logs at warn, and the raw path stays
+// in the path field while the route label keys metrics.
 func TestLoggerFieldsAndRoutePattern(t *testing.T) {
 	var buf bytes.Buffer
 	log := zerolog.New(&buf)
@@ -94,6 +102,8 @@ func TestLoggerFieldsAndRoutePattern(t *testing.T) {
 	}
 }
 
+// Given a request carrying the tracing run scope, When the Logger
+// middleware writes its line, Then run_id appears in it.
 func TestLoggerCarriesRunScope(t *testing.T) {
 	var buf bytes.Buffer
 	log := zerolog.New(&buf)
@@ -138,6 +148,13 @@ func newSSERecorder() *sseRecorder {
 	return s
 }
 
+// Given the SSE contract — headers-set, first flush, then incremental
+// frames via http.NewResponseController — mediated through the full
+// middleware chain (RequestID, Logger, Recovery), When an SSE handler
+// streams three frames, Then every flush reaches the wire (4 total), the
+// content type precedes the body, and frames are not buffered; a wrapper
+// that breaks Flusher delegation or buffers the body fails here (the
+// August regression).
 func TestSSEThroughMiddlewareIsTheAugustRegression(t *testing.T) {
 	r := New(Options{})
 	r.Use(RequestID(), Logger(zerolog.Nop()), Recovery(zerolog.Nop()))
@@ -187,6 +204,10 @@ func (h *hijackableRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return c1, bufio.NewReadWriter(bufio.NewReader(c2), bufio.NewWriter(c2)), nil
 }
 
+// Given a captureWriter over a hijackable writer, When Hijack is called,
+// Then it delegates to the underlying writer (bridge tunnels depend on
+// it); over a non-hijackable writer it errors cleanly instead of
+// panicking.
 func TestCaptureWriterHijackPassthrough(t *testing.T) {
 	rec := &hijackableRecorder{}
 	sw := &captureWriter{ResponseWriter: rec, status: 200}
@@ -205,6 +226,10 @@ func TestCaptureWriterHijackPassthrough(t *testing.T) {
 	}
 }
 
+// Given a captureWriter, When Unwrap and Write run, Then Unwrap returns
+// the underlying writer for ResponseController/stdlib, the byte count and
+// status are recorded, and a late WriteHeader never overwrites the
+// already-written status.
 func TestCaptureWriterReaderFromAndUnwrap(t *testing.T) {
 	rec := httptest.NewRecorder()
 	sw := &captureWriter{ResponseWriter: rec, status: 200}
@@ -225,6 +250,9 @@ func TestCaptureWriterReaderFromAndUnwrap(t *testing.T) {
 	}
 }
 
+// Given a handler that panics before writing, When Recovery catches it,
+// Then the response is a 500 with the uniform error envelope and the
+// panic is logged.
 func TestRecoveryPreStreamReturns500(t *testing.T) {
 	var buf bytes.Buffer
 	log := zerolog.New(&buf)
@@ -244,9 +272,9 @@ func TestRecoveryPreStreamReturns500(t *testing.T) {
 	}
 }
 
-// TestRecoveryMidStreamKeepsPartialResponse: once an SSE handler has
-// written and flushed, a panic must not attempt to inject a 500 into the
-// stream — the partial response stands and the error is logged.
+// Given an SSE handler that has written and flushed before panicking,
+// When Recovery catches the panic, Then it does not inject a 500 into the
+// stream — the partial response stands and the panic cannot escape.
 func TestRecoveryMidStreamKeepsPartialResponse(t *testing.T) {
 	r := New(Options{})
 	r.Use(Recovery(zerolog.Nop()))
@@ -271,6 +299,8 @@ func TestRecoveryMidStreamKeepsPartialResponse(t *testing.T) {
 	}
 }
 
+// Given a handler panicking with http.ErrAbortHandler, When Recovery sees
+// it, Then it re-panics for net/http to handle instead of swallowing it.
 func TestRecoveryErrAbortHandlerRepanics(t *testing.T) {
 	r := New(Options{})
 	r.Use(Recovery(zerolog.Nop()))
@@ -283,6 +313,8 @@ func TestRecoveryErrAbortHandlerRepanics(t *testing.T) {
 	r.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/abort", nil))
 }
 
+// Given an inbound X-Request-Id, When the request reaches the handler,
+// Then RequestIDFrom on the derived request context returns the same id.
 func TestContextPlumbing(t *testing.T) {
 	r := New(Options{})
 	r.Use(RequestID())
@@ -297,6 +329,9 @@ func TestContextPlumbing(t *testing.T) {
 	}
 }
 
+// Given default and custom Options, When grace()/readHeaderTimeout() run,
+// Then grace falls back to the default when unset, honors a custom value,
+// and the read-header timeout keeps its default.
 func TestGraceOptions(t *testing.T) {
 	r := New(Options{})
 	if r.grace() != defaultGrace {
@@ -312,10 +347,10 @@ func TestGraceOptions(t *testing.T) {
 	_ = t.Context()
 }
 
-// TestCaptureWriterReadFromFallbackNoRecursion: the fallback branch
-// (underlying writer without ReaderFrom) must not recurse — io.Copy calls
-// dst.ReadFrom when present, so copying onto the captureWriter itself
-// used to overflow the stack (found live on the tunnel respond path).
+// Given a captureWriter over a writer without ReaderFrom (the fallback
+// branch), When io.Copy uses ReadFrom on it, Then the copy completes
+// without recursing — copying onto the captureWriter itself used to
+// overflow the stack (found live on the tunnel respond path).
 func TestCaptureWriterReadFromFallbackNoRecursion(t *testing.T) {
 	rec := httptest.NewRecorder() // implements WriteHeader/Write only
 	sw := &captureWriter{ResponseWriter: rec, status: 200}

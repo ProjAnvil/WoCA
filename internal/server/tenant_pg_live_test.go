@@ -149,12 +149,14 @@ func tenantSSEUntilTerminal(t *testing.T, rawURL string) []string {
 	return nil
 }
 
-// TestLocalRunTenantEndToEndOnPostgres: a tenant-authenticated run executed
-// BY THE GATEWAY ITSELF (non-dispatch) leaves its runs row, every mirrored
-// run_events row and its session_state marks tagged with the tenant, and the
-// events stay visible only to that tenant (RLS). Pre-fix, the local run
-// context was built from bare Background: the rows defaulted to 'local' and
-// the tenant's own replay came back empty.
+// Given a tenant-authenticated run executed BY THE GATEWAY ITSELF on live
+// postgres (non-dispatch; pre-fix the local run context came from bare
+// Background, rows defaulted 'local', and the tenant's own replay came
+// back empty),
+// When the run streams, its rows are read back and both tenants replay,
+// Then the runs row, every mirrored run_events row and the session_state
+// marks carry the tenant, and RLS shows the events only to the owning
+// tenant.
 func TestLocalRunTenantEndToEndOnPostgres(t *testing.T) {
 	_, ledger, db, srv := openTenantPGServer(t, Config{
 		Agent: newScriptedAgent(t, "locally executed for acme"), Static: fstest.MapFS{},
@@ -221,12 +223,14 @@ func TestLocalRunTenantEndToEndOnPostgres(t *testing.T) {
 	}
 }
 
-// TestWakeDispatchCarriesSessionTenantOnPostgres: the wake driver has no
-// request to carry a tenant, so it restores the session's from its most
-// recent run row before dispatching — a wake run for a tenant's session
-// enqueues tenant-tagged (visible to the owning tenant's SSE), while a
-// session whose runs are 'local' keeps the default. Pre-fix the wake path
-// dispatched from bare rootCtx and every wake run landed 'local'.
+// Given sessions seeded with a tenant-owned run and a plain one (the wake
+// driver has no request to carry a tenant — it restores the session's from
+// its most recent run row; pre-fix it dispatched from bare rootCtx and
+// every wake run landed 'local'),
+// When wake notifications fire for both,
+// Then the tenant session's wake run enqueues tenant-tagged and the plain
+// one keeps the 'local' default, with RLS keeping the row visible to its
+// scope.
 func TestWakeDispatchCarriesSessionTenantOnPostgres(t *testing.T) {
 	s, ledger, db, _ := openTenantPGServer(t, Config{
 		Agent: newScriptedAgent(t, "never-executed-here"), Static: fstest.MapFS{},

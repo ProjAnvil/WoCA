@@ -54,6 +54,11 @@ func baseChatModel(m language.ChatModel) language.ChatModel {
 	}
 }
 
+// Given a running background task fed an empty append, multiline output, and
+// more lines than the ring holds,
+// When appendOutput and snapshot run,
+// Then empty appends are no-ops, blank lines collapse, and the ring keeps
+// only the last 200 lines with the oldest trimmed.
 func TestBackgroundTaskOutputBuffering(t *testing.T) {
 	bt := &backgroundTask{status: TaskRunning}
 	bt.appendOutput("")
@@ -79,6 +84,11 @@ func TestBackgroundTaskOutputBuffering(t *testing.T) {
 	}
 }
 
+// Given running and already-stopped background tasks,
+// When setFinal and setFinalIfRunning apply terminal states,
+// Then setFinal lands unconditionally (closing done), a late completion
+// cannot flip a stopped task back, and setFinalIfRunning lands only while
+// running (also closing done).
 func TestBackgroundTaskFinalStateTransitions(t *testing.T) {
 	bt := &backgroundTask{status: TaskRunning, done: make(chan struct{})}
 	bt.setFinal(TaskCompleted, "done")
@@ -108,6 +118,12 @@ func TestBackgroundTaskFinalStateTransitions(t *testing.T) {
 	}
 }
 
+// Given a running task with a cancel func wired,
+// When stop fires once and then twice (the second with a nil cancel),
+// Then the first stop reports the transition, cancels the run context,
+// closes done, sets stopped status with model attribution and EndedAt; the
+// second reports already finished and overwrites neither status nor
+// attribution.
 func TestBackgroundTaskStopCancels(t *testing.T) {
 	bt := &backgroundTask{status: TaskRunning, done: make(chan struct{})}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -146,9 +162,11 @@ func TestBackgroundTaskStopCancels(t *testing.T) {
 	}
 }
 
-// TestBackgroundTaskDoneClosedExactlyOnce races setFinalIfRunning against
-// stop: done must end closed, and the losing transition must not close it a
-// second time (close of a closed channel panics).
+// TestBackgroundTaskDoneClosedExactlyOnce: given 8 goroutines racing
+// setFinalIfRunning against stop for 50 rounds,
+// When they all fire concurrently,
+// Then done ends closed and the losing transition never closes it a second
+// time (close of a closed channel panics).
 func TestBackgroundTaskDoneClosedExactlyOnce(t *testing.T) {
 	for range 50 {
 		bt := &backgroundTask{status: TaskRunning, done: make(chan struct{})}
@@ -173,6 +191,13 @@ func TestBackgroundTaskDoneClosedExactlyOnce(t *testing.T) {
 	}
 }
 
+// Given an empty task manager,
+// When tasks are started — one unscoped, one scoped to a run's session —
+// and looked up and listed,
+// Then ids are assigned in order, get/list reflect creation order, the
+// starting run's session is captured from ctx ("" outside a run), lifecycle
+// facts (subagent, StartedAt set, EndedAt zero, running) are recorded, and
+// the empty manager finds nothing.
 func TestTaskManagerStartGetList(t *testing.T) {
 	m := newTaskManager()
 	if _, ok := m.get("task-1"); ok {
@@ -232,6 +257,9 @@ func TestTaskManagerStartGetList(t *testing.T) {
 	}
 }
 
+// Given empty task args,
+// When runTask executes,
+// Then it errors — a description or prompt is required.
 func TestRunTaskRequiresDescriptionOrPrompt(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if _, err := a.runTask(t.Context(), taskArgs{}); err == nil {
@@ -287,6 +315,11 @@ func newBackgroundTaskAgent(t *testing.T, sub language.ChatModel) *Agent {
 	return a
 }
 
+// Given a background task over a gated subagent model,
+// When the task starts, is polled while blocked, and the gate opens,
+// Then the start result announces the task id, the early poll reports
+// "still running", the post-gate poll returns the subagent's report, and
+// unknown ids error on both TaskOutput and TaskStop.
 func TestRunTaskBackgroundLifecycle(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &gatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -324,6 +357,10 @@ func TestRunTaskBackgroundLifecycle(t *testing.T) {
 	}
 }
 
+// Given a running background task,
+// When TaskStop stops it and TaskOutput reads it afterward,
+// Then the stop result says "Stopped task task-1" and the output reports the
+// task was stopped.
 func TestTaskStopReportsStopped(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &gatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -363,6 +400,11 @@ func (erroringSubagentModel) Stream(ctx context.Context, input []messages.Messag
 	return nil, errors.New("subagent exploded")
 }
 
+// Given a subagent model that fails every call,
+// When the foreground runSubagent path and the background runTask path each
+// run,
+// Then the foreground error propagates directly while the background error
+// becomes the task's "Error: subagent exploded" final report.
 func TestRunTaskSubagentErrors(t *testing.T) {
 	sub := erroringSubagentModel{language.NewFakeChatModel()}
 	a := newBackgroundTaskAgent(t, sub)
@@ -383,13 +425,15 @@ func TestRunTaskSubagentErrors(t *testing.T) {
 }
 
 // TestBackgroundSubagentInterruptStaysError locks the background Task path
-// against the foreground interrupt relay: a background subagent's permission
-// pause must NOT bubble onto the parent graph (the parent stream completes
-// without an interrupt chunk) and the task must fail closed — the pending
-// pause surfaces as an "Error: ..." final report (no one can answer a
-// background pause) instead of silently completing, and the gated Write never
-// executes. The parent model is transcript-driven: the Task tool returns
-// immediately, so the scripted second response would replay the Task call.
+// against the foreground interrupt relay: given a background subagent whose
+// Write pauses on permissions (the parent model transcript-driven — the Task
+// tool returns immediately, so the scripted second response would replay the
+// Task call),
+// When the parent stream runs to completion,
+// Then the pause must NOT bubble onto the parent graph (no interrupt chunk),
+// the task fails closed — the pending pause surfaces as an "Error: ..."
+// final report (no one can answer a background pause) instead of silently
+// completing — and the gated Write never executes.
 func TestBackgroundSubagentInterruptStaysError(t *testing.T) {
 	workdir := t.TempDir()
 	a, err := New(Config{
@@ -430,6 +474,10 @@ func TestBackgroundSubagentInterruptStaysError(t *testing.T) {
 	}
 }
 
+// Given a scripted subagent whose model streams a tool call then a final
+// message,
+// When a background task runs it,
+// Then the streamed final report lands as the task's output.
 func TestRunSubagentStreamsProgressToCallback(t *testing.T) {
 	// A scripted subagent whose model streams tool use then a final message:
 	// the onText callback must observe the tool-call line and text before the
@@ -453,6 +501,11 @@ func TestRunSubagentStreamsProgressToCallback(t *testing.T) {
 	}, "streamed subagent final report")
 }
 
+// Given nil, typed, and named subagent definitions and a fork task,
+// When subagentName resolves each and forkTaskPrompt renders,
+// Then the resolution falls back to "general", honors the type and the
+// definition's name in that order, and the fork prompt carries the
+// <task-fork> wrapper.
 func TestSubagentNameAndForkPrompt(t *testing.T) {
 	if got := subagentName(nil, taskArgs{}); got != "general" {
 		t.Fatalf("subagentName(nil) = %q", got)
@@ -468,6 +521,12 @@ func TestSubagentNameAndForkPrompt(t *testing.T) {
 	}
 }
 
+// Given a fork:true Task call over a recording child model and a parent
+// transcript with earlier context,
+// When the fork runs through the graph,
+// Then the child sees the forked parent transcript — context kept, the
+// <task-fork> wrapper present, the system prompt stripped — and its report
+// becomes the Task tool result.
 func TestRunTaskForkUsesTranscript(t *testing.T) {
 	// fork transcript check: the child model must see the forked parent
 	// transcript (system stripped, task appended).
@@ -545,6 +604,10 @@ func (m *forkRecordingModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
+// Given an agent definition restricted to Read and Grep,
+// When a subagent is built from it and run,
+// Then the subagent's tool set contains only the allowed tools and the run
+// still completes with the model's report.
 func TestRunTaskDefToolsRestriction(t *testing.T) {
 	subModel := language.NewFakeChatModel(language.WithResponses(messages.AI("restricted report")))
 	model := language.NewFakeChatModel(
@@ -581,6 +644,13 @@ func TestRunTaskDefToolsRestriction(t *testing.T) {
 	}
 }
 
+// Given an agent with one templated skill, a bare agent, an agent with only
+// a workspace loader, and one skill for the list renderer,
+// When skillTool is built and invoked (with known, unknown skills), the
+// loader-only agent builds its tool, and skillList renders,
+// Then the lookup expands the template ("Say hello to you."), unknown skills
+// error, the bare agent omits the tool, a loader alone gates it in, and the
+// list renders "- n: d".
 func TestSkillToolLookupAndList(t *testing.T) {
 	a := &Agent{skills: []skills.Skill{{Name: "greet", Description: "say hi", Body: "Say hello to {who}."}}}
 	list := a.skillTool()
@@ -612,6 +682,12 @@ func TestSkillToolLookupAndList(t *testing.T) {
 	}
 }
 
+// Given a bypass agent's task-list endpoints over an empty list,
+// When TaskList, taskCreate (with a dependency), taskGet, and taskUpdate
+// run — including unknown ids and the record formatter —
+// Then the empty list renders the placeholder, creation and listing work,
+// get/update mutate and persist with unknown ids erroring, and
+// formatTaskRecord renders the owner when present.
 func TestTaskListToolEndpoints(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 
@@ -660,6 +736,9 @@ func TestTaskListToolEndpoints(t *testing.T) {
 	}
 }
 
+// Given a team with a registered-but-not-running member,
+// When taskCreate adds new work,
+// Then every listed member name is poked — the poke channel signals.
 func TestTaskCreateWakesTeamMembers(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -680,6 +759,11 @@ func TestTaskCreateWakesTeamMembers(t *testing.T) {
 	}
 }
 
+// Given a bus-wired agent and a busless bare agent,
+// When the SendMessage tool is exposed and messages are sent (empty
+// recipient included),
+// Then only the bus-wired agent exposes the tool, an empty recipient errors,
+// a valid send lands on the bus, and the busless agent exposes nothing.
 func TestSendMessageViaBusWithoutTeam(t *testing.T) {
 	model := language.NewFakeChatModel(language.WithResponses(messages.AI("ok")))
 	a, err := New(Config{
@@ -718,6 +802,9 @@ func TestSendMessageViaBusWithoutTeam(t *testing.T) {
 	}
 }
 
+// Given a Task call with a description but no prompt and no subagent_type,
+// When the task runs over a recording child model,
+// Then the description becomes the child's prompt.
 func TestRunTaskDescriptionFallsBackToPrompt(t *testing.T) {
 	// Prompt empty -> description becomes the child's prompt; no
 	// subagent_type. The recording child model captures its input prompt.
@@ -783,6 +870,10 @@ func (m *promptRecordingModel) Capabilities() language.ChatModelCapabilities {
 	return language.ChatModelCapabilities{ToolCalling: true, Streaming: true}
 }
 
+// Given a manager at the maxBackgroundTasks cap,
+// When one more task starts,
+// Then it fails with the "limit reached" error and RunningCount stays at the
+// cap.
 func TestTaskManagerCap(t *testing.T) {
 	m := newTaskManager()
 	for i := range maxBackgroundTasks {
@@ -815,11 +906,14 @@ func (s slowSubagentModel) Stream(ctx context.Context, input []messages.Message,
 	return s.FakeChatModel.Stream(ctx, input, opts...)
 }
 
-// TestBackgroundTaskCompletionNotification verifies the notify callback: a
-// background task started in session "s1" completes and the callback receives
-// ("s1", text) where the text names the task, its final status and
-// description, and carries the report tail capped by
-// tools.NotificationOutputCap (leading ellipsis, dropped head).
+// TestBackgroundTaskCompletionNotification verifies the notify callback:
+// given a background task started in session "s1" whose report exceeds
+// tools.NotificationOutputCap,
+// When it completes,
+// Then the callback receives ("s1", text) where the text names the task, its
+// final status and description, carries the capped report tail (leading
+// ellipsis, dropped head) and — R4 — no wrapper lines: the producer emits
+// the body only, the queue tag is the single wrapper.
 func TestBackgroundTaskCompletionNotification(t *testing.T) {
 	report := "ZZHEAD" + strings.Repeat("a", 2950) + "VISIBLE-TAIL" // 2968 bytes, cap is 2000
 	sub := language.NewFakeChatModel(language.WithResponses(messages.AI(report)))
@@ -857,8 +951,12 @@ func TestBackgroundTaskCompletionNotification(t *testing.T) {
 }
 
 // TestBackgroundTaskNotificationQueuedForSession locks the agent.New wiring:
-// the manager's default notify callback queues the completion as a
-// background-task-completed notification scoped to the starting session.
+// given a background task started in session s2,
+// When it completes,
+// Then the manager's default notify callback queues the completion as a
+// background-task-completed notification scoped to the starting session,
+// naming the task and carrying the report body without the wrapper (the
+// queue tag adds it).
 func TestBackgroundTaskNotificationQueuedForSession(t *testing.T) {
 	sub := language.NewFakeChatModel(language.WithResponses(messages.AI("queued report body")))
 	a := newBackgroundTaskAgent(t, sub)
@@ -881,9 +979,12 @@ func TestBackgroundTaskNotificationQueuedForSession(t *testing.T) {
 	}
 }
 
-// TestTaskOutputWaitMS covers TaskOutput's blocking wait: a wait shorter than
-// the model delay reports the task still running; a wait longer than the
-// delay returns the completed report in the same call, no second poll.
+// TestTaskOutputWaitMS covers TaskOutput's blocking wait: given a background
+// task over a 500ms-delayed model,
+// When TaskOutput waits 150ms and then 5000ms,
+// Then the short wait reports the task still running while the long wait
+// blocks past the model delay and returns the completed report in the same
+// call, no second poll.
 func TestTaskOutputWaitMS(t *testing.T) {
 	sub := &slowSubagentModel{
 		FakeChatModel: language.NewFakeChatModel(language.WithResponses(messages.AI("slow report"))),
@@ -951,9 +1052,11 @@ func notifyOnce(a *Agent) <-chan string {
 	return ch
 }
 
-// TestTaskToolsAreSessionScoped reproduces N1's task half: session B's
-// TaskOutput and TaskStop on session A's background task must fail exactly
-// like an unknown id, and A's task must survive B's attempts untouched.
+// TestTaskToolsAreSessionScoped reproduces N1's task half: given session A's
+// background task,
+// When session B reads its output and stops it,
+// Then B's TaskOutput and TaskStop fail exactly like an unknown id and A's
+// task survives untouched — still running, stoppable only by A.
 func TestTaskToolsAreSessionScoped(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &entryGatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -984,9 +1087,13 @@ func TestTaskToolsAreSessionScoped(t *testing.T) {
 	close(gate) // release the cancelled subagent so the test can end cleanly
 }
 
-// TestBackgroundTaskDetachedFromRunCancellation reproduces N4: cancelling the
-// launching run's ctx (run stop / approval timeout) must NOT cancel the
-// background subagent — only TaskStop / a user stop may end it.
+// TestBackgroundTaskDetachedFromRunCancellation reproduces N4: given a
+// background task whose launching run's ctx is cancelled (run stop /
+// approval timeout),
+// When the would-be cancellation propagates and an explicit user stop fires,
+// Then the cancellation must NOT cancel the background subagent — it stays
+// running with honest lifecycle facts — and only TaskStop / a user stop may
+// end it, recording stopped/user attribution and timestamps.
 func TestBackgroundTaskDetachedFromRunCancellation(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &entryGatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -1023,8 +1130,11 @@ func TestBackgroundTaskDetachedFromRunCancellation(t *testing.T) {
 }
 
 // TestBackgroundTaskSubagentErrorIsFailedStatus reproduces N4's status half:
-// a subagent error must record as failed, never as completed with an
-// "Error:" body.
+// given a background task whose subagent errors,
+// When the failure lands and is notified,
+// Then the error records as failed — never as completed with an "Error:"
+// body — distinct from completed and stopped, with both timestamps set and
+// no stop attribution.
 func TestBackgroundTaskSubagentErrorIsFailedStatus(t *testing.T) {
 	sub := erroringSubagentModel{language.NewFakeChatModel()}
 	a := newBackgroundTaskAgent(t, sub)
@@ -1053,8 +1163,10 @@ func TestBackgroundTaskSubagentErrorIsFailedStatus(t *testing.T) {
 	}
 }
 
-// TestTaskManagerListNumericOrder reproduces N11: task ids order numerically
-// (task-2 before task-10), not as strings.
+// TestTaskManagerListNumericOrder reproduces N11: given twelve started
+// tasks,
+// When ListFor orders them,
+// Then task ids order numerically (task-2 before task-10), not as strings.
 func TestTaskManagerListNumericOrder(t *testing.T) {
 	m := newTaskManager()
 	for i := range 12 {
@@ -1075,11 +1187,16 @@ func TestTaskManagerListNumericOrder(t *testing.T) {
 	}
 }
 
-// The PM §4.1 ownership table at the TaskManager level, mirroring the shells'
-// TestBackgroundShellVisibilityTable: owner A / viewer A visible; owner A /
-// viewer B not-found; owner "" / viewer B visible; viewer "" sees all. Every
-// scoped accessor enforces the same rule, and a foreign stop leaves the
-// owner's task untouched.
+// TestBackgroundTaskVisibilityTable is the PM §4.1 ownership table at the
+// TaskManager level (mirroring the shells' TestBackgroundShellVisibilityTable):
+// given tasks owned by sess-A, sess-B, and unscoped,
+// When every scoped accessor (InfoFor, ListFor, StopFor, TailFor) is probed
+// from each viewer,
+// Then owner A / viewer A is visible; owner A / viewer B is not-found
+// (identical to an unknown id); owner "" / viewer B is visible; viewer ""
+// sees all; every scoped accessor enforces the same rule; a foreign stop
+// leaves the owner's task untouched; and B stopping its own records the
+// user origin.
 func TestBackgroundTaskVisibilityTable(t *testing.T) {
 	m := newTaskManager()
 	taskA, err := m.start(tracing.WithRun(t.Context(), "run-A", "sess-A"), "a", "a's prompt", "general")
@@ -1140,9 +1257,11 @@ func TestBackgroundTaskVisibilityTable(t *testing.T) {
 	}
 }
 
-// TestTaskStopForAlreadyFinished: stopping a task that finished on its own
-// changes nothing — alreadyFinished=true with the unchanged status and no
-// stop attribution. Covers completed and failed terminal states.
+// TestTaskStopForAlreadyFinished: given tasks that finished on their own in
+// the completed and failed terminal states,
+// When StopFor targets each,
+// Then nothing changes — alreadyFinished=true with the unchanged status and
+// no stop attribution.
 func TestTaskStopForAlreadyFinished(t *testing.T) {
 	m := newTaskManager()
 	done, err := m.start(t.Context(), "done", "prompt", "general")
@@ -1170,9 +1289,13 @@ func TestTaskStopForAlreadyFinished(t *testing.T) {
 	}
 }
 
-// TestTaskManagerTailFor covers the tailed output accessor: whole buffer for
-// maxBytes <= 0, byte-accurate tail with the truncated flag, rune-boundary
-// backing for multibyte text, and the info snapshot riding along.
+// TestTaskManagerTailFor covers the tailed output accessor: given a task
+// with multibyte output,
+// When TailFor is called with maxBytes <= 0, a generous bound, and a bound
+// that would cut a rune in half,
+// Then the whole buffer comes back for <=0 and generous bounds, the tight
+// bound backs off to the rune boundary with the truncated flag set, and the
+// info snapshot rides along.
 func TestTaskManagerTailFor(t *testing.T) {
 	m := newTaskManager()
 	tk, err := m.start(t.Context(), "subject", strings.Repeat("x", 300), "general")
@@ -1197,10 +1320,13 @@ func TestTaskManagerTailFor(t *testing.T) {
 	}
 }
 
-// TestTaskManagerSetOnChange pins the change-hook contract: it fires with
-// the owner session on task start and on the terminal transition —
-// completion, failure and stop alike — exactly once per transition, and a
-// late completion after a stop does not fire again.
+// TestTaskManagerSetOnChange pins the change-hook contract: given three
+// tasks in one session,
+// When they start and reach their terminal transitions (completion, model
+// stop, user stop, then a late completion after the stop),
+// Then the hook fires with the owner session on each start and on each
+// terminal transition — exactly once per transition — and the late
+// completion after a stop does not fire again.
 func TestTaskManagerSetOnChange(t *testing.T) {
 	m := newTaskManager()
 	var mu sync.Mutex
@@ -1243,9 +1369,12 @@ func TestTaskManagerSetOnChange(t *testing.T) {
 }
 
 // TestTaskStopWakesTaskOutputWaiterAndNotifies verifies both stop-side
-// behaviors: closing done releases a blocked TaskOutput waiter promptly with
-// the stopped status (far ahead of its wait), and the stopped task still
-// notifies — with the stopped status line, never a silent drop.
+// behaviors: given a blocked TaskOutput waiter (30s wait) and a running
+// background task,
+// When TaskStop fires,
+// Then closing done releases the waiter promptly — far ahead of its wait,
+// with the stopped status — and the stopped task still notifies with the
+// stopped status line, never a silent drop.
 func TestTaskStopWakesTaskOutputWaiterAndNotifies(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &gatedModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -1290,9 +1419,11 @@ func TestTaskStopWakesTaskOutputWaiterAndNotifies(t *testing.T) {
 }
 
 // TestTaskNotificationFirstLines pins the PM §4.6 first lines for background
-// tasks: honest status wording for failures and model stops, and an explicit
-// user attribution when the user stopped the task (D1) — the stopped-by-user
-// line carries no report, stop leaves none behind.
+// tasks: given failed, user-stopped, and model-stopped tasks,
+// When notifyDone fires for each,
+// Then the first lines carry honest status wording for failures ("finished
+// (failed)") and model stops ("finished (stopped)"), and the user stop (D1)
+// is attributed explicitly with no report — stop leaves none behind.
 func TestTaskNotificationFirstLines(t *testing.T) {
 	m := newTaskManager()
 	type note struct {
@@ -1372,10 +1503,13 @@ func TestTaskNotificationFirstLines(t *testing.T) {
 	})
 }
 
-// F4: finished task records are capped per session — the newest
-// tools.MaxFinishedRecordsPerSession finished records stay (the notifyDone
-// hook prunes as each task finishes), running records are always kept, and
-// other sessions are untouched.
+// TestTaskManagerFinishedRecordsCappedPerSession (F4): given one running
+// task plus more finished tasks than tools.MaxFinishedRecordsPerSession in
+// one session, and a finished task in another session,
+// When notifyDone prunes as each task finishes,
+// Then the newest MaxFinishedRecordsPerSession finished records stay, the
+// running record is always kept, the pruned ids are unresolvable, and the
+// other session's records are untouched.
 func TestTaskManagerFinishedRecordsCappedPerSession(t *testing.T) {
 	m := newTaskManager()
 	ctxA := tracing.WithRun(t.Context(), "run-tasks", "sess-tasks")
@@ -1422,9 +1556,13 @@ func TestTaskManagerFinishedRecordsCappedPerSession(t *testing.T) {
 	}
 }
 
-// TestForkKeepsParentSystemPrompt (deepagents 0.7.35 borrow): a forked child
-// must carry the PARENT's system message — a shared prefix lets the provider
-// reuse the parent's prompt cache across both conversations.
+// TestForkKeepsParentSystemPrompt (deepagents 0.7.35 borrow): given a
+// fork:true Task call and a parent transcript carrying the parent's system
+// message,
+// When the fork's sendArgs builds the child input,
+// Then the forked child carries the PARENT's system message first — a shared
+// prefix lets the provider reuse the parent's prompt cache across both
+// conversations.
 func TestForkKeepsParentSystemPrompt(t *testing.T) {
 	var saw string
 	sub := &promptRecordingModel{reply: "fork report"}

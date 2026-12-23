@@ -13,6 +13,11 @@ import (
 	"time"
 )
 
+// Given a streamable server answering prompts/list with two prompts (one
+// with a required argument) and prompts/get rendering them, When the
+// client lists prompts and gets greet with who=world, Then both prompts
+// come back with their arguments and the rendered text is "Hello,
+// world!".
 func TestListPromptsAndGetPrompt(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +85,10 @@ func TestListPromptsAndGetPrompt(t *testing.T) {
 	}
 }
 
+// Given an initialized streamable client with two prompts, When
+// AsPromptTools wraps them, Then two tools appear (mcp__srv__prompts and
+// mcp__srv__prompt) whose invocations list the prompts (names,
+// descriptions, arguments) and fetch greet with who=world.
 func TestAsPromptTools(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +163,9 @@ func TestAsPromptTools(t *testing.T) {
 	}
 }
 
+// Given a streamable server whose GET streams two SSE notifications,
+// When Listen runs and is cancelled, Then both notifications reach
+// OnNotification, and Listen returns cleanly after the cancel.
 func TestListen(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {

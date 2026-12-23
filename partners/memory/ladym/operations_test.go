@@ -11,6 +11,9 @@ import (
 // "how did I last operate on X?". Implemented by the embedded engine only —
 // the remote engine has no HTTP route for it.
 
+// Given one recorded operation against a file resource, When operations
+// are recalled for that resource, Then the hit carries the recorded
+// action, the recorded outcome, and a non-empty summary.
 func TestRecordAndRecallOperations(t *testing.T) {
 	eng := newEngine(t)
 	ctx := t.Context()
@@ -47,6 +50,8 @@ func TestRecordAndRecallOperations(t *testing.T) {
 	}
 }
 
+// Given a recall with an empty resource, When RecallOperations runs, Then
+// it rejects the call with an error.
 func TestRecallOperationsRequiresResource(t *testing.T) {
 	eng := newEngine(t)
 	var ops memory.OperationEngine = eng
@@ -55,6 +60,8 @@ func TestRecallOperationsRequiresResource(t *testing.T) {
 	}
 }
 
+// Given a resource that was never recorded, When RecallOperations runs,
+// Then it degrades to empty hits without error.
 func TestRecallOperationsUnknownResourceDegrades(t *testing.T) {
 	eng := newEngine(t)
 	var ops memory.OperationEngine = eng

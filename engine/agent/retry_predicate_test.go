@@ -52,9 +52,11 @@ func (m *alwaysFailModel) Capabilities() language.ChatModelCapabilities {
 }
 func (m *alwaysFailModel) BindTools([]tools.Tool) (language.ChatModel, error) { return m, nil }
 
-// TestRouterSkipsNonRetryableErrors locks the assembly wiring: a permanent
-// error (400-class) must not burn the retry budget — only transient
-// overload/rate/5xx errors retry.
+// TestRouterSkipsNonRetryableErrors locks the assembly wiring: given a
+// model failing with a permanent 400-class error under ModelMaxRetries=2,
+// When Invoke runs,
+// Then the error surfaces after exactly 1 call — a permanent error must not
+// burn the retry budget; only transient overload/rate/5xx errors retry.
 func TestRouterSkipsNonRetryableErrors(t *testing.T) {
 	primary := &alwaysFailModel{err: errors.New("400 bad request: invalid model")}
 	a, err := New(Config{
@@ -76,8 +78,11 @@ func TestRouterSkipsNonRetryableErrors(t *testing.T) {
 	}
 }
 
-// TestRouterRetriesTransientErrors is the positive counterpart: transient
-// overload errors still exhaust the retry budget (1 + maxRetries calls).
+// TestRouterRetriesTransientErrors is the positive counterpart: given a
+// model failing with a transient 529 overload under ModelMaxRetries=2,
+// When Invoke runs,
+// Then the retry budget is exhausted (1 + 2 = 3 calls) before the error
+// surfaces.
 func TestRouterRetriesTransientErrors(t *testing.T) {
 	primary := &alwaysFailModel{err: errors.New("529 overloaded")}
 	a, err := New(Config{

@@ -66,8 +66,11 @@ func historyLen(r *Run) int {
 	return len(r.history)
 }
 
-// A late list-form answer after a clean completion must not buffer and must
-// not emit interrupt_resolved.
+// Given a park fully answered to open the resume window and the run then
+// finished clean (F3 item 2),
+// When a late list-form answer arrives after the terminal event,
+// Then it fails instead of returning ok, buffers nothing, and emits no
+// interrupt_resolved past done.
 func TestLateListAnswerAfterCleanDoneIsDropped(t *testing.T) {
 	r, cancel, got := parkCardsForTest(t, multiCardPause())
 	defer cancel()
@@ -103,9 +106,10 @@ func TestLateListAnswerAfterCleanDoneIsDropped(t *testing.T) {
 	}
 }
 
-// The cancellation shape: cancelRun sweeps the park, the terminal done lands,
-// and both the list form and the legacy form are refused without touching
-// history.
+// Given a cancelled run (cancelRun sweeps the park, the terminal done
+// lands),
+// When late answers in both the list form and the legacy form arrive,
+// Then both are refused without buffering anything or touching history.
 func TestLateAnswerAfterCancelledRunIsDropped(t *testing.T) {
 	r, cancel, _ := parkCardsForTest(t, multiCardPause())
 	defer cancel()
@@ -132,8 +136,10 @@ func TestLateAnswerAfterCancelledRunIsDropped(t *testing.T) {
 	}
 }
 
-// Control: the same list-form answer in the live resume window (run not
-// done) still buffers and emits resolution — the gate must not over-reach.
+// Given a live run in the resume window (the gate must not over-reach),
+// When the same list-form answer arrives,
+// Then it still buffers exactly one entry, emits interrupt_resolved, and
+// grows history by exactly that one resolution event.
 func TestListAnswerStillBuffersWhileRunLive(t *testing.T) {
 	r, cancel, _ := parkCardsForTest(t, multiCardPause())
 	defer cancel()
@@ -162,21 +168,14 @@ func TestListAnswerStillBuffersWhileRunLive(t *testing.T) {
 	}
 }
 
-// TestAnswerFinishInterleaveKeepsTerminalLast races answer() against
-// finish() across both answer branches (buffering and parked) and requires
-// the invariant the atomic re-check buys: interrupt_resolved never orders
-// past the terminal event.
-//
-// The interleave is NOT deterministically forceable — the window sits
-// between answer's entry gate and its second critical section, with only
-// pure-CPU decoding in between and no production seam to pause on — so this
-// is a bounded stress guard, not a step-by-step reproduction: it can never
-// fail on correct code (the resolution append shares the critical section
-// with the done re-check), and it catches a missing guard with high
-// probability across thousands of cheap iterations (verified by mutation:
-// dropping the in-section re-check fails it within one -count=1 run). The
-// runs are built directly (pending set by hand) so each iteration costs
-// microseconds instead of a parked-goroutine poll.
+// Given answer() raced against finish() across both answer branches
+// (buffering and parked) — the interleave is not deterministically
+// forceable, so this is a bounded stress guard over thousands of cheap
+// hand-built iterations, not a step-by-step repro,
+// When each race resolves,
+// Then the invariant the atomic re-check buys holds: interrupt_resolved
+// never orders past the terminal event (correct code can never fail; a
+// dropped guard fails within one -count=1 run).
 func TestAnswerFinishInterleaveKeepsTerminalLast(t *testing.T) {
 	const fullAnswer = `{"answers":[
 		{"key":"approval:se1","value":{"approve":true}},

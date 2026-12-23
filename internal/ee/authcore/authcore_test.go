@@ -57,6 +57,10 @@ func issueKey(t *testing.T, keys *tenant.Store, remark, role string) (full, pref
 	return full, k.Prefix
 }
 
+// Given a service backed by a fresh store and an issued member key,
+// When the key logs in, Then an opaque session is returned carrying
+// the key's remark and role with a future expiry, and the key's
+// last_used timestamp is refreshed by the login.
 func TestLoginIssuesOpaqueSession(t *testing.T) {
 	s, keys := newService(t)
 	full, _ := issueKey(t, keys, "alice", "member")
@@ -79,6 +83,10 @@ func TestLoginIssuesOpaqueSession(t *testing.T) {
 	}
 }
 
+// Given a service, an unknown key string, and an issued key that is
+// later revoked, When login is attempted with each, Then the unknown
+// key fails with ErrUnauthenticated and the revoked key fails with
+// the revoked code.
 func TestLoginFailureClassification(t *testing.T) {
 	s, keys := newService(t)
 	if _, err := s.Login(t.Context(), "woca_000000000000_"+repeat("0", 48)); err != authn.ErrUnauthenticated {
@@ -94,9 +102,12 @@ func TestLoginFailureClassification(t *testing.T) {
 	}
 }
 
-// TestIntrospectSlideAndRevoke: introspection is the authority — it
-// slides expiry, classifies revocation, and drops naturally-expired
-// tokens.
+// TestIntrospectSlideAndRevoke: introspection is the authority.
+// Given a logged-in session backed by an issued key, When the token is
+// introspected, Then the session identity is returned; and When the
+// key is revoked and its sessions are killed, Then subsequent
+// introspection and fresh logins with the key both report the revoked
+// code while an unknown token stays plain unauthenticated.
 func TestIntrospectSlideAndRevoke(t *testing.T) {
 	s, keys := newService(t)
 	full, prefix := issueKey(t, keys, "carol", "tenant-admin")
@@ -135,6 +146,11 @@ func TestIntrospectSlideAndRevoke(t *testing.T) {
 	}
 }
 
+// Given one logged-in session for a viewer key, When sessions are
+// listed, the token is logged out, and introspection runs again,
+// Then the list first shows the single live session, introspection
+// after logout reports revoked, and the revoked row stays visible in
+// the list for session audit.
 func TestLogoutAndSessionList(t *testing.T) {
 	s, keys := newService(t)
 	full, _ := issueKey(t, keys, "dave", "viewer")
@@ -157,7 +173,14 @@ func TestLogoutAndSessionList(t *testing.T) {
 	}
 }
 
-// TestHTTPSurface: the /gw/auth/* contract the edge and bridges speak.
+// TestHTTPSurface: the /gw/auth/* contract the edge and bridges
+// speak. Given a handler over the service with an issued key and an
+// audit recorder, When the login, introspect, and logout endpoints
+// are exercised, Then login returns a token with the remark,
+// introspect reports the session active, an unknown key gets a
+// uniform 401, logout succeeds and later introspection reports
+// inactive with the revoked code, and the audit log records login,
+// login_failed, and session_revoked.
 func TestHTTPSurface(t *testing.T) {
 	s, keys := newService(t)
 	full, _ := issueKey(t, keys, "erin", "member")

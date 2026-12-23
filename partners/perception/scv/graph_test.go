@@ -86,6 +86,10 @@ func newTestStore(t *testing.T) (*Store, string) {
 	return s, home
 }
 
+// Given an absent scv home and then a home with a corrupt
+// analysis-dirs.json, When Graphs opens each, Then both are rejected: a
+// fresh home is an error and a corrupt registry counts as corruption, not
+// a fresh install.
 func TestGraphsValidation(t *testing.T) {
 	if _, err := Graphs(GraphConfig{ScvHome: filepath.Join(t.TempDir(), "absent")}); err != nil {
 		t.Fatalf("fresh scv home rejected: %v", err)
@@ -100,6 +104,10 @@ func TestGraphsValidation(t *testing.T) {
 	}
 }
 
+// Given a store over one analyzed demo repo, When repos are listed and
+// searches run (exact term, case-varied term, empty term, unknown repo),
+// Then the repo report shows 4 nodes and 1 edge, searches hit the right
+// node case-insensitively, and empty terms and unknown repos are rejected.
 func TestStoreReposAndSearch(t *testing.T) {
 	s, _ := newTestStore(t)
 	repos, err := s.Repos()
@@ -128,6 +136,10 @@ func TestStoreReposAndSearch(t *testing.T) {
 	}
 }
 
+// Given a store over the demo snapshot, When node lookups and Cypher
+// queries run, Then a known key returns the Method node with its props,
+// unknown keys error, the CALLS match returns the main→helper row, and a
+// limited query truncates count while total keeps the untruncated count.
 func TestStoreNodeAndCypher(t *testing.T) {
 	s, _ := newTestStore(t)
 	n, err := s.Node("demo", "demo:main.helper")
@@ -163,6 +175,11 @@ func TestStoreNodeAndCypher(t *testing.T) {
 	}
 }
 
+// Given the demo graph's main→helper CALLS edge, When impact runs outward,
+// inward, with a non-matching label filter, with an invalid direction, and
+// from an unknown start, Then traversal returns the right neighbor per
+// direction, the label filter isolates to zero hits, and invalid inputs
+// are rejected.
 func TestStoreImpact(t *testing.T) {
 	s, _ := newTestStore(t)
 	res, err := s.Impact("demo", "demo:main.main", "", nil, 0)
@@ -201,6 +218,11 @@ func TestStoreImpact(t *testing.T) {
 	}
 }
 
+// Given a live source tree matching the snapshot's digests, When Source
+// reads a symbol, a drifted file, and a file node, Then the matching
+// symbol returns its declaration, the drifted file fails the digest check
+// instead of returning stale text, and file nodes are rejected as
+// carrying no source range.
 func TestStoreSourceVerifiesDigest(t *testing.T) {
 	s, home := newTestStore(t)
 	root := filepath.Join(home, "live")
@@ -233,6 +255,10 @@ func TestStoreSourceVerifiesDigest(t *testing.T) {
 	}
 }
 
+// Given a store whose registry spans an extra analysis dir, When a
+// snapshot is registered after Open and a registered snapshot is deleted,
+// Then the lazy rescan surfaces the late repo and Refresh drops the
+// removed one.
 func TestStoreRegistryRootsAndRefresh(t *testing.T) {
 	home := t.TempDir()
 	extra := t.TempDir()

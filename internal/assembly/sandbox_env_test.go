@@ -7,6 +7,9 @@ import (
 	"github.com/projanvil/woca/engine/agentbuild"
 )
 
+// Given no WOCA_SANDBOX_ENDPOINT, SandboxFromEnv returns nil (local
+// executor); given endpoint, api-key, and timeout env vars, it builds the
+// matching sandbox config.
 func TestSandboxFromEnv(t *testing.T) {
 	t.Setenv("WOCA_SANDBOX_ENDPOINT", "")
 	if cfg := agentbuild.SandboxFromEnv(); cfg != nil {
@@ -21,8 +24,9 @@ func TestSandboxFromEnv(t *testing.T) {
 	}
 }
 
-// TestNewOptionsSmoke pins the assembly default posture: the composition
-// root's defaults plus the assembly-owned zero values.
+// Given a fresh NewOptions, the assembly default posture holds: the
+// composition root's defaults (derived compact limit) plus the
+// assembly-owned zero values.
 func TestNewOptionsSmoke(t *testing.T) {
 	o := NewOptions()
 	if o.CompactLimit != agent.AutoCompactThreshold {

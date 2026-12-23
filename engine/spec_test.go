@@ -15,6 +15,13 @@ func probeTool(name string) coretools.Tool {
 		func(ctx context.Context, args map[string]any) (any, error) { return "ok", nil }))
 }
 
+// TestToolPlanFor: Given the tool-declaration shapes (nil list, layer
+// reference, selections with host tools, Skill, trims, empty list) and the
+// invalid ones, When toolPlanFor compiles each, Then nil keeps the CLI
+// posture, NoBuiltinTools forces the empty plan and rejects UseBuiltin,
+// selections split into registry/agent/host entries, trim-only agent tools
+// reject by name, and every malformed decl errors with
+// ErrInvalidToolDecl.
 func TestToolPlanFor(t *testing.T) {
 	host := HostTool(probeTool("kb_search"), tools.CatRead)
 
@@ -123,6 +130,9 @@ func TestToolPlanFor(t *testing.T) {
 	})
 }
 
+// TestBuildOptionsCarriesToolPlan: Given a valid tool selection and an
+// invalid one, When buildOptions bridges them, Then the compiled plan
+// survives the bridge and an invalid decl fails the build.
 func TestBuildOptionsCarriesToolPlan(t *testing.T) {
 	o := Options{Model: DefaultAnthropic, Tools: append(Use("Read", "Grep"), HostTool(probeTool("kb_search"), tools.CatRead))}
 	bo, err := o.buildOptions("go")

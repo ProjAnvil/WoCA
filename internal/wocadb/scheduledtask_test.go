@@ -16,6 +16,11 @@ func mkTask(id string, nextInMS int64, enabled bool) ScheduledTask {
 	}
 }
 
+// Given a created scheduled task, When CRUD operations run, Then the row
+// round-trips by ID, a full-field update replaces name/prompt/spec/
+// enabled/next-fire, listing sees it, the first delete reports true and a
+// second false, and get/update after delete fail with
+// ErrScheduledTaskNotFound.
 func TestScheduledTaskLifecycle(t *testing.T) {
 	db := openTestDB(t)
 	ctx := t.Context()
@@ -68,6 +73,11 @@ func TestScheduledTaskLifecycle(t *testing.T) {
 	}
 }
 
+// Given overdue, future, and disabled tasks, When ClaimDueScheduledTasks
+// runs, Then only the overdue enabled row is claimed and a second claim
+// under the held lease sees nothing; Complete stamps the fire time,
+// re-arms the next fire, and rejects a stale owner (fence token); a
+// released/expired lease lets a replacement loop claim again.
 func TestClaimDueScheduledTasks(t *testing.T) {
 	db := openTestDB(t)
 	ctx := t.Context()
@@ -122,7 +132,9 @@ func TestClaimDueScheduledTasks(t *testing.T) {
 	}
 }
 
-// Two concurrent claims must partition the due rows with no overlap.
+// Given 20 due tasks and two loops claiming concurrently, When both
+// claims run, Then the rows partition with no overlap and every task is
+// claimed exactly once.
 func TestClaimDueScheduledTasksNoOverlap(t *testing.T) {
 	db := openTestDB(t)
 	ctx := t.Context()

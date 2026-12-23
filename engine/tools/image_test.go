@@ -31,6 +31,9 @@ func writePNG(t *testing.T, path string, w, h int) {
 	}
 }
 
+// Given image and non-image paths,
+// When IsImagePath classifies each,
+// Then only real image extensions pass.
 func TestIsImagePath(t *testing.T) {
 	for p, want := range map[string]bool{
 		"a.png": true, "b.JPG": true, "c.jpeg": true, "d.gif": true, "e.webp": true,
@@ -42,6 +45,10 @@ func TestIsImagePath(t *testing.T) {
 	}
 }
 
+// Given a small PNG within the limits,
+// When ProcessImage runs,
+// Then the payload keeps the PNG type and dimensions and the bytes pass
+// through unchanged.
 func TestProcessImagePassthrough(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "small.png")
@@ -60,6 +67,10 @@ func TestProcessImagePassthrough(t *testing.T) {
 	}
 }
 
+// Given a 3000x2000 PNG,
+// When ProcessImage runs,
+// Then it resizes, re-encodes as JPEG, and clamps the long edge to
+// maxImageEdge.
 func TestProcessImageResizesLongEdge(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "big.png")
@@ -81,6 +92,8 @@ func TestProcessImageResizesLongEdge(t *testing.T) {
 	}
 }
 
+// Given a .png file of junk bytes, When ProcessImage decodes it, Then it
+// errors.
 func TestProcessImageRejectsNonImage(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "fake.png")
@@ -92,6 +105,9 @@ func TestProcessImageRejectsNonImage(t *testing.T) {
 	}
 }
 
+// Given a valid PNG header padded past maxImageBytes,
+// When ProcessImage checks it,
+// Then the size-limit error surfaces.
 func TestProcessImageRejectsOversized(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "huge.png")
@@ -106,6 +122,10 @@ func TestProcessImageRejectsOversized(t *testing.T) {
 	}
 }
 
+// Given a valid PNG read through the Read tool,
+// When the tool invokes,
+// Then the content names the image and the metadata carries valid
+// base64/PNG fields.
 func TestReadToolAttachesImage(t *testing.T) {
 	dir := t.TempDir()
 	writePNG(t, filepath.Join(dir, "shot.png"), 100, 50)
@@ -128,6 +148,9 @@ func TestReadToolAttachesImage(t *testing.T) {
 	}
 }
 
+// Given a plain text file,
+// When the Read tool reads it,
+// Then the content comes back as text with no image metadata attached.
 func TestReadToolNonImageUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("plain text"), 0o644)

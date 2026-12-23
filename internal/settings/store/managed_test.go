@@ -9,6 +9,11 @@ import (
 	"testing"
 )
 
+// Given a user-saved model and a managed overlay setting provider and
+// model, When Load runs, Then managed values win; when Save tries to
+// change a locked field, Then it is rejected with a "locked" error while
+// untouched fields stay writable, and clearing the overlay restores write
+// access.
 func TestManagedOverridesAndLocks(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
@@ -47,6 +52,10 @@ func TestManagedOverridesAndLocks(t *testing.T) {
 	}
 }
 
+// Given user-saved memory settings and a managed overlay pinning the
+// memory engine, top-k, and embedding, When Load runs, Then managed
+// values win; writes to locked memory keys are rejected with a "locked"
+// error while other fields (e.g. model) stay writable.
 func TestManagedMemoryOverlay(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
@@ -83,6 +92,8 @@ func TestManagedMemoryOverlay(t *testing.T) {
 	}
 }
 
+// Given a managed.json file, When LoadManaged parses it, Then provider
+// and max_tokens decode; invalid JSON and a missing file each fail.
 func TestLoadManagedFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "managed.json")
@@ -104,6 +115,11 @@ func TestLoadManagedFile(t *testing.T) {
 	}
 }
 
+// Given a managed overlay covering every field, When Load runs, Then each
+// overlay value (scalars, backends, output style, memory engine, LadyM
+// embedding/LLM group) wins; when a Save changes any managed field, Then
+// it is rejected; re-saving the managed values verbatim is allowed, and
+// clearing the overlay restores the persisted database values.
 func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 	st := newCryptoStore(t)
 	base := settings.Settings{

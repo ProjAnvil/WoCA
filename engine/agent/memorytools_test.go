@@ -17,6 +17,10 @@ func toolsByName(list []coretools.Tool) map[string]coretools.Tool {
 	return out
 }
 
+// Given an agent with a memory engine,
+// When memoryTools is built,
+// Then the main set includes the read tools and both write tools
+// (remember_fact, index_code).
 func TestMemoryToolsMainIncludesWrite(t *testing.T) {
 	a := &Agent{mem: memoryRuntime{engine: &fakeEngine{}}, workdir: "/ws"}
 	got := toolsByName(a.memoryTools())
@@ -27,6 +31,9 @@ func TestMemoryToolsMainIncludesWrite(t *testing.T) {
 	}
 }
 
+// Given a subagent with a memory engine,
+// When memoryTools is built,
+// Then the subagent keeps the read tools but gets no write tools.
 func TestMemoryToolsSubagentReadOnly(t *testing.T) {
 	a := &Agent{mem: memoryRuntime{engine: &fakeEngine{}}, workdir: "/ws", subagent: true}
 	got := toolsByName(a.memoryTools())
@@ -38,6 +45,9 @@ func TestMemoryToolsSubagentReadOnly(t *testing.T) {
 	}
 }
 
+// Given an agent with no memory engine,
+// When memoryTools is built,
+// Then it yields no tools.
 func TestMemoryToolsNilEngine(t *testing.T) {
 	a := &Agent{workdir: "/ws"}
 	if list := a.memoryTools(); len(list) != 0 {
@@ -45,6 +55,10 @@ func TestMemoryToolsNilEngine(t *testing.T) {
 	}
 }
 
+// Given a recall_memory tool over a fake engine holding one hit,
+// When the tool is invoked,
+// Then the result renders the hit "[L2_semantic|fact|0.90] JWT" and the
+// engine was called.
 func TestRecallMemoryToolInvokesEngine(t *testing.T) {
 	f := &fakeEngine{hits: []memory.Hit{{ID: "h1", Layer: "L2_semantic", Type: "fact", Summary: "JWT", Score: 0.9}}}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}
@@ -61,6 +75,10 @@ func TestRecallMemoryToolInvokesEngine(t *testing.T) {
 	}
 }
 
+// Given a remember_fact tool on an agent with a scoped workspace,
+// When the tool stores a fact and recall_memory then queries,
+// Then the store reports "stored", the engine sees the scoped workspace and
+// the woca:tool source tag, and recall threads the same workspace.
 func TestRememberFactToolUsesWorkspaceAndSource(t *testing.T) {
 	f := &fakeEngine{}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}
@@ -91,6 +109,10 @@ func TestRememberFactToolUsesWorkspaceAndSource(t *testing.T) {
 	}
 }
 
+// Given an engine whose Remember returns "" (the attention gate dropped
+// the content),
+// When remember_fact invokes,
+// Then the result reports the drop without erroring.
 func TestRememberFactDroppedByGate(t *testing.T) {
 	f := &fakeEngine{drop: true}
 	a := &Agent{mem: memoryRuntime{engine: f}, workdir: "/ws"}

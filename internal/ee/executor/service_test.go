@@ -250,6 +250,14 @@ func withSessionTTL(t *testing.T, ttl time.Duration) {
 
 // --- full 15-endpoint flow ---------------------------------------------------
 
+// Given a workspace seeded on the host and the full 15-endpoint
+// contract flow, When create, exec, file, glob, grep, session, and
+// destroy endpoints run in sequence, Then the mounted file is visible
+// in-container, env/stdin plumbing and exit passthrough work as data,
+// write/read/stat/mkdir/glob/grep round-trip, sessions stream output
+// with kill and post-exit no-ops, writes land on the host volume with
+// workspace/sync gone (404), and destroy is idempotent, kills
+// sessions, frees the container and the lock.
 func TestServiceFullFlow(t *testing.T) {
 	cfg, backend := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -474,6 +482,10 @@ func TestServiceFullFlow(t *testing.T) {
 
 // --- workspace lock and validation ------------------------------------------
 
+// Given a sandbox already holding a workspace, When the same
+// workspace is created again, Then the second create gets 503 with an
+// error body while another workspace is unaffected, and after destroy
+// the workspace is creatable again.
 func TestServiceCreateWorkspaceBusy(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -498,6 +510,10 @@ func TestServiceCreateWorkspaceBusy(t *testing.T) {
 	createSandbox(t, srv, "ws_dup")
 }
 
+// Given create requests with path-traversal, absolute, spaced, and
+// punctuated workspace names, When each is posted, Then every one gets
+// 400 with no container left behind, while an empty workspace is
+// legal.
 func TestServiceCreateInvalidWorkspace(t *testing.T) {
 	cfg, backend := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -518,6 +534,9 @@ func TestServiceCreateInvalidWorkspace(t *testing.T) {
 	createSandbox(t, srv, "")
 }
 
+// Given a create whose workspace rides only the X-Woca-Workspace
+// routing header, When the sandbox is created and execs cat a seeded
+// file, Then the header-named workspace is mounted and visible.
 func TestServiceCreateHeaderWorkspace(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.Labels = func(runID string) map[string]string {
@@ -575,9 +594,12 @@ func callH(t *testing.T, srv *httptest.Server, method, p, workspace string, body
 // --- create failure semantics ---------------------------------------------------
 
 // A backend that cannot mount (or otherwise refuses Create) fails the
-// create with 500, leaves no container behind, and releases the workspace
-// lock: nothing stays wedged (spec §10.2's cleanup posture, now without
-// any upload step to fail).
+// create with 500, leaves no container behind, and releases the
+// workspace lock: nothing stays wedged (spec §10.2's cleanup posture,
+// now without any upload step to fail). Given a backend whose Create
+// always fails, When a sandbox is created, Then the response is 500
+// with an error body, the registry stays empty, the workspace lock is
+// releasable, and the host directory is untouched.
 func TestServiceCreateFailureCleansUp(t *testing.T) {
 	cfg, backend := newTestConfig(t)
 	cfg.Backend = &failingBackend{Backend: cfg.Backend, createErr: errors.New("mount boom")}
@@ -617,6 +639,11 @@ func TestServiceCreateFailureCleansUp(t *testing.T) {
 
 // --- authentication ------------------------------------------------------------
 
+// Given a service configured with an API key, When endpoints are
+// called without, with a wrong, and with the correct bearer, Then the
+// missing and wrong keys get 401 everywhere including the internal
+// listing, the correct key gets 200, and sandbox-scoped endpoints
+// still require the key.
 func TestServiceAuth(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.APIKey = "sekrit"
@@ -649,6 +676,10 @@ func TestServiceAuth(t *testing.T) {
 
 // --- internal listing -----------------------------------------------------------
 
+// Given two sandboxes on different workspaces, When /internal/sandboxes
+// is listed unfiltered, filtered by workspace, run, and both, Then the
+// list returns both with workspace labels, the right single entry,
+// and no entries; and destroying one removes it from the list.
 func TestServiceInternalSandboxes(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.Labels = func(runID string) map[string]string {
@@ -696,6 +727,10 @@ func TestServiceInternalSandboxes(t *testing.T) {
 
 // --- capacity ---------------------------------------------------------------------
 
+// Given MaxConcurrent 1 and one live sandbox, When a second create is
+// posted, Then it gets 503; and When only the ActiveRuns hook is
+// saturated with zero live sandboxes, Then creates are still admitted
+// and the registry counter tracks create and destroy.
 func TestServiceMaxConcurrent(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.MaxConcurrent = 1
@@ -728,6 +763,9 @@ func TestServiceMaxConcurrent(t *testing.T) {
 
 // --- exec timeout -------------------------------------------------------------------
 
+// Given a sleeping exec with a 300ms timeout_ms, When the timeout
+// elapses, Then the endpoint returns 500 promptly (the kill was
+// applied), well under the sleep duration.
 func TestServiceExecTimeout(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -747,6 +785,10 @@ func TestServiceExecTimeout(t *testing.T) {
 
 // --- session output truncation --------------------------------------------------------
 
+// Given a 4 KiB session cap and a session flooding 64 KiB, When the
+// session finishes and output is polled from offset 0, Then the
+// cursor reports the true end, only the retained tail is returned,
+// and the white-box offset floor confirms old events were dropped.
 func TestServiceOutputFloodTruncation(t *testing.T) {
 	withSessionCap(t, 4096)
 	cfg, _ := newTestConfig(t)
@@ -788,6 +830,10 @@ func TestServiceOutputFloodTruncation(t *testing.T) {
 	}
 }
 
+// Given the default 8 MiB cap and a session emitting 9 MiB, When the
+// session finishes and output is polled from offset 0, Then the
+// cursor sits at the full 9 MiB while the retained payload stays
+// within the 8 MiB cap.
 func TestServiceOutputCapEightMiB(t *testing.T) {
 	if sessionOutputCap != 8<<20 {
 		t.Fatalf("sessionOutputCap default: %d (want 8 MiB)", sessionOutputCap)
@@ -821,6 +867,10 @@ func TestServiceOutputCapEightMiB(t *testing.T) {
 
 // --- session TTL reaper ---------------------------------------------------------------
 
+// Given a 30ms session TTL and a sleeping session, When the session
+// idles past the TTL (with slow polls that must not reset the idle
+// clock), Then the session is reaped to 404 while the sandbox itself
+// still serves execs.
 func TestServiceSessionTTLReaper(t *testing.T) {
 	withSessionTTL(t, 30*time.Millisecond)
 	cfg, _ := newTestConfig(t)
@@ -858,6 +908,9 @@ func TestServiceSessionTTLReaper(t *testing.T) {
 
 // --- destroy kills sessions -------------------------------------------------------------
 
+// Given a live session on a sandbox, When the sandbox is destroyed
+// and the service closed twice, Then the session output 404s, the
+// container list empties, and Close is idempotent.
 func TestServiceDestroyKillsSessions(t *testing.T) {
 	cfg, backend := newTestConfig(t)
 	svc, srv := startTestService(t, cfg)
@@ -887,6 +940,9 @@ func TestServiceDestroyKillsSessions(t *testing.T) {
 
 // --- error paths ------------------------------------------------------------------------
 
+// Given an unknown sandbox id and unknown session ids, When every
+// sandbox-scoped endpoint is probed against them, Then each returns
+// 404.
 func TestServiceNotFound(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -918,6 +974,10 @@ func TestServiceNotFound(t *testing.T) {
 	}
 }
 
+// Given malformed JSON bodies, invalid argv, bad base64, relative or
+// empty paths, bad query parameters, and wrong methods, When the
+// endpoints receive them, Then each gets 400 (or 405 on a wrong
+// method), missing files get 404 rather than 400.
 func TestServiceBadRequests(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -979,6 +1039,11 @@ func TestServiceBadRequests(t *testing.T) {
 
 // --- archive endpoints -------------------------------------------------------------------
 
+// Given a gzipped tar of two files, When it is imported and then
+// downloaded, Then the import lands the content in /workspace (the
+// only direct volume write), the download returns an application/gzip
+// tar with both entries, garbage uploads get 400, and absolute entry
+// names plus escaping symlinks are rejected with 400.
 func TestServiceArchiveRoundtrip(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -1125,6 +1190,12 @@ func (c *failingContainer) Start(ctx context.Context, req ExecSpec) (Process, er
 	return c.Container.Start(ctx, req)
 }
 
+// Given misconfigured services — no workspace store, an
+// uncreatable store root, invalid backend options, and a backend that
+// refuses Create — When workspace-routed creates are posted, Then
+// each gets 500 and releases the workspace lock, while a bare create
+// with neither workspace nor cwd still succeeds with the default
+// workdir.
 func TestServiceConfigFailures(t *testing.T) {
 	// Workspace routing without a store is an explicit 500.
 	cfg, _ := newTestConfig(t)
@@ -1179,6 +1250,10 @@ func TestServiceConfigFailures(t *testing.T) {
 	}
 }
 
+// Given a backend whose Start and Remove fail, When a session starts
+// and the sandbox is destroyed, Then start gets 500, destroy reports
+// 500 but a retry succeeds with 204, and Close surfaces the teardown
+// error from a container still registered.
 func TestServiceBackendFailures(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.Backend = &failingBackend{
@@ -1211,6 +1286,13 @@ func TestServiceBackendFailures(t *testing.T) {
 	}
 }
 
+// Given the file-surface endpoints on a live sandbox, When a
+// directory is read, a modeless write lands, the root is written or
+// mkdir-ed, glob patterns are empty/missing/exact, and grep hits a
+// missing root, hidden dirs, and match caps, Then reads of
+// directories get 400, the default 0644 mode applies, root writes get
+// 400, glob behaves per pattern, grep 404s the missing root, skips
+// hidden dirs, and enforces the default and explicit caps.
 func TestServiceFileSurfaceEdges(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -1290,6 +1372,12 @@ func writeViaEndpoint(t *testing.T, srv *httptest.Server, sbx, p, content string
 	}
 }
 
+// Given a 4 KiB MaxFileBytes cap, When small files go through every
+// file endpoint and an 8 KiB file goes through read, stat, and grep,
+// Then the small files work, the over-cap file gets 413 naming the
+// file and the cap (refusal happens at the tar header before any byte
+// is read), glob still lists it from headers alone, and a zero config
+// normalizes to the 8 MiB default.
 func TestServiceMaxFileBytes(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.MaxFileBytes = 4096
@@ -1351,9 +1439,11 @@ func TestServiceMaxFileBytes(t *testing.T) {
 	}
 }
 
-// A manual archive import past sandbox-archive-max-bytes answers 413 —
-// the size cap moved from the deleted sync path onto the one remaining
-// volume-write channel (spec §5.3).
+// A manual archive import past sandbox-archive-max-bytes answers 413
+// — the size cap moved from the deleted sync path onto the one
+// remaining volume-write channel (spec §5.3). Given a 4 KiB store cap
+// and a highly compressible import, When the archive is PUT, Then it
+// gets 413 and the workspace directory stays untouched.
 func TestServiceArchiveImportOverCap(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	cfg.Store = NewWorkspaceStore(t.TempDir(), 4096)
@@ -1386,6 +1476,9 @@ func TestServiceArchiveImportOverCap(t *testing.T) {
 	}
 }
 
+// Given a sandbox whose cwd is outside /workspace, When its archive
+// is downloaded, Then the response is an application/gzip tar with no
+// entries.
 func TestServiceEmptyArchive(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	_, srv := startTestService(t, cfg)
@@ -1410,6 +1503,9 @@ func TestServiceEmptyArchive(t *testing.T) {
 	}
 }
 
+// Given the backend closed (containers hard-removed) before the
+// service, When the service Close runs, Then already-gone containers
+// are treated as success and Close returns nil.
 func TestServiceCloseAfterBackendGone(t *testing.T) {
 	cfg, backend := newTestConfig(t)
 	svc, srv := startTestService(t, cfg)
@@ -1425,6 +1521,8 @@ func TestServiceCloseAfterBackendGone(t *testing.T) {
 	}
 }
 
+// Given a live service session, When close runs twice, Then the
+// second close takes the early return without error.
 func TestProcSessionCloseIdempotent(t *testing.T) {
 	cfg, _ := newTestConfig(t)
 	svc, srv := startTestService(t, cfg)

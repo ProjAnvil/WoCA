@@ -2,6 +2,11 @@ package agent
 
 import "testing"
 
+// Given a 2-entry cache where one entry is made hot by a Get before a
+// third Set,
+// When the third Set evicts,
+// Then the least-recently-used entry (b) is evicted and the hot one (a)
+// survives alongside the new entry.
 func TestWSCacheEvictsOldest(t *testing.T) {
 	c := newWSCache[string](2)
 	c.Set("a", "1")
@@ -19,6 +24,9 @@ func TestWSCacheEvictsOldest(t *testing.T) {
 	}
 }
 
+// Given a populated cache,
+// When Clear runs,
+// Then every Get misses.
 func TestWSCacheClear(t *testing.T) {
 	c := newWSCache[int](32)
 	c.Set("x", 1)

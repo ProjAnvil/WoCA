@@ -9,8 +9,10 @@ import (
 	"github.com/projanvil/woca/internal/slashcmds"
 )
 
-// TestConsoleParity ensures the TUI console and the web autocomplete see the
-// exact same builtin command table (the console delegates to this package).
+// Given the TUI console's command table and slashcmds' builtin table (the
+// console and the web autocomplete both delegate to this package), When
+// the two lists are compared, Then they match entry for entry in name and
+// description.
 func TestConsoleParity(t *testing.T) {
 	consoleCmds := console.Commands()
 	builtin := slashcmds.Builtin()
@@ -24,6 +26,9 @@ func TestConsoleParity(t *testing.T) {
 	}
 }
 
+// Given the builtin command table, When it is walked, Then names are
+// unique, sorted alphabetically, and every command carries a non-empty
+// description.
 func TestSortedAndUnique(t *testing.T) {
 	seen := map[string]bool{}
 	last := ""

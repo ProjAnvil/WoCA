@@ -12,6 +12,13 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given an agent with the McpAuth flow wired (and a bare one without),
+// When the McpAuth tool invokes with a server, an empty server, no field,
+// and on the unwired agent,
+// Then the wired agent registers the tool and authorizes the server, the
+// empty value hits the tool's own guard while the field-less call fails
+// schema validation earlier (langchain v0.16.0 validates required fields
+// before the function runs), and the unwired agent omits the tool.
 func TestMcpAuthTool(t *testing.T) {
 	authorized := ""
 	a, err := New(Config{

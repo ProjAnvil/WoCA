@@ -11,6 +11,11 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 )
 
+// Given consoles with healthy, broken, and stubbed wiring, When /doctor,
+// /quota, and /debug-log run with and without their dependencies, Then
+// doctor checks workdir/tools/model/settings and flags a missing workdir,
+// quota renders a balance or an unavailable notice, and debug-log toggles
+// or errors without a settings store.
 func TestDoctorAndAgentctl(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()
@@ -68,6 +73,9 @@ func TestDoctorAndAgentctl(t *testing.T) {
 	}
 }
 
+// Given a console with no model, a missing workdir, and no settings store,
+// When /doctor runs, Then it still completes and marks the failures with ✗
+// and ⚠.
 func TestDoctorFailureModes(t *testing.T) {
 	ctx := t.Context()
 	s := &Session{}
@@ -87,6 +95,11 @@ func TestDoctorFailureModes(t *testing.T) {
 	}
 }
 
+// Given a fully wired console whose credential source shifts from the
+// settings store to the config, to an OAuth file, to nothing, When /doctor
+// runs after each shift, Then it reports the settings-db key, the
+// config-override win, the OAuth fallback, and finally the none-found
+// warning, alongside session storage, hooks, and permissions checks.
 func TestDoctorFullWiring(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

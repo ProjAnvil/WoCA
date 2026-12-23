@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -9,41 +8,51 @@ import (
 	"github.com/projanvil/woca/engine/runexec"
 )
 
-// The run-executor override (runexec.WithRunExecutor): when the invoking
-// context carries one, every executor-backed tool must operate on it —
-// the per-run sandbox (design §10.1 C-3) — instead of the build-time
-// executor the registry was constructed with.
-
+// Given a registry built with a build-time executor and ctxs with and
+// without a run executor injected (runexec.WithRunExecutor, design §10.1
+// C-3),
+// When ExecFor resolves per ctx,
+// Then an injected run executor wins and a bare ctx falls back to the
+// build-time executor.
 func TestRegistryExecForPrefersRunExecutor(t *testing.T) {
 	build := &fakeExecutor{}
 	run := &fakeExecutor{}
 	reg := NewRegistryWithExecutor(t.TempDir(), build)
 
-	if got := reg.ExecFor(context.Background()); got != executor.Executor(build) {
+	if got := reg.ExecFor(t.Context()); got != executor.Executor(build) {
 		t.Fatalf("ExecFor without injection: got %T, want the build-time executor", got)
 	}
 
-	ctx := runexec.WithRunExecutor(context.Background(), run)
+	ctx := runexec.WithRunExecutor(t.Context(), run)
 	if got := reg.ExecFor(ctx); got != executor.Executor(run) {
 		t.Fatalf("ExecFor with injection: got %T, want the run executor", got)
 	}
 }
 
+// Given the closure returned by ExecForFn,
+// When it is called with bare and run-executor ctxs,
+// Then it resolves the build executor and the injected run executor
+// respectively.
 func TestRegistryExecForFn(t *testing.T) {
 	build := &fakeExecutor{}
 	run := &fakeExecutor{}
 	reg := NewRegistryWithExecutor(t.TempDir(), build)
 	execFor := reg.ExecForFn()
 
-	if execFor(context.Background()) != executor.Executor(build) {
+	if execFor(t.Context()) != executor.Executor(build) {
 		t.Fatal("ExecForFn without injection must return the build executor")
 	}
-	ctx := runexec.WithRunExecutor(context.Background(), run)
+	ctx := runexec.WithRunExecutor(t.Context(), run)
 	if execFor(ctx) != executor.Executor(run) {
 		t.Fatal("ExecForFn with injection must return the run executor")
 	}
 }
 
+// Given a Bash tool on a registry with a build executor and a ctx carrying
+// a run executor,
+// When the tool invokes a command,
+// Then only the run executor executes it, in the workspace dir, and its
+// output is returned.
 func TestBashToolUsesRunExecutorFromContext(t *testing.T) {
 	dir := t.TempDir()
 	build := &fakeExecutor{}
@@ -70,6 +79,10 @@ func TestBashToolUsesRunExecutorFromContext(t *testing.T) {
 	}
 }
 
+// Given Read, Write, and Edit invoked under a ctx carrying a run executor,
+// When each tool operates on files,
+// Then every operation lands on the run executor and the build executor
+// sees nothing.
 func TestFileToolsUseRunExecutorFromContext(t *testing.T) {
 	dir := t.TempDir()
 	wantPath := filepath.Join(dir, "f.txt")
@@ -106,10 +119,11 @@ func TestFileToolsUseRunExecutorFromContext(t *testing.T) {
 	}
 }
 
-// A registry built the way newSubagent builds sub-registries
-// (NewRegistryWithExecutor) resolves the run executor from the context
-// too — the parent run's ctx flows into subagent tool invocations, so
-// sandboxed runs stay sandboxed in Task-spawned subagents.
+// Given a sub-registry built with a nil build executor the way newSubagent
+// does,
+// When a Bash tool invokes under a ctx carrying the parent run's executor,
+// Then the run executor executes the command — sandboxed runs stay
+// sandboxed in Task-spawned subagents.
 func TestSubregistryResolvesRunExecutor(t *testing.T) {
 	dir := t.TempDir()
 	run := &fakeExecutor{execRes: executor.ExecResult{Stdout: []byte("ok\n")}}

@@ -11,10 +11,11 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// TestDirectAssemblyServesOpsPaths pins the direct assembly's ops-path
-// behavior end to end (the console API chain over a fresh database): the
-// health route, an open-gate tenant route, and the skill-asset mount —
-// the exact wiring the shared assembly (F4) must keep identical.
+// Given the direct assembly over a fresh sqlite database, When the
+// health route, the open-gate tenant users route, and the skill-asset
+// mount are requested, Then each answers 200 with its exact expected
+// body (pins the console API wiring the shared assembly, F4, must keep
+// identical).
 func TestDirectAssemblyServesOpsPaths(t *testing.T) {
 	dsn := "sqlite:" + filepath.Join(t.TempDir(), "ops.db")
 	h := directAssembly(zerolog.Nop(), dsn)
@@ -41,6 +42,12 @@ func TestDirectAssemblyServesOpsPaths(t *testing.T) {
 	}
 }
 
+// Given the proxy assembly pointed at a stub upstream and a request
+// carrying spoofable forwarding headers, When the request is
+// forwarded, Then the upstream sees the original Host and escaped URI,
+// Authorization and Cookie preserved, X-Forwarded-For reset to the
+// client address, X-Forwarded-Host/Proto overwritten from the actual
+// request, and the upstream 202 response relayed back.
 func TestProxyAssemblyForwardsManagementRequest(t *testing.T) {
 	type forwardedRequest struct {
 		host   string

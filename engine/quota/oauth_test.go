@@ -1,7 +1,6 @@
 package quota
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,6 +29,10 @@ func writeCreds(t *testing.T, rel, content string) {
 	}
 }
 
+// Given Claude credential files with bad JSON, empty creds, both
+// claudeAiOauth spellings, or no file at all, When claudeOAuthToken
+// reads them, Then only the valid oauth spellings yield a token and
+// the rest degrade to empty.
 func TestClaudeOAuthToken(t *testing.T) {
 	writeCreds(t, ".claude/.credentials.json", "not json")
 	if claudeOAuthToken() != "" {
@@ -55,6 +58,9 @@ func TestClaudeOAuthToken(t *testing.T) {
 	}
 }
 
+// Given Codex auth.json files with bad JSON, apikey mode, missing
+// tokens, or a full chatgpt oauth entry, When codexOAuthToken reads
+// them, Then only the chatgpt entry yields a token and account id.
 func TestCodexOAuthToken(t *testing.T) {
 	writeCreds(t, ".codex/auth.json", "not json")
 	if token, _ := codexOAuthToken(); token != "" {
@@ -75,8 +81,13 @@ func TestCodexOAuthToken(t *testing.T) {
 	}
 }
 
+// Given a custom gateway, missing credentials, a working usage endpoint,
+// empty windows, non-200, bad JSON, and a dead transport, When
+// fetchAnthropicSubscription runs, Then gateway/no-creds/empty-windows
+// yield unavailable-with-reason, the happy path succeeds, and the
+// failure modes error.
 func TestFetchAnthropicSubscriptionMatrix(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	withFakeHome(t) // never read the developer's real credentials
 
 	// Custom gateway: no known endpoint.
@@ -145,8 +156,12 @@ func TestFetchAnthropicSubscriptionMatrix(t *testing.T) {
 	}
 }
 
+// Given a custom gateway, missing credentials, a working usage endpoint
+// keyed by ChatGPT-Account-Id, empty windows, non-200, bad JSON, and a
+// dead transport, When fetchCodexUsage runs, Then only the credentialed
+// happy path succeeds and the rest are unavailable or error.
 func TestFetchCodexUsageMatrix(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	withFakeHome(t) // never read the developer's real credentials
 
 	info, err := fetchCodexUsage(ctx, "http://custom-gw")
@@ -206,6 +221,9 @@ func TestFetchCodexUsageMatrix(t *testing.T) {
 	}
 }
 
+// Given a server expecting a probe header and an unparsable URL, When
+// getJSON fetches each, Then the matching request returns 200 with a
+// body and the bad URL errors immediately.
 func TestGetJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Probe") != "yes" {
@@ -216,15 +234,15 @@ func TestGetJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	body, status, err := getJSON(context.Background(), srv.URL, map[string]string{"X-Probe": "yes"})
+	body, status, err := getJSON(t.Context(), srv.URL, map[string]string{"X-Probe": "yes"})
 	if err != nil || status != http.StatusOK || len(body) == 0 {
 		t.Fatalf("getJSON = %d %v %s", status, err, body)
 	}
-	if _, _, err := getJSON(context.Background(), srv.URL+"/x", nil); err != nil {
+	if _, _, err := getJSON(t.Context(), srv.URL+"/x", nil); err != nil {
 		t.Logf("400 path err=%v", err)
 	}
 	// An unparsable URL errors immediately.
-	if _, _, err := getJSON(context.Background(), "http://[::1]:namedport", nil); err == nil {
+	if _, _, err := getJSON(t.Context(), "http://[::1]:namedport", nil); err == nil {
 		t.Fatal("expected url error")
 	}
 }

@@ -24,6 +24,16 @@ func testRun(session, callID string) SubagentRun {
 	}
 }
 
+// TestSubagentRunsLifecycle (Task 7, the session-scoped subagent-runs
+// registry — the concurrency cap's accounting unit and lifecycle-event
+// source, graph-native HITL §3.2/§3.7): given a registry with the default
+// cap and one run,
+// When the run starts, re-enters, waits, resumes, waits, and finishes (with
+// a racing second finish),
+// Then the cap defaults, re-entry is idempotent, waiting flips state
+// without a second entry, terminal transitions land exactly once (a racing
+// stop cannot override done), active drops to 0, and the event trail reads
+// started/waiting/running/waiting/done.
 func TestSubagentRunsLifecycle(t *testing.T) {
 	r := newSubagentRuns(0) // 0 → the default cap
 	if r.capLimit() != defaultMaxSubagents {
@@ -79,6 +89,9 @@ func TestSubagentRunsLifecycle(t *testing.T) {
 	}
 }
 
+// Given runs with the same call id in two sessions,
+// When active counts and snapshots are read,
+// Then the entries are distinct per session.
 func TestSubagentRunsSessionScoped(t *testing.T) {
 	r := newSubagentRuns(8)
 	r.start(testRun("s1", "t1"))
@@ -94,6 +107,10 @@ func TestSubagentRunsSessionScoped(t *testing.T) {
 	}
 }
 
+// Given a session with running, waiting, and already-done runs,
+// When stopSession runs (twice),
+// Then it stops the running and waiting children — not the done one —
+// leaving zero active, and is idempotent.
 func TestSubagentRunsStopSession(t *testing.T) {
 	r := newSubagentRuns(8)
 	r.start(testRun("s1", "t1"))
@@ -125,8 +142,10 @@ func TestSubagentRunsStopSession(t *testing.T) {
 	}
 }
 
-// TestSubagentsCapFromConfig: the assembly-level wiring of D12 — agent.New
-// seeds the runs registry from Config.MaxConcurrentSubagents (the
+// TestSubagentsCapFromConfig pins the assembly-level wiring of D12: given
+// an agent built with MaxConcurrentSubagents=3 and one without,
+// When SubagentsCap reads each,
+// Then New seeds the runs registry from the config (the
 // subagents.max-concurrent settings value injected at assembly), falling
 // back to the hard default when unset.
 func TestSubagentsCapFromConfig(t *testing.T) {
@@ -152,6 +171,10 @@ func TestSubagentsCapFromConfig(t *testing.T) {
 	}
 }
 
+// Given 32 finished runs in one session,
+// When the snapshot is taken,
+// Then at most MaxFinishedRecordsPerSession finished records survive, with
+// the newest kept.
 func TestSubagentRunsFinishedRecordsCapped(t *testing.T) {
 	r := newSubagentRuns(8)
 	for i := range 32 {

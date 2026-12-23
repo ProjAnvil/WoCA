@@ -28,9 +28,12 @@ func testQueueLimits() Limits {
 	return Limits{PerExecutor: 1, QueueLen: 8, TenantQuota: 4, QueueTimeout: 5 * time.Second}
 }
 
-// TestQueueGrantsFIFO: releases hand the slot to the head of the queue, in
-// arrival order. (Waiters are queued one at a time — enqueue order is what
-// FIFO means here, and concurrent launchers would race their order.)
+// TestQueueGrantsFIFO: releases hand the slot to the head of the
+// queue, in arrival order. (Waiters are queued one at a time —
+// enqueue order is what FIFO means here, and concurrent launchers
+// would race their order.) Given t2 and t3 queued behind t1, When
+// releases land in order, Then t2 and t3 are granted in arrival order
+// and the queue drains to zero in-use.
 func TestQueueGrantsFIFO(t *testing.T) {
 	q := newExecQueue(testQueueLimits())
 
@@ -60,6 +63,9 @@ func TestQueueGrantsFIFO(t *testing.T) {
 }
 
 // TestQueueFullSheds: the bounded queue rejects synchronous overflow.
+// Given a full queue (cap 1 filled), When another acquire runs
+// synchronously, Then it errors errQueueFull while the queued waiter
+// still gets its grant.
 func TestQueueFullSheds(t *testing.T) {
 	q := newExecQueue(Limits{PerExecutor: 1, QueueLen: 1, TenantQuota: 4, QueueTimeout: 5 * time.Second})
 	rel, err := q.acquire(context.Background(), "t1")
@@ -81,8 +87,10 @@ func TestQueueFullSheds(t *testing.T) {
 	}
 }
 
-// TestQueueTimeout: a waiter outstaying QueueTimeout errors and leaves the
-// queue; the slot accounting stays balanced.
+// TestQueueTimeout: a waiter outstaying QueueTimeout errors and
+// leaves the queue; the slot accounting stays balanced. Given a 60ms
+// timeout, When a waiter outstays it, Then it errors
+// errQueueTimeout, is uncounted, and the drain balances.
 func TestQueueTimeout(t *testing.T) {
 	q := newExecQueue(Limits{PerExecutor: 1, QueueLen: 8, TenantQuota: 4, QueueTimeout: 60 * time.Millisecond})
 	rel, err := q.acquire(context.Background(), "t1")
@@ -102,8 +110,11 @@ func TestQueueTimeout(t *testing.T) {
 	}
 }
 
-// TestQueueTenantQuota: per-tenant queued-waiter cap rejects the tenant's
-// next waiter while a foreign tenant still enqueues.
+// TestQueueTenantQuota: per-tenant queued-waiter cap rejects the
+// tenant's next waiter while a foreign tenant still enqueues. Given
+// t-a at its quota of 2, When t-a queues again, Then it errors
+// errTenantQuota while t-b queues fine and every granted waiter
+// drains cleanly.
 func TestQueueTenantQuota(t *testing.T) {
 	q := newExecQueue(Limits{PerExecutor: 1, QueueLen: 8, TenantQuota: 2, QueueTimeout: 5 * time.Second})
 	rel, err := q.acquire(context.Background(), "t1")
@@ -132,8 +143,11 @@ func TestQueueTenantQuota(t *testing.T) {
 	}
 }
 
-// TestQueueCancelRecalls: a cancelled waiter leaves the queue and never
-// consumes a slot; the next waiter is granted instead.
+// TestQueueCancelRecalls: a cancelled waiter leaves the queue and
+// never consumes a slot; the next waiter is granted instead. Given a
+// queued waiter whose context cancels, When the cancel lands, Then
+// the waiter gets context.Canceled, is uncounted, and the slot the
+// release frees goes to the next waiter.
 func TestQueueCancelRecalls(t *testing.T) {
 	q := newExecQueue(testQueueLimits())
 	rel, err := q.acquire(context.Background(), "t1")
@@ -166,8 +180,10 @@ func TestQueueCancelRecalls(t *testing.T) {
 	}
 }
 
-// TestQueueFastPath: with a free slot, acquire succeeds immediately and the
-// waiter never touches the queue.
+// TestQueueFastPath: with a free slot, acquire succeeds immediately
+// and the waiter never touches the queue. Given a free slot, When
+// acquire runs, Then it is granted with zero queue depth and release
+// returns in-use to zero.
 func TestQueueFastPath(t *testing.T) {
 	q := newExecQueue(Limits{PerExecutor: 2, QueueLen: 8, TenantQuota: 4, QueueTimeout: 5 * time.Second})
 	rel, err := q.acquire(context.Background(), "t1")
@@ -183,7 +199,10 @@ func TestQueueFastPath(t *testing.T) {
 	}
 }
 
-// TestQueueSetLazilyBuildsPerExecutor: one queue per executor id, shared.
+// TestQueueSetLazilyBuildsPerExecutor: one queue per executor id,
+// shared. Given a queue set, When the same and different executor ids
+// are fetched, Then repeats return the same queue and distinct ids
+// get distinct queues.
 func TestQueueSetLazilyBuildsPerExecutor(t *testing.T) {
 	s := newQueueSet(Limits{PerExecutor: 2, QueueLen: 8, TenantQuota: 4, QueueTimeout: 5 * time.Second})
 	first := s.get("e1")

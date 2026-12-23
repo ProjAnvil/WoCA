@@ -182,6 +182,11 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// Given a poll payload with a forged signalling header and an ordinary
+// header, When the client executes it, Then the handler sees the forged
+// header stripped, the remote marker injected, the client IP propagated,
+// the ordinary header kept — and the respond upload carries the id,
+// status 200, headers, body, and generation.
 func TestClientRoundTrip(t *testing.T) {
 	relay := newFakeRelay(t)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +238,10 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 }
 
+// Given two workers whose first polls answer 410 revoked, When Run
+// observes the terminal outcome, Then it returns promptly with Revoked
+// status "key revoked", makes exactly the two initial connection attempts,
+// and lets the in-flight second request finish without further polling.
 func TestClientTerminalOnRevoked(t *testing.T) {
 	var received, attempts atomic.Int64
 	secondStarted := make(chan struct{})
@@ -291,6 +300,8 @@ func TestClientTerminalOnRevoked(t *testing.T) {
 	}
 }
 
+// Given every poll answering 401, When Run sees the terminal outcome,
+// Then it returns without flagging the revoked status.
 func TestClientTerminalOnUnauthorized(t *testing.T) {
 	relay := newFakeRelay(t)
 	relay.setPollCode(http.StatusUnauthorized)
@@ -310,6 +321,10 @@ func TestClientTerminalOnUnauthorized(t *testing.T) {
 	}
 }
 
+// Given polls killed by real transport failures (hijacked-close
+// connections), When hc.Do errors, Then the client rotates to a new
+// generation and, once the transport heals, the same rotated generation
+// resumes polling — retry, not terminal.
 func TestClientReconnectsWithNewGeneration(t *testing.T) {
 	relay := newFakeRelay(t)
 	// Regeneration is triggered by a REAL transport failure (connection
@@ -334,6 +349,9 @@ func TestClientReconnectsWithNewGeneration(t *testing.T) {
 	}
 }
 
+// Given polls answering HTTP 500, When the client retries, Then the
+// generation stays put (the live relay holds the lease; rotating would
+// 409-collide for up to 45s) and the state remains retryable.
 func TestClient5xxKeepsGeneration(t *testing.T) {
 	relay := newFakeRelay(t)
 	// An answered HTTP 500 is a plain retry: the relay is alive and holds
@@ -353,6 +371,8 @@ func TestClient5xxKeepsGeneration(t *testing.T) {
 	}
 }
 
+// Given a relay answering 204 with no work, When the client polls, Then it
+// keeps polling and reports connected and not revoked.
 func TestClient204KeepsPolling(t *testing.T) {
 	relay := newFakeRelay(t) // default: 204
 	c := New(Config{URL: relay.srv.URL, Key: "wcr_test", Handler: http.NotFoundHandler(), Workers: 1}, testLogger())
@@ -364,6 +384,9 @@ func TestClient204KeepsPolling(t *testing.T) {
 	}
 }
 
+// Given the backoff curve, When attempts 0, the 60s cap, and attempt 3
+// are sampled, Then each duration lands within ±20% of its nominal 1s,
+// 60s, and 8s.
 func TestBackoffBounds(t *testing.T) {
 	for range 200 {
 		if d := backoff(0); d < 800*time.Millisecond || d > 1200*time.Millisecond {
@@ -384,6 +407,8 @@ func (f *fakeRelay) setRespondCode(code int) {
 	f.mu.Unlock()
 }
 
+// Given configs missing the handler, URL, or key, When Run executes, Then
+// it returns immediately — the tunnel only runs when fully configured.
 func TestClientRunRequiresConfig(t *testing.T) {
 	// No handler / URL / key: Run is an immediate no-op (serve wires it
 	// unconditionally; the tunnel only runs when fully configured).
@@ -405,6 +430,9 @@ func TestClientRunRequiresConfig(t *testing.T) {
 	}
 }
 
+// Given a configured client with a full-length key, When Status is read,
+// Then the prefix is truncated to 8 chars, configured is true, and New
+// minted a generation synchronously.
 func TestClientStatusKeyPrefixTruncation(t *testing.T) {
 	c := New(Config{URL: "http://127.0.0.1:1", Key: "wcr_abcdefghijklmnop", Handler: http.NotFoundHandler()}, testLogger())
 	st := c.Status()
@@ -419,6 +447,8 @@ func TestClientStatusKeyPrefixTruncation(t *testing.T) {
 	}
 }
 
+// Given an unparseable relay URL, When pollOnce runs, Then it reports the
+// terminal outcome with "invalid relay URL" on the status.
 func TestPollOnceInvalidURL(t *testing.T) {
 	c := New(Config{URL: "http://bad\nurl", Key: "wcr_test", Handler: http.NotFoundHandler()}, testLogger())
 	// pollOnce outside Run: provide the termination context Run would set.
@@ -432,6 +462,8 @@ func TestPollOnceInvalidURL(t *testing.T) {
 	}
 }
 
+// Given a bare 200 with an empty body, When pollOnce runs, Then it is
+// treated like 204 — an immediate re-poll, never a decode error.
 func TestPollOnceBare200EmptyBody(t *testing.T) {
 	// A bare 200 with an empty body is the relay's mid-poll-hangup wake:
 	// treated like 204 (immediate re-poll), never a decode error.
@@ -448,6 +480,8 @@ func TestPollOnceBare200EmptyBody(t *testing.T) {
 	}
 }
 
+// Given a 200 whose JSON body is truncated, When pollOnce decodes it,
+// Then it returns the retry outcome with a "poll decode" status error.
 func TestPollOnceDecodeErrorRetries(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -463,6 +497,8 @@ func TestPollOnceDecodeErrorRetries(t *testing.T) {
 	}
 }
 
+// Given a poll answering 409, When pollOnce runs, Then it reports the
+// conflict outcome with neither a revoked flag nor an error on status.
 func TestPollOnceConflict(t *testing.T) {
 	relay := newFakeRelay(t)
 	relay.setPollCode(http.StatusConflict)
@@ -476,6 +512,8 @@ func TestPollOnceConflict(t *testing.T) {
 	}
 }
 
+// Given a worker looping on 409 conflict backoff, When the run context is
+// cancelled, Then Run exits instead of sticking in the backoff.
 func TestWorkerConflictBacksOffUntilCancel(t *testing.T) {
 	relay := newFakeRelay(t)
 	relay.setPollCode(http.StatusConflict)
@@ -495,6 +533,9 @@ func TestWorkerConflictBacksOffUntilCancel(t *testing.T) {
 	}
 }
 
+// Given a header set whose Connection names X-Trace, When requestHopByHop
+// computes the strip set, Then it includes the standard hop-by-hop headers
+// and the nominee, and excludes ordinary headers.
 func TestRequestHopByHopConnectionNominees(t *testing.T) {
 	hop := requestHopByHop(map[string][]string{
 		"Connection": {"keep-alive, X-Trace"},
@@ -511,6 +552,10 @@ func TestRequestHopByHopConnectionNominees(t *testing.T) {
 	}
 }
 
+// Given a payload with no client IP and Connection-nominated headers, When
+// execute builds the in-process request, Then RemoteAddr defaults to
+// "relay:0" and neither Connection nor its nominee reaches the handler,
+// with the respond uploaded under the payload id.
 func TestExecuteDefaultsAndHopStrip(t *testing.T) {
 	relay := newFakeRelay(t)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -544,6 +589,8 @@ func TestExecuteDefaultsAndHopStrip(t *testing.T) {
 	}
 }
 
+// Given a tunneled handler that panics, When execute runs it, Then the
+// panic is recovered and the worker survives.
 func TestExecutePanicsAreRecovered(t *testing.T) {
 	relay := newFakeRelay(t)
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })
@@ -552,6 +599,8 @@ func TestExecutePanicsAreRecovered(t *testing.T) {
 	c.execute(context.Background(), pollPayload{ID: "req-panic", Method: "GET", Path: "/api/x"})
 }
 
+// Given a payload whose body is invalid base64, When execute runs, Then
+// the status records a payload body error.
 func TestExecuteBadPayloadBody(t *testing.T) {
 	c := New(Config{URL: "http://127.0.0.1:1", Key: "wcr_test", Handler: http.NotFoundHandler()}, testLogger())
 	c.execute(context.Background(), pollPayload{ID: "req-1", Method: "POST", Path: "/api/x", Body: "!!!not-base64"})
@@ -560,6 +609,8 @@ func TestExecuteBadPayloadBody(t *testing.T) {
 	}
 }
 
+// Given a payload with an invalid method, When execute builds the request,
+// Then the status records a payload request error.
 func TestExecuteBadMethod(t *testing.T) {
 	c := New(Config{URL: "http://127.0.0.1:1", Key: "wcr_test", Handler: http.NotFoundHandler()}, testLogger())
 	c.execute(context.Background(), pollPayload{ID: "req-1", Method: "BAD\nMETHOD", Path: "/api/x"})
@@ -568,6 +619,9 @@ func TestExecuteBadMethod(t *testing.T) {
 	}
 }
 
+// Given a handler that never writes, When the execute context is
+// cancelled before the first byte, Then execute releases (shutdown during
+// a hanging handler).
 func TestExecuteCancelBeforeReady(t *testing.T) {
 	// The handler never writes: a cancel before the first byte releases
 	// execute (shutdown during a hanging handler).
@@ -590,6 +644,9 @@ func TestExecuteCancelBeforeReady(t *testing.T) {
 	}
 }
 
+// Given the relay rejecting the respond mid-stream (superseded
+// generation), When the handler writes through the pipe, Then its writes
+// fail fast instead of hanging (design §6.5).
 func TestRespondRejectedByRelay(t *testing.T) {
 	relay := newFakeRelay(t)
 	// The relay rejects the respond (superseded generation): the handler's
@@ -616,6 +673,9 @@ func TestRespondRejectedByRelay(t *testing.T) {
 	}
 }
 
+// Given a relay that died before the respond runs, When execute uploads,
+// Then the transport error surfaces on the status page and the handler's
+// pipe closes (design §6.5).
 func TestRespondTransportError(t *testing.T) {
 	// The relay dies mid-respond: the error surfaces on the status page
 	// and the handler's pipe is closed (design §6.5).
@@ -631,6 +691,9 @@ func TestRespondTransportError(t *testing.T) {
 	}
 }
 
+// Given a parked id that cannot form a request URL, When the respond is
+// attempted, Then it aborts, the pipe closes, and the handler's writes
+// fail instead of blocking.
 func TestRespondInvalidRequestID(t *testing.T) {
 	// A parked id that cannot form a request URL: respond aborts, the pipe
 	// closes, the handler unblocks.

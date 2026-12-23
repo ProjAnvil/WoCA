@@ -101,12 +101,16 @@ func writeAnthropicText(w http.ResponseWriter, text string) {
 	emit("message_stop", map[string]any{"type": "message_stop"})
 }
 
-// The Anthropic Messages API takes system text only at the top of the
-// request, and a tool result only right behind the assistant turn that
-// issued its call. GLM, DeepSeek and Anthropic all ride that protocol, so a
-// compacted history must reach the wire with the summary folded into the
-// system prompt and a tail that opens legally. The real partner client
-// builds the request; the server is a local double that records it.
+// TestCompactedHistoryReachesTheAnthropicWire: given histories whose budget
+// cut lands on a tool result, that end in tool results, and that cut an
+// assistant reply before a user message,
+// When the real partner client builds the Anthropic Messages request (which
+// takes system text only at the top and a tool result only right behind its
+// issuing assistant turn — GLM, DeepSeek and Anthropic all ride that
+// protocol) against a recording local double,
+// Then the compacted history reaches the wire with the summary folded into
+// the top-level system field alongside the prompt and a tail that opens
+// legally (assistant:text, assistant:tool_use, user:text respectively).
 func TestCompactedHistoryReachesTheAnthropicWire(t *testing.T) {
 	bigCall := func(ids ...string) messages.Message {
 		m := messages.Message{Role: messages.RoleAI}
@@ -212,12 +216,15 @@ func TestCompactedHistoryReachesTheAnthropicWire(t *testing.T) {
 	}
 }
 
-// The summarizer streams, as the conversation does: compaction must depend
-// on the one transport the run depends on. A provider or gateway that only
-// serves streaming requests — the regression fake is one — would otherwise
-// fail every compaction while the conversation itself works. Both roles are
-// the real partner client here; the server is a local double that answers
-// only streams.
+// TestSummarizerStreamsLikeTheConversation: given a server double that
+// answers only streams (as a streaming-only provider or gateway would — the
+// regression this pins) and the production wiring where the summarizer is
+// the chat model itself,
+// When a run triggers compaction and then its own call,
+// Then compaction depends on the one transport the run depends on: the
+// summarization is a streaming request, the streamed summary rides the run's
+// system field, and the summarization prompt does not leak into the run's
+// request.
 func TestSummarizerStreamsLikeTheConversation(t *testing.T) {
 	var (
 		mu       sync.Mutex

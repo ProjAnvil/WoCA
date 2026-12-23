@@ -99,9 +99,13 @@ func (f *fakePeerTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-// TestRoutingLocalFirstRemoteFallback: a local hit never consults the
-// directory; a miss dials the named peer through it (routing header
-// included) and returns its reply.
+// Given a directory fronting one online remote peer and a host that
+// completes /srv/local, When Routing handles a request for a local
+// workspace, Then the directory is never consulted; when the workspace
+// only exists on the remote, Then the request dials the named peer through
+// the directory with the routing header and cookie set and returns the
+// peer's reply; when the workspace exists nowhere, Then it is an explicit
+// miss naming the workspace.
 func TestRoutingLocalFirstRemoteFallback(t *testing.T) {
 	dir := newFakeDirectory(t, "remote says")
 	host := newFakeHost("/srv/local")
@@ -151,8 +155,9 @@ func TestRoutingLocalFirstRemoteFallback(t *testing.T) {
 	}
 }
 
-// TestRoutingRefreshCards: local cards plus one stub per online remote;
-// directory failure degrades to local-only.
+// Given the local cards and a directory with one online remote, When
+// RefreshCards runs, Then the result is the local cards plus one stub per
+// online remote (directory failure degrades to local-only).
 func TestRoutingRefreshCards(t *testing.T) {
 	dir := newFakeDirectory(t, "x")
 	ro := NewRouting(nil, dir, zerolog.Nop())

@@ -91,6 +91,11 @@ data: {"type":"message_stop"}
 	}))
 }
 
+// TestDedupByDenyGuard: Given a model emitting two IDENTICAL tool_use
+// blocks and the dedupe-by-deny guard, When the run executes the pair,
+// Then the tool runs exactly once, the duplicate is denied with a pointer
+// to the first call, and BOTH tool_call_ids get their tool results — the
+// protocol pairing stays intact without a middleware seam (spec §6.4).
 func TestDedupByDenyGuard(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

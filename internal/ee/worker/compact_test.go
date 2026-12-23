@@ -18,6 +18,13 @@ import (
 	"github.com/projanvil/woca/internal/runstate"
 )
 
+// A dispatched run that auto-compacted persists the compaction summary
+// with the transcript: without it the summarized messages would be lost
+// with nothing standing in for them. Given a session over the
+// compaction threshold, When the dispatched run completes, Then the
+// saved transcript opens with the summary message, never contains a
+// non-summary system prompt, is shorter than the original history, and
+// ends with the run's AI reply.
 func TestWorkerSavesCompactionSummary(t *testing.T) {
 	summarizer := language.NewFakeChatModel(language.WithResponses(messages.AI("earlier work summarized")))
 	a, err := agent.New(agent.Config{

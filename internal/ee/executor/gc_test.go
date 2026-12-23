@@ -41,9 +41,12 @@ func hasID(ids []string, id string) bool {
 	return false
 }
 
-// The sweep removes this executor's labeled containers that are not in
-// the live set, keeps the live ones, and never touches another
+// The sweep removes this executor's labeled containers that are not
+// in the live set, keeps the live ones, and never touches another
 // executor's containers even when they carry the sandbox marker.
+// Given live and leftover containers on e1 plus a foreign container
+// on e2, When the e1 collector sweeps, Then exactly the two
+// leftovers are removed and the live and foreign containers stay.
 func TestCollectorSweepsLeftoversKeepsActive(t *testing.T) {
 	be := newBackend(t)
 	live := mustCreate(t, be, labeledSpec("e1"))
@@ -80,7 +83,9 @@ func TestCollectorSweepsLeftoversKeepsActive(t *testing.T) {
 }
 
 // With no live-set hook every labeled container is a leftover — the
-// startup posture (an empty registry after a fresh boot).
+// startup posture (an empty registry after a fresh boot). Given two
+// labeled containers and no Active hook, When the collector sweeps,
+// Then both are removed.
 func TestCollectorSweepsAllWithoutActiveHook(t *testing.T) {
 	be := newBackend(t)
 	a := mustCreate(t, be, labeledSpec("e1"))
@@ -101,7 +106,8 @@ func TestCollectorSweepsAllWithoutActiveHook(t *testing.T) {
 
 // While a create is in flight the sweep defers entirely: a sandbox
 // between Backend.Create and its registry insert must never be
-// collected, live or not.
+// collected, live or not. Given the Active hook reporting in-flight
+// creates, When the collector sweeps, Then it removes nothing.
 func TestCollectorDefersWhileCreating(t *testing.T) {
 	be := newBackend(t)
 	mid := mustCreate(t, be, labeledSpec("e1"))
@@ -126,8 +132,9 @@ func TestCollectorDefersWhileCreating(t *testing.T) {
 	}
 }
 
-// A backend listing failure surfaces as the sweep's error — the startup
-// gate's fail-closed path.
+// A backend listing failure surfaces as the sweep's error — the
+// startup gate's fail-closed path. Given a dead context, When
+// SweepContainers and StartupSweep run, Then both return errors.
 func TestCollectorSweepErrorPropagates(t *testing.T) {
 	be := newBackend(t)
 	_ = mustCreate(t, be, labeledSpec("e1"))

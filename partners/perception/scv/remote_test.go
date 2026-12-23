@@ -169,6 +169,8 @@ func newTestClient(t *testing.T, f *fakeServe) *Client {
 	return c
 }
 
+// Given Remote configs with an empty and a malformed endpoint, When each
+// builds, Then both are rejected with errors.
 func TestRemoteValidation(t *testing.T) {
 	if _, err := Remote(RemoteConfig{}); err == nil {
 		t.Fatal("empty endpoint accepted")
@@ -178,6 +180,12 @@ func TestRemoteValidation(t *testing.T) {
 	}
 }
 
+// Given a fake scv serve answering the /api/v1 surface, When the client
+// calls every route — health, env, run, job, progress, list, cancel,
+// resume, model get/set/test — Then each response decodes per the wire
+// contract: RunRequest keys are the Go field names with Source mandatory,
+// an unknown job yields a 404 *APIError with code JOB_NOT_FOUND, and the
+// set-model call reaches the server with the new config.
 func TestRemoteWireContract(t *testing.T) {
 	f := &fakeServe{}
 	f.setJob(Status{JobID: "j_abc123", State: StateAnalyzing, Stage: "analyzing"})
@@ -262,6 +270,9 @@ func TestRemoteWireContract(t *testing.T) {
 	}
 }
 
+// Given a server answering POST /api/v1/runs with the error envelope, When
+// Run fails, Then the error is an *APIError carrying the 500 status, the
+// RUN_START code, and the server's message.
 func TestRemoteErrorEnvelope(t *testing.T) {
 	f := &fakeServe{failPOSTRuns: true}
 	c := newTestClient(t, f)
@@ -275,6 +286,11 @@ func TestRemoteErrorEnvelope(t *testing.T) {
 	}
 }
 
+// Given a fake serve with a terminal job and three SSE events, When the
+// stream is consumed from 0 and from since=2, then with a non-terminal job
+// and a failing callback, Then all three events replay in order, since=2
+// replays only the tail, a non-terminal job surfaces the service's error
+// frame, and the callback's error stops the stream.
 func TestRemoteEventsStream(t *testing.T) {
 	f := &fakeServe{}
 	f.setJob(Status{JobID: "j_abc123", State: StateDone, Stage: "finalizing"})
@@ -324,6 +340,8 @@ func TestRemoteEventsStream(t *testing.T) {
 	}
 }
 
+// Given a job that flips from generating to done while Wait polls, When
+// Wait returns, Then it reports the terminal done state without error.
 func TestRemoteWaitPollsToTerminal(t *testing.T) {
 	f := &fakeServe{}
 	f.setJob(Status{JobID: "j_abc123", State: StateGenerating})

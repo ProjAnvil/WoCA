@@ -32,6 +32,11 @@ func newContractPair(t *testing.T) *Sandbox {
 	return sb
 }
 
+// Given the Sandbox client against a live fakesandbox backend, When Exec
+// runs echo (with Dir), an env override, piped stdin, and a failing
+// command, Then stdout/env/stdin round-trip, exit 0 with the expected
+// output, and a non-zero exit comes back as a result (code 7 + stderr)
+// rather than an error.
 func TestContractExec(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -72,6 +77,9 @@ func TestContractExec(t *testing.T) {
 	}
 }
 
+// Given the fake backend, When WriteFile then ReadFile run for a text
+// file and a 256-byte binary payload, Then both round-trip byte-identical
+// through the base64 wire and reading a missing path errors.
 func TestContractReadWriteFile(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -101,6 +109,10 @@ func TestContractReadWriteFile(t *testing.T) {
 	}
 }
 
+// Given files created via MkdirAll and WriteFile, When Stat and Glob
+// inspect them (plus a missing path), Then Stat reports dir vs regular
+// file with name/size/mode intact, Glob matches both .go files, and the
+// missing path errors.
 func TestContractStatMkdirGlob(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -143,6 +155,10 @@ func TestContractStatMkdirGlob(t *testing.T) {
 	}
 }
 
+// Given matches planted in visible, hidden (.git, .hidden), and
+// subdirectory files, When Grep scans the workspace, Then hidden
+// directories are skipped and only the open and subdirectory files
+// match with correct line and text.
 func TestContractGrepSkipsHidden(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -174,6 +190,11 @@ func TestContractGrepSkipsHidden(t *testing.T) {
 	}
 }
 
+// Given sessions started via Start, When stdin/stdout round-trip, a
+// command exits 5, a killed redirected process is awaited, and a start
+// context is canceled, Then the pipe echoes "hello world" with nil Wait,
+// the exit surfaces as *ExitError{5}, sinks capture both streams and
+// Kill/cancel each unblock Wait within 5s.
 func TestContractProcessLifecycle(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -259,6 +280,10 @@ func TestContractProcessLifecycle(t *testing.T) {
 	}
 }
 
+// Given a tar.gz upload with an executable script, a 0600 secret, a dir,
+// a binary file, and a symlink, When PutArchive then GetArchive run, Then
+// files land under /workspace with modes intact and the download returns
+// entries with modes, contents, the symlink, and the dir preserved.
 func TestContractArchiveRoundTrip(t *testing.T) {
 	sb := newContractPair(t)
 
@@ -350,6 +375,8 @@ func TestContractArchiveRoundTrip(t *testing.T) {
 	}
 }
 
+// Given a pattern that matches nothing, When Glob runs, Then it returns
+// an empty slice and no error.
 func TestContractGlobEmptyPattern(t *testing.T) {
 	sb := newContractPair(t)
 	matches, err := sb.Glob(t.Context(), "/workspace/*.nomatch")

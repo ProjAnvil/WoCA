@@ -10,10 +10,13 @@ import (
 	"github.com/projanvil/woca/engine/tracing"
 )
 
-// TestSetupExportsTracesOverOTLP covers the live export path the unit tests
-// with the in-memory recorder cannot see: spans recorded through Sink() must
-// reach a real OTLP/HTTP collector endpoint (BatchSpanProcessor flush), the
-// same wiring the worker/server roles use.
+// TestSetupExportsTracesOverOTLP covers the live export path the unit
+// tests with the in-memory recorder cannot see: spans recorded
+// through Sink() must reach a real OTLP/HTTP collector endpoint
+// (BatchSpanProcessor flush), the same wiring the worker/server roles
+// use. Given an OTLP endpoint and spans recorded via Sink(), When the
+// batch processor flushes periodically, Then a trace export reaches
+// the collector.
 func TestSetupExportsTracesOverOTLP(t *testing.T) {
 	var traces, metrics atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,10 +68,12 @@ func TestSetupExportsTracesOverOTLP(t *testing.T) {
 	}
 }
 
-// TestSetupResolvesRegistryReference: a nacos:// OTLP endpoint resolves
-// through the deployment-layer registry at startup (same source as WOCA_DB
-// references); an unreachable registry fails Setup loudly instead of
-// silently dropping export.
+// TestSetupResolvesRegistryReference: a nacos:// OTLP endpoint
+// resolves through the deployment-layer registry at startup (same
+// source as WOCA_DB references); an unreachable registry fails Setup
+// loudly instead of silently dropping export. Given an unreachable
+// registry and then a fake serving the collector address, When Setup
+// runs on each, Then the first fails and the second succeeds.
 func TestSetupResolvesRegistryReference(t *testing.T) {
 	// Unreachable registry: Setup must fail.
 	if _, err := Setup(t.Context(), Config{

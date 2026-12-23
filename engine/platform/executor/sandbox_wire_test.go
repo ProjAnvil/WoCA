@@ -133,6 +133,9 @@ func newWireWorkspaceSandbox(t *testing.T) (*Sandbox, *wireCapture) {
 	return sb, c
 }
 
+// Given an API-keyed sandbox against a capturing server, When Exec runs,
+// Then the exec request carries X-Woca-Sandbox-Contract: 2 and
+// Authorization: Bearer k1.
 func TestSandboxWireContractHeader(t *testing.T) {
 	sb, c := newWireSandbox(t)
 	if _, err := sb.Exec(t.Context(), ExecRequest{Name: "echo", Args: []string{"hi"}}); err != nil {
@@ -150,6 +153,8 @@ func TestSandboxWireContractHeader(t *testing.T) {
 	}
 }
 
+// Given a sandbox created against the capturing server, When the create
+// request body is decoded, Then it is JSON with cwd "/workspace".
 func TestSandboxWireCreateBody(t *testing.T) {
 	_, c := newWireSandbox(t)
 	req := c.find(http.MethodPost, "/sandbox/create")
@@ -165,9 +170,10 @@ func TestSandboxWireCreateBody(t *testing.T) {
 	}
 }
 
-// TestSandboxWireWorkspaceCreateBody asserts the contract v2 workspace
-// amendment: create carries the workspace ID as a dedicated field next to
-// cwd (which keeps its container-working-directory meaning).
+// Contract v2 workspace amendment. Given a workspace-configured sandbox,
+// When the create request body is decoded, Then it carries the workspace
+// ID in a dedicated "workspace" field next to cwd (which keeps its
+// container-working-directory meaning).
 func TestSandboxWireWorkspaceCreateBody(t *testing.T) {
 	_, c := newWireWorkspaceSandbox(t)
 	req := c.find(http.MethodPost, "/sandbox/create")
@@ -186,9 +192,10 @@ func TestSandboxWireWorkspaceCreateBody(t *testing.T) {
 	}
 }
 
-// TestSandboxWireWorkspaceHeaderEveryRequest asserts the routing header is
-// stamped on every sandbox request — JSON calls, raw archive calls, and
-// destroy — when the sandbox is workspace-routed.
+// Given a workspace-routed sandbox, When JSON calls (exec/read/write/
+// glob), the raw archive PUT, and destroy all run, Then every captured
+// request — no exceptions — stamps the X-Woca-Workspace routing header
+// with the workspace ID.
 func TestSandboxWireWorkspaceHeaderEveryRequest(t *testing.T) {
 	sb, c := newWireWorkspaceSandbox(t)
 	if _, err := sb.Exec(t.Context(), ExecRequest{Name: "echo", Args: []string{"hi"}}); err != nil {
@@ -220,9 +227,9 @@ func TestSandboxWireWorkspaceHeaderEveryRequest(t *testing.T) {
 	}
 }
 
-// TestSandboxWireWorkspaceHeaderOmittedWhenUnset: the routing header is
-// optional — sandboxes that are not workspace-routed (personal runs) send
-// nothing, and servers must not require it.
+// Given a sandbox without a workspace (personal runs), When an exec
+// request is captured, Then no X-Woca-Workspace header is sent — the
+// routing header is optional and servers must not require it.
 func TestSandboxWireWorkspaceHeaderOmittedWhenUnset(t *testing.T) {
 	sb, c := newWireSandbox(t)
 	if _, err := sb.Exec(t.Context(), ExecRequest{Name: "echo"}); err != nil {
@@ -237,9 +244,9 @@ func TestSandboxWireWorkspaceHeaderOmittedWhenUnset(t *testing.T) {
 	}
 }
 
-// The workspace lifecycle makes no transfer calls: across a full
-// workspace-routed sandbox lifetime (create + exec + close) the wire
-// carries no sync request and no archive traffic — the sync surface is
+// Given a full workspace-routed sandbox lifetime (create + exec + close),
+// When every captured request is inspected, Then the wire carries no
+// /workspace/sync request and no archive traffic — the sync surface is
 // gone and archives are user-initiated only.
 func TestSandboxWireWorkspaceLifecycleZeroTransfer(t *testing.T) {
 	sb, c := newWireWorkspaceSandbox(t)
@@ -259,6 +266,10 @@ func TestSandboxWireWorkspaceLifecycleZeroTransfer(t *testing.T) {
 	}
 }
 
+// Given an Exec with args, Dir, env, and stdin, When the exec request
+// body is decoded, Then argv preserves quoted args, cwd and env map
+// across (including an empty value), stdin is base64, timeout_ms is
+// present, and the v1 "command" field is gone.
 func TestSandboxWireExecBody(t *testing.T) {
 	sb, c := newWireSandbox(t)
 	if _, err := sb.Exec(t.Context(), ExecRequest{
@@ -300,6 +311,8 @@ func TestSandboxWireExecBody(t *testing.T) {
 	}
 }
 
+// Given a backend answering with base64 stdout, When Exec decodes the
+// result, Then Stdout arrives as the decoded "hi\n".
 func TestSandboxWireExecDecodesBase64(t *testing.T) {
 	sb, _ := newWireSandbox(t)
 	res, err := sb.Exec(t.Context(), ExecRequest{Name: "echo", Args: []string{"hi"}})
@@ -311,6 +324,9 @@ func TestSandboxWireExecDecodesBase64(t *testing.T) {
 	}
 }
 
+// Given a WriteFile with content and 0755 perms, When the write request
+// body is decoded, Then path, base64 content, and the octal mode all
+// arrive as specified.
 func TestSandboxWireWriteMode(t *testing.T) {
 	sb, c := newWireSandbox(t)
 	if err := sb.WriteFile(t.Context(), "/workspace/x.sh", []byte("#!/bin/sh\n"), 0o755); err != nil {

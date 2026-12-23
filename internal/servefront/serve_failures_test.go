@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+// Given a port already held by another listener, When Serve targets that
+// address, Then it fails with the listen error.
 func TestServeListenFailure(t *testing.T) {
 	isolateEnv(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -26,8 +28,9 @@ func TestServeListenFailure(t *testing.T) {
 	}
 }
 
-// TestServeAPIKeyWithoutSettingsDB: with the settings database unavailable
-// (blocked path), the api-key auth mode is rejected after the agent builds.
+// Given a settings database path that cannot open (a file blocks the
+// parent directory), When Serve runs with api-key auth, Then the auth
+// mode is rejected after the agent builds.
 func TestServeAPIKeyWithoutSettingsDB(t *testing.T) {
 	home := isolateEnv(t)
 	blocker := filepath.Join(home, "blocker")
@@ -44,8 +47,9 @@ func TestServeAPIKeyWithoutSettingsDB(t *testing.T) {
 	}
 }
 
-// TestWebCmdStatusWithRunningRecord: a record naming a live pid (this test
-// process) makes `woca web status` report the running daemon.
+// Given a daemon record naming a live pid (this test process), When
+// `woca web status` executes, Then it reports the running daemon without
+// error.
 func TestWebCmdStatusWithRunningRecord(t *testing.T) {
 	home := isolateEnv(t)
 	rec := map[string]any{"pid": os.Getpid(), "addr": "127.0.0.1:3484", "started": "2026-08-21T00:00:00Z"}

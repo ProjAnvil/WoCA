@@ -21,6 +21,10 @@ func exec(t *testing.T, args ...string) error {
 	return cmd.Execute()
 }
 
+// Given a ladyM engine holding one remembered fact, When the CLI
+// exports it to JSONL and imports that file to a stub endpoint, Then
+// the export is non-empty and the import posts to the requested
+// target workspace.
 func TestExportImportRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "ladym.db")
@@ -64,12 +68,16 @@ func TestExportImportRoundtrip(t *testing.T) {
 	}
 }
 
+// Given export invoked without --workspace, When the command runs,
+// Then it fails.
 func TestExportRequiresWorkspace(t *testing.T) {
 	if err := exec(t, "export"); err == nil {
 		t.Fatal("export without workspace succeeded")
 	}
 }
 
+// Given import pointed at a nonexistent file, When the command runs,
+// Then it fails.
 func TestImportMissingFile(t *testing.T) {
 	if err := exec(t, "import", "/nonexistent", "--endpoint", "http://x", "--workspace", "w"); err == nil {
 		t.Fatal("import missing file succeeded")

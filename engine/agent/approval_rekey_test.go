@@ -68,10 +68,16 @@ func twoChildApprovalPause(t *testing.T, thread string) (a *Agent, intrs []inter
 	return agent, intrs
 }
 
-// TestReParkApprovalIdentity: answer only ONE child of a two-child pause; the
-// unanswered child re-parks. The re-parked approval's ASK CALL IDS (the
-// approval request's own identity) must be identical to the original pause's
-// — that is the stable identity the server re-keys buffered answers by.
+// TestReParkApprovalIdentity: given a two-child pause answered PARTIALLY
+// (allow one child only, so the unanswered child's approval node re-executes
+// and re-fires its interrupt),
+// When the re-parked approval is compared with the original and then denied
+// through its CURRENT interrupt address,
+// Then the re-parked approval's ASK CALL IDS (the approval request's own
+// identity, persisted in the checkpointed message state) are identical to
+// the original's — the stable identity the server re-keys buffered answers
+// by (the NS is fork-stamped per invocation) — and the deny completes the
+// run with both children's reports.
 func TestReParkApprovalIdentity(t *testing.T) {
 	const thread = "thread-t5-repark-identity"
 	a, intrs := twoChildApprovalPause(t, thread)
@@ -115,10 +121,13 @@ func TestReParkApprovalIdentity(t *testing.T) {
 	}
 }
 
-// TestPartialFlatAnswerReachesAnsweredChild: the server's flat {approve}
-// answer builds a partial resume map whose value is the plain bool (not an
-// ApprovalAnswer). The ANSWERED child must consume it and proceed — only the
-// unanswered sibling may re-park.
+// TestPartialFlatAnswerReachesAnsweredChild: given the server's flat
+// {approve} answer — a partial resume map keyed by NS whose value is the
+// plain bool, not an ApprovalAnswer,
+// When the two-child pause is resumed with it,
+// Then the ANSWERED child consumes it and proceeds — only the unanswered
+// sibling may re-park (or the run completes outright); any other re-park
+// means the answered child's answer was lost.
 func TestPartialFlatAnswerReachesAnsweredChild(t *testing.T) {
 	thread := fmt.Sprintf("thread-t5-flat-%d", time.Now().UnixNano())
 	a, intrs := twoChildApprovalPause(t, thread)

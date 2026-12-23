@@ -49,6 +49,10 @@ func startFakeServer(t *testing.T, handler func(method string, params json.RawMe
 	return clientW, clientR
 }
 
+// Given a fake stdio server answering initialize, tools/list, and
+// tools/call, When the client initializes, lists tools, and calls echo,
+// Then the handshake succeeds, one echo tool is listed, and the call
+// round-trips to "echoed: hi".
 func TestClientInitializeListAndCall(t *testing.T) {
 	var calls []string
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
@@ -98,6 +102,9 @@ func TestClientInitializeListAndCall(t *testing.T) {
 	}
 }
 
+// Given an initialized client and a server tool, When AsTool wraps it and
+// the wrapped tool is invoked, Then the tool is named mcp__srv__echo and
+// the call's text content flows back through Invoke.
 func TestAsToolWrapsCallTool(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		if method == "initialize" {
@@ -124,6 +131,9 @@ func TestAsToolWrapsCallTool(t *testing.T) {
 	}
 }
 
+// Given a server answering resources/list and resources/read, When the
+// client lists and then reads, Then one resource is returned and its text
+// content comes back.
 func TestListAndReadResources(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		switch method {
@@ -149,6 +159,9 @@ func TestListAndReadResources(t *testing.T) {
 	}
 }
 
+// Given an OnNotification callback installed on the client, When the
+// client initializes over a quiet server, Then initialization completes
+// with the dispatch path in place.
 func TestNotificationDispatch(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		if method == "initialize" {
@@ -163,6 +176,10 @@ func TestNotificationDispatch(t *testing.T) {
 	_ = client.Initialize(t.Context())
 }
 
+// Given a server that rejects every request with an RPC error and another
+// whose tool call answers isError, When each client method runs, Then
+// every request surfaces an error — including isError-flagged tool
+// results.
 func TestClientRequestErrorPaths(t *testing.T) {
 	// The fake server rejects everything with an RPC error.
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
@@ -209,6 +226,9 @@ func TestClientRequestErrorPaths(t *testing.T) {
 	}
 }
 
+// Given a server answering every method with a non-decodable body,
+// When each client method decodes its result, Then all of them error —
+// and a cancelled context fails before any request is written.
 func TestDecodeErrorResults(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		switch method {
@@ -253,6 +273,9 @@ func TestDecodeErrorResults(t *testing.T) {
 	}
 }
 
+// Given a tool result whose content is an image part, When CallTool
+// extracts text, Then only text parts are collected and the output is
+// the empty string.
 func TestCallToolNonTextContent(t *testing.T) {
 	w, r := startFakeServer(t, func(method string, params json.RawMessage) (any, error) {
 		switch method {

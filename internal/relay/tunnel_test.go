@@ -128,6 +128,10 @@ func (tr *testRelay) respond(t *testing.T, gen, id string, status int, headers h
 	return resp
 }
 
+// Given a logged-in client and an adopted bridge generation, When the
+// client calls /api/sessions, Then the request parks, reaches the bridge
+// via its poll, is answered by its respond, and the client sees 200 with
+// the bridge's body.
 func TestTunnelRoundTrip(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -160,6 +164,11 @@ func TestTunnelRoundTrip(t *testing.T) {
 	}
 }
 
+// Given the bridge answering an SSE request over the tunnel, When the
+// client reads the stream, Then the content type survives the flush
+// ordering, X-Accel-Buffering is no, the hop-by-hop Connection header is
+// stripped, the first frame lands immediately (no buffering), and both
+// frames arrive in order.
 func TestTunnelSSE(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -219,6 +228,10 @@ func TestTunnelSSE(t *testing.T) {
 	}
 }
 
+// Given tunnel polls with no bearer, an unknown key, and a revoked key,
+// When polled, Then the results are 401, 401, and 410 with code revoked;
+// the client API still gates anonymous calls at 401 while /api/health
+// stays whitelisted at 200.
 func TestTunnelAuth(t *testing.T) {
 	tr := newTestRelay(t)
 
@@ -277,6 +290,9 @@ func TestTunnelAuth(t *testing.T) {
 	}
 }
 
+// Given a live generation on the test clock, When a competing generation
+// polls, Then it gets 409; once the lease expires and the rival claims,
+// Then the zombie generation's respond returns 404.
 func TestGenerationConflictAndTakeover(t *testing.T) {
 	tr := newTestRelay(t)
 	now := time.Now()
@@ -300,6 +316,9 @@ func TestGenerationConflictAndTakeover(t *testing.T) {
 	}
 }
 
+// Given a parked request, When responds arrive from a wrong generation, a
+// wrong key, or for an unknown id, Then each returns 404 — and the
+// correctly scoped respond still lands 200 afterwards.
 func TestRespondIsBridgeScoped(t *testing.T) {
 	tr := newTestRelay(t)
 	_, otherRaw, err := tr.ks.CreateKey(t.Context(), "other")
@@ -365,6 +384,8 @@ func TestRespondIsBridgeScoped(t *testing.T) {
 	}
 }
 
+// Given a client POST one byte over MaxClientBody, When forwarded, Then it
+// is refused 413 and never parks.
 func TestClientBodyLimit(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -384,6 +405,8 @@ func TestClientBodyLimit(t *testing.T) {
 	}
 }
 
+// Given no bridge has ever polled, When a client request arrives, Then it
+// is answered 503 bridge_offline with Retry-After 5.
 func TestBridgeOffline(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -401,6 +424,9 @@ func TestBridgeOffline(t *testing.T) {
 	}
 }
 
+// Given a request carrying both the session cookie and a Bearer header,
+// When it parks for the bridge, Then neither credential crosses the tunnel
+// while the client IP is propagated to the poll payload.
 func TestCredentialsStrippedBeforeParking(t *testing.T) {
 	tr := newTestRelay(t)
 	tr.claimGen(t, "gen-1")
@@ -441,6 +467,8 @@ func TestCredentialsStrippedBeforeParking(t *testing.T) {
 	}
 }
 
+// Given a poll with a valid bearer but no generation header, When handled,
+// Then it answers 400.
 func TestPollMissingGenerationHeader(t *testing.T) {
 	tr := newTestRelay(t)
 	req, err := http.NewRequest(http.MethodGet, tr.srv.URL+"/tunnel/poll", nil)
@@ -458,6 +486,8 @@ func TestPollMissingGenerationHeader(t *testing.T) {
 	}
 }
 
+// Given a bridge poll cancelled mid-wait, When the client hangs up, Then
+// the handler returns without writing an answer.
 func TestPollClientHangup(t *testing.T) {
 	tr := newTestRelay(t)
 	// The bridge abandons the poll mid-wait: the handler returns without
@@ -485,6 +515,10 @@ func TestPollClientHangup(t *testing.T) {
 	}
 }
 
+// Given respond posts lacking the generation header, carrying an
+// unparseable or out-of-range status, or carrying an undecodable headers
+// blob, When handled, Then they fail 404 or 400 as appropriate, and a
+// valid respond for an unknown id still 404s.
 func TestRespondValidationFailures(t *testing.T) {
 	tr := newTestRelay(t)
 	tr.claimGen(t, "gen-1")
@@ -545,6 +579,8 @@ func TestRespondValidationFailures(t *testing.T) {
 	}
 }
 
+// Given a parked client that hangs up before the bridge answers, When the
+// bridge responds for it, Then the respond returns 410 Gone.
 func TestRespondClientGone(t *testing.T) {
 	tr := newTestRelay(t)
 	client := tr.login(t)
@@ -591,6 +627,10 @@ func TestRespondClientGone(t *testing.T) {
 	}
 }
 
+// Given header snapshots that are empty, bad base64, bad JSON, or carry
+// hop-by-hop headers with Connection nominees, When decodeHeaders runs,
+// Then the empty one decodes clean, the corrupt ones error, ordinary
+// headers survive, and hop-by-hop entries plus nominees are stripped.
 func TestDecodeHeaders(t *testing.T) {
 	// Empty snapshot: empty header set, no error.
 	h, err := decodeHeaders("")

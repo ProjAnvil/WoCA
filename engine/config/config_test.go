@@ -4,6 +4,10 @@ import (
 	"testing"
 )
 
+// Given the provider registry, When Providers, ProviderDefaultBaseURL,
+// ProviderDefaultModel, and Default are queried, Then exactly two providers
+// exist, each defaults to an empty base URL with its canned model, and the
+// package default is anthropic / claude-sonnet-4-5 at 8192 max tokens.
 func TestProvidersAndDefaults(t *testing.T) {
 	if got := Providers(); len(got) != 2 {
 		t.Fatalf("Providers = %v", got)

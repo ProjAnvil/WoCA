@@ -10,6 +10,11 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
+// Given a saved session file and a live session, When /export targets a
+// file, runs bare, and targets a missing file and /rename runs with a
+// valid, missing, invalid, and empty-history name, Then exports succeed
+// (missing files fall back to the live session), rename saves a sanitized
+// snapshot, and the invalid invocations error.
 func TestSessionExportAndRename(t *testing.T) {
 	c, _ := newFullConsole(t)
 	dir := c.deps.SessionDir
@@ -58,6 +63,10 @@ func TestSessionExportAndRename(t *testing.T) {
 	}
 }
 
+// Given a session with a tool turn and todos, When /export runs on an
+// empty history, to JSON, to markdown, and onto an unwritable path, Then
+// the empty export errors, JSON embeds tool output as resumable state,
+// markdown includes tool results, and the blocked path errors.
 func TestSessionExportVariants(t *testing.T) {
 	c, _ := newFullConsole(t)
 	ctx := t.Context()

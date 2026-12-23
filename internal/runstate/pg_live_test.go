@@ -14,11 +14,13 @@ import (
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
-// TestLedgerOnPostgres exercises the postgres-specific paths (UPDATE…
-// RETURNING claim, reap, finish, constraints) against a live server. Set
-// WOCA_PG_TEST_DSN (any database; the test creates and drops its own).
-// Tenant-scoped visibility of these tables is proven by the wocadb
-// ownership test (T7).
+// Given a live postgres server (WOCA_PG_TEST_DSN; the test creates and
+// drops its own database), When the ledger runs its postgres-specific
+// paths, Then the UPDATE…RETURNING claim carries the thread, heartbeat,
+// append/replay/row work, finish clears the run, a lapsed lease is reaped
+// and re-adopted, and the constraints hold (one active run per session,
+// no appends to unknown runs). Tenant-scoped visibility of these tables
+// is proven by the wocadb ownership test (T7).
 func TestLedgerOnPostgres(t *testing.T) {
 	baseDSN := os.Getenv("WOCA_PG_TEST_DSN")
 	if baseDSN == "" {
@@ -105,11 +107,12 @@ func TestLedgerOnPostgres(t *testing.T) {
 	}
 }
 
-// TestRacingClaimsOnPostgres is the regression for the double-claim bug
-// observed on the live full stack: two workers racing Claim on one queued
-// row — the loser's subquery snapshot still sees it queued, so without the
-// status re-check in the outer UPDATE WHERE, EvalPlanQual let it steal the
-// already-running row and both executed the run.
+// Given one queued row on a live postgres server and 8 workers racing
+// Claim, When all claims fire concurrently (the regression for the live
+// double-claim bug: the loser's subquery snapshot still sees the row
+// queued, so without the status re-check in the outer UPDATE WHERE,
+// EvalPlanQual let it steal the already-running row), Then exactly one
+// worker wins.
 func TestRacingClaimsOnPostgres(t *testing.T) {
 	baseDSN := os.Getenv("WOCA_PG_TEST_DSN")
 	if baseDSN == "" {
@@ -170,18 +173,16 @@ func TestRacingClaimsOnPostgres(t *testing.T) {
 	}
 }
 
-// TestTenantPropagationOnPostgres is the T6 regression: a run enqueued
-// under a tenant-carrying context is tagged with that tenant, a tenantless
-// worker Claim hands the tenant back on the run, events appended under the
-// restored tenant land tenant-scoped, and the RLS policy keeps them visible
-// only to that tenant's readers (a foreign tenant — or the tenantless
-// default — sees nothing). Pre-fix, the enqueue defaulted to 'local' and
-// the tenant's own SSE replay came back empty.
-//
-// RLS only binds a non-superuser owner, so the ledger runs as a dedicated
-// NOBYPASSRLS app role over its own throwaway database — the same shape
-// wocadb's rls_pg_test provisions (a plain superuser connection bypasses
-// the policies entirely and would vacuously pass).
+// Given a live postgres server and a ledger running as a dedicated
+// NOBYPASSRLS app role over its own throwaway database (RLS only binds a
+// non-superuser owner; a plain superuser bypasses the policies and would
+// pass vacuously), When the tenant round trip runs (the T6 regression),
+// Then enqueue under a tenant-carrying context tags runs.tenant_id, a
+// tenantless Claim hands the tenant back, events appended under the
+// restored tenant are visible to that tenant's replay (the SSE read path),
+// and RLS hides them from a foreign tenant and the tenantless default.
+// Pre-fix, enqueue defaulted to 'local' and the tenant's own SSE replay
+// came back empty.
 func TestTenantPropagationOnPostgres(t *testing.T) {
 	baseDSN := os.Getenv("WOCA_PG_TEST_DSN")
 	if baseDSN == "" {
@@ -313,11 +314,13 @@ func rewriteUserPassword(dsn, user, pass string) string {
 	return u.String()
 }
 
-// TestSessionTenantOnPostgres: the session-tenant derivation the wake
-// driver relies on — a session's most recently updated run row carries the
-// tenant its wake-side work belongs to, sessions of the 'local' default (or
-// with no runs) report none, and a later run under a different tenant wins
-// (sessions are single-tenant in practice; the ledger records the truth).
+// Given a live postgres ledger with finished runs under various tenants,
+// When SessionTenant derives a session's tenant (the wake driver's source),
+// Then a tenant-tagged run resolves the session to that tenant (the
+// tenantless lookup crosses tenants because runs is NO FORCE RLS — the
+// queue-operator posture), the 'local' default and unknown sessions report
+// none, and a newer run under a different tenant wins (most-recent-wins;
+// the ledger records the truth).
 func TestSessionTenantOnPostgres(t *testing.T) {
 	baseDSN := os.Getenv("WOCA_PG_TEST_DSN")
 	if baseDSN == "" {

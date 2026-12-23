@@ -8,6 +8,11 @@ import (
 	"testing"
 )
 
+// Given invalid regexps, invalid include globs, bad globs, and missing
+// base paths,
+// When Grep, Glob, and ListDir execute,
+// Then each branch surfaces its specific error and an empty glob yields the
+// no-match placeholder.
 func TestSearchToolErrorBranches(t *testing.T) {
 	dir := t.TempDir()
 	reg := NewRegistry(dir)
@@ -35,6 +40,9 @@ func TestSearchToolErrorBranches(t *testing.T) {
 	}
 }
 
+// Given a Glob whose base path is a regular file,
+// When the pattern matches or misses its basename,
+// Then the single-file branch returns the file or the no-match placeholder.
 func TestGlobOnFileBase(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "single.txt"), []byte("x"), 0o644); err != nil {
@@ -52,6 +60,9 @@ func TestGlobOnFileBase(t *testing.T) {
 	}
 }
 
+// Given one file with more hits than maxSearchResults,
+// When Grep runs,
+// Then the output truncates at the cap with the truncation note.
 func TestGrepTruncatesAtMaxResults(t *testing.T) {
 	dir := t.TempDir()
 	var b strings.Builder
@@ -71,6 +82,8 @@ func TestGrepTruncatesAtMaxResults(t *testing.T) {
 	}
 }
 
+// Given a Grep whose base path is missing, When it executes, Then the error
+// content names the missing directory.
 func TestGrepMissingBaseError(t *testing.T) {
 	reg := NewRegistry(t.TempDir())
 	res := reg.Execute(t.Context(), "Grep", map[string]any{"pattern": "x", "path": "missing-dir"})
@@ -79,6 +92,10 @@ func TestGrepMissingBaseError(t *testing.T) {
 	}
 }
 
+// Given three files each holding many matches,
+// When Grep runs,
+// Then results stop at the cap with the truncation note and the third file
+// is never scanned.
 func TestGrepTruncatesAcrossFiles(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -103,6 +120,8 @@ func TestGrepTruncatesAcrossFiles(t *testing.T) {
 	}
 }
 
+// Given a Grep that matches nothing, When it runs, Then the content is
+// exactly "No matches found.".
 func TestGrepNoMatches(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("hello\n"), 0o644); err != nil {
@@ -115,6 +134,10 @@ func TestGrepNoMatches(t *testing.T) {
 	}
 }
 
+// Given no matches and an over-cap match slice,
+// When formatMatches renders them,
+// Then the fallback text is used verbatim and the output truncates at the
+// cap.
 func TestFormatMatchesTruncation(t *testing.T) {
 	if got := formatMatches(nil, "nothing here"); got != "nothing here" {
 		t.Fatalf("empty = %q", got)
@@ -129,6 +152,10 @@ func TestFormatMatchesTruncation(t *testing.T) {
 	}
 }
 
+// Given glob patterns across *, **, ?, classes, literals, and Unicode,
+// When globToRegexp compiles and matches paths,
+// Then the matching semantics hold, unclosed classes stay literal, and an
+// invalid class errors.
 func TestGlobToRegexp(t *testing.T) {
 	cases := []struct {
 		pattern string
@@ -174,6 +201,9 @@ func TestGlobToRegexp(t *testing.T) {
 	}
 }
 
+// Given files under Unicode directory and file names,
+// When Glob and Grep run with Unicode patterns and includes,
+// Then only the matching Unicode path is returned in each case.
 func TestSearchToolsUnicodePatterns(t *testing.T) {
 	dir := t.TempDir()
 	if err := mkdirAllWrite(filepath.Join(dir, "\u8d44\u6599", "\u62a5\u544a.md"), "needle\n"); err != nil {
@@ -222,6 +252,9 @@ func TestSearchToolsUnicodePatterns(t *testing.T) {
 	}
 }
 
+// Given nested .go files plus a non-Go file,
+// When Glob and Grep run with ** patterns from the root and a subdirectory,
+// Then exactly the .go matches at each scope are returned.
 func TestSearchToolsGlobstarMatchesRootAndNestedFiles(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"main.go", "pkg/main.go", "pkg/deep/main.go", "pkg/other.txt"} {
@@ -269,6 +302,10 @@ func TestSearchToolsGlobstarMatchesRootAndNestedFiles(t *testing.T) {
 	}
 }
 
+// Given a file nested two directories deep,
+// When a basename glob and ** include filters run,
+// Then the deep file matches and a fully filtering include reports no
+// matches.
 func TestGlobDeepPatternMatchesBasenames(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "deep", "nest"), 0o755); err != nil {

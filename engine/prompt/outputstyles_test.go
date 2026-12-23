@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// Given known and bogus style names, When FindStyle resolves each,
+// Then empty/default/explanatory/learning resolve and bogus does not.
 func TestFindStyle(t *testing.T) {
 	for _, name := range []string{"", "default", "explanatory", "learning"} {
 		if _, ok := FindStyle(name); !ok {
@@ -18,6 +20,9 @@ func TestFindStyle(t *testing.T) {
 	}
 }
 
+// Given builds with default, explanatory, and learning styles, When
+// BuildWithStyle runs, Then each style appends its section after the
+// shared base (prompt-cache stable prefix) and the outputs differ.
 func TestBuildWithStyleAppendsSection(t *testing.T) {
 	isolatedHome(t)
 	dir := t.TempDir()
@@ -38,6 +43,10 @@ func TestBuildWithStyleAppendsSection(t *testing.T) {
 	}
 }
 
+// Given repeated builds with identical inputs, a style switch, and a
+// memory file edit, When BuildWithStyle runs each, Then unchanged
+// rebuilds are byte-identical with cache hits, a style switch only
+// appends the section, and a content change invalidates the segment.
 func TestSegmentCacheStableAndHits(t *testing.T) {
 	isolatedHome(t)
 	resetSegmentCache()

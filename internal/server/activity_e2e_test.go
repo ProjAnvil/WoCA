@@ -49,6 +49,14 @@ func createIdleSession(t *testing.T, env *activityEnv) string {
 	return created.SessionID
 }
 
+// Given a scripted model run in session A that arms todos, a background
+// shell and a cron while idle session B looks on,
+// When the global stream carries each mutation, B cannot touch A's items
+// (404 S-B-0004), a REST kill stops A's shell as a quiet user stop, A's next
+// user run delivers the attributed notification, and session A is deleted,
+// Then B's snapshot stays empty, the user stop never wakes A (kill settles
+// in <= 3s), the delete releases A's background work (crons deleted, todos
+// sidecar dropped), and no run ever fires for the deleted session.
 func TestActivityEndToEnd(t *testing.T) {
 	// A known SessionDir so the todo sidecar's lifecycle is observable.
 	dir := t.TempDir()

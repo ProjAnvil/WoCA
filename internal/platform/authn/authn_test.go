@@ -8,6 +8,9 @@ import (
 	"github.com/projanvil/woca/engine/platform/tenancy"
 )
 
+// Given the local provider, When Authenticate runs with an empty
+// credential, a bearer token, or a bare key, Then it never errors and
+// always returns the local tenancy context.
 func TestLocal(t *testing.T) {
 	p := NewLocal()
 	if p == nil {
@@ -38,6 +41,9 @@ func TestLocal(t *testing.T) {
 	}
 }
 
+// Given 16 goroutines authenticating 100 times each, When they hit the
+// local provider concurrently, Then every call succeeds with the local
+// context (no races or shared-state errors).
 func TestLocalConcurrent(t *testing.T) {
 	p := NewLocal()
 	const workers = 16
@@ -63,6 +69,10 @@ func TestLocalConcurrent(t *testing.T) {
 	}
 }
 
+// Given a static provider configured with one token and a fixed tenancy
+// context, When Authenticate receives the matching token, Then it returns
+// the configured context; when it receives a wrong or empty credential,
+// Then it fails with ErrUnauthenticated.
 func TestStatic(t *testing.T) {
 	tc := tenancy.Context{
 		TenantID: "tenant-1",
@@ -105,6 +115,9 @@ func TestStatic(t *testing.T) {
 	}
 }
 
+// Given 16 goroutines split between good and bad credentials, When they
+// hit the static provider concurrently, Then good tokens return the
+// configured context and bad tokens get ErrUnauthenticated, consistently.
 func TestStaticConcurrent(t *testing.T) {
 	tc := tenancy.Context{TenantID: "t", OrgID: "o", UserID: "u", Scopes: []string{"s"}}
 	p := NewStatic("tok", tc)
@@ -144,6 +157,10 @@ func TestStaticConcurrent(t *testing.T) {
 	}
 }
 
+// Given a static provider with scopes in its stored context, When a
+// caller mutates the scopes of a returned context and authenticates
+// again, Then the fresh result is untouched (no shared backing array
+// leaks across calls).
 func TestStaticContextIsolation(t *testing.T) {
 	tc := tenancy.Context{
 		TenantID: "tenant-1",
@@ -165,6 +182,9 @@ func TestStaticContextIsolation(t *testing.T) {
 	}
 }
 
+// Given a tenancy context from any provider, When it is embedded with
+// tenancy.NewContext and read back with tenancy.FromContext, Then it
+// round-trips verbatim; rejections surface as ErrUnauthenticated.
 func TestTenancyContextRoundTrip(t *testing.T) {
 	tests := []struct {
 		name    string

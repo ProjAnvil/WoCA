@@ -31,12 +31,12 @@ func tenantCtx(id string) context.Context {
 	return tenancy.NewContext(context.Background(), tenancy.Context{TenantID: id, UserID: "u1"})
 }
 
-// TestSessionStateWritesApplyTenantScope: with a non-local tenant in the
-// context, every session_state write and read reaches the tenant
-// transaction prologue — the set_config rejection is the observable (before
-// this change the calls took no context at all and wrote straight to the
-// pool, tagging rows 'local'). Without a tenant, or as the local tenant,
-// the pool path stays.
+// Given a non-local tenant in the context, When every session_state write
+// and read runs (on the postgres-dialect-over-sqlite stand-in), Then each
+// reaches the tenant transaction prologue — the set_config rejection is
+// the observable (before this change the calls took no context at all and
+// wrote straight to the pool, tagging rows 'local'). Without a tenant, or
+// as the local tenant, the pool path stays.
 func TestSessionStateWritesApplyTenantScope(t *testing.T) {
 	db := newPgShapedDB(t)
 	st := SessionState{SessionID: "s1", Status: SessionRunning, RunID: "r1", Owner: "1@h", UpdatedAt: Now()}

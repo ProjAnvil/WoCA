@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// Given a regular file where the audit log's parent directory would sit,
+// When NewAuditLog opens a log beneath it, Then the open fails.
 func TestNewAuditLogBadPath(t *testing.T) {
 	// The audit target's parent is a regular file: open must fail.
 	blocker := filepath.Join(t.TempDir(), "blocker")
@@ -18,6 +20,8 @@ func TestNewAuditLogBadPath(t *testing.T) {
 	}
 }
 
+// Given an empty audit path (discard mode), When an event is recorded and
+// the log closed, Then the entry is dropped and Close returns nil.
 func TestAuditLogDiscardClose(t *testing.T) {
 	// The empty path discards entries and closes nil-safe.
 	a, err := NewAuditLog("")
@@ -30,6 +34,9 @@ func TestAuditLogDiscardClose(t *testing.T) {
 	}
 }
 
+// Given an audit log on disk, When a revocation event is recorded and the
+// log closed, Then the JSON line carries event, key, detail, and ts, and
+// the file is created with 0600 permissions.
 func TestAuditLogEventFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	a, err := NewAuditLog(path)

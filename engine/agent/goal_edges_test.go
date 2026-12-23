@@ -27,6 +27,10 @@ import (
 
 // --- agent.go constructor and accessor gaps ---
 
+// Given New called with only model and registry,
+// When the defaults are read,
+// Then the default prompt, default permission mode, recursion limit 200, and
+// workdir "." all apply.
 func TestNewDefaultPromptModeAndLimits(t *testing.T) {
 	a, err := New(Config{
 		Model:    language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -55,6 +59,11 @@ func (b *bindFailModel) BindTools(bound []coretools.Tool) (language.ChatModel, e
 	return nil, errors.New("bind boom")
 }
 
+// Given a retry/fallback router config, a model whose BindTools fails, and
+// an agent that later SetModels to the failing model,
+// When construction and invocation run,
+// Then the router wraps the model transparently (the routed reply lands),
+// a bind failure aborts New, and the same failure errors on SetModel.
 func TestNewRouterAndBindErrors(t *testing.T) {
 	// A retry/fallback router wraps the model transparently.
 	a, err := New(Config{
@@ -92,6 +101,9 @@ func TestNewRouterAndBindErrors(t *testing.T) {
 	}
 }
 
+// Given New configured with a memory checkpointer,
+// When an Invoke runs,
+// Then construction succeeds and the turn completes.
 func TestNewWithCheckpointer(t *testing.T) {
 	a, err := New(Config{
 		Model:        language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
@@ -107,6 +119,9 @@ func TestNewWithCheckpointer(t *testing.T) {
 	}
 }
 
+// Given a nil base and updates carrying a duplicate ID plus a new one,
+// When MessagesReducer applies them,
+// Then the duplicate replaces in place and the new ID appends.
 func TestReducerRegistersNewIDs(t *testing.T) {
 	out := MessagesReducer(nil, []messages.Message{
 		{ID: "x", Role: messages.RoleHuman, Content: "1"},
@@ -118,6 +133,9 @@ func TestReducerRegistersNewIDs(t *testing.T) {
 	}
 }
 
+// Given an agent whose memory engine starts nil,
+// When SetMemoryEngine installs and then clears an engine,
+// Then the accessor reflects each change.
 func TestSetMemoryEngineAccessor(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	if a.MemoryEngine() != nil {
@@ -134,6 +152,9 @@ func TestSetMemoryEngineAccessor(t *testing.T) {
 	}
 }
 
+// Given an agent with a PostCompact hook and a working summarizer,
+// When ForceCompact succeeds,
+// Then the history shrinks and the PostCompact hook has run.
 func TestPostCompactHookRunsOnSuccess(t *testing.T) {
 	ran := false
 	runner := hooks.NewRunner(hooks.Config{
@@ -169,6 +190,10 @@ func TestPostCompactHookRunsOnSuccess(t *testing.T) {
 
 // --- toolsNode / gate integration gaps ---
 
+// Given the tools node invoked with an empty state and with a human-tailed
+// state (plus the router on the empty state),
+// When each runs,
+// Then both are no-ops (nil update) and route(empty) ends the turn.
 func TestToolsNodeNoopStates(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	node := a.toolsNode()
@@ -206,6 +231,9 @@ func gatedWriteModel(final string) language.ChatModel {
 	)
 }
 
+// Given a Write call under allow rules with PreToolUse/PostToolUse hooks,
+// When the run executes the write,
+// Then the tool result carries both the pre-note and post-note feedback.
 func TestToolsNodeHookFeedbackAndDeny(t *testing.T) {
 	runner := hooks.NewRunner(hooks.Config{
 		PreToolUse:  []hooks.Entry{{Matcher: "Write", Hooks: []hooks.Hook{{Command: "pre"}}}},
@@ -240,6 +268,9 @@ func TestToolsNodeHookFeedbackAndDeny(t *testing.T) {
 	}
 }
 
+// Given a Write call whose PreToolUse hook exits 2 ("denied by policy"),
+// When the run executes under allow rules,
+// Then the denial short-circuits the tool and lands in the transcript.
 func TestToolsNodePreToolUseHookDenyInGate(t *testing.T) {
 	runner := hooks.NewRunner(hooks.Config{
 		PreToolUse: []hooks.Entry{{Matcher: "Write", Hooks: []hooks.Hook{{Command: "deny"}}}},
@@ -272,6 +303,9 @@ func TestToolsNodePreToolUseHookDenyInGate(t *testing.T) {
 	}
 }
 
+// Given a default-mode Write call that interrupted and an answer of "n",
+// When Resume applies the denial,
+// Then the transcript carries the permission-denied tool result.
 func TestPermissionDeniedOnResume(t *testing.T) {
 	a, err := New(Config{
 		Model:          gatedWriteModel("should not run"),
@@ -299,6 +333,12 @@ func TestPermissionDeniedOnResume(t *testing.T) {
 	}
 }
 
+// Given an ExitPlanMode interrupt answered "n" (plus ask-rule, bypass, and
+// default-read permission probes),
+// When the resume and the permission checks run,
+// Then the rejected plan lands as a "Plan rejected" tool result, the ask
+// rule interrupts (panicking outside a graph run), bypass allows anything,
+// and default auto-allows reads.
 func TestPlanRejectionAndAskRuleInterrupt(t *testing.T) {
 	model := language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true}),
@@ -356,6 +396,10 @@ func TestPlanRejectionAndAskRuleInterrupt(t *testing.T) {
 	}
 }
 
+// Given MaxTurns=1 and a model that asks for a read each round,
+// When the single tool round completes,
+// Then the run ends with the <max-turns-reached> marker counting 1 model
+// round.
 func TestMaxTurnsMarkerEndsTurn(t *testing.T) {
 	// Each model round asks for one read; with MaxTurns=1 the single tool
 	// round appends the marker and short-circuits to END.
@@ -385,6 +429,9 @@ func TestMaxTurnsMarkerEndsTurn(t *testing.T) {
 	}
 }
 
+// Given args containing an unmarshalable value (a channel),
+// When decodeArgs decodes,
+// Then it errors.
 func TestDecodeArgsMarshalError(t *testing.T) {
 	var out struct{ X int }
 	if err := decodeArgs(map[string]any{"x": make(chan int)}, &out); err == nil {
@@ -392,6 +439,9 @@ func TestDecodeArgsMarshalError(t *testing.T) {
 	}
 }
 
+// Given an agent whose subagent model is nil,
+// When newSubagent builds,
+// Then the build fails with an error.
 func TestNewSubagentBuildError(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))))
 	a.subagentModel = nil
@@ -402,6 +452,12 @@ func TestNewSubagentBuildError(t *testing.T) {
 
 // --- task.go gaps ---
 
+// Given a foreground Task whose subagent model fails (the child's model
+// guard converts failures into "Error: ..." reports so the parent turn
+// survives) and a foreground Task with a valid subagent_type,
+// When each runs through the graph,
+// Then the failed child's tool result carries the Error report and the typed
+// task resolves its definition and returns the typed report.
 func TestRunTaskForegroundErrorAndTypedSubagent(t *testing.T) {
 	// Foreground error path: the subagent model fails. The child's model
 	// guard converts the failure into an "Error: ..." report so the parent
@@ -441,6 +497,9 @@ func TestRunTaskForegroundErrorAndTypedSubagent(t *testing.T) {
 	}
 }
 
+// Given a background Task on an agent whose subagent model is nil,
+// When the task runs,
+// Then it starts and its output becomes an "Error: " build-failure report.
 func TestRunTaskBackgroundBuildError(t *testing.T) {
 	a := newBypassAgent(t, language.NewFakeChatModel(
 		language.WithCapabilities(language.ChatModelCapabilities{ToolCalling: true})))
@@ -480,6 +539,10 @@ func (m *trickleModel) Stream(ctx context.Context, input []messages.Message, opt
 	}
 }
 
+// Given a background task whose first round emitted output and whose second
+// round blocks on a gate,
+// When TaskOutput polls mid-run,
+// Then it reports "still running. Output so far" with the partial output.
 func TestTaskOutputWhileRunningShowsProgress(t *testing.T) {
 	gate := make(chan struct{})
 	sub := &trickleModel{FakeChatModel: language.NewFakeChatModel(), gate: gate}
@@ -494,6 +557,12 @@ func TestTaskOutputWhileRunningShowsProgress(t *testing.T) {
 	close(gate)
 }
 
+// Given a team worker, an unowned pending task, and a dependency-blocked
+// one,
+// When taskUpdate moves statuses,
+// Then an unowned pending task is claimed (in_progress with the worker as
+// owner), the blocked task cannot be claimed, and the lead's own update
+// path (no claim transition) still completes it.
 func TestTaskUpdateClaimsInTeamScope(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -525,6 +594,9 @@ func TestTaskUpdateClaimsInTeamScope(t *testing.T) {
 
 // --- goalgraph.go gaps ---
 
+// Given a mid-loop PauseGoal issued while the stream drains,
+// When the loop observes the pause,
+// Then it ends cleanly at the boundary with the goal left paused.
 func TestGoalPauseMidLoopEndsAtBoundary(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess 1"),
@@ -559,6 +631,11 @@ func TestGoalPauseMidLoopEndsAtBoundary(t *testing.T) {
 	}
 }
 
+// Given a cycle that records a progress note and a following assess whose
+// output is empty,
+// When the next cycle's assess prompt renders,
+// Then the recorded note appears in the goal's notes, the empty assessment
+// falls back without failing, and the goal completes.
 func TestGoalAssessRendersNotesAndEmptyAssessment(t *testing.T) {
 	// Cycle 1 records a progress note; cycle 2's assess prompt must render it.
 	a := newGoalAgent(t,
@@ -591,6 +668,9 @@ func TestGoalAssessRendersNotesAndEmptyAssessment(t *testing.T) {
 	}
 }
 
+// Given an evaluator verdict of "blocked" with gaps,
+// When GoalStream drains,
+// Then the goal lands GoalBlocked with the gaps as its blocked reason.
 func TestGoalEvaluatorBlockedVerdict(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess"),
@@ -636,6 +716,10 @@ func (m *goalCountingModel) Stream(ctx context.Context, input []messages.Message
 	return runnables.NewSliceStream([]messages.Message{a}), nil
 }
 
+// Given an evaluator call that fails after assess and execute succeed,
+// When GoalStream drains,
+// Then the evaluate error surfaces as the terminal error and the run flag
+// clears.
 func TestGoalEvaluateModelErrorSurfaces(t *testing.T) {
 	// Assess and execute succeed; the evaluator call fails.
 	a := newGoalAgent(t,
@@ -675,6 +759,10 @@ func pumpError(t *testing.T, s iter.Seq2[lggraph.StreamChunk, error]) error {
 	return nil
 }
 
+// Given an execute cycle whose model stream fails after assess succeeds,
+// When GoalStream drains,
+// Then the execute error surfaces as the terminal error and the run flag
+// clears.
 func TestGoalExecuteStreamErrorSurfaces(t *testing.T) {
 	// Assess succeeds; the execute cycle's model stream fails.
 	a := newGoalAgent(t, messages.AI("assess"), messages.AI("work"), messages.AI(`{}`))
@@ -694,6 +782,10 @@ func TestGoalExecuteStreamErrorSurfaces(t *testing.T) {
 	}
 }
 
+// Given an execute-cycle model streaming a reasoning block before its
+// answer,
+// When GoalStream drains,
+// Then the reasoning is forwarded as a ReasoningDelta chunk.
 func TestGoalReasoningDeltaForwarded(t *testing.T) {
 	// The execute cycle's model streams a reasoning block before its answer;
 	// the goal stream must forward it as a ReasoningDelta.
@@ -737,6 +829,10 @@ func TestGoalReasoningDeltaForwarded(t *testing.T) {
 	}
 }
 
+// Given a goal pre-filled with 50 progress entries and one more evaluate
+// append,
+// When the cycle lands,
+// Then the progress window trims back to 50.
 func TestGoalProgressWindowTrimsAtFifty(t *testing.T) {
 	a := newGoalAgent(t,
 		messages.AI("assess"),
@@ -765,6 +861,9 @@ func TestGoalProgressWindowTrimsAtFifty(t *testing.T) {
 
 // --- team.go / memorystore.go / goal.go stragglers ---
 
+// Given a team task list holding an unowned task,
+// When Status renders,
+// Then the unowned task shows with owner "-".
 func TestTeamStatusRendersUnownedTasks(t *testing.T) {
 	lead, _ := newTeamLead(t, language.NewFakeChatModel(language.WithResponses(messages.AI("idle"))))
 	team := lead.ensureTeam()
@@ -774,6 +873,9 @@ func TestTeamStatusRendersUnownedTasks(t *testing.T) {
 	}
 }
 
+// Given two goal subscribers where one unsubscribes,
+// When SetGoal fires,
+// Then only the remaining listener is notified.
 func TestGoalSubscribeUnsubscribeKeepsOthers(t *testing.T) {
 	a := newGoalAgent(t, messages.AI("ok"))
 	var sawA, sawB bool
@@ -789,12 +891,18 @@ func TestGoalSubscribeUnsubscribeKeepsOthers(t *testing.T) {
 	}
 }
 
+// Given the explicit "status" argument,
+// When ParseGoalCommand parses it,
+// Then the verb is "status" with no error.
 func TestParseGoalCommandExplicitStatus(t *testing.T) {
 	if cmd, err := ParseGoalCommand([]string{"status"}); err != nil || cmd.Verb != "status" {
 		t.Fatalf("status = %+v, %v", cmd, err)
 	}
 }
 
+// Given a goal with a single progress entry,
+// When FormatGoal renders,
+// Then the entry's summary appears in the output.
 func TestFormatGoalShortProgressWindow(t *testing.T) {
 	g := &Goal{
 		Objective: "o", Status: GoalActive,
@@ -807,6 +915,12 @@ func TestFormatGoalShortProgressWindow(t *testing.T) {
 
 // --- worktree.go error paths ---
 
+// Given EnterWorktree/ExitWorktree tools called with a sanitized-empty
+// name, before entering, and with a bad ref (plus the sanitizer directly),
+// When each runs,
+// Then the empty name is rejected, a bare exit reports "Not currently in a
+// worktree", the bad ref fails the git command without entering, and the
+// sanitizer keeps alnum/-/_ dropping everything else.
 func TestWorktreeErrorPaths(t *testing.T) {
 	a := newWorktreeAgent(t)
 	ctx := t.Context()
@@ -833,6 +947,9 @@ func TestWorktreeErrorPaths(t *testing.T) {
 
 // --- memorystore.go stragglers ---
 
+// Given a human message with no long-enough terms,
+// When Begin runs on an engine-less runtime,
+// Then no prefetch starts (a clean no-op).
 func TestBeginEmptyTermsNoop(t *testing.T) {
 	m := memoryRuntime{}
 	m.init(nil, nil, nil)
@@ -840,6 +957,10 @@ func TestBeginEmptyTermsNoop(t *testing.T) {
 	m.Begin(t.Context(), []messages.Message{messages.Human("hi")}, "/ws")
 }
 
+// Given an engine hit with huge content and a duplicate-ID hit,
+// When TakeAttachments runs,
+// Then the duplicate is skipped, the kept hit's content is clamped near the
+// bound, and the summary survives.
 func TestTakeAttachmentsEngineHitClampAndDup(t *testing.T) {
 	m := memoryRuntime{}
 	huge := strings.Repeat("y", 3000)

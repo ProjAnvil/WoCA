@@ -7,8 +7,13 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// encodeInterruptPayload / decodeInterruptPayload round-trip all payload
-// shapes; derefAny covers pointer/nil/plain branches.
+// TestInterruptEncodeDecodeSweep: given every interrupt payload shape
+// (PermissionRequest, AskUserRequest, PlanApprovalRequest, ApprovalRequest),
+// resume values, and pointer/nil/plain inputs,
+// When encodeInterruptPayload/decodeInterruptPayload, encodeResumeValue/
+// decodeResumeValue, and derefAny run — including the JSON wire round-trip,
+// Then every shape decodes back to its type and derefAny covers all three
+// branches.
 func TestInterruptEncodeDecodeSweep(t *testing.T) {
 	pr := PermissionRequest{ToolName: "Bash", Reason: "test"}
 	enc := encodeInterruptPayload(pr)

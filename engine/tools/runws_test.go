@@ -9,11 +9,11 @@ import (
 	"github.com/projanvil/woca/engine/runws"
 )
 
-// The run-scoped workspace (serve-mode sessions) must scope the file/shell
-// tools: one shared registry stays bound to the startup directory for
-// fallback, while a run decorated with another workspace resolves relative
-// paths there instead.
-
+// Given a shared registry bound to the startup directory (serve-mode
+// fallback) and a run decorated with another workspace,
+// When Bash runs pwd under that run,
+// Then the command executes inside the run workspace, not the startup
+// base — the run-scoped workspace scopes the shell tools.
 func TestBashRunWorkspaceScopesCwd(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -28,6 +28,9 @@ func TestBashRunWorkspaceScopesCwd(t *testing.T) {
 	}
 }
 
+// Given the same marker file present in both base and run workspaces,
+// When Read and Write execute under the run workspace,
+// Then Read returns the run copy and Write lands inside the run workspace.
 func TestReadWriteFollowRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -52,6 +55,9 @@ func TestReadWriteFollowRunWorkspace(t *testing.T) {
 	}
 }
 
+// Given a file existing only in the run workspace,
+// When Glob executes under it,
+// Then the pattern matches that file.
 func TestGlobFollowRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
@@ -66,6 +72,10 @@ func TestGlobFollowRunWorkspace(t *testing.T) {
 	}
 }
 
+// Given two run-scoped workspaces and the base session sharing one Dir,
+// When each run enters and exits its own worktree,
+// Then switches stay isolated per run and the base session keeps its
+// single worktree slot (TUI compatibility).
 func TestWorktreeScopedPerRunWorkspace(t *testing.T) {
 	base := t.TempDir()
 	wsA := t.TempDir()
@@ -120,6 +130,9 @@ func TestWorktreeScopedPerRunWorkspace(t *testing.T) {
 	}
 }
 
+// Given a Dir queried with and without a run workspace in the ctx,
+// When For and BaseFor resolve,
+// Then both return the run workspace when scoped and the base otherwise.
 func TestDirFallbacks(t *testing.T) {
 	base := t.TempDir()
 	d := NewDir(base)

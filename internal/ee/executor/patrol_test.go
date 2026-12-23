@@ -30,7 +30,10 @@ func mkdir(t *testing.T, dir string) {
 }
 
 // An over-threshold watermark and an over-cap workspace each raise a
-// WARN naming the breach.
+// WARN naming the breach. Given a workspace past a tiny per-dir cap
+// and a 90.5% disk probe under an 85% watermark, When PatrolOnce
+// runs, Then it warns on both breaches with the used percentage and
+// the workspace name.
 func TestPatrolOnceWarnsOnBreach(t *testing.T) {
 	root := t.TempDir()
 	store := NewWorkspaceStore(root, 1<<20)
@@ -63,7 +66,9 @@ func TestPatrolOnceWarnsOnBreach(t *testing.T) {
 }
 
 // A healthy posture (watermark under the threshold, workspaces under
-// the cap) logs nothing.
+// the cap) logs nothing. Given an under-cap workspace, a non-workspace
+// directory, and a 12% disk probe, When PatrolOnce runs, Then the log
+// stays empty.
 func TestPatrolOnceSilentWhenHealthy(t *testing.T) {
 	root := t.TempDir()
 	store := NewWorkspaceStore(root, 1<<20)
@@ -91,7 +96,9 @@ func TestPatrolOnceSilentWhenHealthy(t *testing.T) {
 }
 
 // A DirMaxBytes of zero inherits the store's archive cap — the sync
-// boundary's own budget is the patrol's default threshold.
+// boundary's own budget is the patrol's default threshold. Given a
+// 4096-byte workspace in a 2048-byte-cap store and no explicit
+// DirMaxBytes, When PatrolOnce runs, Then the size-cap alarm fires.
 func TestPatrolOnceDefaultsDirCapToStoreCap(t *testing.T) {
 	root := t.TempDir()
 	store := NewWorkspaceStore(root, 2048)
@@ -114,7 +121,9 @@ func TestPatrolOnceDefaultsDirCapToStoreCap(t *testing.T) {
 }
 
 // A probe failure is a WARN, not a panic — the patrol degrades to
-// silence, it never takes the executor down.
+// silence, it never takes the executor down. Given a DiskUsage probe
+// that fails, When PatrolOnce runs, Then it warns about the failed
+// probe without panicking.
 func TestPatrolOnceProbeFailureWarns(t *testing.T) {
 	buf, log := patrolBuf()
 	PatrolOnce(PatrolConfig{
@@ -131,7 +140,9 @@ func TestPatrolOnceProbeFailureWarns(t *testing.T) {
 }
 
 // The platform statfs helper answers for the temp dir (a real
-// filesystem) with a sane percentage — the default probe's smoke test.
+// filesystem) with a sane percentage — the default probe's smoke
+// test. Given a real directory, When statfsUsage runs, Then it
+// returns a percentage in [0,100] with no error.
 func TestStatfsUsage(t *testing.T) {
 	pct, err := statfsUsage(t.TempDir())
 	if err != nil {

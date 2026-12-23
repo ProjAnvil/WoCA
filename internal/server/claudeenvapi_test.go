@@ -36,6 +36,10 @@ func newClaudeEnvServer(t *testing.T, apply func(skills, mcp []string) error) (*
 	return s, ts
 }
 
+// Given a settings store holding a saved skills/MCP selection,
+// When GET /api/claude-env is served,
+// Then the read side reports the selection verbatim and the detection lists
+// (best-effort over ~/.claude) are non-null even when nothing was detected.
 func TestClaudeEnvGet(t *testing.T) {
 	s, ts := newClaudeEnvServer(t, nil)
 
@@ -80,6 +84,10 @@ func TestClaudeEnvGet(t *testing.T) {
 	}
 }
 
+// Given no settings store (the selection has nothing to read from),
+// When currentClaudeSelection and GET /api/claude-env are served,
+// Then the in-process selection is nil while the API still degrades to
+// empty arrays, not null.
 func TestClaudeEnvGetWithoutSettings(t *testing.T) {
 	// No settings store: the selection degrades to empty arrays, not null.
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
@@ -108,6 +116,12 @@ func TestClaudeEnvGetWithoutSettings(t *testing.T) {
 	}
 }
 
+// Given servers with no apply hook, a working hook, and a failing hook,
+// When PUT /api/claude-env carries a valid body, malformed JSON, and a
+// valid selection respectively,
+// Then the missing hook is 503, the malformed body is 400, the failing
+// apply surfaces as 500, and the happy path echoes the selection with
+// mcp_restart noted and the hook receiving skills/MCP.
 func TestClaudeEnvPut(t *testing.T) {
 	// Without the apply hook the write side is unavailable.
 	_, ts := newClaudeEnvServer(t, nil)
@@ -179,9 +193,11 @@ func TestClaudeEnvPut(t *testing.T) {
 	}
 }
 
-// TestClaudeEnvGetDetectionFailures redirects HOME to a tree where the
-// detection sources are unreadable types: detection degrades to empty lists
-// (never null, never a 500).
+// Given HOME redirected to a tree where the detection sources are
+// unreadable types (skills as a regular file, ~/.claude.json as a dir),
+// When GET /api/claude-env is served,
+// Then detection degrades to empty non-null lists with 200 — never null,
+// never a 500.
 func TestClaudeEnvGetDetectionFailures(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // no t.Parallel: mutates HOME for os.UserHomeDir

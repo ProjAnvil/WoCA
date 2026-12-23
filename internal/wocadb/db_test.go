@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// Given a fresh sqlite target, When Open runs, Then the settings, secrets,
+// checkpoints, and memory tables exist and the dialect is sqlite.
 func TestOpenSQLiteCreatesSchema(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.db")
@@ -27,6 +29,8 @@ func TestOpenSQLiteCreatesSchema(t *testing.T) {
 	}
 }
 
+// Given an empty target and a temp HOME, When Open runs, Then the
+// database lands at $HOME/.woca/woca.db.
 func TestOpenDefaultUnderHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -41,6 +45,9 @@ func TestOpenDefaultUnderHome(t *testing.T) {
 	}
 }
 
+// Given the disabled target "none", When Open runs, Then it yields nil
+// with no error, and Disabled classifies "off" as disabled but not a real
+// target string.
 func TestOpenDisabled(t *testing.T) {
 	db, err := Open("none")
 	if err != nil || db != nil {
@@ -51,6 +58,8 @@ func TestOpenDisabled(t *testing.T) {
 	}
 }
 
+// Given a postgres DSN with user and password, When summarizeDSN runs,
+// Then the credentials are stripped from the display string.
 func TestSummarizeDSNHidesCredentials(t *testing.T) {
 	got := summarizeDSN("postgres://user:secret@host.example:5432/woca")
 	want := "postgres://host.example:5432/woca"
@@ -59,7 +68,8 @@ func TestSummarizeDSNHidesCredentials(t *testing.T) {
 	}
 }
 
-// TestSQLDriverRegistered guards the blank imports.
+// Given the blank imports in this package, When sql.Drivers is consulted,
+// Then both the sqlite and pgx drivers are registered.
 func TestSQLDriverRegistered(t *testing.T) {
 	drivers := sql.Drivers()
 	found := map[string]bool{}
@@ -74,6 +84,10 @@ func TestSQLDriverRegistered(t *testing.T) {
 	}
 }
 
+// Given sqlite paths (relative and absolute) and the postgres,
+// postgresql, and pg URL schemes, When parseTarget runs, Then sqlite
+// forms yield the sqlite dialect with a concrete path and URL forms yield
+// the postgres dialect.
 func TestParseTargetVariants(t *testing.T) {
 	cases := []struct {
 		target             string
@@ -98,6 +112,11 @@ func TestParseTargetVariants(t *testing.T) {
 	}
 }
 
+// Given the target forms (bare path, sqlite: scheme, "none"), a blocked
+// path, and no HOME, When Open/DefaultDir/Now run, Then each form opens
+// or declines correctly, a sqlite path under a regular file fails at
+// directory creation, DefaultDir degrades to the relative ".woca", and Now
+// returns a plausible millisecond clock.
 func TestOpenVariantsAndNow(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

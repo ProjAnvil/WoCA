@@ -45,6 +45,11 @@ func newFSServer(t *testing.T) (*fsb.Service, *httptest.Server) {
 	return svc, ts
 }
 
+// Given an fs service jailed to one root with a sub directory,
+// When /api/filesystem/list, /list?path=root and /validate are served,
+// Then the root listing shows roots and dirs, listing the root shows only
+// its child dirs, validate reports an existing dir, and an out-of-jail
+// listing is a uniform 403 (no path oracle).
 func TestFSRoutesListAndValidate(t *testing.T) {
 	_, ts := newFSServer(t)
 
@@ -108,6 +113,11 @@ func TestFSRoutesListAndValidate(t *testing.T) {
 	}
 }
 
+// Given a jailed fs root,
+// When mkdir is posted with a new name, a duplicate, a path-traversing
+// name, and an out-of-jail parent,
+// Then the codes are 201 with the dir on disk, 409 for the duplicate, 400
+// for the bad name, and 403 outside the jail.
 func TestFSRoutesMkdirStatusCodes(t *testing.T) {
 	_, ts := newFSServer(t)
 	resp, _ := http.Get(ts.URL + "/api/filesystem/list")
@@ -144,9 +154,11 @@ func TestFSRoutesMkdirStatusCodes(t *testing.T) {
 	}
 }
 
-// The unauthenticated posture: with no Auth provider the gateway trusts
-// the local machine, so fs routes answer (the personal loopback default).
-// With a strict provider they 401 — R2 leaves no anonymous /api surface.
+// Given a strict auth provider that denies every credential (with no Auth
+// provider the gateway trusts the local machine — the personal loopback
+// default),
+// When an fs route is fetched anonymously,
+// Then it answers 401 — R2 leaves no anonymous /api surface.
 func TestFSRoutesRequireAuthentication(t *testing.T) {
 	base := t.TempDir()
 	s := New(Config{

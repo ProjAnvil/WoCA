@@ -77,6 +77,10 @@ func newTestAgent(t *testing.T) *agent.Agent {
 	return a
 }
 
+// Given a run that parks on an ask-user interrupt,
+// When its SSE stream is read and the question is answered,
+// Then the stream is text/event-stream, a tool_call precedes an "ask"
+// interrupt, and the answer resolves the run to done.
 func TestRunStreamsAndResolvesInterrupt(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -149,6 +153,10 @@ func TestRunStreamsAndResolvesInterrupt(t *testing.T) {
 	}
 }
 
+// Given a static FS with index.html and an asset,
+// When /, /assets/app.js and a client-side route are fetched,
+// Then each answers 200 with its content — the SPA fallback serving the
+// shell for client-side routes.
 func TestStaticServingAndSPAFallback(t *testing.T) {
 	static := fstest.MapFS{
 		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html>app</html>")},
@@ -182,6 +190,10 @@ func TestStaticServingAndSPAFallback(t *testing.T) {
 	}
 }
 
+// Given a transcript with human, tool and AI messages,
+// When it is saved and reloaded from the session store,
+// Then the round trip preserves every message including the tool result's
+// call id and content.
 func TestSessionStoreRoundTrip(t *testing.T) {
 	st := newSessionStore(t.TempDir())
 	msgs := []messages.Message{
@@ -201,9 +213,12 @@ func TestSessionStoreRoundTrip(t *testing.T) {
 	}
 }
 
-// Deleting a session must remove the transcript, the goal sidecar and the
-// index entry — and a late save from a run that was still in flight when the
-// session was deleted must not resurrect any of it.
+// Given a completed session holding a transcript and a goal sidecar,
+// When the session is deleted (and a late save from the finished run and an
+// unknown-id delete follow),
+// Then the transcript, goal sidecar and index entry are all gone, the late
+// save resurrects nothing, and deleting an unknown id stays idempotently
+// 200.
 func TestSessionDelete(t *testing.T) {
 	dir := t.TempDir()
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop(), SessionDir: dir})
@@ -263,6 +278,13 @@ func TestSessionDelete(t *testing.T) {
 	}
 }
 
+// Given the /goal command over HTTP (a plain-prose model keeps the loop
+// benign),
+// When free text, explicit verbs and flags-only are posted,
+// Then free text sets the objective and starts a goal run (the exact input
+// that used to 400 "unknown /goal subcommand"), explicit verbs keep
+// priority (status summarizes, clear succeeds), and flags without an
+// objective are a 400 usage error.
 func TestGoalCommandFreeTextSetsObjective(t *testing.T) {
 	// A plain-prose model keeps the background goal loop benign (no
 	// AskUserQuestion interrupt that nothing would resolve).
@@ -324,6 +346,11 @@ func TestGoalCommandFreeTextSetsObjective(t *testing.T) {
 	}
 }
 
+// Given a completed run on a server whose WorkDir mirrors the real binary
+// (workspace-tagged saves land in the listing index),
+// When the transcript is fetched and sessions are listed,
+// Then the persisted transcript carries the tool result, and the session
+// appears in the list endpoint.
 func TestSessionPersistenceAndList(t *testing.T) {
 	dir := t.TempDir()
 	// WorkDir mirrors the real binary (always resolved non-empty): saves are
@@ -396,6 +423,11 @@ func TestSessionPersistenceAndList(t *testing.T) {
 	}
 }
 
+// Given a workspace tree with text, code, nested docs and node_modules,
+// When GET /api/workspace renders the tree,
+// Then the root is a dir with top-level files inline (small text with
+// content, code without), docs nested with their content, and
+// node_modules excluded.
 func TestWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite := func(rel, content string) {
@@ -475,6 +507,10 @@ func TestWorkspace(t *testing.T) {
 	}
 }
 
+// Given text, binary and missing files plus a traversal path,
+// When the workspace file endpoint fetches each,
+// Then text files serve their content, the binary is 415, and missing and
+// traversal paths are 404.
 func TestWorkspaceFileEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	write := func(rel, content string) {
@@ -521,6 +557,13 @@ func TestWorkspaceFileEndpoint(t *testing.T) {
 	}
 }
 
+// Given a legacy session (a transcript predating the store, folded into
+// the index by startup reconcile) and one explicitly tagged with another
+// workspace,
+// When sessions are listed,
+// Then the legacy entry falls back to the store's default workspace with
+// its name derived, and the tagged entry reports its own workspace and
+// name.
 func TestSessionListGroupsByWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	// Legacy session: a transcript with no metadata, present before the
@@ -556,6 +599,10 @@ func TestSessionListGroupsByWorkspace(t *testing.T) {
 	}
 }
 
+// Given tilde, absolute, relative and ~user paths,
+// When expandHomePath resolves them,
+// Then only ~ and ~/ expand to the home dir; the rest pass through
+// unchanged.
 func TestExpandHomePath(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -575,6 +622,10 @@ func TestExpandHomePath(t *testing.T) {
 	}
 }
 
+// Given a session created with a tilde workspace,
+// When the response is decoded,
+// Then the workspace is expanded to the home dir and its name derives from
+// the final path segment.
 func TestCreateSessionExpandsTildeWorkspace(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -609,6 +660,11 @@ func TestCreateSessionExpandsTildeWorkspace(t *testing.T) {
 	}
 }
 
+// Given an agent with a registered skill and an agent definition,
+// When completions are listed,
+// Then every builtin slash command is present with its description, the
+// skill is merged in beside them, and the agents list carries the
+// definition.
 func TestCompletionsEndpoint(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	s.agent.SetSkills([]skills.Skill{{Name: "commit", Description: "create a commit"}})
@@ -657,6 +713,11 @@ func TestCompletionsEndpoint(t *testing.T) {
 	}
 }
 
+// Given a run posted with a base64 PNG attachment,
+// When the run completes and an invalid MIME attachment follows,
+// Then the persisted transcript carries the image block on the human
+// message verbatim, and the invalid attachment is rejected 400 before the
+// run starts.
 func TestRunWithImageAttachment(t *testing.T) {
 	dir := t.TempDir()
 	s := New(Config{
@@ -732,10 +793,12 @@ func TestRunWithImageAttachment(t *testing.T) {
 	}
 }
 
-// TestRunScopesMemoryToSessionWorkspace drives a full run whose session
-// belongs to a non-default workspace and asserts the memory subsystem agrees
-// with the panel: auto-retain writes AND turn prefetch both resolve the
-// request workspace through the run ctx (not the agent-global field).
+// Given a full run whose session belongs to a non-default workspace (the
+// memory subsystem must agree with the panel),
+// When the run completes and the turn prefetch fires,
+// Then auto-retain records the episode on the REQUEST workspace resolved
+// through the run ctx (not the agent-global field), and the prefetch Recall
+// lands on that same workspace.
 func TestRunScopesMemoryToSessionWorkspace(t *testing.T) {
 	f := &fakeMemEngine{}
 	a := newTestAgent(t)
@@ -782,6 +845,8 @@ func TestRunScopesMemoryToSessionWorkspace(t *testing.T) {
 	t.Fatalf("prefetch recall workspace = %q, want /ws/session", ws)
 }
 
+// Given the health endpoint, When GET /api/health is served,
+// Then it reports ok=true.
 func TestHealth(t *testing.T) {
 	s := New(Config{Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -924,6 +989,10 @@ func readSSEEvent(sc *bufio.Scanner) (struct {
 	return ev, false
 }
 
+// Given the queued-input endpoint over an unknown run and a parked run,
+// When input is posted,
+// Then the unknown run is 404, empty text is 400, and valid text queues
+// with ok=true and queued=1.
 func TestQueueInputEndpoint(t *testing.T) {
 	s := New(Config{Agent: newTestAgent(t), Static: fstest.MapFS{}, Logger: zerolog.Nop()})
 	ts := httptest.NewServer(s.Handler())
@@ -986,6 +1055,10 @@ func TestQueueInputEndpoint(t *testing.T) {
 
 func bytesReader(b []byte) io.Reader { return strings.NewReader(string(b)) }
 
+// Given more finished runs registered than maxRetainedRuns,
+// When pruning runs (an unfinished live run also registered),
+// Then only maxRetainedRuns are retained and the unfinished run is never
+// pruned so a live stream is not dropped.
 func TestRegisterRunPrunesFinishedRuns(t *testing.T) {
 	s := &Server{runs: map[string]*Run{}}
 	for i := range maxRetainedRuns + 10 {

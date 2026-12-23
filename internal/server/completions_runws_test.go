@@ -19,9 +19,12 @@ import (
 	"github.com/projanvil/woca/engine/tools"
 )
 
-// TestCompletionsScopedToWorkspace: the "/" and "@" autocomplete lists must
-// come from the requesting session's workspace, not only the server's
-// startup directory.
+// Given an agent whose skills resolve per workspace and a server started in
+// a different directory (the "/" and "@" lists must come from the
+// requesting session's workspace),
+// When completions are fetched without and with a workspace parameter,
+// Then the default lists only the startup skills, and the scoped request
+// surfaces the workspace's skill.
 func TestCompletionsScopedToWorkspace(t *testing.T) {
 	base := t.TempDir()
 	ws := t.TempDir()
