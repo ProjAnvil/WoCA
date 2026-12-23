@@ -21,7 +21,7 @@ func labeledSpec(executor string) CreateSpec {
 
 func listedIDs(t *testing.T, be Backend, labels map[string]string) []string {
 	t.Helper()
-	containers, err := be.List(context.Background(), labels)
+	containers, err := be.List(t.Context(), labels)
 	if err != nil {
 		t.Fatalf("List(%v): %v", labels, err)
 	}
@@ -59,7 +59,7 @@ func TestCollectorSweepsLeftoversKeepsActive(t *testing.T) {
 		},
 		Logger: zerolog.Nop(),
 	})
-	removed, err := c.SweepContainers(context.Background())
+	removed, err := c.SweepContainers(t.Context())
 	if err != nil {
 		t.Fatalf("SweepContainers: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestCollectorSweepsAllWithoutActiveHook(t *testing.T) {
 	b := mustCreate(t, be, labeledSpec("e1"))
 
 	c := NewCollector(CollectorConfig{Backend: be, ExecutorID: "e1", Logger: zerolog.Nop()})
-	removed, err := c.SweepContainers(context.Background())
+	removed, err := c.SweepContainers(t.Context())
 	if err != nil {
 		t.Fatalf("SweepContainers: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestCollectorDefersWhileCreating(t *testing.T) {
 		},
 		Logger: zerolog.Nop(),
 	})
-	removed, err := c.SweepContainers(context.Background())
+	removed, err := c.SweepContainers(t.Context())
 	if err != nil {
 		t.Fatalf("SweepContainers: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestCollectorSweepErrorPropagates(t *testing.T) {
 	_ = mustCreate(t, be, labeledSpec("e1"))
 	c := NewCollector(CollectorConfig{Backend: be, ExecutorID: "e1", Logger: zerolog.Nop()})
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel() // a dead context fails the backend's List
 	if _, err := c.SweepContainers(ctx); err == nil {
 		t.Fatal("SweepContainers with a dead context succeeded")

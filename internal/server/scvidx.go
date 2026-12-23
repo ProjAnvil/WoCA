@@ -1,8 +1,9 @@
 package server
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -226,11 +227,11 @@ func (d *scvIdleDriver) scvIndexSnapshot() []scvRunSum {
 	for _, sum := range d.lastRun {
 		out = append(out, *sum)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].StartedAt.Equal(out[j].StartedAt) {
-			return out[i].StartedAt.After(out[j].StartedAt)
+	slices.SortFunc(out, func(a, b scvRunSum) int {
+		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+			return -c // newest first
 		}
-		return out[i].Workspace < out[j].Workspace
+		return cmp.Compare(a.Workspace, b.Workspace)
 	})
 	return out
 }

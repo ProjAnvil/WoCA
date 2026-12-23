@@ -164,7 +164,8 @@ func runEnterprise() {
 		os.Exit(1)
 	}
 	state := &bridge.ServeState{}
-	state.AuthMode.Store("apikey")
+	mode := "apikey"
+	state.AuthMode.Store(&mode)
 	opts := assembly.NewOptions()
 	opts.Provider, opts.Model, opts.APIKey = "openai", "gpt-test", "test-key"
 	opts.BaseURL, opts.Workdir, opts.LogLevel = coreBase+"/fake-llm", filepath.Join(tmp, "work"), "warn"

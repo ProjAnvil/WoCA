@@ -51,11 +51,14 @@ func main() {
 	origRun := serve.RunE
 	serve.RunE = func(cmd *cobra.Command, args []string) error {
 		addr, _ := cmd.Flags().GetString("addr")
-		state.AuthMode.Store("local")
+		// Store takes the pointer, not the value: keep a local the
+		// closures below can observe... simplest is one heap var per mode.
+		setMode := func(mode string) { state.AuthMode.Store(&mode) }
+		setMode("local")
 		if mode, _ := cmd.Flags().GetString("auth"); mode != "" {
-			state.AuthMode.Store(mode)
-		} else if mode := os.Getenv("WOCA_AUTH"); mode != "" {
-			state.AuthMode.Store(mode)
+			setMode(mode)
+		} else if env := os.Getenv("WOCA_AUTH"); env != "" {
+			setMode(env)
 		}
 		if err := bridge.CheckBind(addr, state.TunnelMode()); err != nil {
 			return err

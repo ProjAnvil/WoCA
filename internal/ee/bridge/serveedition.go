@@ -36,14 +36,14 @@ type ServeState struct {
 	CA       atomic.Pointer[CloudAccess]
 	Store    atomic.Pointer[settingsstore.Store]
 	Handler  atomic.Pointer[http.Handler]
-	AuthMode atomic.Value // string; empty means unset → local trust
+	AuthMode atomic.Pointer[string] // empty means unset → local trust
 }
 
 // Mode returns the effective auth posture ("local" until the command says
 // otherwise), matching cmd/woca-bridge's RunE defaulting.
 func (s *ServeState) Mode() string {
-	if m, ok := s.AuthMode.Load().(string); ok && m != "" {
-		return m
+	if m := s.AuthMode.Load(); m != nil && *m != "" {
+		return *m
 	}
 	return "local"
 }

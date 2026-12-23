@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestDirLock_SecondLockIsBusy(t *testing.T) {
+func TestDirLockSecondLockIsBusy(t *testing.T) {
 	d := t.TempDir()
 	l, err := LockDir(d)
 	if err != nil {
@@ -21,7 +21,7 @@ func TestDirLock_SecondLockIsBusy(t *testing.T) {
 	}
 }
 
-func TestDirLock_CloseReleasesAndIsIdempotent(t *testing.T) {
+func TestDirLockCloseReleasesAndIsIdempotent(t *testing.T) {
 	d := t.TempDir()
 	l, err := LockDir(d)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestDirLock_CloseReleasesAndIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestDirLock_IndependentDirectoriesDoNotContend(t *testing.T) {
+func TestDirLockIndependentDirectoriesDoNotContend(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	la, err := LockDir(a)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestDirLock_IndependentDirectoriesDoNotContend(t *testing.T) {
 	}
 }
 
-func TestDirLock_RequiresExistingDirectory(t *testing.T) {
+func TestDirLockRequiresExistingDirectory(t *testing.T) {
 	tests := []struct {
 		name string
 		path func(t *testing.T) string
@@ -104,7 +104,7 @@ func TestDirLock_RequiresExistingDirectory(t *testing.T) {
 // the directory fd itself rather than a lock file inside it: locking must
 // neither depend on nor disturb the directory's contents, so a workspace
 // directory can be locked and tarred without picking up a lock file.
-func TestDirLock_IndependentOfContents(t *testing.T) {
+func TestDirLockIndependentOfContents(t *testing.T) {
 	d := t.TempDir()
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644); err != nil {
 		t.Fatalf("write a.txt: %v", err)

@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rs/zerolog"
 	"testing/fstest"
+
+	"github.com/rs/zerolog"
 
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/settings"

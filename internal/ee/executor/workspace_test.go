@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -85,7 +84,7 @@ func tarGz(t *testing.T, entries []tar.Header) []byte {
 // error.
 func importArchive(t *testing.T, s *WorkspaceStore, c Container, body []byte) error {
 	t.Helper()
-	return c.CopyIn(context.Background(), sandboxWorkspacePath, s.GuardImport(bytes.NewReader(body)))
+	return c.CopyIn(t.Context(), sandboxWorkspacePath, s.GuardImport(bytes.NewReader(body)))
 }
 
 // --- ValidWorkspaceID ------------------------------------------------------
@@ -125,7 +124,7 @@ func TestValidWorkspaceID(t *testing.T) {
 
 // --- Dir -------------------------------------------------------------------
 
-func TestWorkspaceStore_Dir(t *testing.T) {
+func TestWorkspaceStoreDir(t *testing.T) {
 	s, root := newTestStore(t)
 
 	dir, err := s.Dir("proj-1")
@@ -160,7 +159,7 @@ func TestWorkspaceStore_Dir(t *testing.T) {
 // A clean manual import lands in the container workspace: files,
 // directories and in-root symlinks survive, .git included (it is the
 // user's own archive, spec §5.3).
-func TestWorkspaceStore_GuardImportRoundTrip(t *testing.T) {
+func TestWorkspaceStoreGuardImportRoundTrip(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "test-image", WorkDir: "/workspace"})
@@ -199,7 +198,7 @@ func TestWorkspaceStore_GuardImportRoundTrip(t *testing.T) {
 // The channel checks (spec §5.3): absolute entry names, ".." traversal,
 // and escaping or absolute symlink targets are rejected mid-stream — the
 // CopyIn error carries them and nothing is written past the violation.
-func TestWorkspaceStore_GuardImportRejectsEscapes(t *testing.T) {
+func TestWorkspaceStoreGuardImportRejectsEscapes(t *testing.T) {
 	tests := []struct {
 		name    string
 		entries []tar.Header
@@ -278,7 +277,7 @@ func TestWorkspaceStore_GuardImportRejectsEscapes(t *testing.T) {
 // An import past the archive cap is rejected with ErrWorkspaceTooLarge
 // (settings key sandbox-archive-max-bytes); the cap counts the
 // uncompressed tar payload, so gzip cannot slip a big workspace past it.
-func TestWorkspaceStore_GuardImportSizeCap(t *testing.T) {
+func TestWorkspaceStoreGuardImportSizeCap(t *testing.T) {
 	s := NewWorkspaceStore(t.TempDir(), 1024)
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "test-image", WorkDir: "/workspace"})
@@ -297,7 +296,7 @@ func TestWorkspaceStore_GuardImportSizeCap(t *testing.T) {
 // Non-regular entries (hardlinks, fifos, devices) are dropped, not
 // unpacked — the sanitized stream only carries files, dirs and safe
 // symlinks.
-func TestWorkspaceStore_GuardImportDropsSpecialEntries(t *testing.T) {
+func TestWorkspaceStoreGuardImportDropsSpecialEntries(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "test-image", WorkDir: "/workspace"})
@@ -323,7 +322,7 @@ func TestWorkspaceStore_GuardImportDropsSpecialEntries(t *testing.T) {
 
 // GuardImport passes plain (uncompressed) tars through the same checks —
 // CopyIn accepts both shapes.
-func TestWorkspaceStore_GuardImportPlainTar(t *testing.T) {
+func TestWorkspaceStoreGuardImportPlainTar(t *testing.T) {
 	s, _ := newTestStore(t)
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "test-image", WorkDir: "/workspace"})

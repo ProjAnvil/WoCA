@@ -50,7 +50,7 @@ func safeSessionID(sid string) bool {
 	if sid == "" || len(sid) > 64 || sid == "." || sid == ".." {
 		return false
 	}
-	for i := 0; i < len(sid); i++ {
+	for i := range len(sid) {
 		c := sid[i]
 		switch {
 		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
@@ -69,7 +69,7 @@ func safeSignal(sig string) bool {
 	if sig == "" || len(sig) > 8 {
 		return false
 	}
-	for i := 0; i < len(sig); i++ {
+	for i := range len(sig) {
 		c := sig[i]
 		alnum := (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 		if !alnum {

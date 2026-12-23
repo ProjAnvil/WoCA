@@ -38,7 +38,7 @@ func dockerLabHost() string {
 // smoke image is present locally.
 func requireDaemonAndImage(t *testing.T) context.Context {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	host := dockerLabHost()
 	cli, err := mobyclient.New(mobyclient.WithHost(host), mobyclient.WithAPIVersionNegotiation())
 	if err != nil {

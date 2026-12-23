@@ -775,7 +775,7 @@ func (s *Service) handleMkdir(sbx *sandbox, w http.ResponseWriter, r *http.Reque
 // globRoot extracts a glob pattern's literal directory prefix — the
 // shallowest directory that can contain any match (e.g. "/w/*/x" → "/w").
 func globRoot(pattern string) string {
-	for i := 0; i < len(pattern); i++ {
+	for i := range len(pattern) {
 		switch pattern[i] {
 		case '*', '?', '[':
 			return path.Clean(pattern[:i])

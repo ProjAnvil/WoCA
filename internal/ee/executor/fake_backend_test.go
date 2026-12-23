@@ -32,7 +32,7 @@ func newBackend(t *testing.T) *FakeBackend {
 
 func mustCreate(t *testing.T, be Backend, spec CreateSpec) Container {
 	t.Helper()
-	c, err := be.Create(context.Background(), spec)
+	c, err := be.Create(t.Context(), spec)
 	if err != nil {
 		t.Fatalf("Create(%+v): %v", spec, err)
 	}
@@ -41,7 +41,7 @@ func mustCreate(t *testing.T, be Backend, spec CreateSpec) Container {
 
 func mustStart(t *testing.T, c Container, cmd ...string) Process {
 	t.Helper()
-	p, err := c.Start(context.Background(), ExecSpec{Cmd: cmd})
+	p, err := c.Start(t.Context(), ExecSpec{Cmd: cmd})
 	if err != nil {
 		t.Fatalf("Start(%q): %v", cmd, err)
 	}
@@ -51,7 +51,7 @@ func mustStart(t *testing.T, c Container, cmd ...string) Process {
 
 func mustExec(t *testing.T, c Container, req ExecSpec) ExecResult {
 	t.Helper()
-	res, err := c.Exec(context.Background(), req)
+	res, err := c.Exec(t.Context(), req)
 	if err != nil {
 		t.Fatalf("Exec(%q): %v", req.Cmd, err)
 	}
@@ -140,10 +140,10 @@ func readTarEntries(t *testing.T, r io.Reader) map[string]string {
 
 // --- Backend: Create / List -------------------------------------------------
 
-func TestFakeBackend_Create(t *testing.T) {
+func TestFakeBackendCreate(t *testing.T) {
 	be := newBackend(t)
 
-	if _, err := be.Create(context.Background(), CreateSpec{}); err == nil {
+	if _, err := be.Create(t.Context(), CreateSpec{}); err == nil {
 		t.Fatal("Create with empty Image: want error")
 	}
 
@@ -156,7 +156,7 @@ func TestFakeBackend_Create(t *testing.T) {
 		t.Fatal("Create returned an empty container ID")
 	}
 
-	st, err := c.State(context.Background())
+	st, err := c.State(t.Context())
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestFakeBackend_Create(t *testing.T) {
 	}
 }
 
-func TestFakeBackend_List_LabelFilter(t *testing.T) {
+func TestFakeBackendListLabelFilter(t *testing.T) {
 	be := newBackend(t)
 	specs := []CreateSpec{
 		{Image: "img", Labels: map[string]string{"plane": "test", "tier": "a"}},
@@ -196,7 +196,7 @@ func TestFakeBackend_List_LabelFilter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := be.List(context.Background(), tt.filter)
+			got, err := be.List(t.Context(), tt.filter)
 			if err != nil {
 				t.Fatalf("List: %v", err)
 			}
@@ -214,7 +214,7 @@ func TestFakeBackend_List_LabelFilter(t *testing.T) {
 
 // --- Container: Exec ---------------------------------------------------------
 
-func TestFakeContainer_Exec(t *testing.T) {
+func TestFakeContainerExec(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img", WorkDir: "/workspace"})
 	mustExec(t, c, ExecSpec{Cmd: []string{"sh", "-c", "mkdir -p in && echo alpha > in/a.txt"}, Dir: "/"})
@@ -284,7 +284,7 @@ func TestFakeContainer_Exec(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := c.Exec(context.Background(), tt.req)
+			res, err := c.Exec(t.Context(), tt.req)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("Exec(%q) error = nil; want error", tt.req.Cmd)
@@ -305,7 +305,7 @@ func TestFakeContainer_Exec(t *testing.T) {
 	}
 }
 
-func TestFakeContainer_Exec_DefaultDirIsWorkDir(t *testing.T) {
+func TestFakeContainerExecDefaultDirIsWorkDir(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img", WorkDir: "/workspace"})
 
@@ -316,11 +316,11 @@ func TestFakeContainer_Exec_DefaultDirIsWorkDir(t *testing.T) {
 	}
 }
 
-func TestFakeContainer_Exec_Timeout(t *testing.T) {
+func TestFakeContainerExecTimeout(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
-	res, err := c.Exec(context.Background(), ExecSpec{
+	res, err := c.Exec(t.Context(), ExecSpec{
 		Cmd:     []string{"sh", "-c", "sleep 5"},
 		Timeout: 50 * time.Millisecond,
 	})
@@ -337,7 +337,7 @@ func TestFakeContainer_Exec_Timeout(t *testing.T) {
 
 // --- Container: Start / Process ----------------------------------------------
 
-func TestFakeProcess_Streams(t *testing.T) {
+func TestFakeProcessStreams(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
@@ -365,7 +365,7 @@ func TestFakeProcess_Streams(t *testing.T) {
 	}
 }
 
-func TestFakeProcess_SnapshotOffsets(t *testing.T) {
+func TestFakeProcessSnapshotOffsets(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
@@ -406,7 +406,7 @@ func TestFakeProcess_SnapshotOffsets(t *testing.T) {
 	}
 
 	// Kill makes the process done; the tail is still readable from next2.
-	if err := p.Kill(context.Background()); err != nil {
+	if err := p.Kill(t.Context()); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
 	waitFor(t, "process to die", func() bool {
@@ -421,12 +421,12 @@ func TestFakeProcess_SnapshotOffsets(t *testing.T) {
 		t.Errorf("killed exit = %d; want non-zero", exit)
 	}
 	// Kill on an already-dead process is nil-tolerant.
-	if err := p.Kill(context.Background()); err != nil {
+	if err := p.Kill(t.Context()); err != nil {
 		t.Errorf("Kill after exit: %v; want nil", err)
 	}
 }
 
-func TestFakeProcess_StdinRoundTrip(t *testing.T) {
+func TestFakeProcessStdinRoundTrip(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
@@ -460,13 +460,13 @@ func TestFakeProcess_StdinRoundTrip(t *testing.T) {
 	}
 }
 
-func TestFakeProcess_WriteStdinBlockedByFullPipe(t *testing.T) {
+func TestFakeProcessWriteStdinBlockedByFullPipe(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
 	// sleep never reads stdin, so a write larger than the pipe buffer
 	// (~64KB) parks inside the write while holding no process state.
-	p, err := c.Start(context.Background(), ExecSpec{Cmd: []string{"sh", "-c", "sleep 30"}})
+	p, err := c.Start(t.Context(), ExecSpec{Cmd: []string{"sh", "-c", "sleep 30"}})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestFakeProcess_WriteStdinBlockedByFullPipe(t *testing.T) {
 	}
 
 	// Kill still answers while the process is being torn down.
-	if err := p.Kill(context.Background()); err != nil {
+	if err := p.Kill(t.Context()); err != nil {
 		t.Errorf("Kill after Close: %v", err)
 	}
 	waitFor(t, "process to die", func() bool {
@@ -509,11 +509,11 @@ func TestFakeProcess_WriteStdinBlockedByFullPipe(t *testing.T) {
 	})
 }
 
-func TestFakeProcess_CloseKillsRunningProcess(t *testing.T) {
+func TestFakeProcessCloseKillsRunningProcess(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
-	p, err := c.Start(context.Background(), ExecSpec{Cmd: []string{"sh", "-c", "sleep 30"}})
+	p, err := c.Start(t.Context(), ExecSpec{Cmd: []string{"sh", "-c", "sleep 30"}})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -531,11 +531,11 @@ func TestFakeProcess_CloseKillsRunningProcess(t *testing.T) {
 
 // --- Container: State --------------------------------------------------------
 
-func TestFakeContainer_State_RunningTracksSessions(t *testing.T) {
+func TestFakeContainerStateRunningTracksSessions(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
-	st, err := c.State(context.Background())
+	st, err := c.State(t.Context())
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
@@ -545,18 +545,18 @@ func TestFakeContainer_State_RunningTracksSessions(t *testing.T) {
 
 	p := mustStart(t, c, "sh", "-c", "sleep 30")
 	waitFor(t, "container to report running", func() bool {
-		st, _ := c.State(context.Background())
+		st, _ := c.State(t.Context())
 		return st.Running
 	})
 
-	if err := p.Kill(context.Background()); err != nil {
+	if err := p.Kill(t.Context()); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
 	waitFor(t, "container to stop running", func() bool {
-		st, _ := c.State(context.Background())
+		st, _ := c.State(t.Context())
 		return !st.Running
 	})
-	st, err = c.State(context.Background())
+	st, err = c.State(t.Context())
 	if err != nil {
 		t.Fatalf("State: %v", err)
 	}
@@ -567,7 +567,7 @@ func TestFakeContainer_State_RunningTracksSessions(t *testing.T) {
 
 // --- Container: CopyIn / CopyOut ----------------------------------------------
 
-func TestFakeContainer_CopyRoundtrip(t *testing.T) {
+func TestFakeContainerCopyRoundtrip(t *testing.T) {
 	files := map[string]string{"a.txt": "alpha", "sub/b.txt": "beta"}
 	tarball := buildTar(t, files)
 
@@ -592,7 +592,7 @@ func TestFakeContainer_CopyRoundtrip(t *testing.T) {
 			be := newBackend(t)
 			c := mustCreate(t, be, CreateSpec{Image: "img"})
 
-			if err := c.CopyIn(context.Background(), "/data", format.input()); err != nil {
+			if err := c.CopyIn(t.Context(), "/data", format.input()); err != nil {
 				t.Fatalf("CopyIn: %v", err)
 			}
 			// Copied files are visible to exec sessions in that directory.
@@ -603,7 +603,7 @@ func TestFakeContainer_CopyRoundtrip(t *testing.T) {
 
 			// CopyOut mirrors Docker archive naming: entries live under the
 			// base name of the requested path.
-			rc, err := c.CopyOut(context.Background(), "/data")
+			rc, err := c.CopyOut(t.Context(), "/data")
 			if err != nil {
 				t.Fatalf("CopyOut: %v", err)
 			}
@@ -620,27 +620,27 @@ func TestFakeContainer_CopyRoundtrip(t *testing.T) {
 	}
 }
 
-func TestFakeContainer_CopyOut_MissingPath(t *testing.T) {
+func TestFakeContainerCopyOutMissingPath(t *testing.T) {
 	be := newBackend(t)
 	c := mustCreate(t, be, CreateSpec{Image: "img"})
 
-	if _, err := c.CopyOut(context.Background(), "/nope"); err == nil {
+	if _, err := c.CopyOut(t.Context(), "/nope"); err == nil {
 		t.Fatal("CopyOut of missing path: want error")
 	}
 }
 
 // --- Container: Remove --------------------------------------------------------
 
-func TestFakeContainer_Remove(t *testing.T) {
+func TestFakeContainerRemove(t *testing.T) {
 	t.Run("force kills live sessions", func(t *testing.T) {
 		be := newBackend(t)
 		c := mustCreate(t, be, CreateSpec{Image: "img", Labels: map[string]string{"plane": "ee"}})
 		p := mustStart(t, c, "sh", "-c", "sleep 30")
 
-		if err := c.Remove(context.Background(), false); err == nil {
+		if err := c.Remove(t.Context(), false); err == nil {
 			t.Fatal("Remove(force=false) with a live session: want error")
 		}
-		if err := c.Remove(context.Background(), true); err != nil {
+		if err := c.Remove(t.Context(), true); err != nil {
 			t.Fatalf("Remove(force=true): %v", err)
 		}
 		waitFor(t, "session to die after forced remove", func() bool {
@@ -648,16 +648,16 @@ func TestFakeContainer_Remove(t *testing.T) {
 			return done
 		})
 
-		if _, err := c.State(context.Background()); !errors.Is(err, ErrRemoved) {
+		if _, err := c.State(t.Context()); !errors.Is(err, ErrRemoved) {
 			t.Errorf("State after Remove: err = %v; want ErrRemoved", err)
 		}
-		if _, err := c.Exec(context.Background(), ExecSpec{Cmd: []string{"sh", "-c", "true"}}); !errors.Is(err, ErrRemoved) {
+		if _, err := c.Exec(t.Context(), ExecSpec{Cmd: []string{"sh", "-c", "true"}}); !errors.Is(err, ErrRemoved) {
 			t.Errorf("Exec after Remove: err = %v; want ErrRemoved", err)
 		}
-		if err := c.Remove(context.Background(), true); !errors.Is(err, ErrRemoved) {
+		if err := c.Remove(t.Context(), true); !errors.Is(err, ErrRemoved) {
 			t.Errorf("second Remove: err = %v; want ErrRemoved", err)
 		}
-		listed, err := be.List(context.Background(), map[string]string{"plane": "ee"})
+		listed, err := be.List(t.Context(), map[string]string{"plane": "ee"})
 		if err != nil {
 			t.Fatalf("List: %v", err)
 		}
@@ -669,7 +669,7 @@ func TestFakeContainer_Remove(t *testing.T) {
 	t.Run("idle container removes without force", func(t *testing.T) {
 		be := newBackend(t)
 		c := mustCreate(t, be, CreateSpec{Image: "img"})
-		if err := c.Remove(context.Background(), false); err != nil {
+		if err := c.Remove(t.Context(), false); err != nil {
 			t.Fatalf("Remove(force=false) on idle container: %v", err)
 		}
 	})
@@ -682,7 +682,7 @@ func TestFakeContainer_Remove(t *testing.T) {
 // exec's writes, CopyIn unpacks, and CopyOut reads all land on the real
 // files in place — no staging, no copy back.
 
-func TestFakeContainer_WorkspaceBindWritesInPlace(t *testing.T) {
+func TestFakeContainerWorkspaceBindWritesInPlace(t *testing.T) {
 	be := newBackend(t)
 	store, _ := newTestStore(t)
 	ws := mustWorkspaceDir(t, store, "ws-mount")
@@ -704,7 +704,7 @@ func TestFakeContainer_WorkspaceBindWritesInPlace(t *testing.T) {
 	}
 
 	// CopyIn into /workspace unpacks onto the same directory.
-	if err := c.CopyIn(context.Background(), "/workspace", bytes.NewReader(buildTar(t, map[string]string{"imported/d.txt": "delta"}))); err != nil {
+	if err := c.CopyIn(t.Context(), "/workspace", bytes.NewReader(buildTar(t, map[string]string{"imported/d.txt": "delta"}))); err != nil {
 		t.Fatalf("CopyIn: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(ws, "imported", "d.txt")); err != nil || string(b) != "delta" {
@@ -712,7 +712,7 @@ func TestFakeContainer_WorkspaceBindWritesInPlace(t *testing.T) {
 	}
 
 	// CopyOut of /workspace reads the same directory back.
-	rc, err := c.CopyOut(context.Background(), "/workspace")
+	rc, err := c.CopyOut(t.Context(), "/workspace")
 	if err != nil {
 		t.Fatalf("CopyOut: %v", err)
 	}
@@ -735,7 +735,7 @@ func TestFakeContainer_WorkspaceBindWritesInPlace(t *testing.T) {
 
 	// Removing the container never deletes the workspace directory: it
 	// belongs to the store, not the container.
-	if err := c.Remove(context.Background(), true); err != nil {
+	if err := c.Remove(t.Context(), true); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(ws, "product.txt")); err != nil || string(b) != "mounted\n" {
@@ -745,10 +745,10 @@ func TestFakeContainer_WorkspaceBindWritesInPlace(t *testing.T) {
 
 // A missing or non-directory WorkspaceDir fails Create explicitly — the
 // mount cannot silently degrade into an unmounted /workspace.
-func TestFakeBackend_CreateWorkspaceDirMustExist(t *testing.T) {
+func TestFakeBackendCreateWorkspaceDirMustExist(t *testing.T) {
 	be := newBackend(t)
 	missing := filepath.Join(t.TempDir(), "nope")
-	if _, err := be.Create(context.Background(), CreateSpec{Image: "img", WorkDir: "/workspace", WorkspaceDir: missing}); err == nil {
+	if _, err := be.Create(t.Context(), CreateSpec{Image: "img", WorkDir: "/workspace", WorkspaceDir: missing}); err == nil {
 		t.Fatal("Create with missing WorkspaceDir succeeded, want error")
 	}
 
@@ -756,14 +756,14 @@ func TestFakeBackend_CreateWorkspaceDirMustExist(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := be.Create(context.Background(), CreateSpec{Image: "img", WorkDir: "/workspace", WorkspaceDir: file}); err == nil {
+	if _, err := be.Create(t.Context(), CreateSpec{Image: "img", WorkDir: "/workspace", WorkspaceDir: file}); err == nil {
 		t.Fatal("Create with a file WorkspaceDir succeeded, want error")
 	}
 }
 
 // Paths outside /workspace keep resolving onto the container's own root —
 // the mount covers exactly the workspace directory, nothing wider.
-func TestFakeContainer_WorkspaceBindScoped(t *testing.T) {
+func TestFakeContainerWorkspaceBindScoped(t *testing.T) {
 	be := newBackend(t)
 	store, _ := newTestStore(t)
 	ws := mustWorkspaceDir(t, store, "ws-scope")
