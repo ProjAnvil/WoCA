@@ -29,7 +29,7 @@
 }
 .mem-tagline {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .mem-toolbar {
@@ -63,7 +63,7 @@
 .mem-chip {
   border: 1px solid var(--border);
   background: var(--surface);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 2px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -80,12 +80,12 @@
 }
 .mem-error {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   margin: 0;
 }
 .mem-notice {
   color: var(--warn-text);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   margin: 0;
 }
 .mem-empty {
@@ -100,7 +100,7 @@
   gap: 6px;
 }
 .mem-group-title {
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -125,7 +125,7 @@
   gap: 8px;
 }
 .mem-badge {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   border-radius: 4px;
   padding: 1px 6px;
   background: color-mix(in srgb, var(--muted) 18%, transparent);
@@ -140,7 +140,7 @@
 }
 .mem-time {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   opacity: 0.5;
 }
 /* Forget button: 20px visual (14px glyph + padding) with a 40px invisible
@@ -175,7 +175,7 @@
   font-weight: 600;
 }
 .mem-content {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   opacity: 0.8;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -189,7 +189,7 @@
   background: var(--surface);
   border-radius: var(--radius);
   padding: 4px 14px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   cursor: pointer;
   color: var(--text);
 }
@@ -201,7 +201,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--text-secondary, #888);
 }
 
@@ -215,7 +215,7 @@
   color: var(--text-primary, #ddd);
   border-radius: 6px;
   padding: 2px 10px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   cursor: pointer;
 }
 
@@ -259,7 +259,7 @@
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .mem-tags-input:focus {
   outline: none;
@@ -282,14 +282,14 @@
   cursor: default;
 }
 .mem-privacy {
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   opacity: 0.5;
   margin: 4px 0 0;
   text-align: center;
 }
 
 /* Settings panel: memory (ladyM) section */
-.mem-intro { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.mem-intro { margin: 0 0 10px; font-size: var(--text-xs); color: var(--muted); }
 .setting-subgroup {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -423,8 +423,8 @@
 .gate-brand-tag {
   margin-left: auto;
   padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 10.5px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--gate-ink-muted);
@@ -454,7 +454,7 @@
   margin: 0 0 18px;
   padding: 10px 12px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--gate-ink-warn);
   background: var(--gate-ink-warn-soft);
   border: 1px solid color-mix(in srgb, var(--gate-ink-warn) 35%, transparent);
@@ -472,7 +472,7 @@
 }
 .gate-section-title {
   margin: 0 0 12px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -545,7 +545,7 @@
   margin: 2px 0 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--gate-ink-danger);
   background: var(--gate-ink-danger-soft);
@@ -610,7 +610,7 @@
   justify-content: center;
   gap: 6px;
   margin-top: 18px;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--gate-ink-muted);
 }
 
@@ -635,7 +635,7 @@
   display: block;
   margin: 10px 0 4px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--gate-ink-text-2);

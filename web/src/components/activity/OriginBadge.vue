@@ -29,7 +29,7 @@ const label = computed(() => (isMain.value ? t('chat.sourceMain') : props.origin
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   line-height: 1;

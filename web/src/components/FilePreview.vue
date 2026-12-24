@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import WSkeleton from './ui/WSkeleton.vue'
 import { useI18n } from 'vue-i18n'
-import { CircleAlert } from 'lucide-vue-next'
+import { ArrowLeft, CircleAlert } from 'lucide-vue-next'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { renderMarkdown } from '../lib/markdown'
@@ -38,6 +38,11 @@ watch(
 <template>
   <div class="file-preview">
     <div class="fp-head">
+      <!-- Narrow shells fold the tree/preview pair into one pane: this back
+         button is the exit from preview to tree (hidden ≥641px). -->
+      <button class="icon-btn fp-back" type="button" :title="t('workspace.backToFiles')" :aria-label="t('workspace.backToFiles')" @click="store.closePreview()">
+        <ArrowLeft :size="15" />
+      </button>
       <FileIcon :name="file?.name ?? ''" :size="14" class="fp-file-icon" />
       <span class="fp-title" :title="file?.path">{{ file?.name }}</span>
     </div>
@@ -46,9 +51,12 @@ watch(
       <span class="sr-only">{{ t('common.loading') }}</span>
       <WSkeleton variant="paragraph" :repeat="6" />
     </div>
-    <div v-else-if="store.previewError" class="fp-state fp-error">
-      <CircleAlert :size="14" />
-      {{ store.previewError }}
+    <div v-else-if="store.previewError" class="fp-state fp-error" role="alert">
+      <CircleAlert :size="16" aria-hidden="true" />
+      <p class="fp-error-text">{{ store.previewError }}</p>
+      <button class="fp-error-back" type="button" @click="store.closePreview()">
+        <ArrowLeft :size="13" /> {{ t('workspace.backToFiles') }}
+      </button>
     </div>
 
     <div v-else class="fp-body" :class="{ 'fp-body-code': !isMarkdown }">

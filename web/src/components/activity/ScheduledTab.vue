@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarClock, Trash2 } from 'lucide-vue-next'
+import { ArrowRight, CalendarClock, Trash2 } from 'lucide-vue-next'
 import { useActivityStore } from '../../stores/activity'
+import { useScheduledStore } from '../../stores/scheduled'
 import { useConfirmStore } from '../../stores/confirm'
 import { fmtDateTime } from '../../lib/format'
 import type { CronEntry } from '../../types'
@@ -18,6 +19,7 @@ const emit = defineEmits<{ compose: [] }>()
 
 const { t } = useI18n()
 const activity = useActivityStore()
+const scheduled = useScheduledStore()
 const confirm = useConfirmStore()
 
 const crons = computed(() => activity.snapshotOf(props.sid)?.crons ?? [])
@@ -101,14 +103,38 @@ async function remove(entry: CronEntry): Promise<void> {
         </p>
       </li>
     </ul>
+    <p v-if="crons.length" class="act-manage-link">
+      <button type="button" @click="scheduled.openPanel()">
+        {{ t('activity.manageScheduled') }} <ArrowRight :size="12" aria-hidden="true" />
+      </button>
+    </p>
     <div v-else class="act-empty">
       <CalendarClock :size="16" aria-hidden="true" />
       <span>{{ t('activity.scheduledEmpty') }}</span>
     </div>
+    <p class="act-manage-link">
+      <button type="button" @click="scheduled.openPanel()">
+        {{ t('activity.manageScheduled') }} <ArrowRight :size="12" aria-hidden="true" />
+      </button>
+    </p>
   </div>
 </template>
 
 <style scoped>
+.act-manage-link {
+  margin: var(--space-3) 0 0;
+  text-align: center;
+}
+.act-manage-link button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-2xs);
+  color: var(--link);
+}
+.act-manage-link button:hover {
+  text-decoration: underline;
+}
 .act-wake {
   display: flex;
   flex-wrap: wrap;

@@ -350,7 +350,7 @@ const ruleKeyTitle = computed(() => {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 12px 20px 0;
+  padding: var(--space-3) var(--space-6) 0;
 }
 .hitl-short-code {
   font-family: var(--font-mono);

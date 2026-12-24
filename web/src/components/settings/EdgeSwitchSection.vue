@@ -153,9 +153,9 @@ function addTargetValue() {
 }
 .edge-current {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--focus);
   color: var(--focus);
 }

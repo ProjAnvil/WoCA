@@ -112,10 +112,15 @@ test('tablet band: 56px rail keeps the chat; the flyout opens and closes', async
     await expect(scrim).toHaveCount(0);
   }
 
-  // Past the band the static 280px column returns.
+  // The band widened to 641-1099 (2026-12-24): 1024 stays on the rail —
+  // that width is exactly where the file panel still rides as a drawer.
   await page.setViewportSize({ width: 1024, height: 1024 });
+  await expect(page.locator('.rail-nav')).toBeVisible();
+  // Past the band (>=1100, where the file panel becomes a split pane) the
+  // static 280px column returns.
+  await page.setViewportSize({ width: 1100, height: 1024 });
   await expect(page.locator('.rail-nav')).toHaveCount(0);
   await expect(page.locator('#app-sidebar .sidebar-body')).toBeVisible();
   const wide = await shellBoxes(page);
-  expect(wide.sidebar, '1024: the 280px column returns').toBe(280);
+  expect(wide.sidebar, '1100: the 280px column returns').toBe(280);
 });

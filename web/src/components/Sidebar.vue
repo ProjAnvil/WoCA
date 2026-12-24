@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { Activity, CalendarClock, FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-vue-next'
 import FolderPicker from "./FolderPicker.vue";
 import StatusModal from "./StatusModal.vue";
@@ -53,7 +54,8 @@ onMounted(() => {
 });
 onBeforeUnmount(() => shellMq?.removeEventListener("change", onShellChange));
 
-// Tablet rail band (spec 2026-11-19-tablet-icon-rail D1/D5): 641-1023px
+// Tablet rail band (spec 2026-11-19-tablet-icon-rail D1/D5, band widened
+// 2026-12-24 to 641-1099 to end where the file panel stops being a drawer).
 // folds the 280px column into a 56px icon rail; the sessions/workspace
 // content opens as a flyout anchored to the rail (Task 2). Tracked live
 // the same way as the ≤640 drawer shell — the CSS media rules are the
@@ -67,7 +69,7 @@ const onRailChange = (e: MediaQueryListEvent) => {
 let railMq: MediaQueryList | null = null;
 onMounted(() => {
   if (typeof window.matchMedia !== "function") return;
-  railMq = window.matchMedia("(min-width: 641px) and (max-width: 1023px)");
+  railMq = window.matchMedia("(min-width: 641px) and (max-width: 1099px)");
   railShell.value = railMq.matches;
   railMq.addEventListener("change", onRailChange);
 });
@@ -99,7 +101,7 @@ useFocusTrap(flyoutEl, computed(() => flyoutOpen.value && railShell.value), {
     flyoutOpen.value = false;
   },
 });
-// Band exit (either direction — past 1023 or under 641): close the flyout
+// Band exit (either direction — past 1099 or under 641): close the flyout
 // so re-entering the band never reopens it over a new chat state. The
 // watcher is this feature's own addition (0d04e971 only gates trap
 // effects, it does not reset state).
@@ -191,14 +193,13 @@ async function pickWorkspace(path: string) {
       <div class="flyout-head">
         <span class="flyout-title">{{ t('sidebar.sessions') }}</span>
         <div class="flyout-head-actions">
-          <button
-            class="icon-btn"
-            :title="t('sidebar.newWorkspace')"
-            :aria-label="t('sidebar.newWorkspace')"
+          <WIconButton
+            :label="t('sidebar.newWorkspace')"
+            size="sm"
             @click="openWorkspaceDialog"
           >
             <Plus :size="16" />
-          </button>
+          </WIconButton>
           <button
             class="icon-btn flyout-close"
             :title="t('common.close')"
@@ -231,7 +232,7 @@ async function pickWorkspace(path: string) {
       <span class="brand-name">woca</span>
     </div>
 
-    <!-- Tablet band (641-1023px): the rail subtree. The 280px column's
+    <!-- Tablet band (641-1099px): the rail subtree. The 280px column's
          content (workspace section + session list) does not render here —
          it opens as a flyout anchored to the rail. The dialog cluster at
          the shared aside tail stays OUTSIDE this fork so the rail buttons
@@ -291,14 +292,13 @@ async function pickWorkspace(path: string) {
       <section class="side-section">
         <div class="side-section-head">
           <span class="side-section-title">{{ t('sidebar.workspaces') }}</span>
-          <button
-            class="icon-btn"
-            :title="t('sidebar.newWorkspace')"
-            :aria-label="t('sidebar.newWorkspace')"
+          <WIconButton
+            :label="t('sidebar.newWorkspace')"
+            size="sm"
             @click="openWorkspaceDialog"
           >
             <Plus :size="16" />
-          </button>
+          </WIconButton>
         </div>
         <SessionList />
       </section>
@@ -328,13 +328,13 @@ async function pickWorkspace(path: string) {
       <div class="card ws-dialog">
         <div class="card-head">
           <span class="card-title">{{ t("sidebar.newWorkspace") }}</span>
-          <button
-            class="icon-btn"
-            :title="t('common.close')"
+          <WIconButton
+            :label="t('common.close')"
+            size="sm"
             @click="wsDialogOpen = false"
           >
             <X :size="15" />
-          </button>
+          </WIconButton>
         </div>
         <div class="card-body">
           <label class="field-label" for="ws-path-input">{{

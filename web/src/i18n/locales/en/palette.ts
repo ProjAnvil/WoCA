@@ -7,6 +7,8 @@ export default {
   toggleMemory: 'Open the Memory panel',
   toggleSettings: 'Open settings',
   openChanges: 'Open the Changes review',
+  openScheduled: 'Open Scheduled tasks',
+  newScheduled: 'New scheduled task',
   openBtw: 'Open the /btw side panel',
   toggleActivity: 'Toggle the tasks & todos panel',
   switchMode: 'Switch to {mode}',

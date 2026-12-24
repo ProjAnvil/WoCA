@@ -1,9 +1,9 @@
 export default {
   title: 'Tasks & todos',
   // Trigger label variants — the accessible name always carries the counts.
-  triggerLabel: 'Tasks and todos',
-  triggerLabelRunning: 'Tasks and todos — {running} running',
-  triggerLabelFailed: 'Tasks and todos — {running} running, {failed} failed',
+  triggerLabel: 'Activity',
+  triggerLabelRunning: 'Activity — {running} running',
+  triggerLabelFailed: 'Activity — {running} running, {failed} failed',
   // Tabs
   tabTodo: 'Todo',
   tabBackground: 'Background',
@@ -41,7 +41,8 @@ export default {
     cancelled: 'Cancelled',
   },
   // Background tab
-  backgroundEmpty: 'No background tasks in this session',
+  backgroundEmpty: 'Nothing running in the background.',
+  bgEmptyHint: 'Ask the agent to run a task in the background and track it here.',
   kindShell: 'Shell',
   kindTask: 'Subagent',
   status: {
@@ -67,6 +68,7 @@ export default {
   liveFinished: 'Background task {name} finished',
   liveFailed: 'Background task {name} failed with exit code {code}',
   // Scheduled tab
+  manageScheduled: 'Manage in Scheduled tasks',
   scheduledEmpty: 'No scheduled prompts in this session',
   cronNext: 'Next: {time}',
   cronNoNext: 'No upcoming run',

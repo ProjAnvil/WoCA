@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { CalendarClock, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-vue-next'
 import { useScheduledStore } from '../stores/scheduled'
 import { useSessionStore } from '../stores/sessions'
@@ -79,6 +80,20 @@ function openCreate() {
   dialogOpen.value = true
 }
 
+// Palette command (scheduled:new): open the drawer and jump straight into
+// the create dialog. The panel mounts after the flag flips, so the watcher
+// must run immediate; consuming the signal keeps later plain opens clean.
+watch(
+  () => scheduled.createRequested,
+  (n) => {
+    if (n > 0) {
+      openCreate()
+      scheduled.consumeCreateRequest()
+    }
+  },
+  { immediate: true },
+)
+
 function openEdit(task: ScheduledTask) {
   editingId.value = task.id
   formError.value = ''
@@ -149,16 +164,16 @@ async function submit() {
         <p class="panel-subtitle">{{ t('scheduled.subtitle') }}</p>
       </div>
       <div class="panel-actions">
-        <button class="icon-btn" data-testid="scheduled-refresh" :title="t('scheduled.refresh')" :aria-label="t('scheduled.refresh')" @click="scheduled.load()">
+        <WIconButton :label="t('scheduled.refresh')" size="sm" data-testid="scheduled-refresh" @click="scheduled.load()">
           <RefreshCw :size="16" />
-        </button>
+        </WIconButton>
         <button class="btn btn-primary" data-testid="scheduled-new" @click="openCreate">
           <Plus :size="15" />
           <span>{{ t('scheduled.newTask') }}</span>
         </button>
-        <button class="icon-btn" :title="t('common.close')" :aria-label="t('common.close')" @click="scheduled.closePanel()">
+        <WIconButton :label="t('common.close')" size="sm" @click="scheduled.closePanel()">
           <X :size="17" />
-        </button>
+        </WIconButton>
       </div>
     </header>
 
@@ -201,10 +216,10 @@ async function submit() {
               <span class="task-name">{{ task.name || task.id }}</span>
               <span v-if="!task.enabled" class="chip chip-warn">{{ t('scheduled.paused') }}</span>
             </td>
-            <td class="session-cell" :title="task.session_id">{{ sessionTitle(task.session_id) }}</td>
-            <td><code>{{ specLabel(task) }}</code></td>
-            <td>{{ task.enabled ? fmtTime(task.next_fire_at) : t('scheduled.noFire') }}</td>
-            <td>{{ fmtTime(task.last_fired_at) }}</td>
+            <td class="session-cell" :title="task.session_id" :data-label="t('scheduled.column.session')">{{ sessionTitle(task.session_id) }}</td>
+            <td class="spec-cell" data-label="sched"><code>{{ specLabel(task) }}</code></td>
+            <td :data-label="t('scheduled.column.next')">{{ task.enabled ? fmtTime(task.next_fire_at) : t('scheduled.noFire') }}</td>
+            <td :data-label="t('scheduled.column.last')">{{ fmtTime(task.last_fired_at) }}</td>
             <td class="actions-col">
               <button
                 class="icon-btn"
@@ -250,7 +265,7 @@ async function submit() {
           <span class="card-title">
             {{ editingId ? t('scheduled.dialog.editTitle') : t('scheduled.dialog.createTitle') }}
           </span>
-          <button class="icon-btn" :aria-label="t('common.close')" @click="dialogOpen = false"><X :size="16" /></button>
+          <WIconButton :label="t('common.close')" size="sm" @click="dialogOpen = false"><X :size="16" /></WIconButton>
         </div>
         <form class="task-form" @submit.prevent="submit">
           <label class="field-label">
@@ -320,7 +335,8 @@ async function submit() {
 <style scoped>
 .scheduled-panel { display: flex; flex-direction: column; }
 .panel-subtitle { color: var(--muted); font-size: var(--text-xs); margin: 2px 0 0; }
-.task-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.panel-body { overflow-x: auto; }
+.task-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--text-sm); }
 .task-table th {
   text-align: left; font-weight: 500; color: var(--muted);
   padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border);
@@ -331,6 +347,27 @@ async function submit() {
 .task-name { font-weight: 500; }
 .session-cell { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions-col { text-align: right; white-space: nowrap; }
+.task-table td.actions-col {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+/* ≤640 the table becomes stacked cards: head hidden, each td a labelled
+   row, actions pinned right. */
+@media (max-width: 640px) {
+  .task-table { min-width: 0; }
+  .task-table thead { display: none; }
+  .task-table tr { display: block; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+  .task-table tr.paused td { opacity: 0.6; }
+  .task-table td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); border-bottom: none; padding: var(--space-1) 0; }
+  .task-table td::before { content: attr(data-label); color: var(--muted); font-size: var(--text-2xs); }
+  .task-table td.spec-cell { justify-content: flex-start; }
+  .task-table td.spec-cell::before { content: none; }
+  .task-table td.session-cell { max-width: none; }
+  .task-table td.actions-col { justify-content: flex-end; padding-top: var(--space-2); }
+  .task-table td.actions-col::before { content: none; }
+}
 .chip-warn { background: var(--warn-soft); color: var(--text); border-radius: var(--radius-full, 999px); padding: 0 6px; font-size: var(--text-xs); }
 .pause-bars, .play-triangle { display: inline-block; width: 15px; height: 15px; }
 .pause-bars {

@@ -203,12 +203,12 @@ async function deregister() {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .cloud-grid input {
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   color: inherit;
   font: inherit;
@@ -218,7 +218,7 @@ async function deregister() {
 }
 .cloud-hint {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--muted);
 }
 .cloud-actions {
@@ -232,8 +232,8 @@ async function deregister() {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
 }
 .cloud-state dt {
   opacity: 0.65;
@@ -262,12 +262,12 @@ async function deregister() {
 .cloud-error {
   margin: 0;
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .cloud-note {
   margin: 0;
   color: var(--ok);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .btn-danger {
   display: inline-flex;

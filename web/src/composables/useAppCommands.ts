@@ -4,6 +4,7 @@ import { MODE_LABELS, useAgentStore } from '../stores/agent'
 import { useMemoryStore } from '../stores/memory'
 import { useSessionStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
+import { useScheduledStore } from '../stores/scheduled'
 import { useToastStore } from '../stores/toast'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useBtwStore } from '../stores/btw'
@@ -31,6 +32,7 @@ export function useAppCommands() {
   const sessions = useSessionStore()
   const workspace = useWorkspaceStore()
   const memory = useMemoryStore()
+  const scheduled = useScheduledStore()
   const settings = useSettingsStore()
   const agent = useAgentStore()
   const toast = useToastStore()
@@ -98,6 +100,20 @@ export function useAppCommands() {
       label: t('palette.openChanges'),
       keywords: 'diff review changes rollback',
       run: () => workspace.openChangesTab(),
+    })
+    cmds.push({
+      id: 'scheduled:open',
+      group: 'panels',
+      label: t('palette.openScheduled'),
+      keywords: 'scheduled cron timer reminder tasks drawer',
+      run: () => scheduled.openPanel(),
+    })
+    cmds.push({
+      id: 'scheduled:new',
+      group: 'panels',
+      label: t('palette.newScheduled'),
+      keywords: 'scheduled cron timer create new task reminder',
+      run: () => scheduled.requestCreate(),
     })
     cmds.push({
       id: 'panel:btw',

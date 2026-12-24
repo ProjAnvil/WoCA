@@ -1,9 +1,9 @@
 export default {
   title: '任务与待办',
   // 触发按钮的可访问名称始终携带计数。
-  triggerLabel: '任务与待办',
-  triggerLabelRunning: '任务与待办 — {running} 个在跑',
-  triggerLabelFailed: '任务与待办 — {running} 个在跑，{failed} 个失败',
+  triggerLabel: '活动',
+  triggerLabelRunning: '活动 — {running} 个在跑',
+  triggerLabelFailed: '活动 — {running} 个在跑，{failed} 个失败',
   // 标签页
   tabTodo: '待办',
   tabBackground: '后台',
@@ -41,7 +41,8 @@ export default {
     cancelled: '已取消',
   },
   // 后台标签页
-  backgroundEmpty: '本会话没有后台任务',
+  backgroundEmpty: '暂无后台任务。',
+  bgEmptyHint: '让 agent 在后台执行任务，即可在这里追踪进度。',
   kindShell: 'Shell',
   kindTask: '子代理',
   status: {
@@ -66,6 +67,7 @@ export default {
   liveFinished: '后台任务 {name} 已完成',
   liveFailed: '后台任务 {name} 失败，退出码 {code}',
   // 定时标签页
+  manageScheduled: '到定时任务面板管理',
   scheduledEmpty: '本会话没有定时任务',
   cronNext: '下次：{time}',
   cronNoNext: '没有下次触发',

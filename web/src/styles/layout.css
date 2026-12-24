@@ -141,7 +141,9 @@ body.ws-resizing {
   letter-spacing: -0.01em;
 }
 
-/* 641-1023px tablet band (spec 2026-11-19-tablet-icon-rail D1): the 280px
+/* 641-1099px tablet band (spec 2026-11-19-tablet-icon-rail D1; upper edge
+   raised from 1023 to 1099 on 2026-12-24 to match the file panel's drawer
+   threshold): the 280px
    column folds into a 56px icon rail — the sizing constants (56 / 44 / 3)
    come from the audited prototype. The rail subtree renders only in this
    band (Sidebar.vue observes the same query string; the CSS rules are the
@@ -149,7 +151,7 @@ body.ws-resizing {
    drift window is one change event); the workspace/sessions content opens
    as a flyout anchored to the rail (see .rail-flyout below). The ≤640
    drawer and ≥1024 static column are untouched. */
-@media (min-width: 641px) and (max-width: 1023px) {
+@media (min-width: 641px) and (max-width: 1099px) {
   .sidebar {
     flex: 0 0 56px;
     width: 56px;
@@ -318,7 +320,7 @@ body.ws-resizing {
 }
 
 .side-section-title {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -328,9 +330,9 @@ body.ws-resizing {
 .icon-btn {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  border-radius: var(--radius-sm);
   color: var(--muted);
   transition: background 0.12s ease, color 0.12s ease;
 }
@@ -338,8 +340,42 @@ body.ws-resizing {
   background: var(--surface-hover);
   color: var(--text);
 }
+.icon-btn:active {
+  background: var(--surface-active);
+}
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.icon-btn.danger:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+/* Coarse pointers: extend every icon button's hit area without moving the
+   glyph (WIconButton's mechanism, generalized to the .icon-btn family). */
+@media (pointer: coarse) {
+  .icon-btn {
+    position: relative;
+  }
+  .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: var(--tap-expand);
+  }
+}
 
 /* Sessions grouped by workspace */
+
+/* Touch has no hover: hover-revealed controls (workspace "+", session
+   delete) stay permanently visible at reduced emphasis instead of being
+   unreachable. */
+@media (pointer: coarse) {
+  .ws-new-btn,
+  .session-row .session-del {
+    opacity: 0.55;
+  }
+}
 
 .ws-group {
   margin-bottom: 6px;
@@ -390,11 +426,11 @@ body.ws-resizing {
 }
 .ws-group-toggle .ws-group-count {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--faint);
   background: var(--surface-2);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 7px;
   line-height: 17px;
 }
@@ -450,9 +486,9 @@ body.ws-resizing {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: var(--icon-btn-xs);
+  height: var(--icon-btn-xs);
+  border-radius: var(--radius-sm);
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
@@ -519,8 +555,8 @@ body.ws-resizing {
 .session-item .session-a2a-badge {
   flex: 0 0 auto;
   padding: 0 5px;
-  border-radius: 999px;
-  font-size: 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
   line-height: 16px;
   letter-spacing: 0.4px;
   color: var(--faint);
@@ -528,7 +564,7 @@ body.ws-resizing {
 }
 .session-item .session-time {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--faint);
 }
 
@@ -551,6 +587,12 @@ body.ws-resizing {
 }
 .tree-row:hover {
   background: var(--surface-hover);
+  color: var(--text);
+}
+/* Persistent selection: hover was the only highlight before, so the chosen
+   file lost its marker the moment the pointer left the row. */
+.tree-row.selected {
+  background: var(--surface-active);
   color: var(--text);
 }
 .tree-row .chevron {

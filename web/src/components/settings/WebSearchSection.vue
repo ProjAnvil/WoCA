@@ -379,7 +379,7 @@ onMounted(() => {
   gap: 6px;
 }
 .ws-order {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--fg-dim, #8a8a8a);
 }
 .ws-field {
@@ -387,7 +387,7 @@ onMounted(() => {
 }
 .ws-label {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   margin-bottom: 3px;
   color: var(--fg-dim, #8a8a8a);
 }

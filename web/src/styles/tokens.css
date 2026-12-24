@@ -114,6 +114,19 @@ html.theme-anim {
   --lh-xl: 32px;
   --text-chat: 15px;
   --lh-chat: 26px;
+  /* Sub-caption band: absorbs the former 10-11.5px hard-coded sizes. */
+  --text-2xs: 11px;
+  --lh-2xs: 14px;
+
+  /* --- icon-button size tiers -------------------------------------------- *
+   * xs = dense rows (session delete, table row actions); sm = general
+   * tools (icon-btn, attach, modal close); md = primary composer actions
+   * (send/stop). Rail (44) stays local to .rail-btn. On coarse pointers
+   * every tier extends its hit area by --tap-expand (see layout.css). */
+  --icon-btn-xs: 24px;
+  --icon-btn-sm: 28px;
+  --icon-btn-md: 32px;
+  --tap-expand: -6px;
 
   /* --- radius scale ------------------------------------------------------ *
    * Legacy aliases keep their old pixel values: --radius=8, --radius-lg=12.

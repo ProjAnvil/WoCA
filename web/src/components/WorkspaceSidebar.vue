@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { FileDiff, FileText, PanelRightClose, RefreshCw } from 'lucide-vue-next'
 import WorkspaceTree from './WorkspaceTree.vue'
 import FilePreview from './FilePreview.vue'
@@ -36,6 +37,14 @@ useFocusTrap(panel, computed(() => store.panelOpen && drawerShell.value), {
 </script>
 
 <template>
+  <!-- Overlay veil while the panel rides as a drawer (≤1100px shells).
+     Desktop split (≥1101) hides it via CSS. -->
+  <div
+    v-if="store.panelOpen"
+    class="rs-backdrop"
+    aria-hidden="true"
+    @click.self="store.closePanel()"
+  />
   <aside
     ref="panel"
     class="right-sidebar"
@@ -50,12 +59,12 @@ useFocusTrap(panel, computed(() => store.panelOpen && drawerShell.value), {
           <span v-if="store.tree" class="rs-sub">{{ store.tree.name }}</span>
         </div>
         <div class="rs-actions">
-          <button class="icon-btn" :title="t('common.refresh')" @click="store.load()">
+          <WIconButton :label="t('common.refresh')" size="sm" @click="store.load()">
             <RefreshCw :size="15" />
-          </button>
-          <button class="icon-btn" :title="t('sidebar.collapsePanel')" @click="store.closePanel()">
+          </WIconButton>
+          <WIconButton :label="t('sidebar.collapsePanel')" size="sm" @click="store.closePanel()">
             <PanelRightClose :size="16" />
-          </button>
+          </WIconButton>
         </div>
       </header>
 
@@ -86,7 +95,7 @@ useFocusTrap(panel, computed(() => store.panelOpen && drawerShell.value), {
       <div v-if="store.tab === 'changes'" class="rs-body rs-body-changes">
         <ChangesTab />
       </div>
-      <div v-else class="rs-body">
+      <div v-else class="rs-body" :class="{ 'has-preview': !!store.preview || !!store.previewError }">
         <div class="ws-tree-pane">
           <WorkspaceTree />
         </div>

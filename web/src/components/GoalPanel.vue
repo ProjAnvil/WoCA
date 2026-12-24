@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { Pause, Play, Target, Trash2, X } from 'lucide-vue-next'
 import { useSessionStore } from '../stores/sessions'
 import { fmtTokens } from '../lib/format'
@@ -57,9 +58,9 @@ async function setGoal() {
           <Target :size="15" />
           {{ t('goal.title') }}
         </span>
-        <button class="icon-btn" type="button" :aria-label="t('common.close')" @click="close()">
+        <WIconButton :label="t('common.close')" size="sm" @click="close()">
           <X :size="16" aria-hidden="true" />
-        </button>
+        </WIconButton>
       </div>
 
       <div class="card-body goal-body">

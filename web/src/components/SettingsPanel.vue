@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import {
   Activity, ShieldCheck,
   Box,
@@ -224,9 +225,9 @@ onBeforeUnmount(() => {
     <div class="card settings-card">
       <div class="card-head">
         <span class="card-title">{{ t('settings.title') }}</span>
-        <button class="icon-btn" type="button" :aria-label="t('common.close')" @click="settings.closePanel()">
+        <WIconButton :label="t('common.close')" size="sm" @click="settings.closePanel()">
           <X :size="16" aria-hidden="true" />
-        </button>
+        </WIconButton>
       </div>
 
       <div class="card-body settings-layout">
@@ -384,9 +385,9 @@ onBeforeUnmount(() => {
 }
 .nav-identity-role {
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border);
   color: var(--faint);
 }
@@ -501,7 +502,7 @@ onBeforeUnmount(() => {
     display: inline-flex;
     padding: 5px 12px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     font-size: 12px;
     white-space: nowrap;
   }

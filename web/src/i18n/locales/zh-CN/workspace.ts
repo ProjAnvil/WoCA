@@ -1,4 +1,7 @@
 export default {
+  backToFiles: '返回文件列表',
+  previewUnsupported: '该文件类型暂不支持预览，可在文件树中浏览。',
+  previewTooLarge: '文件过大，无法预览。',
   changes: {
     pendingCount: '{count} 个文件待审查',
     rollbackAll: '全部回退',
@@ -8,11 +11,7 @@ export default {
     rollbackFileBody: '回退到「{path}」首次被修改之前（其后对其他文件的修改会一并回退）。',
     rollback: '回退',
     rolledBack: '已回退',
-    dropTurnTitle: '撤销最后一轮对话',
-    dropTurnBody: '删除最后一组用户消息与回复，聊天记录回到该轮之前。',
-    dropTurn: '撤销一轮',
-    turnDropped: '已撤销最后一轮对话',
-    empty: '没有待审查的变更',
+    empty: '本会话还没有变更——agent 修改的文件会出现在这里供你审查。',
     binary: '二进制文件（无文本 diff）',
     commentLine: '评论此行',
     commentPlaceholder: '写评论，回车排队到下一条消息…',

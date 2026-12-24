@@ -360,13 +360,18 @@ function onListKeydown(e: KeyboardEvent): void {
       </div>
     </template>
     <div v-else class="act-empty">
-      <Terminal :size="16" aria-hidden="true" />
+      <Terminal :size="28" aria-hidden="true" />
       <span>{{ t('activity.backgroundEmpty') }}</span>
+      <span class="act-empty-hint">{{ t('activity.bgEmptyHint') }}</span>
     </div>
   </div>
 </template>
 
 <style scoped>
+.act-empty-hint {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
 .act-bg-tools {
   display: flex;
   flex-direction: column;
@@ -401,7 +406,7 @@ function onListKeydown(e: KeyboardEvent): void {
   border-radius: var(--radius-full);
   background: var(--brand-soft);
   color: var(--brand-text);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 16px;
   text-align: center;
 }

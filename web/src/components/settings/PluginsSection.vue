@@ -233,9 +233,9 @@ const stateLabels = computed<Record<string, string>>(() => ({
   display: inline-block;
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--faint);
   vertical-align: 1px;
 }
@@ -248,7 +248,7 @@ const stateLabels = computed<Record<string, string>>(() => ({
 }
 .plugin-state {
   margin-left: 8px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   vertical-align: 1px;
   color: var(--faint);
 }
@@ -267,7 +267,7 @@ const stateLabels = computed<Record<string, string>>(() => ({
   padding: 1px 6px;
   border-radius: var(--radius);
   background: var(--surface-hover);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 .plugin-error {
   color: var(--danger);
@@ -280,7 +280,7 @@ const stateLabels = computed<Record<string, string>>(() => ({
   border-radius: var(--radius);
   background: var(--surface-hover);
   padding: 6px 8px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-family: var(--font-mono);
   color: var(--faint);
   white-space: pre-wrap;

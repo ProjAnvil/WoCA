@@ -235,7 +235,7 @@ const ctxExact = computed(() => {
 const ctxShort = computed(() => {
   // The empty value reads as "Not enabled" instead of a bare dash (audit 07:
   // the dash placeholder was unreadable as a status).
-  if (!store.contextInfo) return store.contextLoading ? '…' : t('chat.statusDisabled')
+  if (!store.contextInfo) return store.contextLoading ? '…' : t('chat.contextUnavailable')
   return ctxExact.value ? fmtTokens(ctxExact.value) : `~${fmtTokens(store.contextInfo.estimated_total)}`
 })
 
@@ -269,7 +269,7 @@ const modeList = Object.entries(MODE_LABELS) as [PermissionMode, string][] as [P
 // shows the same "Not enabled" placeholder as the context chip instead of a
 // bare dash.
 const quotaNone = computed(() => agent.quotaNone)
-const quotaLabel = computed(() => (quotaNone.value ? t('chat.statusDisabled') : agent.quotaShort))
+const quotaLabel = computed(() => (quotaNone.value ? t('chat.quotaNotConfigured') : agent.quotaShort))
 
 onMounted(() => {
   if (!preferredId.value && catalog.models.length) {
@@ -420,7 +420,7 @@ onBeforeUnmount(() => chipsRO?.disconnect())
         @click="toggleCtx($event)"
       >
         <Layers :size="13" />
-        <span>{{ t('chat.context') }} {{ ctxAvailable ? ctxShort : t('chat.statusDisabled') }}</span>
+        <span>{{ t('chat.context') }} {{ ctxAvailable ? ctxShort : t('chat.contextUnavailable') }}</span>
       </button>
       <div
         v-if="ctxOpen"
@@ -567,7 +567,7 @@ onBeforeUnmount(() => chipsRO?.disconnect())
   border-radius: var(--radius-full);
   background: var(--brand-soft);
   color: var(--brand-text);
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
 }
 .mode-fade-enter-active,
 .mode-fade-leave-active {

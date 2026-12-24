@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import WIconButton from './ui/WIconButton.vue'
 import { Activity, Download, X } from "lucide-vue-next";
 import { stats, type StatsResponse } from "../api/client";
 import { useSettingsStore } from "../stores/settings";
@@ -90,20 +91,20 @@ function exportDiagnostics() {
           ><Activity :size="15" /> {{ t("status.title") }}</span
         >
         <div style="display: flex; gap: 4px">
-          <button
-            class="icon-btn"
-            :title="t('status.exportDiagnostics')"
+          <WIconButton
+            :label="t('status.exportDiagnostics')"
+            size="sm"
             @click="exportDiagnostics"
           >
             <Download :size="15" />
-          </button>
-          <button
-            class="icon-btn"
-            :title="t('common.close')"
+          </WIconButton>
+          <WIconButton
+            :label="t('common.close')"
+            size="sm"
             @click="$emit('close')"
           >
             <X :size="15" />
-          </button>
+          </WIconButton>
         </div>
       </div>
 
@@ -194,7 +195,7 @@ function exportDiagnostics() {
 .status-modal {
   width: min(480px, 92vw);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--panel);
   padding: 14px;
   display: flex;
@@ -214,7 +215,7 @@ function exportDiagnostics() {
 }
 .status-zone {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
 }
 .zone-title {
@@ -230,7 +231,7 @@ dl {
   grid-template-columns: 130px 1fr;
   gap: 4px 10px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 dt {
   opacity: 0.65;

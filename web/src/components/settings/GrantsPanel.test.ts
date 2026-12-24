@@ -65,7 +65,7 @@ describe('grants panel', () => {
   it('closes from the lucide X icon button (labelled, no text glyph)', async () => {
     const w = mountPanel()
     await flush(w)
-    const close = w.get('.card-head .icon-btn')
+    const close = w.get('.card-head .w-icon-btn')
     expect(close.attributes('aria-label')).toBe(i18n.global.t('common.close'))
     expect(close.find('svg').exists()).toBe(true)
     expect(close.text()).not.toContain('✕')

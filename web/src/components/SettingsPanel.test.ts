@@ -103,7 +103,7 @@ describe('SettingsPanel', () => {
     await flushPromises()
     // The header X carried no aria-label — screen readers announced an
     // unnamed button in every settings section.
-    const close = q('.card-head .icon-btn')
+    const close = q('.card-head .w-icon-btn')
     expect(close).not.toBeNull()
     expect(close!.getAttribute('aria-label')).toBe(i18n.global.t('common.close'))
   })

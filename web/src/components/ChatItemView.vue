@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bell, Brain, Bug, Check, ChevronDown, Copy, Loader2, Target, X } from 'lucide-vue-next'
+import { Bell, Brain, Bug, Check, ChevronDown, Copy, Loader2, RotateCcw, Target, X } from 'lucide-vue-next'
 import type { ChatItem } from '../types'
 import { renderMarkdown, markdownToPlain } from '../lib/markdown'
 import { decorateCodeBlocks, highlightCodeBlocks } from '../lib/codeBlocks'
@@ -19,16 +19,49 @@ import { useSmoothStream } from '../composables/useSmoothStream'
 import { useSessionStore } from '../stores/sessions'
 import { useSettingsStore } from '../stores/settings'
 import { useServerSettingsStore } from '../stores/serverSettings'
+import { useConfirmStore } from '../stores/confirm'
+import { useToastStore } from '../stores/toast'
+import { dropLastTurn } from '../api/client'
 import Avatar from './Avatar.vue'
 import WCollapseCard from './ui/WCollapseCard.vue'
 import WDropdown from './ui/WDropdown.vue'
 
-const props = defineProps<{ item: ChatItem }>()
+const props = defineProps<{ item: ChatItem; undoable?: boolean }>()
 const emit = defineEmits<{ (e: 'render-tick'): void }>()
 const { t } = useI18n()
 const settings = useSettingsStore()
 const serverSettings = useServerSettingsStore()
 const sessions = useSessionStore()
+const confirmDialog = useConfirmStore()
+const toast = useToastStore()
+
+// Undo last turn (moved here from the Changes tab header, where the
+// session-level action sat next to file-diff controls): drops the most
+// recent user+assistant exchange. Only rendered on the last finished
+// assistant bubble (ChatPanel computes `undoable`).
+const undoBusy = ref(false)
+async function undoLastTurn() {
+  const sid = sessions.activeId
+  if (!sid || undoBusy.value) return
+  const ok = await confirmDialog.ask({
+    title: t('chat.undoLastTurnTitle'),
+    body: t('chat.undoLastTurnBody'),
+    confirmLabel: t('chat.undoLastTurn'),
+    cancelLabel: t('common.cancel'),
+    tone: 'danger',
+  })
+  if (!ok) return
+  undoBusy.value = true
+  try {
+    await dropLastTurn(sid)
+    await sessions.loadSession(sid)
+    toast.success(t('chat.turnDropped'))
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    undoBusy.value = false
+  }
+}
 
 const isText = computed(() => props.item.kind === 'user' || props.item.kind === 'assistant')
 const isUser = computed(() => props.item.kind === 'user')
@@ -328,6 +361,15 @@ function copyDebugInfo() {
         >
           <Check v-if="copied === 'debug'" :size="12" />
           <Bug v-else :size="13" />
+        </button>
+        <button
+          v-if="undoable && !undoBusy"
+          class="bubble-action undo-turn"
+          :title="t('chat.undoLastTurnTitle')"
+          :aria-label="t('chat.undoLastTurnTitle')"
+          @click="undoLastTurn()"
+        >
+          <RotateCcw :size="12" />
         </button>
         <span class="sr-only" role="status" aria-live="polite">{{ copiedAnnouncement }}</span>
       </div>

@@ -4,13 +4,14 @@ withDefaults(
     /** Required: drives aria-label and the tooltip — icon-only buttons must be named. */
     label: string
     size?: 'sm' | 'md'
-    variant?: 'ghost' | 'secondary'
+    variant?: 'ghost' | 'secondary' | 'danger'
     badge?: number
     /** Badge signal: danger (counts needing attention) or brand (neutral live count). */
     badgeTone?: 'danger' | 'brand'
     disabled?: boolean
   }>(),
   { size: 'md', variant: 'ghost', badge: 0, badgeTone: 'danger', disabled: false },
+
 )
 </script>
 
@@ -57,6 +58,13 @@ withDefaults(
   background: var(--surface-hover);
   color: var(--text);
 }
+.w-icon-btn:not(:disabled):active {
+  background: var(--surface-active);
+}
+.w-icon-btn--danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
 .w-icon-btn:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -81,7 +89,7 @@ withDefaults(
   .w-icon-btn::after {
     content: '';
     position: absolute;
-    inset: -6px;
+    inset: var(--tap-expand);
   }
 }
 
@@ -95,7 +103,7 @@ withDefaults(
   border-radius: var(--radius-full);
   background: var(--danger);
   color: var(--on-danger);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 16px;
   text-align: center;
 }

@@ -299,7 +299,7 @@ async function submit() {
   border-radius: var(--radius);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 18px;
   opacity: 0;
   transform: translateY(-4px);

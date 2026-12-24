@@ -31,6 +31,20 @@ export const useScheduledStore = defineStore('scheduled', () => {
     panelOpen.value = true
     void load()
   }
+
+  // Palette/session-menu path: open the drawer AND its create dialog in one
+  // step. The panel watches this flag — dialog state itself stays local.
+  const createRequested = ref(0)
+  function requestCreate() {
+    panelOpen.value = true
+    void load()
+    createRequested.value++
+  }
+  // The panel consumes the signal on mount (its watcher runs immediate) and
+  // clears it, so a later plain openPanel never re-opens the dialog.
+  function consumeCreateRequest() {
+    createRequested.value = 0
+  }
   function closePanel() {
     panelOpen.value = false
   }
@@ -90,7 +104,7 @@ export const useScheduledStore = defineStore('scheduled', () => {
   }
 
   return {
-    panelOpen, items, serverTime, status, error, busyId, actionError,
-    openPanel, closePanel, load, create, update, remove, reset,
+    panelOpen, createRequested, items, serverTime, status, error, busyId, actionError,
+    openPanel, requestCreate, consumeCreateRequest, closePanel, load, create, update, remove, reset,
   }
 })

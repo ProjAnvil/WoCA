@@ -83,7 +83,7 @@ function fmtTime(ms: number): string {
 <style scoped>
 .admin-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
   margin-bottom: 12px;
 }
@@ -97,13 +97,13 @@ function fmtTime(ms: number): string {
 }
 .admin-hint {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   opacity: 0.75;
 }
 .admin-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .admin-table th {
   text-align: left;
@@ -120,5 +120,5 @@ function fmtTime(ms: number): string {
   overflow-wrap: anywhere;
   max-width: 220px;
 }
-.admin-error { color: var(--danger); font-size: 12.5px; }
+.admin-error { color: var(--danger); font-size: var(--text-xs); }
 .admin-loading { display: flex; justify-content: center; padding: 16px; }</style>

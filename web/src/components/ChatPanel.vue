@@ -105,6 +105,16 @@ const awaitingFirstOutput = computed(() => {
   return items.length > 0 && items[items.length - 1].kind === 'user'
 })
 
+// The "undo last turn" affordance lives on exactly one bubble — the last
+// finished assistant reply. Absent while anything streams (the turn isn't
+// complete) or while the session is busy.
+const undoableId = computed(() => {
+  if (busy.value || store.activeStatus === 'running') return ''
+  const items = store.activeItems
+  const last = items[items.length - 1]
+  return last && last.kind === 'assistant' && !last.streaming ? last.id : ''
+})
+
 /* --------------------------- streaming liveness ---------------------------- */
 
 // While a run is active the composer edge shows a liveness strip: a
@@ -252,6 +262,7 @@ const latestEvent = computed(() => {
           v-for="item in store.activeItems"
           :key="item.id"
           :item="item"
+          :undoable="item.id === undoableId"
           @render-tick="follow"
         />
       <Transition name="fade">

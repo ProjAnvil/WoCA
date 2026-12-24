@@ -71,9 +71,9 @@ describe('folder picker', () => {
   it('navigates up via the parent button and refreshes via the toolbar', async () => {
     const w = mountPicker()
     await settled(w)
-    await w.get('.fp-actions .icon-btn').trigger('click') // up
+    await w.get('.fp-actions .w-icon-btn').trigger('click') // up
     expect(api.fsList).toHaveBeenLastCalledWith('/home')
-    await w.findAll('.fp-actions .icon-btn')[1].trigger('click') // refresh
+    await w.findAll('.fp-actions .w-icon-btn')[1].trigger('click') // refresh
     expect(api.fsList).toHaveBeenLastCalledWith('/home/u')
   })
 

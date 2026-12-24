@@ -50,7 +50,7 @@ describe('MemoryPanel', () => {
   it('labels the card close button', async () => {
     const { w, memory } = mountWithItems([])
     await w.vm.$nextTick()
-    const close = w.get('.card-head .icon-btn')
+    const close = w.get('.card-head .w-icon-btn')
     expect(close.attributes('aria-label')).toBe(i18n.global.t('common.close'))
     await close.trigger('click')
     expect(memory.panelOpen).toBe(false)

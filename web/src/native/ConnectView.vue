@@ -923,7 +923,7 @@ function backToForm() {
 
 .gate-section-title {
   margin: 0 0 10px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1019,16 +1019,16 @@ function backToForm() {
   font-size: 14.5px;
 }
 .gate-profile-tag {
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   font-weight: 400;
   font-style: normal;
   color: var(--gate-ink-muted);
   border: 1px solid var(--gate-ink-border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 0 6px;
 }
 .gate-profile-meta {
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--gate-ink-muted);
   font-family: ui-monospace, monospace;
   overflow: hidden;
@@ -1037,10 +1037,10 @@ function backToForm() {
 }
 .gate-profile-badge {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--gate-ink-muted);
   border: 1px solid var(--gate-ink-border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 1px 8px;
 }
 .gate-profile-badge.active {
@@ -1050,7 +1050,7 @@ function backToForm() {
 }
 .gate-profile-cta {
   flex: none;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--gate-ink-text-2);
 }
 .gate-hero .gate-profile-cta {
@@ -1104,12 +1104,12 @@ function backToForm() {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--gate-ink-danger);
   color: var(--on-danger);
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .gate-profile-confirm-delete:disabled {
   opacity: 0.6;
@@ -1152,7 +1152,7 @@ function backToForm() {
   margin-top: 0;
   width: auto;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 
 /* Mode cards (P0 remote + P1 pair). */
@@ -1163,7 +1163,7 @@ function backToForm() {
   width: 100%;
   padding: 15px 16px;
   border: 1px solid var(--gate-ink-border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -1201,14 +1201,14 @@ function backToForm() {
   gap: 8px;
 }
 .gate-mode-badge {
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--gate-ink-text) 12%, transparent);
 }
 .gate-mode-sub {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-family: ui-monospace, monospace;
   color: var(--gate-ink-muted);
 }
@@ -1245,7 +1245,7 @@ function backToForm() {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--gate-ink-border);
   background: transparent;
   color: var(--gate-ink-muted);
@@ -1265,7 +1265,7 @@ function backToForm() {
 .gate-hint,
 .gate-foot-note {
   margin: -6px 0 0;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   color: var(--gate-ink-muted);
 }
 .gate-foot-note {
@@ -1302,11 +1302,11 @@ function backToForm() {
 .gate-bridge code {
   flex: 1;
   text-align: left;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .gate-bridge-live {
   color: var(--gate-ink-muted);
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
 }
 .gate-bridge-live.live {
   color: var(--gate-ink-ok);

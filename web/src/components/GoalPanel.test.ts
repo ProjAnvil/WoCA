@@ -18,7 +18,7 @@ describe('GoalPanel', () => {
     const store = useSessionStore()
     store.goalPanelOpen = true
     w = mount(GoalPanel, { global: { plugins: [i18n] }, attachTo: document.body })
-    const close = w.get('.card-head .icon-btn')
+    const close = w.get('.card-head .w-icon-btn')
     expect(close.attributes('aria-label')).toBe(i18n.global.t('common.close'))
     expect(close.attributes('type')).toBe('button')
     await close.trigger('click')

@@ -60,7 +60,7 @@ onUnmounted(() => {
   margin-top: 14px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   text-decoration: none;
   color: inherit;
 }
@@ -84,7 +84,7 @@ onUnmounted(() => {
 }
 .stat-chip {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--bg-soft);
   font-size: 12px;
 }

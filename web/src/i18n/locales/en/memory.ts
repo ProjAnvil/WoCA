@@ -1,6 +1,11 @@
 export default {
   title: 'Workspace Memory',
   defaultWorkspace: 'Default workspace',
+  explain: {
+    semantic: 'Facts — what woca learned about this workspace.',
+    procedural: 'Procedures — how woca repeats a task.',
+    episodic: 'History — what happened in past sessions.',
+  },
   tagline: 'woca remembers your decisions and preferences for this workspace.',
   searchPlaceholder: 'Search memories…',
   engineDisabled: 'Memory engine is disabled (Settings → Memory).',
@@ -23,9 +28,9 @@ export default {
     downloading: 'Downloading…',
   },
   layer: {
-    episodic: 'L1 Episodic',
-    semantic: 'L2 Facts',
-    procedural: 'L3 Procedures',
+    episodic: 'History',
+    semantic: 'Facts',
+    procedural: 'Procedures',
     associative: 'L4 Associations',
     mental: 'L5 Insights',
     predictive: 'L6 Predictions',

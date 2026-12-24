@@ -1,6 +1,11 @@
 export default {
   title: '工作区记忆',
   defaultWorkspace: '默认工作区',
+  explain: {
+    semantic: '事实——woca 对这个 workspace 学到的结论。',
+    procedural: '流程——woca 复现一个任务的方法。',
+    episodic: '历史——过去会话里发生过的事。',
+  },
   tagline: '记住这个工作区的决策与偏好，越用越懂你',
   searchPlaceholder: '搜索记忆…',
   engineDisabled: '记忆引擎未启用（设置 → 记忆）。',
@@ -23,9 +28,9 @@ export default {
     downloading: '下载中…',
   },
   layer: {
-    episodic: 'L1 经历',
-    semantic: 'L2 事实',
-    procedural: 'L3 剧本',
+    episodic: '历史',
+    semantic: '事实',
+    procedural: '流程',
     associative: 'L4 关联',
     mental: 'L5 洞察',
     predictive: 'L6 预判',

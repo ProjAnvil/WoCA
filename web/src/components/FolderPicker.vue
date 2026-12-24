@@ -3,6 +3,7 @@ import WSkeleton from './ui/WSkeleton.vue'
 import { toErrorMessage } from '../lib/errors'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { ArrowUp, Check, FolderPlus, RefreshCw } from 'lucide-vue-next'
 import { fsList, fsMkdir, type FsListing } from '../api/client'
 
@@ -56,17 +57,17 @@ function choose(path: string) {
       <div class="fp-head">
         <span>{{ t('fs.title') }}</span>
         <div class="fp-actions">
-          <button
+          <WIconButton
             v-if="listing?.parent !== undefined && listing.parent"
-            class="icon-btn"
-            :title="t('fs.up')"
+            :label="t('fs.up')"
+            size="sm"
             @click="load(listing.parent)"
           >
             <ArrowUp :size="15" />
-          </button>
-          <button class="icon-btn" :title="t('fs.refresh')" @click="load(listing?.path || undefined)">
+          </WIconButton>
+          <WIconButton :label="t('fs.refresh')" size="sm" @click="load(listing?.path || undefined)">
             <RefreshCw :size="15" />
-          </button>
+          </WIconButton>
         </div>
       </div>
 
@@ -145,7 +146,7 @@ function choose(path: string) {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--panel);
   padding: 14px;
   gap: 10px;
@@ -178,7 +179,7 @@ function choose(path: string) {
   max-height: 40vh;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .fp-empty {
   display: flex;

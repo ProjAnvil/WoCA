@@ -30,21 +30,31 @@
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 /* The memory entry point carries a text label next to its icon: a bare
-   brain glyph is too cryptic for a title-bar button. */
+   brain glyph is too cryptic for a title-bar button. The label never
+   wraps (the wrapped two-line button was squeezing the header row); on
+   narrow shells it collapses to the icon, aria-label keeps the name. */
 .chat-header .mem-toggle {
   width: auto;
   gap: 5px;
   padding: 0 9px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  flex-shrink: 0;
   border: 1px solid var(--border);
 }
-
-/* Header icon buttons keep a floor under their 26×26 box so a squeezed
-   header (narrow shells) never shrinks the hit target below 24×24. */
-.chat-header .icon-btn {
-  min-width: 24px;
-  min-height: 24px;
+@media (max-width: 640px) {
+  .chat-header .mem-toggle .mem-toggle-label {
+    display: none;
+  }
+  .chat-header .mem-toggle {
+    padding: 0;
+    width: var(--icon-btn-sm);
+    border: none;
+  }
 }
+
+/* Header tools ride the shared sm tier (28×28); no per-region floor
+   override any more — the tier is the floor. */
 
 /* Hamburger for the ≤640px sidebar drawer (stores/ui.ts): the first header
    control, rendered only on shells where the sidebar is a drawer. */
@@ -115,7 +125,7 @@
   border-radius: var(--radius-full);
   background: var(--brand);
   color: var(--on-brand);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 18px;
   text-align: center;
 }
@@ -341,8 +351,8 @@
 
 .avatar.user {
   border-radius: 50%;
-  background: linear-gradient(135deg, #6d87b5 0%, var(--link) 100%);
-  color: #fff;
+  background: linear-gradient(135deg, var(--w-gray-300) 0%, var(--link) 100%);
+  color: var(--w-gray-0);
   box-shadow: var(--shadow-sm);
 }
 
@@ -440,7 +450,7 @@ html.dark .avatar.woca {
 }
 .code-lang {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;

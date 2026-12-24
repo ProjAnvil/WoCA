@@ -84,7 +84,7 @@ test('diff card → rollback confirm → empty state → /undo clears the next c
   const dialog = page.locator('.w-confirm');
   await expect(dialog).toBeVisible();
   await dialog.locator('.w-confirm-actions button').nth(1).click();
-  await expect(page.locator('.changes-empty')).toContainText('没有待审查的变更');
+  await expect(page.locator('.changes-empty')).toContainText('本会话还没有变更');
 
   // Turn 2: another Write arms the next change...
   await page.locator('.chat-input textarea').fill('please create another file');
@@ -103,6 +103,6 @@ test('diff card → rollback confirm → empty state → /undo clears the next c
   await expect
     .poll(async () => (await apiChanges()).length, { timeout: 30_000 })
     .toBe(0);
-  await page.locator('.changes-toolbar .icon-btn').click();
-  await expect(page.locator('.changes-empty')).toContainText('没有待审查的变更');
+  await page.locator('.changes-toolbar .w-icon-btn').click();
+  await expect(page.locator('.changes-empty')).toContainText('本会话还没有变更');
 });

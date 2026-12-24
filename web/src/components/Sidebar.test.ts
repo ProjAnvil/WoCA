@@ -51,7 +51,7 @@ function footerLabels(): string[] {
 // registered change listener to simulate a resize. Only those two queries
 // get a mutable mq (the i18n/theme layer also probes
 // prefers-color-scheme through the same global and must stay inert).
-const RAIL_QUERY = '(min-width: 641px) and (max-width: 1023px)'
+const RAIL_QUERY = '(min-width: 641px) and (max-width: 1099px)'
 
 function stubSidebarMedia(initialDrawer: boolean, initialRail = false, panel1100 = false) {
   const drawerMq = {
@@ -89,6 +89,9 @@ describe('Sidebar footer', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'en'
     api.getStatus.mockReset()
+    // The widened rail band (641-1099) now contains happy-dom's 1024px
+    // viewport: pin a wide-shell media set so the footer branch renders.
+    stubSidebarMedia(false, false, false)
   })
   afterEach(() => {
     w?.unmount()
@@ -212,7 +215,7 @@ describe('Sidebar drawer (≤640px shells)', () => {
     // The workspaces "+" opens the new-workspace dialog (a hand-rolled
     // .overlay without its own trap) and focuses its input: Esc there
     // must close the dialog, not the drawer underneath.
-    await w?.findAll('.side-section-head .icon-btn')[0]!.trigger('click')
+    await w?.findAll('.side-section-head .w-icon-btn')[0]!.trigger('click')
     await flushPromises()
     expect(w?.find('.overlay .ws-dialog').exists()).toBe(true)
     expect(document.activeElement?.id).toBe('ws-path-input')
@@ -266,7 +269,7 @@ describe('Sidebar drawer (≤640px shells)', () => {
   })
 })
 
-describe('Sidebar tablet rail (641-1023px band)', () => {
+describe('Sidebar tablet rail (641-1099px band)', () => {
   let railMq: { matches: boolean; addEventListener: ReturnType<typeof vi.fn> }
 
   function railButtons(): string[] {
@@ -461,7 +464,7 @@ describe('Sidebar tablet rail (641-1023px band)', () => {
     await flushPromises()
     // The flyout head's "+" opens the new-workspace dialog (no trap of its
     // own) and focuses its input: Esc there must close the dialog only.
-    await w!.get('#rail-flyout .flyout-head-actions .icon-btn').trigger('click')
+    await w!.get('#rail-flyout .flyout-head-actions .w-icon-btn').trigger('click')
     await flushPromises()
     expect(w!.find('.overlay .ws-dialog').exists()).toBe(true)
     expect(document.activeElement?.id).toBe('ws-path-input')
@@ -491,7 +494,7 @@ describe('Sidebar tablet rail (641-1023px band)', () => {
     await flushPromises()
     expect(document.body.style.overflow).toBe('hidden')
 
-    // Leaving the band — growing past 1023 or shrinking under 641 both
+    // Leaving the band — growing past 1099 or shrinking under 641 both
     // flip the rail query off. The flyout must not survive the exit into
     // either neighboring band (no surprise reopen on re-entry).
     railMq.matches = false
@@ -530,14 +533,14 @@ describe('Sidebar tablet rail (641-1023px band)', () => {
     // sink below the right panel's z30 overlay. While any hosted dialog
     // is open the aside must drop the anchor so the dialogs paint at
     // their own root-level z.
-    await w!.get('#rail-flyout .flyout-head-actions .icon-btn').trigger('click')
+    await w!.get('#rail-flyout .flyout-head-actions .w-icon-btn').trigger('click')
     await w!.vm.$nextTick()
     expect(w!.find('.overlay .ws-dialog').exists()).toBe(true)
     expect(w!.get('#app-sidebar').classes()).not.toContain('rail-open')
     // The flyout itself stays open under the dialog.
     expect(w!.find('#rail-flyout').exists()).toBe(true)
 
-    await w!.get('.overlay .ws-dialog .icon-btn').trigger('click') // dialog close button
+    await w!.get('.overlay .ws-dialog .w-icon-btn').trigger('click') // dialog close button
     await w!.vm.$nextTick()
     expect(w!.get('#app-sidebar').classes()).toContain('rail-open')
   })

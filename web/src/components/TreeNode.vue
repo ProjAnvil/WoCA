@@ -52,8 +52,10 @@ watch(
   <div class="tree-node">
     <button
       class="tree-row"
-      :class="{ 'is-file': !isDir, 'is-previewable': previewable }"
+      :class="{ 'is-file': !isDir, 'is-previewable': previewable, selected: store.preview?.path === props.node.path }"
       :style="{ paddingLeft: `${(props.depth ?? 0) * 14 + 8}px` }"
+      :aria-expanded="isDir ? expanded : undefined"
+      :aria-current="store.preview?.path === props.node.path ? 'true' : undefined"
       @click="onClick"
     >
       <ChevronRight v-if="isDir" :size="14" class="chevron" :class="{ open: expanded }" />

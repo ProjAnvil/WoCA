@@ -245,6 +245,11 @@ func TestListVolumeListing(t *testing.T) {
 // When isPreviewable classifies each,
 // Then known dotfile configs and text/code extensions preview while
 // unknown dotfiles, extension-less and binary types do not.
+// Given the previewable gate, When names across the extension spectrum
+// are checked, Then extensionless files (Makefile, LICENSE, Dockerfile)
+// count as text — the utf8 validation in readWorkspaceFile rejects real
+// binaries afterwards — dotfiles need a known whole name, known text
+// extensions pass, and binary extensions fail.
 func TestIsPreviewable(t *testing.T) {
 	cases := []struct {
 		name string
@@ -260,7 +265,9 @@ func TestIsPreviewable(t *testing.T) {
 		{".config", false}, // dotfile without a known name
 		{"main.go", true},
 		{"app.css", true},
-		{"Dockerfile", false}, // no extension
+		{"Makefile", true},   // extensionless: text by convention
+		{"LICENSE", true},    // extensionless: text by convention
+		{"Dockerfile", true}, // extensionless: text by convention
 		{"photo.png", false},
 		{"archive.zip", false},
 	}

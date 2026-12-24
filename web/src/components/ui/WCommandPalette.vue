@@ -262,7 +262,7 @@ function onKeydown(e: KeyboardEvent) {
   border-radius: var(--radius-xs);
   background: var(--surface-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   text-align: center;
 }
 

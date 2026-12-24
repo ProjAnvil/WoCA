@@ -46,7 +46,7 @@
 }
 
 .setting-section-title {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -69,8 +69,8 @@
   flex: none;
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 10.5px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
@@ -121,7 +121,7 @@
   position: relative;
   width: 36px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--border-strong);
   transition: background 0.15s ease;
   flex: 0 0 auto;
@@ -137,7 +137,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--w-gray-0);
   box-shadow: var(--shadow-sm);
   transition: transform 0.15s ease;
 }
@@ -170,11 +170,18 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
+  min-height: 32px;
   padding: 8px 10px;
   border-radius: var(--radius);
   color: var(--text-2);
   text-align: left;
+  white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease;
+}
+.footer-settings-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .footer-settings-btn:hover {
   background: var(--surface-hover);
@@ -252,7 +259,7 @@
   border-radius: var(--radius-full);
   background: var(--brand-soft);
   color: var(--brand-text);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 16px;
   text-align: center;
 }
@@ -283,7 +290,7 @@
   min-width: 0;
 }
 .rs-header .rs-title {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -331,16 +338,34 @@
 }
 
 .ws-preview-empty {
-  flex: 1;
+  /* Hugs its content (icon + one line): a full-pane dashed rectangle read
+     as visual noise and its hairline border vanished in dark theme. */
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 8px;
+  margin: auto;
+  padding: 20px 28px;
   color: var(--muted);
-  font-size: 12.5px;
-  border: 1px dashed var(--border);
+  font-size: var(--text-xs);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
+}
+
+/* Drawer veil for the ≤1100px overlay branch — same idiom as the left
+   sidebar's .sidebar-backdrop; hidden on the ≥1101 split layout. */
+.rs-backdrop {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .rs-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    background: var(--scrim);
+  }
 }
 
 /* On narrow screens the sidebar overlays instead of squeezing the chat.
@@ -409,10 +434,66 @@
 }
 .fp-state.fp-error {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
   color: var(--danger);
+}
+.fp-error-text {
+  margin: 0;
+  max-width: 34ch;
+  text-align: center;
+}
+.fp-error-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.fp-error-back:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Narrow fold: ≤640 the tree/preview pair becomes one exclusive pane —
+   tree while nothing is selected, preview (with the fp-back exit) once a
+   file is open. 641-1100 keeps the pair but the preview column stops
+   collapsing into a sliver. */
+.fp-head .fp-back {
+  display: none;
+}
+@media (max-width: 640px) {
+  .rs-body:not(.rs-body-changes) {
+    display: block;
+  }
+  .rs-body:not(.rs-body-changes) .ws-tree-pane {
+    border-right: none;
+    padding: 8px 10px 16px;
+  }
+  .rs-body:not(.rs-body-changes).has-preview .ws-tree-pane {
+    display: none;
+  }
+  .rs-body:not(.rs-body-changes):not(.has-preview) .ws-preview-pane {
+    display: none;
+  }
+  .fp-head .fp-back {
+    display: grid;
+  }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  .ws-preview-pane {
+    min-width: 220px;
+  }
+  .ws-tree-pane {
+    min-width: 150px;
+    flex-basis: 34%;
+  }
 }
 
 .fp-body {
@@ -591,7 +672,7 @@ html.dark .shiki-host span {
 
 .tool-section-label {
   padding: 7px 12px 0;
-  font-size: 10.5px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;

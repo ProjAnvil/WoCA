@@ -376,6 +376,12 @@ func isPreviewable(name string) bool {
 		}
 		return false
 	}
+	if strings.ToLower(filepath.Ext(name)) == "" {
+		// Extensionless files (Makefile, LICENSE, Dockerfile) are text by
+		// convention — readWorkspaceFile's utf8 check still rejects real
+		// binary content after the bytes are in.
+		return true
+	}
 	return previewableExts[strings.ToLower(filepath.Ext(name))]
 }
 

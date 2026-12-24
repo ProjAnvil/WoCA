@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { Eraser, X } from 'lucide-vue-next'
 import { useBtwStore } from '../stores/btw'
 
@@ -16,12 +17,12 @@ const btw = useBtwStore()
       <span class="btw-title">{{ t('btw.title') }}</span>
       <span v-if="btw.running" class="btw-live" role="status">{{ t('btw.thinking') }}</span>
       <span class="btw-head-actions">
-        <button class="icon-btn" type="button" :title="t('btw.clear')" :aria-label="t('btw.clear')" @click="btw.clear()">
+        <WIconButton :label="t('btw.clear')" size="sm" @click="btw.clear()">
           <Eraser :size="14" />
-        </button>
-        <button class="icon-btn" type="button" :title="t('common.close')" :aria-label="t('common.close')" @click="btw.hide()">
+        </WIconButton>
+        <WIconButton :label="t('common.close')" size="sm" @click="btw.hide()">
           <X :size="15" />
-        </button>
+        </WIconButton>
       </span>
     </header>
     <div class="btw-body">

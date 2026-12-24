@@ -77,3 +77,6 @@ engine/test/smoke/.env
 
 # local build artifacts of the executor entrypoint
 /woca-executor
+
+# Playwright test runner artifacts
+/test-results/

@@ -1,4 +1,7 @@
 export default {
+  backToFiles: 'Back to files',
+  previewUnsupported: "Preview isn't available for this file type — browse it in the file tree instead.",
+  previewTooLarge: 'This file is too large to preview.',
   changes: {
     pendingCount: '{count} files to review',
     rollbackAll: 'Roll back all',
@@ -8,11 +11,8 @@ export default {
     rollbackFileBody: 'Reverts to before "{path}" was first touched (later edits to other files unwind with it).',
     rollback: 'Roll back',
     rolledBack: 'Rolled back',
-    dropTurnTitle: 'Drop the last conversation turn',
-    dropTurnBody: 'Removes the final user message and its reply; the transcript returns to before that turn.',
-    dropTurn: 'Drop turn',
-    turnDropped: 'Last turn dropped',
-    empty: 'No pending changes',
+
+    empty: 'No changes in this session yet — files the agent edits will appear here for review.',
     binary: 'Binary file (no text diff)',
     commentLine: 'Comment on this line',
     commentPlaceholder: 'Write a comment, Enter queues it for the next message…',

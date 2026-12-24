@@ -7,6 +7,8 @@ export default {
   toggleMemory: '打开记忆面板',
   toggleSettings: '打开设置',
   openChanges: '打开变更审查',
+  openScheduled: '打开定时任务面板',
+  newScheduled: '新建定时任务',
   openBtw: '打开 /btw 旁路问答',
   toggleActivity: '切换任务与待办面板',
   switchMode: '切换到 {mode}',

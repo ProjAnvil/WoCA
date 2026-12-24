@@ -115,7 +115,7 @@ describe('status modal', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(click)
     const w = mountModal()
     await settled(w)
-    await w.findAll('.icon-btn')[0].trigger('click')
+    await w.findAll('.w-icon-btn')[0].trigger('click')
     expect(createObjectURL).toHaveBeenCalled()
     expect(click).toHaveBeenCalled()
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:diag')

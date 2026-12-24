@@ -1,4 +1,5 @@
 import { toErrorMessage } from '../lib/errors'
+import { isTextPreviewable } from '../lib/files'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { WorkspaceFile } from '../types'
@@ -10,6 +11,15 @@ import {
   type WorkspaceChange,
 } from '../api/client'
 import i18n from '../i18n'
+
+// Known server preview rejections map to their i18n sentence; anything else
+// (network failures, unexpected 500s) keeps the raw message so debugging
+// information survives.
+function previewErrorKey(raw: string): string {
+  if (raw.includes('not previewable')) return i18n.global.t('workspace.previewUnsupported')
+  if (raw.includes('too large')) return i18n.global.t('workspace.previewTooLarge')
+  return raw
+}
 
 // Split-layout constants (px). The chat column keeps a usable minimum —
 // bubbles, tool cards and the composer stay readable at 380px (mirrors the
@@ -165,6 +175,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       previewError.value = i18n.global.t('workspace.demoNoContent')
       return
     }
+    // Client-side gate on the coarse binary-extension mirror: known-binary
+    // files never reach the server, so the pane shows guidance instead of a
+    // round-tripped rejection (the server still makes the final call).
+    if (!isTextPreviewable(file.name)) {
+      preview.value = file
+      previewError.value = i18n.global.t('workspace.previewUnsupported')
+      return
+    }
     previewLoading.value = true
     previewError.value = ''
     preview.value = { ...file, content: '' }
@@ -172,7 +190,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const full = await getWorkspaceFile(file.path, root.value || undefined)
       preview.value = full
     } catch (e) {
-      previewError.value = toErrorMessage(e)
+      previewError.value = previewErrorKey(toErrorMessage(e))
       preview.value = null
     } finally {
       previewLoading.value = false

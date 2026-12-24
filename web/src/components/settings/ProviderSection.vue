@@ -127,8 +127,8 @@ const providerHint = computed(
   margin-left: 8px;
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 10.5px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-2xs);
   font-weight: 400;
   color: var(--text-2);
   vertical-align: 1px;
@@ -141,7 +141,7 @@ const providerHint = computed(
   margin-left: 6px;
   color: var(--link);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .managed-cta:hover {

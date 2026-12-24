@@ -51,7 +51,7 @@ const savingThis = computed(() => store.savingSection === props.section)
   display: none;
   width: 6px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--warn);
   flex: none;
 }

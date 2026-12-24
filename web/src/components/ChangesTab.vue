@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronRight, FilePlus2, FileX2, MessageSquarePlus, RefreshCw, RotateCcw, Undo2 } from 'lucide-vue-next'
+import WIconButton from './ui/WIconButton.vue'
+import { Check, ChevronRight, FilePlus2, FileX2, MessageSquarePlus, RefreshCw, Undo2 } from 'lucide-vue-next'
 import WSkeleton from './ui/WSkeleton.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useConfirmStore } from '../stores/confirm'
 import { useToastStore } from '../stores/toast'
-import { useSessionStore } from '../stores/sessions'
-import { dropLastTurn, type WorkspaceChange } from '../api/client'
+import { type WorkspaceChange } from '../api/client'
 
 // The Changes review tab (P2-4): every pending (undoable) workspace change
 // as a stacked unified-diff card, per-file and whole-workspace rollback
@@ -17,7 +17,6 @@ const { t } = useI18n()
 const store = useWorkspaceStore()
 const confirmDialog = useConfirmStore()
 const toast = useToastStore()
-const sessions = useSessionStore()
 
 const expanded = ref(new Set<string>())
 const commentDraft = ref<Record<string, string>>({})
@@ -57,26 +56,6 @@ async function rollbackFile(c: WorkspaceChange) {
   if (!ok) return
   await store.undo(c.path)
   toast.success(t('workspace.changes.rolledBack'))
-}
-
-async function dropConversation() {
-  const sid = sessions.activeId
-  if (!sid) return
-  const ok = await confirmDialog.ask({
-    title: t('workspace.changes.dropTurnTitle'),
-    body: t('workspace.changes.dropTurnBody'),
-    confirmLabel: t('workspace.changes.dropTurn'),
-    cancelLabel: t('common.cancel'),
-    tone: 'danger',
-  })
-  if (!ok) return
-  try {
-    await dropLastTurn(sid)
-    await sessions.loadSession(sid)
-    toast.success(t('workspace.changes.turnDropped'))
-  } catch (e) {
-    toast.error(e)
-  }
 }
 
 /* ------------------------- inline review comments ------------------------- */
@@ -120,7 +99,7 @@ function clearComments() {
 <template>
   <div class="changes-tab">
     <div class="changes-toolbar">
-      <span class="changes-count">
+      <span v-if="store.changes.length" class="changes-count">
         {{ t('workspace.changes.pendingCount', { count: store.changes.length }) }}
       </span>
       <span class="changes-toolbar-actions">
@@ -133,12 +112,9 @@ function clearComments() {
         >
           <Undo2 :size="13" /> {{ t('workspace.changes.rollbackAll') }}
         </button>
-        <button class="changes-act" type="button" :title="t('workspace.changes.dropTurnTitle')" @click="dropConversation">
-          <RotateCcw :size="13" /> {{ t('workspace.changes.dropTurn') }}
-        </button>
-        <button class="icon-btn" type="button" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="store.refreshChanges()">
+        <WIconButton :label="t('common.refresh')" size="sm" @click="store.refreshChanges()">
           <RefreshCw :size="14" />
-        </button>
+        </WIconButton>
       </span>
     </div>
 
@@ -381,7 +357,7 @@ function clearComments() {
   max-height: 320px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
   line-height: 1.5;
 }
 .diff-binary {
@@ -431,7 +407,7 @@ function clearComments() {
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-2xs);
 }
 .diff-comment-input:focus-visible {
   outline: 2px solid var(--focus);

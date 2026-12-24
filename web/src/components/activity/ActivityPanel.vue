@@ -385,7 +385,7 @@ let tabResizeObserver: ResizeObserver | null = null
   border-radius: var(--radius-full);
   background: var(--brand-soft);
   color: var(--brand-text);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 16px;
   text-align: center;
 }

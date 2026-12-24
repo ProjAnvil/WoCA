@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from '../ui/WIconButton.vue'
 import { Globe, RefreshCw, Trash2 } from 'lucide-vue-next'
 import {
   addWebProfile,
@@ -101,9 +102,9 @@ async function remove(p: WebProfile) {
           <span class="edge-id">{{ p.label || p.url }}</span>
           <span v-if="p.id === last" class="edge-current">{{ t('settings.remotes.lastUsed') }}</span>
         </button>
-        <button class="icon-btn" :title="t('settings.remotes.remove')" :data-testid="`remote-remove-${p.id}`" @click="remove(p)">
+        <WIconButton :label="t('settings.remotes.remove')" size="sm" variant="danger" :data-testid="`remote-remove-${p.id}`" @click="remove(p)">
           <Trash2 :size="13" />
-        </button>
+        </WIconButton>
       </div>
       <p v-if="!profiles.length && !addError" class="row-hint">{{ t('settings.remotes.empty') }}</p>
     </div>

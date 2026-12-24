@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WIconButton from './ui/WIconButton.vue'
 import { Brain, Plus, Search, Trash2, X } from 'lucide-vue-next'
 import { useMemoryStore } from '../stores/memory'
 import { useConfirmStore } from '../stores/confirm'
@@ -41,6 +42,13 @@ const statsChips = computed(() => {
     .filter((l) => (s.layers[l] ?? 0) > 0)
     .map((l) => ({ layer: l, label: layerLabel(l), count: s.layers[l] }))
 })
+
+// What each bucket means, in user words — the L-numbers stay internal.
+const layerExplain: Record<string, string> = {
+  L2_semantic: 'memory.explain.semantic',
+  L3_procedural: 'memory.explain.procedural',
+  L1_episodic: 'memory.explain.episodic',
+}
 
 // Insights & predictions render as their own group at the top.
 const insightItems = computed(() =>
@@ -112,9 +120,9 @@ function toggleLayer(layer: string) {
           {{ t('memory.title') }}
           <span class="mem-ws">{{ memory.workspaceName || t('memory.defaultWorkspace') }}</span>
         </span>
-        <button class="icon-btn" type="button" :aria-label="t('common.close')" @click="memory.close()">
+        <WIconButton :label="t('common.close')" size="sm" @click="memory.close()">
           <X :size="16" aria-hidden="true" />
-        </button>
+        </WIconButton>
       </div>
 
       <div class="card-body memory-body">
@@ -131,6 +139,7 @@ function toggleLayer(layer: string) {
               :key="c.layer"
               class="mem-chip"
               :class="{ active: memory.layerFilter === c.layer }"
+              :title="layerExplain[c.layer] ? t(layerExplain[c.layer]) : undefined"
               @click="toggleLayer(c.layer)"
             >
               {{ c.label }} {{ c.count }}
