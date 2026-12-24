@@ -1,3 +1,7 @@
+// tools/web.go builds the WebFetch and WebSearch tools — URL
+// validation, HTML stripping, result formatting — over a process-wide
+// websearch.Router set by SetWebSearchConfig.
+
 package tools
 
 import (

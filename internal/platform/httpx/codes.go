@@ -1,8 +1,8 @@
-// Package httpx: error-code registry (api-standard.md §1). Codes are the
-// stable, non-localized identity of an error — messages stay English and
-// the frontend maps code → i18n key. New codes are born here and nowhere
-// else; segments follow the standard (S-B business, S-E edge, S-C config
-// plane, S-O ops console, S-G machine channel, S-W worker, C-N native).
+// codes.go is the error-code registry (api-standard.md §1): the stable,
+// non-localized identity of every API error. New codes are born here
+// and nowhere else; messages stay English and the frontend maps
+// code → i18n key.
+
 package httpx
 
 import "net/http"

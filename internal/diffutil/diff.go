@@ -3,6 +3,7 @@
 // algorithm over lines, keeping one diagonal-index map per d for
 // backtracking; pathologically different inputs fall back to a single
 // whole-file replace hunk so cost stays bounded.
+
 package diffutil
 
 import (

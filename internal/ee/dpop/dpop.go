@@ -3,6 +3,7 @@
 // htm/htu/iat/jti/ath claims, RFC 7638 thumbprints, and a bounded replay
 // cache. Signing is shared with the native-client module; verification is the
 // gateway's job.
+
 package dpop
 
 import (

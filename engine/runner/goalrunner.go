@@ -1,3 +1,7 @@
+// runner/goalrunner.go drives the goal loop from the runner: RunGoal
+// pumps the goal graph stream, folds interrupt answers back in, and
+// extracts the terminal summary from the goal snapshot.
+
 package runner
 
 import (

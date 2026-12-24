@@ -6,6 +6,7 @@
 // — lives in engine/a2a; this package owns the woca-specific implementation
 // (design spec docs/superpowers/specs/2026-12-22-a2a-side-agents-design.md
 // §3.D2).
+
 package a2a
 
 import "context"

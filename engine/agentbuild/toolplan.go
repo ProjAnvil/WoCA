@@ -1,3 +1,7 @@
+// agentbuild/toolplan.go compiles tool composition: a ToolPlan filters
+// the default registry, host tools register by category, and
+// permission rules merge across settings layers.
+
 package agentbuild
 
 import (

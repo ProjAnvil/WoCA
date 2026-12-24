@@ -2,6 +2,7 @@
 // from internal/console so the web server (which console transitively
 // depends on) can share the same list for its autocomplete API without an
 // import cycle.
+
 package slashcmds
 
 import (

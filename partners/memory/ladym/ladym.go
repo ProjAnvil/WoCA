@@ -12,6 +12,7 @@
 //			DBPath: "/var/lib/myapp/memories.db",
 //		})),
 //	)
+
 package ladym
 
 import (

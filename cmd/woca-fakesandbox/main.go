@@ -7,6 +7,7 @@
 // `make dist-role ROLE=woca-fakesandbox` still bakes it through the same
 // generic packaging (build/dist/Dockerfile), which is exactly how the
 // sandboxlab compose consumes it.
+
 package main
 
 import (

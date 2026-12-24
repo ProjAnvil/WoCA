@@ -1,3 +1,7 @@
+// agentbuild/layers.go loads config layers — hooks, permission rules,
+// skills, agent definitions, MCP specs — from workspace, home, and
+// plugin sources and merges them with conflict logging.
+
 package agentbuild
 
 import (

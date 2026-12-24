@@ -1,6 +1,7 @@
 // agentnodes.go builds the graph's node functions: the model node (LLM
 // turns with escalation), the tools node (dispatch + permission gate),
 // the observed wrapper that emits span events, and the terminal routing.
+
 package agent
 
 import (

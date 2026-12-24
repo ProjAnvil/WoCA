@@ -1,4 +1,5 @@
 // Package searchapi provides a client for generic JSON web-search APIs.
+
 package searchapi
 
 import (

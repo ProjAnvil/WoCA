@@ -1,3 +1,7 @@
+// tenant.go builds the `woca tenant` CLI group: tenant and API-key
+// administration over the settings database, with one-time key display and
+// best-effort tenant-plane change notifications.
+
 package tenantcmd
 
 import (

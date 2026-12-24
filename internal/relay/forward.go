@@ -1,3 +1,7 @@
+// forward.go is the relay's forwarding half: park an authenticated client
+// request on its bridge (or an X-Woca-Peer group member) and stream the
+// parked answer back to the client.
+
 package relay
 
 import (

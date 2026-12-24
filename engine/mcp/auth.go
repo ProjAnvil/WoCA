@@ -4,6 +4,7 @@
 // callback. The resulting access token is handed to the caller (persisted as
 // an encrypted secret by the harness) and injected as a Bearer header by the
 // streamable-HTTP transport.
+
 package mcp
 
 import (

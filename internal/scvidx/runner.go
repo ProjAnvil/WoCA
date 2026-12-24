@@ -7,6 +7,7 @@
 // LadyM v0.11.0 stopped parsing code; SCV owns code structure. This
 // package is the bridge from "SCV analyzed the tree" to "woca remembers
 // the codebase".
+
 package scvidx
 
 import (

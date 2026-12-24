@@ -3,6 +3,7 @@
 // server-confirmed mkdir, path validation, and a debounced change stream.
 // Every route sits behind the gateway's scope enforcement like the rest of
 // the API surface (R2: no anonymous /api access).
+
 package server
 
 import (

@@ -1,6 +1,7 @@
 // gwauth.go is the gateway client's core-facing surface: core sessions
 // (login/introspect/logout over the machine identity) and the model
 // catalog fetch/verify the config plane serves downstream.
+
 package bridge
 
 import (

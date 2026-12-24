@@ -1,3 +1,7 @@
+// agent/approval.go implements the hooks and approval supersteps:
+// PreToolUse hooks, permission evaluation, batched ask gating, and
+// session grants feeding the tools node's decisions.
+
 package agent
 
 // The hooks and approval supersteps (graph-native HITL design §3.1, audit

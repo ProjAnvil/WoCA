@@ -1,5 +1,6 @@
 // handlers_models.go serves the model-preset catalog the web model picker
 // reads (presets verified against the core's own catalog).
+
 package configsvc
 
 import (

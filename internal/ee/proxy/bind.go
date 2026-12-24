@@ -1,3 +1,7 @@
+// bind.go serves POST /internal/bindings — idempotent allocate-or-bind of a
+// workspace to an executor: new bindings are placed on a healthy executor
+// (else degraded); existing ones answer from the table without placement.
+
 package proxy
 
 import (

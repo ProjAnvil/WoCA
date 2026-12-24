@@ -1,3 +1,6 @@
+// webprofiles.go is the bridge's saved remote-profile store: CRUD of remote
+// origins in LocalKV plus the /api/web/profiles routes behind it.
+
 package bridge
 
 // Remote-profile storage for the bridge's embedded web: the saved list of

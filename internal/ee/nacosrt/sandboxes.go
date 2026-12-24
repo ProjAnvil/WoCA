@@ -1,6 +1,7 @@
 // Worker-side sandbox backend reads: the materialized table is the
 // authority (design §10.3 m-4 — the enabled row is read from the
 // materialized table, not the settings overlay).
+
 package nacosrt
 
 import (

@@ -1,6 +1,7 @@
 // Package tui provides a bubbletea terminal interface for the woca agent: a
 // scrolling transcript that updates live as the model streams, and an input
 // line.
+
 package tui
 
 import (

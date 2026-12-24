@@ -7,6 +7,7 @@
 // blocking-query posture): GET /tunnel/poll hands over one parked request,
 // POST /tunnel/respond streams the answer back chunk by chunk (SSE rides
 // it with flushes intact).
+
 package bridge
 
 import (

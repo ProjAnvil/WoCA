@@ -9,6 +9,7 @@
 // Persistence lives in the settings database: edge.* keys in the plain
 // settings table, the machine private key in the encrypted secrets store.
 // The legacy ~/.woca/bridge-gateway.json state migrates on first boot.
+
 package bridge
 
 import (

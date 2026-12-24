@@ -6,6 +6,7 @@
 // Nothing in this package imports a Docker client; the production
 // implementation lives behind the same interface elsewhere so that plain
 // `go test ./...` needs no daemon.
+
 package executor
 
 import (

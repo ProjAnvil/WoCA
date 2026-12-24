@@ -5,6 +5,7 @@
 // materialized as ~/.woca/mcp.json specs consumed at agent startup. The
 // checkbox selection lives in the settings database (claude-skills /
 // claude-mcp).
+
 package claudeenv
 
 import (

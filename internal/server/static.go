@@ -1,5 +1,6 @@
-// Package server exposes the woca coding agent over an HTTP API (SSE stream +
-// JSON commands) and serves the embedded web frontend.
+// static.go serves the embedded web frontend: the SPA assets from the
+// edition's fs.FS and the boot/health fallback pages.
+
 package server
 
 import (

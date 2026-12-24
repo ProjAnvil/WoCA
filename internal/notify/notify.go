@@ -1,5 +1,6 @@
 // Package notify delivers terminal notifications: a BEL attention bell plus
 // an iTerm2/ConEmu-style OSC 9 toast. Enabled unless WOCA_NOTIFY=0.
+
 package notify
 
 import (

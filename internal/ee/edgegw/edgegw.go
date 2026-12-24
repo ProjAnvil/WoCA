@@ -6,6 +6,7 @@
 // SPA, /api/*, SSE) parks here until the target bridge's outbound tunnel
 // picks it up and streams the answer back — scenario four: any-place web
 // commanding a NAT-hidden bridge.
+
 package edgegw
 
 import (

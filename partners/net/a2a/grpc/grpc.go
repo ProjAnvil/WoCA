@@ -5,6 +5,7 @@
 // the SDK's own one-liner:
 //
 //	a2aclient.NewFromCard(ctx, card, a2agrpc.WithGRPCTransport(grpc.WithInsecure()))
+
 package grpc
 
 import (

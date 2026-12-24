@@ -3,6 +3,7 @@
 // DSNs encrypted at rest via AES-256-GCM. The engine core depends on the
 // settings.Source interface only; this concrete store is linked by the woca
 // binaries' assembly layer.
+
 package store
 
 import (

@@ -5,6 +5,7 @@
 //
 // Single-file, stdlib-only. Newline-delimited JSON-RPC over stdio (the
 // MCP stdio transport).
+
 package main
 
 import (

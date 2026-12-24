@@ -1,3 +1,7 @@
+// websearchapi.go is the settings panel's web-search API: the provider
+// catalog with enable flags and failover order (GET), persistence (PUT),
+// and a live connectivity test.
+
 package server
 
 // The web-search configuration API backing the settings panel's web-search

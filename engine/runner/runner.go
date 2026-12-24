@@ -1,6 +1,7 @@
 // Package runner drives an agent run: it streams graph progress chunks,
 // renders them, and resolves permission interrupts through a caller-supplied
 // handler.
+
 package runner
 
 import (

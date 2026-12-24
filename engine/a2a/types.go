@@ -17,6 +17,7 @@
 // the SDK (a2agrpc, a2apb) must not be imported: they add ~9 MB of linked
 // runtime for a binding the woca deployment shape does not use. The
 // imports_test.go guard enforces this.
+
 package a2a
 
 import "time"

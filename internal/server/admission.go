@@ -1,3 +1,7 @@
+// admission.go is the per-session run gate: one run at a time with FIFO
+// waiters queued behind it (capped per session), position callbacks,
+// context cancellation, and release.
+
 package server
 
 import (

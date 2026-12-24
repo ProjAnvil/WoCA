@@ -1,3 +1,6 @@
+// palette.go is the TUI's command palette: the registered actions, fuzzy
+// filtering, and the open/navigate/confirm key handling and rendering.
+
 package tui
 
 import (

@@ -1,3 +1,7 @@
+// interrupt.go renders graph pauses as the public Interrupt view —
+// permission, ask-user, plan, approvals, multi-card — and folds host
+// answers back into the runner's resume value.
+
 package engine
 
 import (

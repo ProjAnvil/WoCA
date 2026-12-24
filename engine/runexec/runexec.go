@@ -6,6 +6,7 @@
 // falling back to their build-time instances when absent. It lives
 // outside internal/agent and internal/tools so both (and the mcp/hooks
 // packages) can import it without cycles.
+
 package runexec
 
 import (

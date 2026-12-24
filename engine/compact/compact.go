@@ -1,6 +1,7 @@
 // Package compact implements auto-compaction: when a conversation
 // approaches the context budget, older messages are summarized and replaced by
 // a summary message, keeping the recent tail intact.
+
 package compact
 
 import (

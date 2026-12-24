@@ -1,3 +1,7 @@
+// agent/subagents.go builds custom subagent definitions into child
+// Agents registered as content-addressed parent-graph nodes, with
+// debounced graph rebuilds when the def set changes.
+
 package agent
 
 // Content-addressed subagent child registry (graph-native HITL Task 6,

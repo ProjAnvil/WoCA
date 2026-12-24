@@ -1,3 +1,7 @@
+// workspace.go is the executor's host-side workspace store: per-ID
+// directories under one root, importing archives through a size-capped,
+// symlink-safe rewrite into the sandbox's /workspace.
+
 package executor
 
 // Workspace storage for the EE sandbox plane (spec §5.3): host-side

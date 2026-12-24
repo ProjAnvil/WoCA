@@ -7,6 +7,7 @@
 // tenancy.Local(), whose unrestricted (nil) scope set grants every scope —
 // the code path is identical to enterprise deployments, only the policy differs
 // (design doc §3.3).
+
 package authz
 
 import (

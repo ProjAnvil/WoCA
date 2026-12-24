@@ -1,3 +1,8 @@
+// graph.go is the read-only query surface over SCV structure snapshots:
+// Store discovers <repo>/structure.vg under the analysis roots, caches
+// loaded graphs, and answers Repos, Search, Node, Cypher, Impact and
+// sha256-verified Source queries.
+
 package scv
 
 import (

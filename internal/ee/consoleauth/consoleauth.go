@@ -6,6 +6,7 @@
 // hosts). Configured credentials require a login exchange that mints a
 // server-side session cookie. No keys to mint, no roles to manage — the
 // consoles are single-admin surfaces by design.
+
 package consoleauth
 
 import (

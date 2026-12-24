@@ -1,3 +1,7 @@
+// websearch/router.go dispatches queries across providers with
+// throttle-only failover, per-provider cooldowns, domain filtering,
+// stats, and event hooks.
+
 package websearch
 
 import (

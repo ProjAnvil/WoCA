@@ -5,6 +5,7 @@
 //	eval "$(woca-cofferenv e2e/regression/ent.env)"
 //
 // The output carries plaintext — pipe it to eval, never to a log.
+
 package main
 
 import (

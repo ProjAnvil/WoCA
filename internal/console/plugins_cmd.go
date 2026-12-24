@@ -1,3 +1,6 @@
+// plugins_cmd.go is the console's /plugins command: listing and installing
+// plugins and toggling them via the settings store's disabled list.
+
 package console
 
 import (

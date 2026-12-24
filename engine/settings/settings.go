@@ -1,6 +1,7 @@
 // Package settings persists woca's user-facing configuration (provider,
 // model, endpoints, storage backends) in the woca database, with API keys and
 // DSNs encrypted at rest via AES-256-GCM.
+
 package settings
 
 import (

@@ -1,3 +1,6 @@
+// patrol.go is the executor's periodic disk patrol: a WARN-level loop over
+// the workspace root's free-space watermark and per-workspace sizes.
+
 package executor
 
 // Disk patrol (spec §8.4 defense item 3, the third disk closure): a

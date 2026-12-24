@@ -1,5 +1,6 @@
 // handlers_settings.go serves the settings generation plane: the
 // authoritative settings the config service publishes to roles.
+
 package configsvc
 
 import (

@@ -26,6 +26,7 @@
 // The proxy registers with no registry and writes no ack of its own (it is
 // stateless by design); its database is the shared woca database the entry
 // point resolves (WOCA_DB, nacos:// included via wocadb's DSN seam).
+
 package proxy
 
 import (

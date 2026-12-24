@@ -1,3 +1,7 @@
+// settings/keys.go declares the managed settings keys, their help text,
+// and secret classification, with the typed Apply/KeyValue parsing
+// shared by the config CLI and the web settings API.
+
 package settings
 
 import (

@@ -4,6 +4,7 @@
 // web pages, and the facade serves the SPA while proxying every /api call
 // back to the server (product design: the console is a separate service
 // that reaches woca-scheduler through deployment-layer discovery).
+
 package opsui
 
 import (

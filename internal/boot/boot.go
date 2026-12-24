@@ -3,6 +3,7 @@
 // lines are plain stderr (monochrome, no ANSI escapes) — the same human
 // channel as the "woca web:" line, so machine consumers of stdout stay
 // untouched.
+
 package boot
 
 import (

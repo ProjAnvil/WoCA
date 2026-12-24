@@ -1,3 +1,6 @@
+// agent/toolsummary.go generates one-line LLM labels for completed
+// tool batches, buffered until settled and drained by the host.
+
 package agent
 
 import (

@@ -1,3 +1,6 @@
+// changesapi.go is the workspace review plane: pending-change diffs,
+// workspace rollback (undo), and session transcript truncation.
+
 package server
 
 // changesapi.go — the checkpoint/changes plane for the web UI's review

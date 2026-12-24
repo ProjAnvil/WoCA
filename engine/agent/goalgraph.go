@@ -1,3 +1,7 @@
+// agent/goalgraph.go compiles the goal loop as a StateGraph — assess,
+// execute, evaluate nodes with cycle and token budgets, verdict
+// parsing, and the GoalDelta/GoalNote event vocabulary.
+
 package agent
 
 import (

@@ -2,6 +2,7 @@
 // candidate sandbox backends, guards the single-enabled invariant, and
 // stores each backend's API key encrypted under "sandbox-api-key:<id>".
 // The key itself never rides any CRUD response — only key_set does.
+
 package configsvc
 
 import (

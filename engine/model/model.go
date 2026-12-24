@@ -1,5 +1,6 @@
 // Package model provides a chat-model Router with retry and fallback behavior,
 // falling back to an alternate model on overload/transient errors.
+
 package model
 
 import (

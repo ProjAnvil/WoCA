@@ -5,6 +5,7 @@
 // Plugins are installed under ~/.woca/plugins (from a local path or a git
 // URL — the marketplace-level distribution unit) and their contributions
 // merge into the session at startup.
+
 package plugins
 
 import (

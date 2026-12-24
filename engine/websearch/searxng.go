@@ -1,3 +1,6 @@
+// websearch/searxng.go queries a SearXNG instance's JSON API — the
+// keyless provider with a clean terms-of-use story.
+
 package websearch
 
 import (

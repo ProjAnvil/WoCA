@@ -1,5 +1,6 @@
 // Package bus provides a minimal in-process message bus for the SendMessage
 // tool (team/coordinator-style coordination plumbing).
+
 package bus
 
 import "sync"

@@ -2,6 +2,7 @@
 // full-tree endpoint, the lazy per-directory listing (GET /api/workspace/children)
 // and the file preview. The tree and listing logic itself lives in
 // workspace.go; the session CRUD handlers live in sessions.go.
+
 package server
 
 import (

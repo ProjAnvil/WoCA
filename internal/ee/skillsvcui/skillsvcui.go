@@ -4,6 +4,7 @@
 // (internal/ee/skillsvc) without any web pages, and the facade serves the
 // SPA under /skillsvc/ while proxying every /api call back to the server
 // — the same split as opsconsole/opsui.
+
 package skillsvcui
 
 import (

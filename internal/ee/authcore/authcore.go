@@ -5,6 +5,7 @@
 // direct-connect bridges forward logins over the machine channel
 // (introspection, §2.7). Revocation is immediate: the next validation
 // fails; nothing about a user identity is ever synchronized outward.
+
 package authcore
 
 import (

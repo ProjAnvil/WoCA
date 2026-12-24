@@ -5,6 +5,7 @@
 // (with the DPoP thumbprint so the edge verifies proofs at its own origin),
 // and revocation is edge-initiated after the edge checks the proof. The
 // private network is the boundary, like every other /gw route.
+
 package nativeauth
 
 import (

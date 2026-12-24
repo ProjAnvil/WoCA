@@ -1,3 +1,7 @@
+// middleware.go is webfx's middleware set: request IDs, request logging,
+// and panic recovery, plus captureWriter — a status-capturing
+// ResponseWriter that preserves flush, hijack, and ReadFrom.
+
 package webfx
 
 import (

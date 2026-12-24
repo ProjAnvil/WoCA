@@ -74,3 +74,6 @@ engine/test/smoke/.env
 **/.env.plain
 # local build artifacts of the coffer env resolver
 /woca-cofferenv
+
+# local build artifacts of the executor entrypoint
+/woca-executor

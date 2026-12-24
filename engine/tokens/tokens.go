@@ -17,6 +17,7 @@
 // framework's chars/4: Chinese text tokenizes at roughly one token per
 // character, which chars/4 underestimates several-fold and the 1.25 scaling
 // clamp cannot repair.
+
 package tokens
 
 import (

@@ -4,6 +4,7 @@
 // records into a target memory.Engine (the remote ladyM enterprise client) under a
 // chosen workspace key. The remote attention gate may drop duplicates —
 // drops are counted, not errors.
+
 package ladym
 
 import (

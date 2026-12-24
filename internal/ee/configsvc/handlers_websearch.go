@@ -1,5 +1,6 @@
 // handlers_websearch.go serves the web-search backend configuration
 // (provider/credentials) the web settings page edits.
+
 package configsvc
 
 // The config plane's web-search probe: run one real query with the chain the

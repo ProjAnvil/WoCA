@@ -1,3 +1,7 @@
+// remote.go is the HTTP client for the SCV service (REST + SSE under
+// api/v1): job lifecycle types, run control (Run/Resume/Cancel/Wait),
+// SSE event streaming, and the model-config and health endpoints.
+
 package scv
 
 import (

@@ -1,3 +1,7 @@
+// sessions.go manages the TUI's active conversation against the shared
+// session store: new chat, switching (/resume), transcript and todo
+// persistence, and active-workspace tracking for the sidebar.
+
 package tui
 
 import (

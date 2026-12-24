@@ -2,6 +2,7 @@
 // claims its machine identity with an enrollment token) and
 // RequestEnrollment (the pending-approval path — publish a fingerprint,
 // wait for the operator's console approval).
+
 package bridge
 
 import (

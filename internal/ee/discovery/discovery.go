@@ -18,6 +18,7 @@
 // address changes roll out by restarting the process, same as a ConfigMap
 // rollout in K8s. Credentials come from WOCA_DISCOVERY_USERNAME /
 // WOCA_DISCOVERY_PASSWORD (Nacos login).
+
 package discovery
 
 import (

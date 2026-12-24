@@ -22,6 +22,7 @@
 // agent, and where drained items land in the history (run-start prepend vs
 // after-tool-results attach) is the agent's composition. The package must
 // not import internal/agent (guard test).
+
 package queue
 
 import (

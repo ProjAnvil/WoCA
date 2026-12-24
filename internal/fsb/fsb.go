@@ -5,6 +5,7 @@
 // escapes cannot leave the jail (string-prefix checks are not trustworthy
 // — see FileBrowser CVE-2026-54094). Out-of-jail and non-existent paths
 // fail identically so the API does not leak which paths exist.
+
 package fsb
 
 import (

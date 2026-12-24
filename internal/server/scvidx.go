@@ -1,3 +1,7 @@
+// scvidx.go is the idle SCV driver on the server: a 30s loop that indexes
+// quiet workspaces with the scv binary, injects the documents into memory,
+// and exposes the settings page's per-workspace status.
+
 package server
 
 import (

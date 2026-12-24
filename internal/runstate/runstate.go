@@ -4,6 +4,7 @@
 // run re-queued by the reconciler, and SSE replay reads run_events directly.
 // On postgres the tables are tenant-scoped by RLS via the wocadb GUC
 // pipeline; sqlite keeps the single-tenant personal-edition posture.
+
 package runstate
 
 import (

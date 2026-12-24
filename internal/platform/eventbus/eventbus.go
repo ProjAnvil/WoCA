@@ -4,6 +4,7 @@
 // preserves current single-node behavior and future remote implementations
 // (NATS/gRPC) live in their own subpackages. This package depends on the
 // standard library only.
+
 package eventbus
 
 import (

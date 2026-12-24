@@ -1,5 +1,8 @@
-// Package server exposes the woca coding agent over an HTTP API (SSE stream +
-// JSON commands) and serves the embedded web frontend.
+// sessions.go serves the session CRUD surface of the HTTP API: create
+// (with workspace binding), list, get and delete — the drawer's data
+// plane. The session store lives in session.go; the sidecars in
+// sessionsidecar.go.
+
 package server
 
 import (

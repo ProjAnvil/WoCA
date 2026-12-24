@@ -3,6 +3,7 @@
 // the LadyM memory engine, and hands the composition root (agentbuild — the
 // engine core) fully injected options. The engine package and its hosts
 // never link this; only the woca command binaries and the serve forms do.
+
 package assembly
 
 import (

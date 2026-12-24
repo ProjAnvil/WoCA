@@ -1,3 +1,7 @@
+// ask.go drives the TUI's blocking prompts: tool approvals (allow/deny),
+// agent questions, and plan approvals — key handling, answer assembly,
+// and abort paths.
+
 package tui
 
 import (

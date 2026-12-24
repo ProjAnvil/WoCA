@@ -1,5 +1,7 @@
-// Package server exposes the woca coding agent over an HTTP API (SSE stream +
-// JSON commands) and serves the embedded web frontend.
+// runs.go is the run-creation core: admission gating, prompt/attachment
+// assembly, run registration and the in-process start path. The HTTP
+// face lives in runapi.go; queue dispatch in dispatch.go.
+
 package server
 
 import (

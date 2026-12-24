@@ -2,6 +2,7 @@
 // seam: the scheduler role's embedded run loop (internal/ee/schedulerloop)
 // parks between empty claims on the same NATS wake-up the standalone worker
 // uses, instead of polling the database blind.
+
 package edition
 
 import (

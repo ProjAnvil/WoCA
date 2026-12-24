@@ -1,4 +1,5 @@
 // Package session persists agent transcripts to JSON-lines files.
+
 package session
 
 import (

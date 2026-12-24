@@ -16,6 +16,7 @@
 //
 // Edition boundary: this package depends only on the standard library,
 // zerolog, and internal/platform — never on internal/ee.
+
 package webfx
 
 import (

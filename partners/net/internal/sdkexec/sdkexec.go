@@ -3,6 +3,7 @@
 // fetching, and the vocabulary translation maps. Internal on purpose — its
 // signatures mention SDK types, and the battery's public face stays
 // engine-vocabulary only.
+
 package sdkexec
 
 import (

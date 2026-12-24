@@ -6,6 +6,7 @@
 // writes NO ack of its own — its whole world is the shared woca database
 // (workspace bindings + executor config acks), resolved through WOCA_DB
 // (nacos:// references included, via the discovery DSN seam).
+
 package main
 
 import (

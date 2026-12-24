@@ -1,3 +1,7 @@
+// sessionstate.go is the session_state table's store: one row per session
+// recording running/awaiting run status and the owning pid@host, written and
+// read under the caller's postgres tenant (SET LOCAL app.tenant_id for RLS).
+
 package wocadb
 
 import (

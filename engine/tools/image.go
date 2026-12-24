@@ -1,3 +1,7 @@
+// tools/image.go detects attachable image files, downscales and
+// base64-encodes them into ImagePayloads, and formats the Read tool's
+// image result.
+
 package tools
 
 import (

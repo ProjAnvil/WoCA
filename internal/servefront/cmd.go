@@ -1,6 +1,7 @@
 // cmd.go builds the serve-front cobra commands: `woca serve` (with the
 // edition attached) and `woca web start|stop|restart|status` (the
 // background-daemon manager).
+
 package servefront
 
 import (

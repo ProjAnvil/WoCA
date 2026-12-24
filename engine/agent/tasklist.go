@@ -1,3 +1,7 @@
+// agent/tasklist.go is the session-scoped shared task list: records
+// with lifecycle states, atomic claims for teammates, and restore for
+// rehydration.
+
 package agent
 
 import (

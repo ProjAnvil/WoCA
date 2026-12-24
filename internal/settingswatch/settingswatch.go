@@ -11,6 +11,7 @@
 // net for missed notifications and pg-mode deployments. Every applied
 // change records a config ack — the row is the service's inventory entry
 // and heartbeat for the config plane's status view.
+
 package settingswatch
 
 import (

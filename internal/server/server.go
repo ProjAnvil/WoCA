@@ -1,5 +1,6 @@
 // Package server exposes the woca coding agent over an HTTP API (SSE stream +
 // JSON commands) and serves the embedded web frontend.
+
 package server
 
 import (

@@ -1,7 +1,8 @@
-// Package repl editor: interactive line reading with terminal raw-mode
-// editing (backspace, history navigation) and a persistent buffered fallback
+// editor.go is the REPL's line reader: raw-mode terminal editing
+// (backspace, history navigation) with a persistent buffered fallback
 // for non-terminal readers (pipes), so multi-line piped input is not
 // swallowed by a per-call buffer.
+
 package repl
 
 import (

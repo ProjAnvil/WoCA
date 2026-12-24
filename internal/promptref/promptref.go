@@ -1,4 +1,5 @@
 // Package promptref expands local @path prompt references into bounded context.
+
 package promptref
 
 import (

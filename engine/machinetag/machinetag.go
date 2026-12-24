@@ -10,6 +10,7 @@
 // web/src/lib/transcript.ts (RUN_STOPPED_TAG and NOTICE_TAGS); a CI drift
 // check may compare the constants later, mirroring the SSE event-name
 // contract check.
+
 package machinetag
 
 import "strings"

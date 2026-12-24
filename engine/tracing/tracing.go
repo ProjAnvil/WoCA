@@ -5,6 +5,7 @@
 // run's full call chain reconstructs from logs plus the run_events stream
 // (tool_call/tool_result frames are mirrored there by the server); an OTel
 // exporter sink is the later remote implementation.
+
 package tracing
 
 import (

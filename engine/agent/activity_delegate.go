@@ -1,3 +1,7 @@
+// agent/activity_delegate.go delegates the Agent's activity surface —
+// snapshot, shell and task tails, stops, cron delete, release — to its
+// activity.Seam (agent/activity/seam.go).
+
 package agent
 
 import (

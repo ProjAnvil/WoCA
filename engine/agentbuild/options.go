@@ -9,6 +9,7 @@
 // groups import only what they need, so future cmd/ entries can assemble
 // smaller binaries (the server roles never link the terminal frontends, and
 // only UI-serving entries link the embedded SPA).
+
 package agentbuild
 
 import (

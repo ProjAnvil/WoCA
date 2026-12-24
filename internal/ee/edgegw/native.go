@@ -4,6 +4,7 @@
 // RFC 9449 proofs signed at the EDGE origin — so the edge verifies them
 // here (machine introspection + proof check) and the validated caller
 // travels the tunnel as an assertion, exactly like a browser session.
+
 package edgegw
 
 import (

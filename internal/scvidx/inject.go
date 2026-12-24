@@ -1,3 +1,7 @@
+// inject.go moves a finished SCV run's documents into the memory engine at
+// workspace scope: purge older woca:scv memories, then remember each doc
+// and a one-line manifest.
+
 package scvidx
 
 import (

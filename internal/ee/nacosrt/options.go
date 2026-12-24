@@ -2,6 +2,7 @@
 // sandbox params). The console edits them, they ride the pack on the
 // sandbox row, and the executor reads them from the materialized table —
 // the same six fields at every hop.
+
 package nacosrt
 
 import (

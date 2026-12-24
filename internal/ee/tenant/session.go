@@ -8,6 +8,7 @@
 // request must prove possession of (RFC 9449). Like api_keys, these are
 // identity bootstrap tables resolved before any tenant context exists, so RLS
 // does not apply here (the bootstrap-table exception).
+
 package tenant
 
 import (

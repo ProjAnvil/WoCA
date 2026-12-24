@@ -1,3 +1,6 @@
+// local.go is the in-process eventbus.Bus: per-topic publish/subscribe over
+// buffered channels with bounded retention for since-sequence replay.
+
 package eventbus
 
 import (

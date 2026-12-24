@@ -3,6 +3,7 @@
 // client mirrors their values into Mcp-Param-{name} headers on every
 // tools/call POST. Annotations that violate the constraints invalidate the
 // whole tool definition; over HTTP such tools are excluded from tools/list.
+
 package mcp
 
 import (

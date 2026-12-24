@@ -1,3 +1,7 @@
+// quota/oauth.go fetches plan usage from Anthropic's and Codex's OAuth
+// usage endpoints, reading the tokens their CLIs store under ~/.claude
+// and ~/.codex.
+
 package quota
 
 import (

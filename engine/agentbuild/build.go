@@ -1,3 +1,7 @@
+// agentbuild/build.go assembles an App from Options — credentials,
+// model, tools, memory, plugins, MCP — the one construction path shared
+// by the REPL/one-shot, TUI, and web server.
+
 package agentbuild
 
 import (

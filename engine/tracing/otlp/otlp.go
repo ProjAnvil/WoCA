@@ -11,6 +11,7 @@
 // batched, and lossy by design — unreachable endpoints fail fast and drop
 // (bounded queue, no retry), never affecting the agent. Close flushes the
 // pending batch.
+
 package otlp
 
 import (

@@ -1,3 +1,7 @@
+// queue.go is the proxy's per-executor admission: bounded concurrency with
+// FIFO queues, per-tenant queued quotas, disconnect-aware waiters, and
+// slot recall on client cancellation.
+
 package proxy
 
 import (

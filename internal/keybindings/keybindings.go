@@ -2,6 +2,7 @@
 // Bindings resolve a normalized key string (as reported by bubbletea's
 // tea.KeyMsg.String()) to a named action; unknown or malformed overrides are
 // rejected as a whole so a bad config file never makes the TUI unusable.
+
 package keybindings
 
 import (

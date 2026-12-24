@@ -1,3 +1,7 @@
+// service.go is the sandbox HTTP service: the contract's create/destroy,
+// exec/start/output/input/kill, and file endpoints (read/stat/write/mkdir/
+// glob/grep) routed through Backend behind auth and lookup middleware.
+
 package executor
 
 // The executor's contract v2 sandbox HTTP service (internal/platform/

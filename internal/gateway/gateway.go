@@ -4,6 +4,7 @@
 // local provider, which trusts the machine; enterprise deployments inject API-key
 // or OIDC providers — same code path, different policy (design doc §3.3,
 // §11).
+
 package gateway
 
 import (

@@ -1,3 +1,7 @@
+// agent/queue_delegate.go is the Agent's face of the mid-turn queue:
+// queueing user input and notifications, draining, counting, and
+// prepending queued inputs to the next turn's history.
+
 package agent
 
 import (

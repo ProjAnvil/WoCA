@@ -1,3 +1,7 @@
+// tools/background.go manages background Bash shells: session-scoped
+// start, status, output, tail, stdin writes, and kill, with output
+// buffering and completion notifications.
+
 package tools
 
 import (

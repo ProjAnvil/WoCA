@@ -6,6 +6,7 @@
 // It is linked only by the server artifacts (woca-scheduler, woca-worker).
 // The personal edition keeps the zero-dependency local sink (§5.2), so the
 // dependency-hygiene baseline never sees OTel packages.
+
 package obs
 
 import (

@@ -8,6 +8,7 @@
 // imported directly, never through internal/wocadb, which blank-imports
 // pgx) and zerolog (logging). Both are already in the personal dependency
 // baseline (ci/deps-personal.txt).
+
 package relay
 
 import (

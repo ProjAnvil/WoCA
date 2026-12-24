@@ -1,3 +1,7 @@
+// sidebar.go renders and drives the TUI's workspace/session sidebar: row
+// building with collapsible workspace groups, cursor and key handling, and
+// activation.
+
 package tui
 
 import (

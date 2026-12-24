@@ -1,3 +1,7 @@
+// park.go is the relay's parking plane: bounded per-key queues holding
+// client requests until their bridge generation polls, streaming answers
+// back, with revocation drains and client-gone detection.
+
 package relay
 
 import (

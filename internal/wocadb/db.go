@@ -1,6 +1,7 @@
 // Package wocadb opens the woca settings database. SQLite (pure Go driver,
 // stored under ~/.woca by default) is the primary backend; PostgreSQL is
 // available via a postgres:// DSN for server deployments.
+
 package wocadb
 
 import (

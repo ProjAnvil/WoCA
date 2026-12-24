@@ -4,6 +4,7 @@
 // execution environment ride the runs.config_snapshot column as this JSON
 // blob. Both sides import this package, so the schema lives next to the
 // queue it travels over — not in either role.
+
 package runstate
 
 import "encoding/json"

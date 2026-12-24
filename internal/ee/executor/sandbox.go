@@ -1,3 +1,7 @@
+// sandbox.go is the service's live state: each sandbox's container plus its
+// process sessions, whose pump goroutines ring-buffer output for offset
+// snapshots, with idle reaping and coordinated destruction.
+
 package executor
 
 // Live sandbox and session state for the sandbox HTTP service: each

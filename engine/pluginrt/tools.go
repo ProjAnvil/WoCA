@@ -1,3 +1,7 @@
+// pluginrt/tools.go assembles the plugin tool families — browser,
+// python, pdf, office — from the installed runtimes, resolving each
+// subprocess's workspace from the run context.
+
 package pluginrt
 
 import (

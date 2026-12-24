@@ -2,6 +2,7 @@
 // serve form may inject (observability, authn, message plane, run loop,
 // nacos registry). The zero Edition keeps the personal posture — every
 // field nil means the serve path runs its plain-core default.
+
 package servefront
 
 import (

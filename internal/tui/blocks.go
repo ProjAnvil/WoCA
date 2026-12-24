@@ -1,3 +1,7 @@
+// blocks.go is the transcript's in-memory model: typed blocks (user,
+// stream, tool call/result, system) in a bounded list, plus the transcript
+// review overlay's rendering, folding, and navigation.
+
 package tui
 
 import (

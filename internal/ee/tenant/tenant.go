@@ -7,6 +7,7 @@
 // does not apply to these tables — the authentication lookup must resolve
 // the tenant from the credential itself, before any tenant context exists
 // (the bootstrap-table exception; all business tables are RLS-scoped).
+
 package tenant
 
 import (

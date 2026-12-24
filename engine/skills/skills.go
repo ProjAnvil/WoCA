@@ -1,5 +1,6 @@
 // Package skills loads agent skills (SKILL.md files with YAML frontmatter)
 // from a skills directory.
+
 package skills
 
 import (

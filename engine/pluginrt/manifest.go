@@ -10,6 +10,7 @@
 //	         the woca-plugins/<name> directory carries the manifest + docs.
 //	python — the plugin's scripts and dependency lock are embedded and run
 //	         inside a uv-managed venv; only embedded scripts are executable.
+
 package pluginrt
 
 import (

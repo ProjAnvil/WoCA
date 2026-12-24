@@ -3,6 +3,7 @@
 // authentication over the tenant store, and the run-dispatch message plane
 // with its config-plane waiter. It is the composition root woca-scheduler
 // wires in; the personal edition never links this package.
+
 package edition
 
 import (

@@ -21,6 +21,7 @@
 //
 // The executor registers with nacos (WOCA_NACOS_URL required — fail
 // closed, like the worker) and answers probes on --obs-addr.
+
 package main
 
 import (

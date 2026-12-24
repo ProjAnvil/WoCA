@@ -1,3 +1,7 @@
+// relay.go is A2A's networking half: the peer directory (peers fetched from
+// the relay, per-peer HTTP transports) and Routing, which handles task
+// requests in-process or by dialing the owning remote agent.
+
 package a2a
 
 import (

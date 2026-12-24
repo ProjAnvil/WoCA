@@ -1,3 +1,7 @@
+// pluginrt/python.go manages per-plugin Python environments: uv-based
+// venvs materialized from pinned lockfiles, readiness stamping, and
+// script runs with output caps.
+
 package pluginrt
 
 import (

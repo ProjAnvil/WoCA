@@ -1,3 +1,7 @@
+// goalapi.go is the goal loop's HTTP surface: read a session's goal and
+// dispatch goal commands onto the agent, starting a run when the loop
+// kicks off.
+
 package server
 
 import (

@@ -12,6 +12,7 @@
 //   - WriteFile perm is ignored (the raw file endpoint has no mode field).
 //   - Glob/Grep/Stat/MkdirAll are synthesized through exec running
 //     find/grep/stat/mkdir, so the sandbox image must ship coreutils.
+
 package cfbridge
 
 import (

@@ -1,5 +1,6 @@
 // agenthooks.go runs the Agent type's hook surface: session start/end,
 // user-prompt-submit, stop hooks, and the subagent start/stop pair.
+
 package agent
 
 import "context"

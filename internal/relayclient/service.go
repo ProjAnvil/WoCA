@@ -1,3 +1,7 @@
+// service.go owns the relay tunnel's lifecycle in the serve process:
+// start when a relay is configured, stop/disconnect, status snapshots, and
+// the local status/disconnect HTTP handlers.
+
 package relayclient
 
 import (

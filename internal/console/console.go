@@ -3,6 +3,7 @@
 // covering session control (/clear, /compact), introspection (/status,
 // /context, /todos, /tasks, /skills, /mcp), runtime configuration (/model,
 // /permissions), and the on-demand web GUI (/web).
+
 package console
 
 import (

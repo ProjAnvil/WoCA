@@ -1,3 +1,6 @@
+// tools/lsppool.go pools LSP server transports keyed by workspace and
+// command, serializing calls per server and reaping idle entries.
+
 package tools
 
 import (

@@ -3,6 +3,7 @@
 // pack alignment both happen synchronously, and any failure aborts the
 // process (by contract: a role that cannot reach nacos does not start).
 // Loop then owns the heartbeat and the pack subscription until ctx ends.
+
 package nacosrt
 
 import (

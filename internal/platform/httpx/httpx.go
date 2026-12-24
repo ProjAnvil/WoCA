@@ -1,6 +1,7 @@
 // Package httpx holds the shared JSON-envelope helpers every HTTP surface
 // uses. One implementation instead of per-package copies that had already
 // drifted (charset presence, error-body shapes).
+
 package httpx
 
 import (

@@ -1,6 +1,7 @@
 // Package permissions implements tool permission rules:
 // an allow/deny/ask list read from a JSON settings file, plus the matcher that
 // resolves a tool call to its effective action.
+
 package permissions
 
 import (

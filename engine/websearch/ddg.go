@@ -1,3 +1,6 @@
+// websearch/ddg.go scrapes DuckDuckGo's keyless HTML endpoints (html
+// and lite) into Results.
+
 package websearch
 
 import (

@@ -2,6 +2,7 @@
 // edition supplies (NacosAssembly), what the serve path threads through
 // (NacosWiring), and what comes back (NacosRuntime — a fail-closed
 // lifecycle: no registry, no process).
+
 package servefront
 
 import (

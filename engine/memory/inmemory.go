@@ -1,3 +1,7 @@
+// memory/inmemory.go is the process-lifetime memory engine: facts and
+// episodes in RAM with keyword-scored recall; the default when no host
+// wires persistence.
+
 package memory
 
 import (

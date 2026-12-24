@@ -23,6 +23,7 @@
 //   - anything else    plain text reply (a no-tool chat).
 //
 // Single-file, stdlib-only, no woca imports.
+
 package main
 
 import (

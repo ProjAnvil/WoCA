@@ -1,3 +1,7 @@
+// engine.go is the SDK entry: New/Query assemble an Engine and Session
+// from Options, turns stream as Events, and Resume answers paused
+// interrupts.
+
 package engine
 
 import (

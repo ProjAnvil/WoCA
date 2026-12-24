@@ -7,6 +7,7 @@
 // Only the JSON-RPC binding lives in this package — imports_test pins the
 // grpc runtime out of it. The gRPC binding is the sibling grpc package,
 // imported (and paid for) by host choice.
+
 package a2a
 
 import (

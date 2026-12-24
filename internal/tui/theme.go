@@ -1,3 +1,6 @@
+// theme.go defines the TUI's color themes: named palettes with a global
+// switcher, per-tool chip coloring, and the vim-mode toggle.
+
 package tui
 
 import (

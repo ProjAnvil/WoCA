@@ -7,6 +7,7 @@
 // config plane (woca-config); the bridge only ever learns the edge's
 // address. The core-internal /gw/resolve and /gw/bridges routes are the
 // edge's call-home validation hooks (R7 — the edge keeps no copy).
+
 package entrygw
 
 import (

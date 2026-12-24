@@ -2,6 +2,7 @@
 // binary (or any engine host) can provision plugins without external
 // files. (The web SPA embed lives in the separate web/webdist package so
 // entries without a UI do not link it.)
+
 package pluginsfs
 
 import (

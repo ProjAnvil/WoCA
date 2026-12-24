@@ -1,3 +1,6 @@
+// agent/retain.go writes completed runs, goals, and tasks into
+// long-term memory as episodes, with a throttled system-2 fact review.
+
 package agent
 
 import (

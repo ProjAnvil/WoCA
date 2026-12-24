@@ -14,6 +14,7 @@
 // (observability, API-key + native-client auth, message plane) and
 // installs the registry DSN resolver — everything the shared serve path
 // leaves to the entry point.
+
 package main
 
 import (

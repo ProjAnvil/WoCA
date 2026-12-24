@@ -9,6 +9,7 @@
 // never link it. Startup is fail-closed by contract — a role that cannot
 // reach nacos does not start (there is no fallback posture; the operator
 // sees the error and fixes the registry).
+
 package nacosrt
 
 import (

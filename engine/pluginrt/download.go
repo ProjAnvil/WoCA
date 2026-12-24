@@ -1,3 +1,7 @@
+// pluginrt/download.go fetches pinned runtime binaries (uv, pinchtab)
+// over HTTPS with SHA-256 verification, extracting only the wanted
+// archive members.
+
 package pluginrt
 
 import (

@@ -1,3 +1,7 @@
+// client.go is the outbound tunnel: worker goroutines long-poll the relay,
+// execute parked requests against the in-process server handler, and
+// stream answers back, tracking generations and revocation.
+
 package relayclient
 
 import (

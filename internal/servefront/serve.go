@@ -3,6 +3,7 @@
 // the shared agentbuild composition root. Future server entries
 // (woca-scheduler, woca-gateway) import this package instead of the terminal
 // frontends, which stay in the personal cmd/woca entry.
+
 package servefront
 
 import (

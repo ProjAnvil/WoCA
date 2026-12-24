@@ -3,6 +3,7 @@
 // workspace > user) win, same-name conflicts are recorded for observability,
 // and the merged output order is deterministic. The package stays free of
 // woca-internal imports so it stays trivially testable.
+
 package merge
 
 import (

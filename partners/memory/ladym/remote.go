@@ -5,6 +5,7 @@
 // context. Reads degrade to empty results on failure (Recall sits on the
 // run-start path and must never block a run); writes are bounded and report
 // errors for the caller's async-retry policy.
+
 package ladym
 
 import (

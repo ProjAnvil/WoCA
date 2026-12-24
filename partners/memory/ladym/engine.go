@@ -1,3 +1,8 @@
+// engine.go adapts the in-process ladyM engine to memory.Engine: build
+// assembles ladyM's config from woca-resolved inputs (db path, workspace,
+// embedding provider, inherited chat model), and ladyM routes recall,
+// remember, list, consolidate and close ops through per-workspace scopes.
+
 package ladym
 
 import (

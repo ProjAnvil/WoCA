@@ -1,6 +1,7 @@
 // agentcompact.go is the Agent type's compaction family: the explicit
 // ForceCompact, the automatic threshold compaction the run loop applies,
 // and the summarizer wiring they share.
+
 package agent
 
 import (

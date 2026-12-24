@@ -1,5 +1,6 @@
 // handlers_managed.go serves the managed-settings plane: the config packs
 // delivered to server roles (the generation the settings watcher acks).
+
 package configsvc
 
 import (

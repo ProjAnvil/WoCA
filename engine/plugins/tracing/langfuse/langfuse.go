@@ -10,6 +10,7 @@
 // Delivery posture is the generic sink's: async, batched, lossy — Langfuse
 // being unreachable drops exports without affecting the agent. Close
 // flushes; hosts should defer it until shutdown.
+
 package langfuse
 
 import (

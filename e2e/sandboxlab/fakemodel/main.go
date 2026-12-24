@@ -38,6 +38,7 @@
 // Single-file, stdlib-only, no woca imports — it builds inside its own
 // tiny docker stage (see Dockerfile beside this file). The wire shape is
 // pinned by the smoke tests below against the real anthropic client.
+
 package main
 
 import (

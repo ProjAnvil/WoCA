@@ -1,3 +1,7 @@
+// options.go defines Options, the engine's session-plane configuration
+// (model, permissions, limits, memory, logging) and the With* option
+// constructors that populate it.
+
 package engine
 
 import (

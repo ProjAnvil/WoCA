@@ -1,3 +1,7 @@
+// tools/readonly.go classifies shell commands as read-only or
+// destructive, stripping leading wrappers, env assignments, and
+// chaining before matching.
+
 package tools
 
 import (

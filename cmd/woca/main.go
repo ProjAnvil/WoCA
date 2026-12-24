@@ -11,6 +11,7 @@
 // internal/agentbuild, internal/servefront, and internal/ee without
 // linking this package's terminal frontends — this binary never links the
 // enterprise tree (see make check-editions).
+
 package main
 
 import (

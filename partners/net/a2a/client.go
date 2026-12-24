@@ -1,3 +1,7 @@
+// client.go is the a2a wire client: Dial resolves a remote spec to a
+// RemoteAgent over JSON-RPC (card fetch, HTTP transport, endpoint
+// override) and delegates via blocking Send, streaming Stream, and Cancel.
+
 package a2a
 
 import (

@@ -1,5 +1,6 @@
 // Package logging provides a thin wrapper over zerolog for the woca harness:
 // level parsing and a configured logger constructor.
+
 package logging
 
 import (

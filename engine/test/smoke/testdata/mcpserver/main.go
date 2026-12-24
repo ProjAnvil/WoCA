@@ -1,6 +1,7 @@
 // A minimal stdio MCP server for the live smoke suite: one tool, mcp_echo,
 // which prefixes its input. Driven by the engine's MCP client over
 // JSON-RPC 2.0 on stdin/stdout.
+
 package main
 
 import (

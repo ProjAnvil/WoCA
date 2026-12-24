@@ -1,6 +1,7 @@
 // Package cost estimates session cost from accumulated token usage and a
 // model pricing table. Prices are USD per million tokens; estimates are
 // informational, not billing.
+
 package cost
 
 import (

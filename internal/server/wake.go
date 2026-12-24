@@ -1,3 +1,7 @@
+// wake.go auto-starts runs for a session's queued notifications: the
+// wake decision (busy re-check, policy, chain cap), context restoration
+// for workspace and tenant, and the run-finish re-check path.
+
 package server
 
 import (

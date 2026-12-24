@@ -2,6 +2,7 @@
 // loop (Pull/PullWait), the heartbeat, config application, and the
 // access-token renewal cycle. The client core and state live in
 // gwclient.go; the core auth surface in gwauth.go.
+
 package bridge
 
 import (

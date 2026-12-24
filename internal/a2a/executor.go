@@ -1,3 +1,7 @@
+// executor.go is A2A's in-process executor (Inproc): it maps task requests
+// onto the host's sessions, queue and wake driver — side-session creation,
+// a tagged notification, and an event-streamed run outcome.
+
 package a2a
 
 import (

@@ -1,3 +1,7 @@
+// worker.go is the dispatched-run consumer: it claims queued runs from the
+// runstate ledger (lease + heartbeat), executes them on the agent with
+// tenant and session context, and reports terminal states.
+
 package worker
 
 import (

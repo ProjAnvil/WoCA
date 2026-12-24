@@ -2,6 +2,7 @@
 // assembles a fixed section order (intro, system, doing tasks, executing
 // actions with care, using your tools, tone and style, output efficiency,
 // session-specific guidance, environment) with original wording.
+
 package prompt
 
 import (

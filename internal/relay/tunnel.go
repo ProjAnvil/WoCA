@@ -1,3 +1,7 @@
+// tunnel.go serves the bridge-facing tunnel endpoints: the authenticated
+// long-poll take of parked requests and respond endpoint streaming the
+// bridge's answer back, with hop-by-hop header stripping.
+
 package relay
 
 import (

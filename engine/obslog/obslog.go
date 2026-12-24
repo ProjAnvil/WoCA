@@ -11,6 +11,7 @@
 // The main log and every session trace rotate by size (path → path.1 → …,
 // keeping the newest N). Message dumps are per-run snapshots, overwritten on
 // re-runs of the same key, so they need no rotation.
+
 package obslog
 
 import (

@@ -1,3 +1,7 @@
+// plugins/marketplace.go installs "<name>@<marketplace>" refs: fetch
+// the marketplace source, resolve the plugin entry, copy it into the
+// plugin root.
+
 package plugins
 
 // Marketplace install support for Install's "<name>@<marketplace>"

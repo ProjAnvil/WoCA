@@ -1,3 +1,7 @@
+// agent/cron.go schedules session-scoped prompts on cron expressions:
+// the cronScheduler ticker, per-session entries, and the ScheduleCron
+// tool.
+
 package agent
 
 import (

@@ -11,6 +11,7 @@
 // impossible by construction, and import_test.go guards even the test files.
 // Its only woca dependency is internal/tools, which already owns the shell
 // and todo snapshot shapes.
+
 package activity
 
 import (

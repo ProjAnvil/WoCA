@@ -1,3 +1,7 @@
+// agent/subagentruns.go tracks foreground subagent children per
+// session: lifecycle states, concurrency caps, snapshots, and events
+// for the activity surface.
+
 package agent
 
 // Session-scoped registry of foreground subagent children (graph-native HITL

@@ -1,6 +1,7 @@
 // Package tenancy defines the tenant context shared by all platform
 // interfaces. Business code reads tenant identity only through this
 // package; local and remote implementations inject it the same way.
+
 package tenancy
 
 import (

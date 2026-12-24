@@ -5,6 +5,7 @@
 // cache: it lands in the settings database (encrypted secrets included)
 // and keeps the bridge running when the gateway is unreachable — the
 // status surfaces a STALE flag instead of clearing anything.
+
 package bridge
 
 import (

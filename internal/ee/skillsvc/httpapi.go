@@ -2,6 +2,7 @@
 // SPA in ee/skillsvc-web is built against). Mounted on woca-scheduler's
 // management listener inside the ops console's credential gate — the
 // console session is the credential, per-route scope checks apply.
+
 package skillsvc
 
 import (

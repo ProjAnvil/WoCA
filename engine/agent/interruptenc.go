@@ -1,3 +1,7 @@
+// agent/interruptenc.go envelopes interrupt payloads and resume values
+// with magic tags so typed payloads survive the checkpoint's JSON
+// round-trip.
+
 package agent
 
 import (

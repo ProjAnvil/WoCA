@@ -1,3 +1,7 @@
+// index.go is the session index's shared format: Meta records in
+// index.json (web and TUI both read and write it), display-name and title
+// derivation, and the per-session todos sidecar files.
+
 package session
 
 // Index persistence: the sidecar metadata index that groups sessions by

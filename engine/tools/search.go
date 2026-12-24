@@ -1,3 +1,6 @@
+// tools/search.go builds the filesystem listing and search tools:
+// ListDir, Glob, and Grep over the run executor.
+
 package tools
 
 import (

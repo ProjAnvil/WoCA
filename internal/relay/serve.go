@@ -1,3 +1,7 @@
+// serve.go composes the relay's public HTTP surface: the anonymous
+// whitelist (SPA, health, login), the peer directory, and the forwarding
+// plane, plus bind-safety checks and revocation attachment.
+
 package relay
 
 import (

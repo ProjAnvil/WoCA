@@ -4,6 +4,7 @@
 // endpoint) — and turns it into a display-ready summary used by the chat UI's
 // quota chip and /quota command. Providers without a known quota endpoint
 // report unavailable; callers fall back to session usage.
+
 package quota
 
 import (

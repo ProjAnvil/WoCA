@@ -10,6 +10,7 @@
 // single-use, short-TTL, and stored server-side as hashes; the private
 // key never leaves the device; access tokens are opaque and
 // revocable-by-deletion, not self-asserting JWTs.
+
 package machineid
 
 import (

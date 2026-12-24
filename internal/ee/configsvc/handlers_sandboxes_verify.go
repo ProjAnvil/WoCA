@@ -12,6 +12,7 @@
 // create→exec→…→destroy — workspace-routed exactly like a tenant session.
 // The binding is deliberately never released: repeated probes of one
 // backend reuse one workspace instead of accumulating garbage.
+
 package configsvc
 
 import (

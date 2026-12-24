@@ -2,6 +2,7 @@
 // SDK consumption. "json" prints one result object after the run;
 // "stream-json" prints one JSON object per line as events complete (assistant
 // messages, tool results, then the final result envelope).
+
 package sdkout
 
 import (

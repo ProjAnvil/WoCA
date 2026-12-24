@@ -1,3 +1,7 @@
+// activityapi.go serves GET /api/sessions/{id}/activity: the snapshot the
+// activity panel renders (todos, shells, tasks, crons, wake items), plus
+// the shell/task/cron actions, change fanout, and todo persistence.
+
 package server
 
 import (

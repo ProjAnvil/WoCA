@@ -1,3 +1,7 @@
+// tool.go is the ScheduledTask tool's agent-facing half: the lazy Service
+// slot and the tool any session's agent uses to create, list, reschedule,
+// toggle, and delete durable scheduled tasks.
+
 package scheduled
 
 import (

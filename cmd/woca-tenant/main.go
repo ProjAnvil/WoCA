@@ -1,6 +1,7 @@
 // woca-tenant is the tenant administration entry point: tenant/user/API-key
 // lifecycle plus the personal→enterprise memory migration tool. Server-side
 // only — no interactive surfaces (design §5.1).
+
 package main
 
 import (

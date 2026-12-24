@@ -5,6 +5,7 @@
 // guards and hooks run BEFORE the settings-file hooks of the same event
 // (in-process code is host-authoritative), in registration order, and any
 // deny wins.
+
 package agent
 
 import (

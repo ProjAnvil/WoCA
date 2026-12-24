@@ -1,3 +1,7 @@
+// plugin.go defines the Plugin extension point — tool guards, model
+// hooks and wrappers, stop gates, compact injectors, event observers —
+// and the RunEvent dispatch that fans runs out to them.
+
 package engine
 
 import (

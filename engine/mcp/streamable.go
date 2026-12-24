@@ -1,3 +1,7 @@
+// mcp/streamable.go implements the MCP streamable-HTTP client
+// transport: POST JSON-RPC with JSON or SSE responses, session and
+// auth headers, and SSRF policy.
+
 package mcp
 
 import (

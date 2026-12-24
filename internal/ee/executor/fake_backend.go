@@ -1,3 +1,7 @@
+// fake_backend.go is the in-process Backend for tests: containers are temp
+// directories with real os/exec processes, so the sandbox service runs
+// without a Docker daemon.
+
 package executor
 
 import (

@@ -1,3 +1,7 @@
+// agent/goal.go owns goal state: the persistent Goal, its manager,
+// set/pause/resume/clear controls, command parsing, and formatting;
+// the loop graph itself lives in goalgraph.go.
+
 package agent
 
 import (

@@ -7,6 +7,7 @@
 //
 // The surface implements server.NativeAuth — the enterprise seam the shared
 // HTTP server exposes — over the tenant store and the DPoP verifier.
+
 package nativeauth
 
 import (

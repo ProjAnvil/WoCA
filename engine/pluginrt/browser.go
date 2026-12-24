@@ -1,3 +1,7 @@
+// pluginrt/browser.go downloads, spawns, and clients the pinchtab
+// browser server (CDP-driven Chrome): config, health, and the
+// navigate/text/snapshot/action calls.
+
 package pluginrt
 
 import (

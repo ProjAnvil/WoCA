@@ -2,6 +2,7 @@
 // implementations. Business code programs against the Provider interface
 // only; remote implementations (OIDC, gRPC token verification, ...) live
 // in separate packages.
+
 package authn
 
 import (

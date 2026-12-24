@@ -1,3 +1,7 @@
+// tools/filehistory.go records file mutations into per-workspace
+// undo/redo stacks behind /undo and /redo; bash-caused changes are not
+// tracked.
+
 package tools
 
 import (

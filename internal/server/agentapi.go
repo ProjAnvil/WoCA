@@ -1,3 +1,7 @@
+// agentapi.go is the chat UI's runtime agent controls: permission mode and
+// thinking level selectors, tool-grant listing and revocation, and the
+// provider-quota endpoint.
+
 package server
 
 // Runtime agent controls for the chat UI: the permission mode and thinking

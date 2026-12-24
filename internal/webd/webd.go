@@ -3,6 +3,7 @@
 // restart manage it via the pidfile (~/.woca/web.json, recording pid + addr),
 // and status reports whether it is alive. Process spawning is injectable for
 // tests.
+
 package webd
 
 import (

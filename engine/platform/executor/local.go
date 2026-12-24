@@ -1,3 +1,7 @@
+// platform/executor/local.go is the single-machine Executor: os/exec
+// start and kill with a SIGTERM grace window, plus file, glob, and
+// grep operations.
+
 package executor
 
 import (

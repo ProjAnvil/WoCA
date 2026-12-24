@@ -3,6 +3,7 @@
 // audit trail. There is no key management here — organization
 // credentials are issued by the tenant ops console on the private core,
 // never on the bridge.
+
 package bridge
 
 import (

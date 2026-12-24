@@ -1,4 +1,5 @@
 // apikey.go wires the tenant store into the platform authn interface.
+
 package tenant
 
 import (

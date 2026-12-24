@@ -7,6 +7,7 @@
 // A pure standalone bridge (not enrolled) keeps only loopback trust; the
 // fail-closed bind check enforces that posture. The gateway channel
 // (enrollment, config pull) lives in the gateway subpackage.
+
 package bridge
 
 import (

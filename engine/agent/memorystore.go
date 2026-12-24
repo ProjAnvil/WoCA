@@ -1,3 +1,7 @@
+// agent/memorystore.go is the Agent's memory runtime: keyword prefetch
+// at turn start, recall rendered as injected attachments, and the
+// engine/settings/workspace plumbing behind it.
+
 package agent
 
 import (

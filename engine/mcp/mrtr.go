@@ -3,6 +3,7 @@
 // sends its own JSON-RPC requests; it answers tools/call, resources/read, or
 // prompts/get with an InputRequiredResult and the client retries the
 // original request carrying inputResponses (and the opaque requestState).
+
 package mcp
 
 import (

@@ -1,3 +1,6 @@
+// tools/todo.go defines Todo entries, the per-session TodoStore, and
+// the TodoWrite tool that replaces or merges lists.
+
 package tools
 
 import (

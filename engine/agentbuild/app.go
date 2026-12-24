@@ -1,3 +1,6 @@
+// agentbuild/app.go is the assembled App: effective-config access,
+// thinking-budget persistence, and live model and memory rebuilds.
+
 package agentbuild
 
 import (

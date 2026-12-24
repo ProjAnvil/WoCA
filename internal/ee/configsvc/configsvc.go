@@ -12,6 +12,7 @@
 // tenant ops console and the core identity service). The config package
 // carries NO user-identity material: bridges hold zero user credentials
 // and validate against the core online.
+
 package configsvc
 
 import (

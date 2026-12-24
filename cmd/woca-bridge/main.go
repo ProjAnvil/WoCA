@@ -17,6 +17,7 @@
 //
 // The serve-front edition wiring itself lives in internal/ee/bridge
 // (ServeState.Edition) so test harnesses assemble the identical bridge.
+
 package main
 
 import (

@@ -1,3 +1,7 @@
+// authhttp.go is the relay's client-auth surface: rate-limited login
+// issuing the session cookie (plus bearer token), logout, me, and session
+// resolution for the forwarding plane.
+
 package relay
 
 import (

@@ -1,3 +1,7 @@
+// agent/epsilon.go is the ε-min resume gate: crash- and legacy-shaped
+// pauses are closed with marker tool results instead of a native
+// resume that would re-execute work of unknown outcome.
+
 package agent
 
 // The ε-min resume gate (design §3.5, Task 9). The entry points Resume,

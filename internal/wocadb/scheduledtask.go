@@ -1,3 +1,7 @@
+// scheduledtask.go is the scheduled_tasks table's store: CRUD plus the
+// lease-based firing protocol (claim due tasks with owner + lease, then
+// complete or release).
+
 package wocadb
 
 import (

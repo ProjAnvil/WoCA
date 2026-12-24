@@ -7,6 +7,7 @@
 // with a username/password when WOCA_CONSOLE_USER/WOCA_CONSOLE_PASSWORD
 // are set at startup; unset credentials leave it open (the operator
 // declared the network the boundary).
+
 package main
 
 import (

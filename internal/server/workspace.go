@@ -1,3 +1,7 @@
+// workspace.go powers the web workspace browser: file trees and listings
+// (workspace plus configured volumes), depth/extension filtering, and
+// capped file reads for previews.
+
 package server
 
 import (

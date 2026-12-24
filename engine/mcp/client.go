@@ -9,6 +9,7 @@
 // capabilities in each request's `_meta`; against older servers it falls
 // back to the 2024-11-05 initialize handshake. The era is detected once, in
 // Initialize, by probing server/discover.
+
 package mcp
 
 import (

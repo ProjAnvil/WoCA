@@ -4,6 +4,7 @@
 // browsers and native clients reach it with a wcr_ rendezvous key (client
 // side). It holds no business data — keys, sessions, and an audit log
 // only; runs, conversations, and files stay on the bridge.
+
 package main
 
 import (

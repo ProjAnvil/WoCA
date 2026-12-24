@@ -3,6 +3,7 @@
 // surface. Both are optional injections (nil keeps the personal-edition
 // posture) and both are implemented under internal/ee — the server core
 // never imports the enterprise tree.
+
 package server
 
 import (

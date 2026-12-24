@@ -2,6 +2,7 @@
 // plain settings rows the edge.* channel state lives in) and
 // settingsPersist (the gateway stateFile adapter over them — the same
 // state the legacy bridge-gateway.json file migrated from).
+
 package bridge
 
 import (

@@ -1,3 +1,7 @@
+// agent/streamingexec.go runs tools while the model node still
+// streams: speculative futures per run, replay matching on resume,
+// collision rejection, and family-wide cancel at run end.
+
 package agent
 
 import (

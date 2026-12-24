@@ -1,3 +1,7 @@
+// agent/team.go implements agent teams: persistent named teammates
+// sharing a task list and message bus, with spawn, send, task claim,
+// and stop, capped at maxActiveTeammates.
+
 package agent
 
 import (

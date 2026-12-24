@@ -2,6 +2,7 @@
 // nacos (dataId woca/config.pack) and every role materializes from. The
 // pack is the configuration's source of truth in flight — the role's
 // local database is the materialization target, never an authority.
+
 package nacosrt
 
 import (

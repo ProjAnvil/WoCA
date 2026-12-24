@@ -9,6 +9,7 @@
 // Deliberately thin: no agent kernel, no tools, no sqlite — the binary
 // must stay small enough that its attack surface is the only thing it
 // exposes.
+
 package main
 
 import (

@@ -1,3 +1,8 @@
+// tools.go builds the SCV host-tool declarations for engine injection:
+// read-only graph queries over the Store (scv_repos/search/node/cypher/
+// impact, CatRead) plus remote run-control scv_run/scv_job when a Client
+// is set.
+
 package scv
 
 import (

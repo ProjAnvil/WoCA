@@ -1,6 +1,7 @@
 // agentstate.go is the Agent type's state surface: the per-session
 // policy/mode/todos/skills accessors the harness shells (TUI, serve, SDK)
 // read and write while the run loop (agentrun.go) executes.
+
 package agent
 
 import (

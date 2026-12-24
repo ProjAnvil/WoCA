@@ -1,3 +1,7 @@
+// plugins/manifest.go decodes plugin manifests and resolves their
+// contributions — skills, agents, commands, hooks, MCP — accepting
+// woca and Claude spellings, woca wins.
+
 package plugins
 
 // Manifest decoding and contribution resolution for the plugin loader

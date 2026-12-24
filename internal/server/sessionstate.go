@@ -1,3 +1,7 @@
+// sessionstate.go tracks which sessions are busy: the sessionStateStore
+// (database or in-memory), stale-owner reconciliation after crashes,
+// marks/clears around runs, and the global SSE event stream.
+
 package server
 
 import (

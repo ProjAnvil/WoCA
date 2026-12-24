@@ -1,3 +1,7 @@
+// tools/lsp.go speaks LSP over stdio — JSON-RPC transport, initialize
+// handshake, diagnostics — backing the diagnostics tool served from
+// lsppool.go's pool.
+
 package tools
 
 import (

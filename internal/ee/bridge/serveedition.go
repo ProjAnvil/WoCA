@@ -3,6 +3,7 @@
 // test harnesses (e2e/lab) assemble the identical bridge instead of a
 // drifting copy. The command layer keeps flag parsing, the bind red line,
 // and the gateway subcommand; everything edition-shaped lives here.
+
 package bridge
 
 import (

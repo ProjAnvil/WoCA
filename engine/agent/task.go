@@ -1,3 +1,7 @@
+// agent/task.go implements the Task tool family: background subagent
+// tasks under a per-agent cap, with output tails, stop semantics, and
+// completion notifications.
+
 package agent
 
 import (

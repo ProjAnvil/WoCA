@@ -1,3 +1,7 @@
+// agent/sessionpolicy.go resolves per-session permission policy —
+// mode, plan flag, grants — over SessionPolicySource implementations
+// for multi-session hosts and the standalone agent.
+
 package agent
 
 // Per-session permission policy (design §3.3): the permission mode, the

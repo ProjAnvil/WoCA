@@ -12,6 +12,7 @@
 //     result. A model told "No results found" concludes the information does
 //     not exist and invents it.
 //   - A genuine empty result set is a SUCCESS carrying zero results.
+
 package websearch
 
 import (

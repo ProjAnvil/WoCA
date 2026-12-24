@@ -1,3 +1,7 @@
+// build.go is the binaries' composition layer: Options (flags included)
+// and BuildAgent, which opens the settings store, builds storage backends
+// and the LadyM memory engine, and runs the composition root.
+
 package assembly
 
 import (

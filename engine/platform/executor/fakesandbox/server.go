@@ -6,6 +6,7 @@
 // do not share state — a spawned command's file writes are not visible to
 // the read/write endpoints — which is fine for the contract-level tests
 // it backs.
+
 package fakesandbox
 
 import (

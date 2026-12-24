@@ -6,6 +6,7 @@
 // natural expiry (monotone degradation; new identities fail closed).
 // Validated callers travel to the bridge as an identity assertion on
 // the authenticated tunnel; their credentials never reach the bridge.
+
 package edgegw
 
 import (

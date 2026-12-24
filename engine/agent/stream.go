@@ -1,3 +1,7 @@
+// agent/stream.go merges streaming chunks into full messages: text and
+// reasoning deltas, fragmented tool-call reassembly, and usage
+// aggregation.
+
 package agent
 
 import (

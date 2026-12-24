@@ -2,6 +2,7 @@
 // session store: the Authorization access token resolves the session, the
 // DPoP proof header must bind to this request under the key pinned at
 // activation (RFC 9449).
+
 package tenant
 
 import (

@@ -1,6 +1,7 @@
 // runid.go mints the identifiers of the run plane: session ids, run ids
 // and worker ids. Run ids are unique across processes so ledger rows and
 // SSE streams correlate across restarts.
+
 package server
 
 import (

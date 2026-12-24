@@ -1,5 +1,6 @@
 // completionsapi.go serves GET /api/completions: the slash-command and
 // subagent lists the chat input's "/" and "@" popups read.
+
 package server
 
 import (

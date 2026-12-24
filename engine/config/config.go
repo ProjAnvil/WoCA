@@ -1,6 +1,7 @@
 // Package config holds the user-facing configuration for the woca harness:
 // provider/model selection, credentials, permission policy, and working
 // directory.
+
 package config
 
 import (

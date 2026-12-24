@@ -1,5 +1,6 @@
 // Package agents loads custom subagent definitions from markdown files with
 // optional YAML frontmatter, mirroring the skills package's loading style.
+
 package agents
 
 import (

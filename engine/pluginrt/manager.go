@@ -1,3 +1,7 @@
+// pluginrt/manager.go owns the builtin plugin runtimes: install state
+// with progress logs, status rows, reinstall, and toolset assembly for
+// the enabled set.
+
 package pluginrt
 
 import (

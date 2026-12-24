@@ -1,3 +1,6 @@
+// a2a/tools.go builds the A2A delegation tool family — list_agents,
+// get_agent_card, delegate — bound to a capability's peer agent cards.
+
 package a2a
 
 import (

@@ -14,6 +14,7 @@
 // Neither the bridge nor the config console carries any of this: bridges
 // hold zero user credentials (v1.8), and the config plane's console
 // stays focused on woca's own settings domains.
+
 package opsconsole
 
 import (

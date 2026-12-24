@@ -1,6 +1,7 @@
 // Package oauth implements an OAuth 2.0 device-authorization-grant client
 // for browser-based login. Endpoints and client ID are configured by the
 // caller.
+
 package oauth
 
 import (

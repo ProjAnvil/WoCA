@@ -16,6 +16,7 @@
 // every operation (mode: "pg" | "pg+nats", NATS URL, subject), so console
 // changes take effect without a restart. The client is lazily connected
 // and reconnected when the URL changes.
+
 package msgplane
 
 import (

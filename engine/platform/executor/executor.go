@@ -1,6 +1,7 @@
 // Package executor defines the tool-execution boundary for the platform
 // layer. Business code depends only on the Executor interface; the local
 // implementation runs commands and file operations on the current machine.
+
 package executor
 
 import (

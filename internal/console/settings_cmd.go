@@ -1,3 +1,7 @@
+// settings_cmd.go holds the console's /settings and /memory commands:
+// describe/get/set with live model and memory rebuilds, plus memory
+// engine introspection.
+
 package console
 
 import (

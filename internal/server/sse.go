@@ -1,5 +1,6 @@
-// Package server exposes the woca coding agent over an HTTP API (SSE stream +
-// JSON commands) and serves the embedded web frontend.
+// sse.go serves GET /api/runs/{id}/events: the per-run SSE stream the
+// chat subscribes to (deltas, tool events, interrupts, terminal state).
+
 package server
 
 import (

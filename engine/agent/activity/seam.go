@@ -1,3 +1,7 @@
+// agent/activity/seam.go is the inverted dependency seam between the
+// agent package and its consumers: narrow manager interfaces, the
+// activity snapshot, release, and per-session actions.
+
 package activity
 
 import (

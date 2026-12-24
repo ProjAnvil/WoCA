@@ -2,6 +2,7 @@
 // (CONTRACT.md §3.3–3.6): Start launches a long-running process via
 // POST /start, and sandboxProcess drives it by polling output with an
 // offset cursor while forwarding stdin writes to the input endpoint.
+
 package executor
 
 import (

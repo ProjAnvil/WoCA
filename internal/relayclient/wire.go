@@ -9,6 +9,7 @@
 // packages stay independently compilable; semantics copied from the
 // enterprise internal/ee/bridge tunnel, code rewritten — nothing is
 // imported from internal/ee).
+
 package relayclient
 
 // KeyPrefix is relayclient's own copy of the relay key prefix (used by

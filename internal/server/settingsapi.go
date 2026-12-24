@@ -1,3 +1,7 @@
+// settingsapi.go is the settings API: the appSettings wire view (GET) and
+// a field-patch table (PUT) that applies updates and triggers the encoded
+// side effects — model/memory rebuilds, restarts, live debug logging.
+
 package server
 
 import (

@@ -1,3 +1,7 @@
+// memoryapi.go is the web UI's memory plane: list/recall, stats,
+// remember/forget, plus the CJK dictionary and recent operations
+// endpoints over the server's memory engine.
+
 package server
 
 import (
