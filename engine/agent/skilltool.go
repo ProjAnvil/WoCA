@@ -1,0 +1,172 @@
+// skilltool.go carries the Skill tool, the durable task-list tool family
+// (task_create/get/update/list) and the inter-teammate SendMessage tool.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	coretools "github.com/projanvil/langchain-golang/core/tools"
+	"github.com/projanvil/woca/engine/skills"
+	"github.com/projanvil/woca/engine/tools"
+)
+
+// skillTool exposes loaded skills via the Skill tool. The available-skill
+// list is workspace-scoped (see skillsFor), so it lives in the system prompt
+// (rebuilt per run) instead of this static description.
+func (a *Agent) skillTool() []coretools.Tool {
+	if len(a.skills) == 0 && a.skillsForFn == nil {
+		return nil
+	}
+	desc := "Execute a skill by name, expanding it into instructions to follow. The system prompt lists the skills available in the current workspace."
+	t := tools.MustTool(coretools.FromFunc("Skill", desc,
+		func(ctx context.Context, args skillArgs) (coretools.Result, error) {
+			s, ok := skills.Find(a.skillsFor(ctx), args.Skill)
+			if !ok {
+				return coretools.Result{}, fmt.Errorf("unknown skill %q", args.Skill)
+			}
+			return coretools.Result{Content: skills.Expand(s, args.Args)}, nil
+		}))
+	return []coretools.Tool{t}
+}
+
+type skillArgs struct {
+	Skill string         `json:"skill"`
+	Args  map[string]any `json:"args,omitempty"`
+}
+
+func skillList(list []skills.Skill) string {
+	var b strings.Builder
+	for _, s := range list {
+		fmt.Fprintf(&b, "- %s: %s\n", s.Name, s.Description)
+	}
+	return b.String()
+}
+
+// taskListTools exposes TaskCreate/Get/Update/List over the task list.
+func (a *Agent) taskListTools() []coretools.Tool {
+	create := tools.MustTool(coretools.FromFunc("TaskCreate", "Create a task in the task list.", a.taskCreate))
+	get := tools.MustTool(coretools.FromFunc("TaskGet", "Get a task by id.", a.taskGet))
+	update := tools.MustTool(coretools.FromFunc("TaskUpdate", "Update a task's status, subject, or description.", a.taskUpdate))
+	list := tools.MustTool(coretools.FromFunc("TaskList", "List all tasks in the task list.", a.runTaskList))
+	return []coretools.Tool{create, get, update, list}
+}
+
+type taskCreateArgs struct {
+	Subject     string   `json:"subject"`
+	Description string   `json:"description"`
+	ActiveForm  string   `json:"active_form,omitempty"`
+	DependsOn   []string `json:"depends_on,omitempty"`
+}
+
+func (a *Agent) taskCreate(ctx context.Context, args taskCreateArgs) (coretools.Result, error) {
+	list := a.currentTaskList()
+	rec := list.CreateDeps(args.Subject, args.Description, args.ActiveForm, args.DependsOn)
+	// New work must wake idle teammates: the spawn prompt promises "you
+	// will be woken when there is work", and without the poke an all-idle
+	// team would sleep until the idle timeout while the task sits pending.
+	if team := a.currentTeam(); team != nil {
+		for _, name := range team.memberNames() {
+			team.poke(name)
+		}
+	}
+	return coretools.Result{Content: fmt.Sprintf("Created task %s: %s", rec.ID, rec.Subject)}, nil
+}
+
+type taskGetArgs struct {
+	TaskID string `json:"task_id"`
+}
+
+// TaskStatus, its four constants, ErrTaskNotFound and BackgroundTaskInfo
+// moved to internal/agent/activity with the seam (F1) — the activity
+// package owns the snapshot vocabulary its interfaces carry — and are
+// re-exported here under their historical names; see activity_delegate.go.
+
+func (a *Agent) taskGet(ctx context.Context, args taskGetArgs) (coretools.Result, error) {
+	rec, ok := a.currentTaskList().Get(args.TaskID)
+	if !ok {
+		return coretools.Result{}, fmt.Errorf("no task with id %q", args.TaskID)
+	}
+	return coretools.Result{Content: formatTaskRecord(rec)}, nil
+}
+
+type taskUpdateArgs struct {
+	TaskID      string `json:"task_id"`
+	Status      string `json:"status,omitempty"`
+	Subject     string `json:"subject,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+func (a *Agent) taskUpdate(ctx context.Context, args taskUpdateArgs) (coretools.Result, error) {
+	list := a.currentTaskList()
+	if existing, ok := list.Get(args.TaskID); ok && a.currentTeam() != nil {
+		// Team scope: ownership is enforced. Claiming happens by moving an
+		// unowned pending task to in_progress; a task owned by someone else
+		// is only editable by the lead.
+		if existing.Owner != "" && existing.Owner != a.agentName && a.agentName != LeadName {
+			return coretools.Result{}, fmt.Errorf("task %s is owned by %s", args.TaskID, existing.Owner)
+		}
+		if TaskRecordStatus(args.Status) == TaskRecordInProgress && existing.Owner == "" && existing.Status == TaskRecordPending {
+			claimed, ok := list.Claim(args.TaskID, a.agentName)
+			if !ok {
+				return coretools.Result{}, fmt.Errorf("task %s cannot be claimed (dependencies incomplete or already taken)", args.TaskID)
+			}
+			return coretools.Result{Content: formatTaskRecord(claimed)}, nil
+		}
+	}
+	rec, ok := list.Update(args.TaskID, TaskRecordStatus(args.Status), args.Subject, args.Description)
+	if !ok {
+		return coretools.Result{}, fmt.Errorf("no task with id %q", args.TaskID)
+	}
+	return coretools.Result{Content: formatTaskRecord(rec)}, nil
+}
+
+type taskListArgs struct{}
+
+func (a *Agent) runTaskList(ctx context.Context, args taskListArgs) (coretools.Result, error) {
+	recs := a.currentTaskList().List()
+	if len(recs) == 0 {
+		return coretools.Result{Content: "(no tasks)"}, nil
+	}
+	var b strings.Builder
+	for _, rec := range recs {
+		b.WriteString(formatTaskRecord(rec))
+		b.WriteString("\n")
+	}
+	return coretools.Result{Content: b.String()}, nil
+}
+
+func formatTaskRecord(t TaskRecord) string {
+	if t.Owner != "" {
+		return fmt.Sprintf("[%s] %s (%s): %s", t.ID, t.Status, t.Owner, t.Subject)
+	}
+	return fmt.Sprintf("[%s] %s: %s", t.ID, t.Status, t.Subject)
+}
+
+// sendMessageTool exposes SendMessage over the message bus (team coordination
+// plumbing). It is a no-op error when no bus is configured.
+func (a *Agent) sendMessageTool() []coretools.Tool {
+	if a.bus == nil {
+		return nil
+	}
+	t := tools.MustTool(coretools.FromFunc("SendMessage", "Send a message to another agent/recipient. In a team, recipients are teammate names or \"lead\"; messages are pushed (an idle teammate wakes to process them).", a.sendMessage))
+	return []coretools.Tool{t}
+}
+
+type sendMessageArgs struct {
+	Recipient string `json:"recipient"`
+	Content   string `json:"content"`
+}
+
+func (a *Agent) sendMessage(ctx context.Context, args sendMessageArgs) (coretools.Result, error) {
+	if args.Recipient == "" {
+		return coretools.Result{}, fmt.Errorf("recipient is required")
+	}
+	if team := a.currentTeam(); team != nil {
+		team.Send(a.agentName, args.Recipient, args.Content)
+		return coretools.Result{Content: fmt.Sprintf("Sent message to %s.", args.Recipient)}, nil
+	}
+	a.bus.Send("main", args.Recipient, args.Content)
+	return coretools.Result{Content: fmt.Sprintf("Sent message to %s.", args.Recipient)}, nil
+}
