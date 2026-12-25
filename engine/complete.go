@@ -173,6 +173,9 @@ func completeInertOptions(o Options) []string {
 	if len(o.Telemetry) > 0 {
 		inert = append(inert, "WithTelemetry")
 	}
+	if len(o.Middlewares) > 0 {
+		inert = append(inert, "WithMiddleware")
+	}
 	if o.ConfigRoot != "" {
 		inert = append(inert, "WithConfigRoot")
 	}

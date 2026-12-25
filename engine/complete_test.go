@@ -153,6 +153,7 @@ func TestCompleteCoversAllOptionsFields(t *testing.T) {
 		"Settings":                 "WithSettingsStore",
 		"Plugins":                  "WithPlugins",
 		"Telemetry":                "WithTelemetry",
+		"Middlewares":              "WithMiddleware",
 		"ConfigRoot":               "WithConfigRoot",
 		"NoHostImports":            "WithoutHostImports",
 		"StreamDeltas":             "WithStreamDeltas",

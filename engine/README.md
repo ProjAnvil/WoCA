@@ -468,3 +468,60 @@ values (`"ai"` / `"tool"`); only the result envelope is fully identical.
 
 (none currently — token usage for streaming runs is reported correctly since
 langchain-golang v0.7.0, which yields a terminal usage-only chunk)
+
+## Middleware
+
+The engine runs the fork's agent-middleware vocabulary inside its own graph
+nodes — woca is a custom loop, not `create_react_agent`, so the engine's
+nodes are the executor. Middleware types come from
+`langchain-golang/langchain/agents/middleware` (ModelRequest, ModelResponse,
+Command) and the hook interfaces from `langchain-golang/langchain/agents`
+(WrapModelCall/WrapToolCall); registering one is `WithMiddleware(mw...)`
+(or `Config.Middlewares` / `agentbuild.Options.Middlewares`, or a plugin
+implementing `MiddlewareProvider`).
+
+Execution model:
+
+- `WrapModelCall` wraps the model node's real call: the request carries the
+  conversation with the assembled system prompt lifted into its field, the
+  bound tools, and the live graph state; the innermost handler re-assembles
+  and runs the existing streaming path. Registration order is execution
+  order for the outermost wrap. `ModelResponse.Result` rewrites the reply;
+  an `ExtendedModelResponse`'s `Command.Update` writes state (`messages`
+  appends through the reducer; contributed keys ride their reducers;
+  unknown keys ride langgraph's implicit LastValue).
+- `WrapToolCall` wraps pure tool execution only — the permission chain
+  (tool guards, PreToolUse hooks, approval) decides upstream whether the
+  call runs at all. Middleware may rewrite args, substitute the result, or
+  redirect the implementation (`ToolCallRequest.Override`). A wrapped
+  result carries content only; execution metadata belongs to the real
+  path middleware may have bypassed.
+- `StateSchemaContributor` fields register at graph build, before the
+  woca-owned channels (a name conflict keeps the woca reducer).
+  `ToolProvider` tools merge ahead of the caller's extra tools.
+- The whole stack is inherited by subagents — interception does not stop
+  at the Task boundary.
+
+Fail-fast contract: `Command.Update` keys `jump_to` and
+`structured_response` (create_agent-only semantics) and any
+`Command` carrying Goto/Resume/Graph fail the run with an explicit error
+rather than being silently dropped. `WrapModelStreamHook` is recognized
+but not yet wired into the streaming path (planned; registering one today
+is a no-op). With no middleware installed the loop is byte-identical to
+the un-instrumented path.
+
+Minimal embedder:
+
+```go
+type logger struct{}
+
+func (logger) WrapModelCall(ctx context.Context, r middleware.ModelRequest,
+	next middleware.ModelHandler) (middleware.ModelResponse, error) {
+	start := time.Now()
+	resp, err := next(ctx, r) // you ARE the model call: rewrite, cache, retry...
+	log.Printf("model call: %d messages, err=%v, took %s", len(r.Messages), err, time.Since(start))
+	return resp, err
+}
+
+eng, _ := engine.New(engine.WithMiddleware(logger{}))
+```

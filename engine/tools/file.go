@@ -18,7 +18,7 @@ Reading an image file (.png, .jpg, .jpeg, .gif, .webp) attaches it to the tool r
 type readArgs struct {
 	FilePath string `json:"file_path" desc:"Path of the file, relative to the working directory or absolute"`
 	Offset   int    `json:"offset,omitempty" desc:"Number of leading lines to skip; line N is offset N-1"`
-	Limit   int    `json:"limit,omitempty" desc:"Maximum number of lines to return; omit for the whole file"`
+	Limit    int    `json:"limit,omitempty" desc:"Maximum number of lines to return; omit for the whole file"`
 }
 
 func readTool(d *Dir, execFor func(context.Context) executor.Executor) coretools.Tool {

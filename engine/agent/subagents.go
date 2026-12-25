@@ -296,6 +296,13 @@ func (a *Agent) rebuildGraph() error {
 	}
 
 	g := lggraph.NewStateGraph()
+	// Middleware-contributed state channels register FIRST so the woca
+	// channels below win any name conflict (fork caller-wins rule,
+	// agents/state_schema.go); middlewareStateFields already skips the
+	// woca-owned names, making this order belt and braces.
+	for _, f := range a.middlewareStateFields() {
+		g.AddReducer(f.Name, f.Reducer)
+	}
 	g.AddReducer("messages", messagesChannel)
 	g.AddReducer(decisionsChannelName, decisionsChannel)
 	if a.subagent {

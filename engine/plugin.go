@@ -166,6 +166,27 @@ func modelWrappersOf(ps []Plugin) []agent.ModelWrapper {
 	return out
 }
 
+// MiddlewareProvider is a plugin contributing agent middleware to the
+// woca loop (WrapModelCall/WrapToolCall wrap the model and tool calls;
+// StateSchemaContributor/ToolProvider contribute at assembly). The returned
+// middlewares join Config.Middlewares after the explicitly configured ones.
+type MiddlewareProvider interface {
+	Plugin
+	Middleware() []any
+}
+
+// middlewaresOf extracts the middleware contributions of the configured
+// plugins.
+func middlewaresOf(ps []Plugin) []any {
+	var out []any
+	for _, p := range ps {
+		if m, ok := p.(MiddlewareProvider); ok {
+			out = append(out, m.Middleware()...)
+		}
+	}
+	return out
+}
+
 // Go-level harness gates (spec 2026-12-09 §6.5): plugin capabilities
 // discovered by interface, the toolGuardsOf pattern. One WithPlugins
 // entry, capabilities opted in by implementation.

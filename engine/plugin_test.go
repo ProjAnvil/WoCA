@@ -14,6 +14,8 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/projanvil/langchain-golang/core/runnables"
+	"github.com/projanvil/langchain-golang/langchain/agents"
+	mw "github.com/projanvil/langchain-golang/langchain/agents/middleware"
 )
 
 // recordingPlugin captures every RunEvent for inspection.
@@ -344,5 +346,40 @@ func TestQueryModelWrapper(t *testing.T) {
 	}
 	if p.streams != 1 || p.factories == 0 {
 		t.Fatalf("wrapper streams=%d factories=%d, want the model call through the wrapper", p.streams, p.factories)
+	}
+}
+
+// contributingPlugin contributes middleware through the MiddlewareProvider
+// capability.
+type contributingPlugin struct{}
+
+func (contributingPlugin) Name() string { return "contributor" }
+func (contributingPlugin) Middleware() []any {
+	return []any{toolArgMarker{}}
+}
+
+// toolArgMarker is a WrapToolCall middleware that flags the call in the
+// result content.
+type toolArgMarker struct{}
+
+func (toolArgMarker) WrapToolCall(ctx context.Context, request mw.ToolCallRequest, handler mw.ToolHandler) (messages.Message, error) {
+	msg, err := handler(ctx, request)
+	if err != nil {
+		return msg, err
+	}
+	return messages.Message{Role: msg.Role, Content: "wrapped: " + msg.Content, ToolCallID: msg.ToolCallID}, nil
+}
+
+// Given a plugin implementing MiddlewareProvider,
+// When the engine's option assembly collects middleware,
+// Then the plugin's contributions join the configured middleware list
+// after the explicitly set ones.
+func TestMiddlewareProviderCapabilityContributes(t *testing.T) {
+	got := middlewaresOf([]Plugin{&contributingPlugin{}})
+	if len(got) != 1 {
+		t.Fatalf("middlewaresOf = %v, want the contribution", got)
+	}
+	if _, ok := got[0].(agents.WrapToolCallHook); !ok {
+		t.Fatalf("contribution type = %T, want the WrapToolCall hook", got[0])
 	}
 }

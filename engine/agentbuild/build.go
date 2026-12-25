@@ -436,6 +436,7 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		CompactInjectors: opts.CompactInjectors,
 		ModelHooks:       opts.ModelHooks,
 		ModelWrappers:    opts.ModelWrappers,
+		Middlewares:      opts.Middlewares,
 		HooksFor: func(ws string) *hooks.Runner {
 			return hooks.NewRunner(LoadHooksConfig(ws, pluginList), ws, "woca",
 				hooks.WithLogger(base), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))

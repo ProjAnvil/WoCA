@@ -218,6 +218,14 @@ type Config struct {
 	// every tool rebind (the call-level extension point: caching, retries,
 	// fan-out). Observation stays outermost. Empty keeps the stack as-is.
 	ModelWrappers []ModelWrapper
+	// Middlewares are the agent-middleware plane (the fork's
+	// langchain/agents vocabulary: WrapModelCall/WrapToolCall wrap the
+	// model and tool calls inside the woca graph's own nodes;
+	// StateSchemaContributor and ToolProvider contribute at assembly).
+	// Registration order is execution order for the outermost wrap. The
+	// whole stack is inherited by subagents. Middlewares implementing none
+	// of the supported hooks are dropped at construction.
+	Middlewares []any
 	// Skills are loaded skills exposed via the Skill tool.
 	Skills []skills.Skill
 	// ExtraTools are appended to the tool set (e.g. MCP tools).
@@ -375,6 +383,7 @@ type Agent struct {
 	grants           map[string]bool
 	stopGates        []StopGateFunc
 	compactInjectors []CompactInjectFunc
+	middlewares      []any
 	// promptFor rebuilds the system prompt per run workspace and model
 	// (nil = SystemPrompt for every run); wsPrompts caches the results keyed
 	// by workspace+model (bounded LRU) and is invalidated by SetSystemPrompt.
@@ -561,6 +570,7 @@ func New(cfg Config) (*Agent, error) {
 		toolGuards:       cfg.ToolGuards,
 		modelHooks:       cfg.ModelHooks,
 		modelWrappers:    cfg.ModelWrappers,
+		middlewares:      middlewareOf(cfg.Middlewares),
 		skills:           cfg.Skills,
 		compactLimit:     cfg.CompactThreshold,
 		summarizerExp:    !cfg.SummarizerFollowsModel,
@@ -677,6 +687,9 @@ func New(cfg Config) (*Agent, error) {
 		a.toolList = append(a.toolList, a.mcpAuthTool()...)
 		a.toolList = append(a.toolList, a.goalTools()...)
 		a.toolList = append(a.toolList, a.memoryTools()...)
+		// Middleware-contributed tools merge ahead of the caller's extras
+		// (fork ordering: create_agent.go's mergeMiddlewareTools).
+		a.toolList = append(a.toolList, a.middlewareTools()...)
 		a.toolList = append(a.toolList, cfg.ExtraTools...)
 		// Host-plane tool composition (spec 2026-12-09 §1): when the host
 		// selected an explicit tool list, the agent-built families above
@@ -883,6 +896,16 @@ func (a *Agent) newSubagent(ctx context.Context, def *agents.Definition) (*Agent
 		HooksFor:     a.hooksForFn,
 		ToolGuards:   a.toolGuards,
 		PolicySource: a.policy,
+		// The in-process processing planes are the parent's trust boundary
+		// too: model hooks, model wrappers, stop gates, compact injectors
+		// and the middleware stack apply to the child's rounds exactly as
+		// to the parent's — interception must not silently stop at the
+		// Task boundary.
+		ModelHooks:       a.modelHooks,
+		ModelWrappers:    a.modelWrappers,
+		StopGates:        a.stopGates,
+		CompactInjectors: a.compactInjectors,
+		Middlewares:      a.middlewares,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent: build subagent: %w", err)

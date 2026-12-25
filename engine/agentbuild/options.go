@@ -151,6 +151,11 @@ type Options struct {
 	ToolGuards    []agent.ToolGuard
 	ModelHooks    []agent.ModelHook
 	ModelWrappers []agent.ModelWrapper
+	// Middlewares are agent middleware in the fork's vocabulary, executed
+	// by the engine's own nodes (WrapModelCall/WrapToolCall wrap the model
+	// and tool calls; StateSchemaContributor/ToolProvider contribute at
+	// assembly). Empty keeps the loop un-instrumented.
+	Middlewares []any
 }
 
 // MemoryInput is what a MemoryBuilder receives: the live settings

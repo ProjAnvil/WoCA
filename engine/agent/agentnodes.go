@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/projanvil/langchain-golang/core/messages"
+	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 	lgruntime "github.com/projanvil/langchain-golang/langgraph/runtime"
 	lgtypes "github.com/projanvil/langchain-golang/langgraph/types"
@@ -48,8 +49,10 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 		msgs = ApplyToolResultBudget(msgs, a.toolBudget)
 		// Model hooks (the embedding host's plugin surface): request-scoped
 		// context injection or a short-circuit reply. Buffered mode (below)
-		// keeps the reply replaceable after the stream completes.
+		// keeps the reply replaceable after the stream completes. Wrap-model
+		// middleware forces the same hold: the chain may rewrite the reply.
 		buffered := len(a.modelHooks) > 0
+		hold := buffered || a.hasModelMiddleware()
 		var prepend strings.Builder
 		if buffered {
 			turn := &ModelTurn{Model: a.CurrentModelName(), Prompt: lastHumanPrompt(msgs)}
@@ -70,71 +73,107 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 				msgs = withInjectedContext(msgs, prepend.String())
 			}
 		}
-		// Snapshot the bound model under a.mu: SetModel and tool refreshes
-		// swap it concurrently (settings API, plugin toggles).
-		a.mu.Lock()
-		bound := a.boundModel
-		a.mu.Unlock()
-		stream, err := bound.Stream(ctx, msgs)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = stream.Close() }()
+		// runStream is the real model call — the existing streaming loop —
+		// lifted into a closure so the middleware chain (below) can wrap
+		// exactly this, and the plain path can run it unchanged.
+		runStream := func(ctx context.Context, callMsgs []messages.Message) (messages.Message, error) {
+			// Snapshot the bound model under a.mu: SetModel and tool
+			// refreshes swap it concurrently (settings API, plugin toggles).
+			a.mu.Lock()
+			bound := a.boundModel
+			a.mu.Unlock()
+			stream, err := bound.Stream(ctx, callMsgs)
+			if err != nil {
+				return messages.Message{}, err
+			}
+			defer func() { _ = stream.Close() }()
 
-		var full messages.Message
-		var specIDs []string
-		for {
-			chunk, ok, err := stream.Next(ctx)
+			var full messages.Message
+			var specIDs []string
+			for {
+				chunk, ok, err := stream.Next(ctx)
+				if err != nil {
+					return messages.Message{}, err
+				}
+				if !ok {
+					break
+				}
+				if model.IsRestartChunk(chunk) {
+					// The failed attempt's partial response is discarded:
+					// reset the accumulation and abort its speculative calls
+					// (within this run's registry bucket).
+					if len(specIDs) > 0 {
+						a.spec.cancel(specRunID(ctx), specIDs...)
+						specIDs = nil
+					}
+					full = messages.Message{}
+					if emit != nil {
+						emit("\n[" + model.RestartReason(chunk) + "]\n")
+					}
+					continue
+				}
+				if text := TextDelta(chunk); text != "" && emit != nil && !hold {
+					emit(text)
+				}
+				if r := ReasoningDeltaText(chunk); r != "" && emit != nil {
+					emit(ReasoningDelta{Text: r})
+				}
+				MergeStreamChunks(&full, chunk)
+				// Slice-only streaming (langchain v0.16.0) never emits
+				// assembled calls, so dispatch from the merged ToolCalls: a
+				// call is ready once its accumulated args parse (Args
+				// non-nil). Buffered mode (model hooks or middleware
+				// installed) holds tool calls for the tools node: the
+				// reply may be replaced wholesale downstream.
+				for _, tc := range full.ToolCalls {
+					if hold || tc.ID == "" || tc.Args == nil {
+						continue
+					}
+					if slices.Contains(specIDs, tc.ID) {
+						continue
+					}
+					if a.dispatchSpeculative(ctx, tc) {
+						specIDs = append(specIDs, tc.ID)
+					}
+				}
+			}
+			if full.Role == "" {
+				full = messages.AI("")
+			}
+			// The stream is done: strip the fragment accumulator blocks
+			// before the reply leaves the node.
+			FinishToolCallMerge(&full)
+			// Session usage accounting (cost tracking): fold this call's
+			// reported tokens into the running totals for /cost. Recorded
+			// here — at the real call — so a downstream rewrite of the
+			// reply text cannot lose the accounting.
+			a.usage.recordUsage(full.UsageMetadata)
+			if a.obs != nil {
+				a.obs.LogUsage(a.CurrentModelName(), full.UsageMetadata)
+			}
+			return full, nil
+		}
+		if a.hasModelMiddleware() {
+			update, err := a.runModelMiddleware(ctx, state, msgs, runStream)
 			if err != nil {
 				return nil, err
 			}
-			if !ok {
-				break
+			final := update["messages"].([]messages.Message)
+			// The chain held the stream's text: emit the (possibly
+			// rewritten) reply once, whole.
+			if emit != nil && len(final) > 0 && final[0].Content != "" {
+				emit(final[0].Content)
 			}
-			if model.IsRestartChunk(chunk) {
-				// The failed attempt's partial response is discarded:
-				// reset the accumulation and abort its speculative calls
-				// (within this run's registry bucket).
-				if len(specIDs) > 0 {
-					a.spec.cancel(specRunID(ctx), specIDs...)
-					specIDs = nil
-				}
-				full = messages.Message{}
-				if emit != nil {
-					emit("\n[" + model.RestartReason(chunk) + "]\n")
-				}
-				continue
+			if h := a.hooksFor(ctx); h != nil && len(final) > 0 && (final[0].Content != "" || len(final[0].ToolCalls) > 0) {
+				resp := final[0].Content
+				go func() { _ = h.PostSampling(context.WithoutCancel(ctx), resp) }()
 			}
-			if text := TextDelta(chunk); text != "" && emit != nil && !buffered {
-				emit(text)
-			}
-			if r := ReasoningDeltaText(chunk); r != "" && emit != nil {
-				emit(ReasoningDelta{Text: r})
-			}
-			MergeStreamChunks(&full, chunk)
-			// Slice-only streaming (langchain v0.16.0) never emits assembled
-			// calls, so dispatch from the merged ToolCalls: a call is ready
-			// once its accumulated args parse (Args non-nil). Buffered mode
-			// (model hooks installed) holds tool calls for the tools node:
-			// AfterModel may replace the whole reply.
-			for _, tc := range full.ToolCalls {
-				if buffered || tc.ID == "" || tc.Args == nil {
-					continue
-				}
-				if slices.Contains(specIDs, tc.ID) {
-					continue
-				}
-				if a.dispatchSpeculative(ctx, tc) {
-					specIDs = append(specIDs, tc.ID)
-				}
-			}
+			return update, nil
 		}
-		if full.Role == "" {
-			full = messages.AI("")
+		full, err := runStream(ctx, msgs)
+		if err != nil {
+			return nil, err
 		}
-		// The stream is done: strip the fragment accumulator blocks before
-		// the reply leaves the node.
-		FinishToolCallMerge(&full)
 		if buffered {
 			reply := &ModelReply{Text: full.Content}
 			for _, tc := range full.ToolCalls {
@@ -159,12 +198,6 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			if emit != nil && full.Content != "" {
 				emit(full.Content)
 			}
-		}
-		// Session usage accounting (cost tracking): fold this
-		// call's reported tokens into the running totals for /cost.
-		a.usage.recordUsage(full.UsageMetadata)
-		if a.obs != nil {
-			a.obs.LogUsage(a.CurrentModelName(), full.UsageMetadata)
 		}
 		// PostSampling hooks analyze the response asynchronously
 		// (post-sampling evaluators); detached from the stream ctx so
@@ -328,7 +361,26 @@ func (a *Agent) toolsNode() lggraph.NodeFunc {
 			observeTool(ctx, ToolEvent{Phase: ToolPhaseStart, CallID: call.ID, Name: call.Name, Args: call.Args})
 			started := time.Now()
 			tctx := withToolCallID(ctx, call.ID)
-			res := a.execute(tctx, call.Name, call.Args)
+			// Wrap-tool middleware wraps pure execution — the permission
+			// decision (d.Run) has already been made upstream; a rewrite
+			// here changes args, result, or the implementation, not the
+			// gate. A wrapped result carries its content only: execution
+			// metadata (exit codes and the like) belongs to the real
+			// execute path middleware may have bypassed.
+			var res coretools.Result
+			if a.hasToolMiddleware() {
+				wrapped, werr := a.runToolMiddleware(tctx, state, call, func(c context.Context, name string, args map[string]any) messages.Message {
+					r := a.execute(c, name, args)
+					return messages.Tool(call.ID, r.Content)
+				})
+				if werr != nil {
+					out[i] = messages.Tool(call.ID, fmt.Sprintf("Error: %v", werr))
+					return
+				}
+				res = coretools.Result{Content: wrapped.Content}
+			} else {
+				res = a.execute(tctx, call.Name, call.Args)
+			}
 			content := res.Content
 			observeTool(ctx, toolEndEvent(call, content, time.Since(started)))
 			if d.PreFeedback != "" {

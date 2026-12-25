@@ -95,6 +95,11 @@ type Options struct {
 	Settings             settings.Source
 	Plugins              []Plugin
 	Telemetry            []TelemetrySink
+	// Middlewares are agent middleware in the fork's vocabulary
+	// (WrapModelCall/WrapToolCall and friends), executed by the engine's
+	// own nodes. Registration order is execution order for the outermost
+	// wrap; plugin-contributed middleware joins after these.
+	Middlewares []any
 
 	// ConfigRoot re-roots every host-level path under the given directory
 	// instead of the OS home (server-embedder isolation; host imports
@@ -262,6 +267,14 @@ func WithPlugins(ps ...Plugin) Option {
 func WithTelemetry(s ...TelemetrySink) Option {
 	return func(o *Options) { o.Telemetry = append(o.Telemetry, s...) }
 }
+
+// WithMiddleware appends agent middleware (WrapModelCall/WrapToolCall and
+// friends, the fork's langchain/agents vocabulary) to the engine's loop —
+// in the order middleware runs for the outermost wrap, mirroring the
+// fork's WithAgentMiddleware.
+func WithMiddleware(mw ...any) Option {
+	return func(o *Options) { o.Middlewares = append(o.Middlewares, mw...) }
+}
 func WithLogOutput(w io.Writer) Option { return func(o *Options) { o.Logging.Output = w } }
 func WithLogLevel(l string) Option     { return func(o *Options) { o.Logging.Level = l } }
 func WithSandbox(endpoint, apiKey string) Option {
@@ -375,6 +388,7 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.StopGates, opts.CompactInjectors = stopGatesOf(o.Plugins), compactInjectorsOf(o.Plugins)
+	opts.Middlewares = append(append([]any(nil), o.Middlewares...), middlewaresOf(o.Plugins)...)
 	if o.StreamDeltas {
 		// Innermost: closest to the provider, after any host wrappers.
 		opts.ModelWrappers = append(opts.ModelWrappers, deltaTapWrapper{})
