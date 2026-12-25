@@ -170,8 +170,8 @@ github.com/projanvil/woca/engine v0.4.9 h1:FEW1Yq5wVfD6O893HarQ9T7p+MREH2UJIhM3D
 github.com/projanvil/woca/engine v0.4.9/go.mod h1:fI1cy0wlttyjzrFIaUG1PqgZdusluMjOA4twVhsbPnc=
 github.com/projanvil/woca/partners/memory v0.1.0 h1:d33S8NtWrcRtretZNqjP/DTpBv8M1tWhpibACavcykU=
 github.com/projanvil/woca/partners/memory v0.1.0/go.mod h1:HL0MKXewrr3OuM/PEDiop4qNB8VUEGiSC5Xw4ZF9B0o=
-github.com/projanvil/woca/partners/net v0.0.0-20261225170931-e65189d1f5af h1:lgDVPsm3fAnbKAyeZ9C8JgBFde63+yN9zX+oxM1W0Vs=
-github.com/projanvil/woca/partners/net v0.0.0-20261225170931-e65189d1f5af/go.mod h1:NeHgM9T+p+tqIxXBjR619jJIHk+JFGzHJFeipksx6+c=
+github.com/projanvil/woca/partners/net v0.1.0 h1:daT6XJgoUyh38anpX2vaSHmLoloo8rHRvRK9iNW1qg0=
+github.com/projanvil/woca/partners/net v0.1.0/go.mod h1:qQEdLF7bhKR9x+5H5VmQscwsTHge5DVhbmoO5ebReSA=
 github.com/projanvil/woca/partners/sandbox v0.1.0 h1:j43L932UkDBytI6/A5Ml+DsLrfuQegVJeyMfNwMYr8s=
 github.com/projanvil/woca/partners/sandbox v0.1.0/go.mod h1:Y29ilPA5P7pnsZq5YNCVCjnMtYlB9P/jxIGbIDwkh4o=
 github.com/projanvil/woca/partners/storage v0.1.0 h1:41NuZfLCOL7vGrz6A3LBhzeeosg30rXEDEgAb8q3ugA=

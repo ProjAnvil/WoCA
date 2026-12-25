@@ -18,7 +18,7 @@ require (
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
 	github.com/projanvil/woca/engine v0.4.9
 	github.com/projanvil/woca/partners/memory v0.1.0
-	github.com/projanvil/woca/partners/net v0.0.0-20261225170931-e65189d1f5af
+	github.com/projanvil/woca/partners/net v0.1.0
 	github.com/projanvil/woca/partners/sandbox v0.1.0
 	github.com/projanvil/woca/partners/storage v0.1.0
 	github.com/prometheus/client_golang v1.25.0
