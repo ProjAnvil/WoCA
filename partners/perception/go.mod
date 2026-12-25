@@ -3,9 +3,9 @@ module github.com/projanvil/woca/partners/perception
 go 1.27.2
 
 require (
-	github.com/projanvil/langchain-golang v0.19.2
+	github.com/projanvil/langchain-golang v0.20.0
 	github.com/projanvil/vectra v0.14.4
-	github.com/projanvil/woca/engine v0.4.4
+	github.com/projanvil/woca/engine v0.4.9
 )
 
 require (
