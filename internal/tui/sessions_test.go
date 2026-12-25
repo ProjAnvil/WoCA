@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +178,45 @@ func TestSwitchSessionSavesCurrentAndRestoresTodos(t *testing.T) {
 	}
 	if m.sess.id != target {
 		t.Fatalf("active id = %q, want %q", m.sess.id, target)
+	}
+}
+
+// Given a restored session whose history holds compaction summaries,
+// When the transcript renders,
+// Then each summary shows as one dim marker line, its body staying out of
+// the transcript, matching the live auto-compaction notice.
+func TestSwitchSessionRendersRestoredSummariesAsMarkerLines(t *testing.T) {
+	m := newSidebarModel(t)
+	dir := m.sess.dir
+	target := "sess-with-summary"
+	msgs := []messages.Message{
+		messages.System("<summary of earlier conversation>\nthe user asked about the build"),
+		messages.Human("later question"), messages.AI("later answer"),
+	}
+	if err := session.Save(filepath.Join(dir, target+".jsonl"), msgs); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.UpsertIndexEntry(dir, session.Meta{
+		ID: target, Workspace: m.cfg.WorkDir, WorkspaceName: session.DisplayName(m.cfg.WorkDir),
+		UpdatedAt: "2026-01-01T00:00:00Z", Title: "later question",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if cmd := m.switchSession(target); cmd != nil {
+		t.Fatalf("switch returned a command: %v", cmd)
+	}
+	m.flush()
+	joined := strings.Join(m.lines, "\n")
+	if !strings.Contains(joined, "· summary of earlier conversation") {
+		t.Fatalf("transcript missing the summary marker line:\n%s", joined)
+	}
+	// A collapsed marker only: the body never prints.
+	if strings.Contains(joined, "the user asked about the build") {
+		t.Fatalf("the summary body must stay collapsed:\n%s", joined)
+	}
+	if got := m.history[0]; got.Content != msgs[0].Content {
+		t.Fatalf("the summary must restore into the history verbatim: %+v", got)
 	}
 }
 

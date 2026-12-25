@@ -224,8 +224,8 @@ func (m *memoryRuntime) system2Due(ws string, intervalS int64) bool {
 
 // runQuestion returns the run's actual request: the last human message at
 // runner entry, skipping known synthetic wrappers injected by the harness
-// (the machinetag notice family — <relevant-memory>, <queued-user-input>,
-// <stop-hook>, <run-stopped, <task-fork>).
+// (the machinetag notice family — <relevant-memory>, <todo-state>,
+// <queued-user-input>, <stop-hook>, <run-stopped, <task-fork>).
 func runQuestion(msgs []messages.Message) string {
 	for _, msg := range slices.Backward(msgs) {
 		if msg.Role != messages.RoleHuman {

@@ -162,7 +162,7 @@ func TestForceCompactIgnoresBreaker(t *testing.T) {
 	}
 
 	// ForceCompact still attempts (and fails) without growing the counter.
-	out, err := a.ForceCompact(t.Context(), history)
+	out, err := a.ForceCompact(t.Context(), history, "")
 	if err == nil || len(out) != len(history) {
 		t.Fatalf("ForceCompact on failure should report it and return history unchanged: %d msgs, err %v", len(out), err)
 	}

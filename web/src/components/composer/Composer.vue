@@ -16,6 +16,7 @@ import { useAutocomplete } from '../../composables/useAutocomplete'
 import { useMessageQueue } from '../../composables/useMessageQueue'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useBtwStore } from '../../stores/btw'
+import { isCompactCommand } from '../../lib/transcript'
 import type { PermissionMode } from '../../types'
 
 // The composer: queue badge + chip toolbar + autocomplete + attachment
@@ -67,12 +68,17 @@ function onPaste(e: ClipboardEvent) {
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const busy = computed(() => ['running', 'awaiting', 'queued'].includes(store.activeStatus))
+// Mid-run /compact guard: the command only executes as its own command run,
+// so submitting it while a run is active would silently degrade into
+// steering text that never compacts. Refuse it with a hint instead (the
+// same whole-word rule the server's parseCompactPrompt applies).
+const compactBlocked = computed(() => busy.value && isCompactCommand(draft.value))
 // Private-cloud form with an empty model catalog: the deployment offers
 // no models — sending is refused until an operator configures one.
 // Busy no longer blocks sending: a send during a run parks as the next
 // message (useMessageQueue) instead of locking the composer.
 const canSend = computed(
-  () => (draft.value.trim().length > 0 || attachments.value.length > 0) && !catalog.noModelsManaged,
+  () => (draft.value.trim().length > 0 || attachments.value.length > 0) && !catalog.noModelsManaged && !compactBlocked.value,
 )
 
 onMounted(() => {
@@ -176,6 +182,10 @@ function editQueued() {
 function send() {
   const text = draft.value.trim()
   if (!text && attachments.value.length === 0) return
+  // The disabled button guards the click path; this guards Enter (Enter
+  // bypasses canSend) — the draft stays for the user to resubmit once the
+  // run idles.
+  if (compactBlocked.value) return
   // "/btw " routes to the side channel: answered, never persisted to the
   // transcript (the panel stays open for follow-ups).
   if (text.startsWith('/btw ') && !store.demo) {
@@ -226,6 +236,9 @@ defineExpose({ fillPrompt, focus })
       :text="store.activePendingSteers[store.activePendingSteers.length - 1]"
     />
     <QueueBadge v-if="queued" :text="queued.text" @edit="editQueued" @cancel="cancelQueued" />
+    <!-- Mid-run /compact refusal (see compactBlocked): the command cannot
+         ride a live run as steering, so say what to do instead. -->
+    <div v-if="compactBlocked" class="compact-guard" role="note">{{ t('chat.compactMidRun') }}</div>
 
     <ComposerChips />
 

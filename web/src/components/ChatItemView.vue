@@ -169,10 +169,12 @@ const noticeContent = computed(() => {
   const it = props.item
   return it.kind === 'notice' ? it.content : ''
 })
-// A compaction reads under its own title. Two carriers share it: the live
-// notice the run stream reports (a machine tag; the card renders the
-// localized copy) and the persisted summary (the System message
-// messagesToItems maps to a notice; the summary body is its text).
+// A compaction reads under its own title. Three carriers share it: the live
+// notice the auto path's compaction event reports, the manual /compact
+// report (streamed as a machine-tag delta, persisted as the command turn's
+// AI message — both routed to a notice; the card renders the localized
+// copy) and the persisted summary (the System message messagesToItems maps
+// to a notice; the summary body is its text).
 const compactedLive = computed(() => isCompactedNotice(noticeContent.value))
 const compactNotice = computed(() => noticeContent.value.startsWith(COMPACT_SUMMARY_MARKER))
 const noticeTitle = computed(() =>

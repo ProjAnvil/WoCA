@@ -24,7 +24,7 @@ func TestEstimateTokens(t *testing.T) {
 // is never called and the messages pass through unchanged.
 func TestCompactBelowThresholdNoop(t *testing.T) {
 	msgs := []messages.Message{messages.Human("hi"), messages.AI("hello")}
-	out, err := Compact(t.Context(), msgs, 1000, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 1000, func(ctx context.Context, msgs []messages.Message, _ string) (string, error) {
 		t.Fatal("summarizer should not be called")
 		return "", nil
 	})
@@ -52,7 +52,7 @@ func TestCompactSummarizesHead(t *testing.T) {
 
 	called := false
 	out, err := Compact(t.Context(), msgs, 100,
-		func(ctx context.Context, head []messages.Message) (string, error) {
+		func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 			called = true
 			if head[0].Role != messages.RoleHuman {
 				t.Fatalf("head should start with old messages, got %v", head[0].Role)
@@ -131,14 +131,14 @@ func TestCompactNilWriterAndSmallInput(t *testing.T) {
 		t.Fatal("expected nil-writer error")
 	}
 	msgs := []messages.Message{messages.Human("hi")}
-	got, err := Compact(t.Context(), msgs, 100, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	got, err := Compact(t.Context(), msgs, 100, func(ctx context.Context, msgs []messages.Message, _ string) (string, error) {
 		return "earlier conversation summarized", nil
 	})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("small input = %+v %v", got, err)
 	}
 	// Empty input passes through.
-	got, err = Compact(t.Context(), nil, 0, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	got, err = Compact(t.Context(), nil, 0, func(ctx context.Context, msgs []messages.Message, _ string) (string, error) {
 		return "x", nil
 	})
 	if err != nil || len(got) != 0 {
@@ -155,7 +155,7 @@ func TestCompactSummarizesOldMessages(t *testing.T) {
 	for range 30 {
 		msgs = append(msgs, messages.Human(strings.Repeat("word ", 20)))
 	}
-	out, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message, _ string) (string, error) {
 		return "earlier conversation summarized", nil
 	})
 	if err != nil {
@@ -168,7 +168,7 @@ func TestCompactSummarizesOldMessages(t *testing.T) {
 		t.Fatalf("head = %q", out[0].Content)
 	}
 	// A failing summarizer surfaces the error.
-	if _, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message) (string, error) {
+	if _, err := Compact(t.Context(), msgs, 10, func(ctx context.Context, msgs []messages.Message, _ string) (string, error) {
 		return "", context.Canceled
 	}); err == nil {
 		t.Fatal("expected summarizer error")
@@ -193,7 +193,7 @@ func TestCompactCutKeepsToolResultsWithTheirCall(t *testing.T) {
 		messages.AI("done"),
 	}
 	var head []messages.Message
-	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message, _ string) (string, error) {
 		head = got
 		return "summarized head", nil
 	})
@@ -222,7 +222,7 @@ func TestCompactCutMovesToTheNextUserMessage(t *testing.T) {
 		messages.Human("second question"),
 	}
 	var head []messages.Message
-	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message, _ string) (string, error) {
 		head = got
 		return "summarized head", nil
 	})
@@ -254,7 +254,7 @@ func TestCompactCutKeepsTheCallWhenHistoryEndsInToolResults(t *testing.T) {
 		messages.Tool("t1", "ok"),
 		messages.Tool("t2", "ok"),
 	}
-	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message) (string, error) {
+	out, err := Compact(t.Context(), msgs, 120, func(ctx context.Context, got []messages.Message, _ string) (string, error) {
 		return "summarized head", nil
 	})
 	if err != nil {
@@ -290,7 +290,7 @@ func TestCompactKeepingLastTurn(t *testing.T) {
 		messages.Human("third question"), messages.AI("third answer"),
 	}
 	var summarized []messages.Message
-	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, "", func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 		summarized = head
 		return "earlier turns", nil
 	})
@@ -306,12 +306,46 @@ func TestCompactKeepingLastTurn(t *testing.T) {
 	}
 }
 
+// Given a history and a compaction carrying instructions,
+// When the manual and the automatic rules each run their SummaryWriter,
+// Then the manual rule forwards the instructions verbatim and the
+// automatic rule passes none.
+func TestCompactInstructionsReachTheWriterOnTheManualPathOnly(t *testing.T) {
+	history := []messages.Message{
+		messages.Human("first question"), messages.AI("first answer"),
+		messages.Human("second question"), messages.AI("second answer"),
+	}
+	var got []string
+	writer := func(_ context.Context, _ []messages.Message, instructions string) (string, error) {
+		got = append(got, instructions)
+		return "earlier turns", nil
+	}
+	if _, err := CompactKeepingLastTurn(t.Context(), history, 0, "keep the decisions", writer); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "keep the decisions" {
+		t.Fatalf("manual compaction instructions = %v", got)
+	}
+
+	// An over-limit history drives the automatic rule; it carries none.
+	over := make([]messages.Message, 0, 20)
+	for range 20 {
+		over = append(over, messages.Human(strings.Repeat("word ", 30)))
+	}
+	if _, err := Compact(t.Context(), over, 10, writer); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1] != "" {
+		t.Fatalf("automatic compaction instructions = %v", got)
+	}
+}
+
 // Given a history whose only turn has nothing ahead of it, When
 // CompactKeepingLastTurn runs, Then the summarizer is never called and
 // the conversation stays intact.
 func TestCompactKeepingLastTurnSingleTurnIsNoop(t *testing.T) {
 	history := []messages.Message{messages.Human("only question"), messages.AI("only answer"), messages.Human("pending question")}
-	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, "", func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 		t.Fatalf("nothing is ahead of the only turn, summarized %+v", head)
 		return "", nil
 	})
@@ -329,7 +363,7 @@ func TestCompactKeepingLastTurnKeepsWhatFollowsTheReply(t *testing.T) {
 		messages.Human("first question"), messages.AI("first answer"),
 		messages.Human("second question"), messages.AI("second answer"), notice,
 	}
-	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, "", func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 		return "earlier turns", nil
 	})
 	if err != nil {
@@ -351,7 +385,7 @@ func TestCompactKeepingLastTurnTrimsOnlyTheSummarizedPart(t *testing.T) {
 		messages.Human("second question"), call, messages.Tool("t1", big), messages.AI("second answer"),
 	}
 	var summarized []messages.Message
-	out, err := CompactKeepingLastTurn(t.Context(), history, 0, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 0, "", func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 		summarized = head
 		return "earlier turns", nil
 	})
@@ -378,7 +412,7 @@ func TestCompactKeepingLastTurnOverCapShrinksToBudget(t *testing.T) {
 		messages.Human("first question"),
 		messages.Human("second question"), bigCall, messages.Tool("t1", "ok"), messages.AI("done"),
 	}
-	out, err := CompactKeepingLastTurn(t.Context(), history, 120, func(ctx context.Context, head []messages.Message) (string, error) {
+	out, err := CompactKeepingLastTurn(t.Context(), history, 120, "", func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 		return "earlier turns", nil
 	})
 	if err != nil {
@@ -407,10 +441,10 @@ func TestCompactRejectsAnEmptySummary(t *testing.T) {
 			return Compact(ctx, m, 10, w)
 		}},
 		{"manual", func(ctx context.Context, m []messages.Message, w SummaryWriter) ([]messages.Message, error) {
-			return CompactKeepingLastTurn(ctx, m, 0, w)
+			return CompactKeepingLastTurn(ctx, m, 0, "", w)
 		}},
 	} {
-		out, err := rule.run(t.Context(), msgs, func(ctx context.Context, head []messages.Message) (string, error) {
+		out, err := rule.run(t.Context(), msgs, func(ctx context.Context, head []messages.Message, _ string) (string, error) {
 			return "  ", nil
 		})
 		// An empty summary would replace the summarized messages with nothing.

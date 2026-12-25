@@ -239,7 +239,7 @@ func TestSummarizerStreamsLikeTheConversation(t *testing.T) {
 		mu.Lock()
 		captured = append(captured, req)
 		mu.Unlock()
-		if strings.HasPrefix(req.firstUserText(), "Summarize this conversation") {
+		if strings.HasPrefix(req.firstUserText(), "You are performing a context compaction") {
 			w.Header().Set("Content-Type", "text/event-stream")
 			writeAnthropicText(w, "WIRED-SUMMARY")
 			return

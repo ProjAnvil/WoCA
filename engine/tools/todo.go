@@ -159,7 +159,7 @@ func formatTodos(todos []Todo) string {
 	return b.String()
 }
 
-const todoWriteDescription = `Create or update the todo list. Each item has content and a status (pending, in_progress, completed, or cancelled). By default the list is replaced; set merge to update/append. Use this to plan multi-step work.`
+const todoWriteDescription = `Create or update the session's todo list. Each item has content, a status (pending, in_progress, completed, or cancelled), and an optional active_form (the present-tense label to display while the item is in progress). By default the list is replaced wholesale — send every item each time; an empty list clears it. Set merge to update items with matching content and append new ones instead. Use this to plan multi-step work and keep statuses current as you go.`
 
 type todoWriteArgs struct {
 	Todos []Todo `json:"todos"`

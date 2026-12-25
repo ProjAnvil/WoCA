@@ -15,9 +15,11 @@ import (
 	"github.com/projanvil/woca/engine/tokens"
 )
 
-// SummaryWriter summarizes a batch of messages into prose. Injectable for
-// tests; in production it uses a cheap model.
-type SummaryWriter func(ctx context.Context, msgs []messages.Message) (string, error)
+// SummaryWriter summarizes a batch of messages into prose, focusing on
+// instructions when it is non-empty (the manual /compact command's free-text
+// directive; the automatic paths never carry one). Injectable for tests; in
+// production it uses a cheap model.
+type SummaryWriter func(ctx context.Context, msgs []messages.Message, instructions string) (string, error)
 
 // EstimateTokens approximates the token count of a message list using the
 // word/punctuation/CJK heuristic from the tokens package.
@@ -49,17 +51,19 @@ func Compact(ctx context.Context, msgs []messages.Message, maxTokens int, write 
 	if len(msgs) == 0 || EstimateTokens(msgs) <= maxTokens {
 		return msgs, nil
 	}
-	return summarizeAhead(ctx, msgs, budgetCut(msgs, max(maxTokens/2, 1)), nil, write)
+	return summarizeAhead(ctx, msgs, budgetCut(msgs, max(maxTokens/2, 1)), nil, "", write)
 }
 
 // CompactKeepingLastTurn is the manual compaction rule (/compact): it
 // summarizes everything ahead of the turn holding the most recent assistant
 // reply, however small the conversation is, and keeps that turn verbatim —
-// the one a follow-up refers to. keep caps that turn in tokens (the Compact
-// tail budget); a turn over it shrinks to the budget instead, its older
-// tool results snipped as in auto-compaction. keep <= 0 caps nothing. A
-// conversation with nothing ahead of that turn comes back unchanged.
-func CompactKeepingLastTurn(ctx context.Context, msgs []messages.Message, keep int, write SummaryWriter) ([]messages.Message, error) {
+// the one a follow-up refers to. instructions is the command's optional
+// free-text focus directive ("" for the bare form), passed through to the
+// SummaryWriter. keep caps that turn in tokens (the Compact tail budget); a
+// turn over it shrinks to the budget instead, its older tool results
+// snipped as in auto-compaction. keep <= 0 caps nothing. A conversation with
+// nothing ahead of that turn comes back unchanged.
+func CompactKeepingLastTurn(ctx context.Context, msgs []messages.Message, keep int, instructions string, write SummaryWriter) ([]messages.Message, error) {
 	if write == nil {
 		return msgs, fmt.Errorf("compact: SummaryWriter is required")
 	}
@@ -69,12 +73,12 @@ func CompactKeepingLastTurn(ctx context.Context, msgs []messages.Message, keep i
 	}
 	if keep > 0 && EstimateTokens(msgs[turn:]) > keep {
 		trimmed := Microcompact(Snip(msgs, keep*4), 10, 2000)
-		return summarizeAhead(ctx, trimmed, budgetCut(trimmed, keep), nil, write)
+		return summarizeAhead(ctx, trimmed, budgetCut(trimmed, keep), nil, instructions, write)
 	}
 	// The kept turn stays verbatim. Only the summarized part loses its
 	// oversized tool results, which would do nothing but inflate the
 	// summarizer's input.
-	return summarizeAhead(ctx, msgs, turn, Microcompact(msgs[:turn], 0, 2000), write)
+	return summarizeAhead(ctx, msgs, turn, Microcompact(msgs[:turn], 0, 2000), instructions, write)
 }
 
 // lastReplyTurn returns the index of the user message that opened the turn
@@ -121,8 +125,9 @@ func budgetCut(msgs []messages.Message, keep int) int {
 // summarizeAhead replaces msgs[:cut] with one summary, keeping the leading
 // system message and msgs[cut:]. input is what the summarizer reads (nil:
 // the summarized part itself) — it may be a trimmed copy of that part, in
-// which case the kept messages stay the originals.
-func summarizeAhead(ctx context.Context, msgs []messages.Message, cut int, input []messages.Message, write SummaryWriter) ([]messages.Message, error) {
+// which case the kept messages stay the originals. instructions is the
+// caller's focus directive, handed to the SummaryWriter as-is.
+func summarizeAhead(ctx context.Context, msgs []messages.Message, cut int, input []messages.Message, instructions string, write SummaryWriter) ([]messages.Message, error) {
 	if cut <= 0 {
 		return msgs, nil
 	}
@@ -143,7 +148,7 @@ func summarizeAhead(ctx context.Context, msgs []messages.Message, cut int, input
 		input = input[len(input)-len(head):]
 	}
 
-	summary, err := write(ctx, input)
+	summary, err := write(ctx, input, instructions)
 	if err != nil {
 		return msgs, err
 	}
@@ -163,8 +168,14 @@ func summarizeAhead(ctx context.Context, msgs []messages.Message, cut int, input
 // persisted (StripSystemPrompts).
 const summaryMarker = "<summary of earlier conversation>"
 
+// summaryFraming tells the continuation turn how to consume the summary:
+// continue from it rather than start over, and honor its done/unverified
+// marks. It rides under the marker (IsSummary keys on the marker alone) and
+// SummaryBody strips it back off.
+const summaryFraming = "The conversation so far has been compacted to free context. Use what follows to continue your train of thought rather than starting over: do not redo work it reports as done or re-run checks it reports as passed, and re-check anything it marks unverified before relying on it."
+
 func summaryPrefix(summary string) string {
-	return summaryMarker + "\n" + summary
+	return summaryMarker + "\n" + summaryFraming + "\n\n" + summary
 }
 
 // IsSummary reports whether m is a compaction summary — the message Compact
@@ -186,9 +197,13 @@ func SummaryCount(msgs []messages.Message) int {
 	return n
 }
 
-// SummaryBody returns a summary's text without its marker line.
+// SummaryBody returns a summary's text without its marker line and handoff
+// framing — the summarizer's prose alone. Summaries persisted before the
+// framing existed carry none; the strip is conditional.
 func SummaryBody(content string) string {
-	return strings.TrimSpace(strings.TrimPrefix(content, summaryMarker))
+	body := strings.TrimPrefix(content, summaryMarker)
+	body = strings.TrimPrefix(body, "\n"+summaryFraming)
+	return strings.TrimSpace(body)
 }
 
 // StripSystemPrompts removes the assembled system prompts from a transcript

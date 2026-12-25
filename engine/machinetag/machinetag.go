@@ -13,7 +13,10 @@
 
 package machinetag
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // RunStopped is the prefix of the persisted stop-notice tag: a cancelled run
 // persists a Human message whose content starts with this prefix, carrying
@@ -43,15 +46,21 @@ const (
 	TaskFork = "<task-fork>"
 	// RelevantMemory wraps memory entries prefetched for a run.
 	RelevantMemory = "<relevant-memory>"
+	// TodoState wraps the todo-list snapshot re-injected after tool rounds
+	// so long multi-round runs keep the plan inside the model's context.
+	// Like RelevantMemory it is context-lifecycle scaffolding, not the run's
+	// request, so it joins the excluded Prefixes family.
+	TodoState = "<todo-state>"
 )
 
 // Prefixes is the notice family the Go consumers exclude when they look for
-// a run's real request (agent retain's runQuestion skip) — the exact five
+// a run's real request (agent retain's runQuestion skip) — the exact six
 // prefixes those consumers match on today. StopNotice tags are members via
 // RunStopped. Editing this table is a behavior change for every consumer;
 // tests pin it.
 var Prefixes = []string{
 	RelevantMemory,
+	TodoState,
 	QueuedUserInput,
 	StopHook,
 	RunStopped,
@@ -65,6 +74,23 @@ var Prefixes = []string{
 // escaped, so callers must pass already-validated ids and causes.
 func StopNotice(runID, reason string) string {
 	return `<run-stopped run="` + runID + `" reason="` + reason + `"/>`
+}
+
+// ContextCompacted is the prefix of the compaction report tag: the manual
+// /compact command run persists and streams an AI message whose content is
+// the full tag, and the web renders it as the same localized card the auto
+// path's compaction event shows. NOT part of Prefixes: the report is an AI
+// message (the excluded family is Human-notice matching) and it stays
+// conversation the model can read, like the prose report it replaced.
+const ContextCompacted = "<context-compacted"
+
+// CompactedTag builds the compaction report tag:
+// `<context-compacted before="{before}" after="{after}"/>`. The format is
+// fixed by the web parser twin (transcript.ts COMPACTED_TAG), exactly as
+// StopNotice's is; before/after are the token estimates around the
+// summarization.
+func CompactedTag(before, after int) string {
+	return `<context-compacted before="` + strconv.Itoa(before) + `" after="` + strconv.Itoa(after) + `"/>`
 }
 
 // IsStopNotice reports whether content is a stop-notice tag (leading

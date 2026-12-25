@@ -49,6 +49,26 @@ func newConsoleModel(t *testing.T, responses ...messages.Message) *Model {
 	return m
 }
 
+// newCompactConsoleModel builds a console-backed TUI model whose agent can
+// compact: a pinned fake summarizer over the scripted chat model.
+func newCompactConsoleModel(t *testing.T) *Model {
+	t.Helper()
+	a, err := agent.New(agent.Config{
+		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok"))),
+		Registry:       tools.NewRegistry(t.TempDir()),
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+		Summarizer:     language.NewFakeChatModel(language.WithResponses(messages.AI("the work so far"))),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{}
+	m := New(a, nil, cfg)
+	m.SetConsole(console.New(console.Deps{Agent: a, Cfg: &cfg}))
+	return m
+}
+
 // drainUntilDone pumps messages from a run channel into the model until the
 // run completes (runDone), failing the test on timeout.
 func drainUntilDone(t *testing.T, m *Model, ch <-chan tea.Msg) *Model {
@@ -150,6 +170,55 @@ func TestHandleCommandInitSubmitsPrompt(t *testing.T) {
 	}
 	if !strings.Contains(joined, "❯ Please analyze this codebase") {
 		t.Fatalf("transcript missing the auto-submitted prompt:\n%s", joined)
+	}
+}
+
+// Given a /compact command,
+// When it runs off the Update loop,
+// Then a dim status line holds its place while submission is blocked, and
+// compactDoneMsg applies the rewritten history and prints the result line.
+func TestCompactCommandRunsAsyncWithAStatusLine(t *testing.T) {
+	m := newCompactConsoleModel(t)
+	m.history = []messages.Message{
+		messages.Human("a fairly long first question about the codebase"),
+		messages.AI("an equally long first answer about the codebase"),
+		messages.Human("second question"),
+		messages.AI("second answer"),
+	}
+
+	handled, cmd := m.handleCommand("/compact keep the API work")
+	if !handled || cmd == nil {
+		t.Fatalf("/compact: handled=%v cmd=%v", handled, cmd)
+	}
+	if !m.compacting {
+		t.Fatal("the compaction must be marked in flight")
+	}
+	m.flush()
+	if !strings.Contains(strings.Join(m.lines, "\n"), "· compacting context…") {
+		t.Fatalf("transcript missing the status line:\n%s", strings.Join(m.lines, "\n"))
+	}
+	// Submission waits the compaction out: the draft stays un-submitted.
+	m.input = "a new prompt"
+	m.cursor = len(m.input)
+	mm, _ := m.Update(key("enter"))
+	m = mm.(*Model)
+	if m.input != "a new prompt" || !m.compacting {
+		t.Fatalf("enter during a compaction must keep the draft: input=%q", m.input)
+	}
+
+	msg := cmd()
+	mm, _ = m.Update(msg)
+	m = mm.(*Model)
+	if m.compacting {
+		t.Fatal("the compaction must be done")
+	}
+	m.flush()
+	joined := strings.Join(m.lines, "\n")
+	if !strings.Contains(joined, "compacted: ~") {
+		t.Fatalf("transcript missing the result line:\n%s", joined)
+	}
+	if len(m.history) != 3 || m.history[1].Content != "second question" {
+		t.Fatalf("history after the async compact = %+v", m.history)
 	}
 }
 

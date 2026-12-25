@@ -176,7 +176,7 @@ func TestPostCompactHookRunsOnSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation := bigConversation()
-	out, err := a.ForceCompact(t.Context(), conversation)
+	out, err := a.ForceCompact(t.Context(), conversation, "")
 	if err != nil {
 		t.Fatal(err)
 	}

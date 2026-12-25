@@ -46,18 +46,18 @@ func skillList(list []skills.Skill) string {
 
 // taskListTools exposes TaskCreate/Get/Update/List over the task list.
 func (a *Agent) taskListTools() []coretools.Tool {
-	create := tools.MustTool(coretools.FromFunc("TaskCreate", "Create a task in the task list.", a.taskCreate))
-	get := tools.MustTool(coretools.FromFunc("TaskGet", "Get a task by id.", a.taskGet))
-	update := tools.MustTool(coretools.FromFunc("TaskUpdate", "Update a task's status, subject, or description.", a.taskUpdate))
-	list := tools.MustTool(coretools.FromFunc("TaskList", "List all tasks in the task list.", a.runTaskList))
+	create := tools.MustTool(coretools.FromFunc("TaskCreate", `Add a task to the session's task list. A task is a durable unit of work — id (task-N), subject, description, status starting at pending — that persists across turns; in a team the list is shared with teammates, and creating a task wakes idle ones. Break multi-step work into tasks up front, one per meaningful unit, instead of carrying the plan in your head. depends_on lists task ids that must be completed before this task can be claimed.`, a.taskCreate))
+	get := tools.MustTool(coretools.FromFunc("TaskGet", `Fetch one task from the task list by id. Returns the task as a "[id] status (owner): subject" line — the owner shows once the task is claimed, and the description is not included. Use TaskList to find ids. Unknown ids error.`, a.taskGet))
+	update := tools.MustTool(coretools.FromFunc("TaskUpdate", `Change a task's status, subject, or description by id; omitted fields keep their current value. Status values are pending, in_progress, completed, and cancelled — move a task to completed as soon as it is done, not in batches. Moving an unowned pending task to in_progress claims it: in a team this makes you the owner, and the claim fails while dependencies are incomplete or the task is already taken. In a team, a task owned by another teammate can only be changed by the lead.`, a.taskUpdate))
+	list := tools.MustTool(coretools.FromFunc("TaskList", `List every task in the task list, sorted by id, one "[id] status (owner): subject" line each; "(no tasks)" when the list is empty. Check it before planning or claiming work so nothing is duplicated or missed.`, a.runTaskList))
 	return []coretools.Tool{create, get, update, list}
 }
 
 type taskCreateArgs struct {
-	Subject     string   `json:"subject"`
-	Description string   `json:"description"`
-	ActiveForm  string   `json:"active_form,omitempty"`
-	DependsOn   []string `json:"depends_on,omitempty"`
+	Subject     string   `json:"subject" desc:"Short imperative summary of the work"`
+	Description string   `json:"description" desc:"What the task involves, enough to do it without extra context"`
+	ActiveForm  string   `json:"active_form,omitempty" desc:"Present-tense label for the task"`
+	DependsOn   []string `json:"depends_on,omitempty" desc:"Ids of tasks that must be completed before this one can be claimed"`
 }
 
 func (a *Agent) taskCreate(ctx context.Context, args taskCreateArgs) (coretools.Result, error) {
@@ -75,7 +75,7 @@ func (a *Agent) taskCreate(ctx context.Context, args taskCreateArgs) (coretools.
 }
 
 type taskGetArgs struct {
-	TaskID string `json:"task_id"`
+	TaskID string `json:"task_id" desc:"Id of the task, e.g. task-3"`
 }
 
 // TaskStatus, its four constants, ErrTaskNotFound and BackgroundTaskInfo
@@ -92,10 +92,10 @@ func (a *Agent) taskGet(ctx context.Context, args taskGetArgs) (coretools.Result
 }
 
 type taskUpdateArgs struct {
-	TaskID      string `json:"task_id"`
-	Status      string `json:"status,omitempty"`
-	Subject     string `json:"subject,omitempty"`
-	Description string `json:"description,omitempty"`
+	TaskID      string `json:"task_id" desc:"Id of the task to change"`
+	Status      string `json:"status,omitempty" desc:"pending, in_progress, completed, or cancelled"`
+	Subject     string `json:"subject,omitempty" desc:"New subject; omit to keep the current one"`
+	Description string `json:"description,omitempty" desc:"New description; omit to keep the current one"`
 }
 
 func (a *Agent) taskUpdate(ctx context.Context, args taskUpdateArgs) (coretools.Result, error) {

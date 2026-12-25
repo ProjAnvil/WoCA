@@ -60,7 +60,7 @@ func (m *scheduledModel) Stream(ctx context.Context, input []messages.Message, _
 	// A summarization streams too (agent.SummarizeWithModel): it is answered
 	// off the scripts, as Invoke answers it, so the scripts stay the
 	// conversation's turns.
-	if len(input) == 1 && strings.HasPrefix(input[0].Content, "Summarize this conversation") {
+	if len(input) == 1 && strings.HasPrefix(input[0].Content, "You are performing a context compaction") {
 		_, _ = m.Invoke(ctx, input)
 		return &scheduledStream{script: textScript(m.summaryText())}, nil
 	}

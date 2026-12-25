@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
+	"github.com/projanvil/langchain-golang/core/runnables"
 	"github.com/projanvil/langchain-golang/core/schema"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	"github.com/rs/zerolog"
@@ -355,6 +357,61 @@ func TestCompactCommand(t *testing.T) {
 	}
 	if len(s.History) != 3 || s.History[1].Content != "second question" || s.History[2].Content != "second answer" {
 		t.Fatalf("history after compact = %d messages:\n%+v", len(s.History), s.History)
+	}
+}
+
+// recordingSummarizer answers from the wrapped fake while recording every
+// streaming call's input — the summarizer prompt the agent builds (the
+// summarizer streams, so Stream is the tap).
+type recordingSummarizer struct {
+	*language.FakeChatModel
+	mu     sync.Mutex
+	inputs [][]messages.Message
+}
+
+func (r *recordingSummarizer) Stream(ctx context.Context, input []messages.Message, opts ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	r.mu.Lock()
+	r.inputs = append(r.inputs, input)
+	r.mu.Unlock()
+	return r.FakeChatModel.Stream(ctx, input, opts...)
+}
+
+// lastPrompt returns the most recent summarizer call's prompt text (""
+// when none).
+func (r *recordingSummarizer) lastPrompt() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.inputs) == 0 || len(r.inputs[len(r.inputs)-1]) == 0 {
+		return ""
+	}
+	return r.inputs[len(r.inputs)-1][0].Content
+}
+
+// Given a /compact command with argument words,
+// When it executes,
+// Then the words join with single spaces into one instruction line riding
+// the summarizer prompt as a trailing directive.
+func TestCompactCommandJoinsArgsIntoTheSummarizerInstructions(t *testing.T) {
+	summarizer := &recordingSummarizer{FakeChatModel: language.NewFakeChatModel(language.WithResponses(messages.AI("the work so far")))}
+	c, _ := newAgentConsole(t, func(acfg *agent.Config) {
+		acfg.Summarizer = summarizer
+		acfg.CompactThreshold = 1000
+	})
+	s := &Session{History: []messages.Message{
+		messages.Human("a fairly long first question about the codebase and its build system"),
+		messages.AI("an equally long first answer explaining the build system in some detail"),
+		messages.Human("second question"),
+		messages.AI("second answer"),
+	}}
+	res, err := c.Execute(t.Context(), "compact", []string{"keep", "the", "API", "decisions"}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "compacted: ~") {
+		t.Fatalf("compact output = %q", res.Output)
+	}
+	if prompt := summarizer.lastPrompt(); !strings.Contains(prompt, "\n\nFocus the summary on: keep the API decisions") {
+		t.Fatalf("the summarizer prompt missed the joined instructions: %q", prompt)
 	}
 }
 

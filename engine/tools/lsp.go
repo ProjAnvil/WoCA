@@ -345,7 +345,7 @@ func lspLanguageID(path string) string {
 // processes per (workspace, command) instead of spawning one per call
 // (WOCA_LSP_SERVER still resolves the command).
 func lspTool(d *Dir, pool *lspPool) coretools.Tool {
-	desc := `Get language-server diagnostics (errors, warnings) for one file via LSP. Configure the server with the WOCA_LSP_SERVER environment variable (e.g. "gopls" or "typescript-language-server --stdio"). Use before claiming code compiles or when hunting a compile error.`
+	desc := `Get language-server diagnostics (errors, warnings) for one file via LSP. Configure the server with the WOCA_LSP_SERVER environment variable (e.g. "gopls" or "typescript-language-server --stdio"); without a configured server, or during sandboxed runs, the tool returns an error. Use before claiming code compiles or when hunting a compile error.`
 	t := MustTool(coretools.FromFunc("LSP", desc,
 		func(ctx context.Context, a struct {
 			Path string `json:"path"`

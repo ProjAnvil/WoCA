@@ -18,7 +18,7 @@ import (
 
 const maxSearchResults = 200
 
-const listDirDescription = `List the entries of a directory. Directories are suffixed with "/".`
+const listDirDescription = `List the entries of one directory level, sorted. Directories are suffixed with "/". Fails when the path is not a directory.`
 
 type listDirArgs struct {
 	Path string `json:"path,omitempty"`
@@ -78,7 +78,7 @@ func listEntryNames(ctx context.Context, x executor.Executor, dir string, entrie
 	return names
 }
 
-const globDescription = `Find files whose paths match a glob pattern. A pattern with no "/" matches basenames at any depth (e.g. "*.go"). Supports "**", "*", "?", and character classes; "**/" matches zero or more directories.`
+const globDescription = `Find files whose paths match a glob pattern and return them as sorted relative paths, one per line, at most 200. A pattern with no "/" matches basenames at any depth (e.g. "*.go"). Supports "**", "*", "?", and character classes; "**/" matches zero or more directories. Symlinks resolving outside the search root are skipped. Returns "No files matched" when nothing matches.`
 
 type globArgs struct {
 	Pattern string `json:"pattern"`
@@ -98,7 +98,7 @@ func globTool(d *Dir, execFor func(context.Context) executor.Executor) coretools
 	return t
 }
 
-const grepDescription = `Search file contents with a regular expression. Returns file:line:content for each match. Optionally filter files with a glob include pattern (use "**/" to match at any depth, including the root).`
+const grepDescription = `Search file contents with a regular expression (Go RE2 syntax) and return "relative/path:line:content" per match, at most 200 matches — the output notes the truncation. Optionally filter files with a glob include pattern (use "**/" to match at any depth, including the root). Symlinks resolving outside the search root are skipped. Returns "No matches found." when nothing matches.`
 
 type grepArgs struct {
 	Pattern string `json:"pattern"`

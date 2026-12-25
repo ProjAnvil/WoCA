@@ -465,6 +465,9 @@ type Agent struct {
 	// mem is the long-term-memory subsystem (engine, KV fallback, prefetch,
 	// workspace override, System 2 throttle); see memorystore.go.
 	mem memoryRuntime
+	// todoState dedups the <todo-state> re-injection: the last snapshot
+	// body handed to each session (see todostate.go).
+	todoState todoSnapshotState
 	// loadSettings re-reads settings for per-run knobs (nil = defaults);
 	// shared with the memory runtime and subagent construction.
 	loadSettings func() settings.Settings

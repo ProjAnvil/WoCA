@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
+	"github.com/projanvil/langchain-golang/core/runnables"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 
 	"github.com/projanvil/woca/engine/compact"
@@ -179,12 +182,68 @@ func TestForceCompactSummarizesFarUnderTheThreshold(t *testing.T) {
 		messages.Human("first question"), messages.AI("first answer"),
 		messages.Human("second question"), messages.AI("second answer"),
 	}
-	out, err := a.ForceCompact(t.Context(), history)
+	out, err := a.ForceCompact(t.Context(), history, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out) != 3 || !compact.IsSummary(out[0]) || out[1].Content != "second question" || out[2].Content != "second answer" {
 		t.Fatalf("manual compaction under the threshold = %+v", out)
+	}
+}
+
+// recordingSummarizer answers from the wrapped fake while recording every
+// streaming call's input — the prompt SummarizeWithModel builds (the
+// summarizer streams, so Stream is the tap).
+type recordingSummarizer struct {
+	*language.FakeChatModel
+	mu     sync.Mutex
+	inputs [][]messages.Message
+}
+
+func (r *recordingSummarizer) Stream(ctx context.Context, input []messages.Message, opts ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	r.mu.Lock()
+	r.inputs = append(r.inputs, input)
+	r.mu.Unlock()
+	return r.FakeChatModel.Stream(ctx, input, opts...)
+}
+
+// lastPrompt returns the most recent call's prompt text ("" when none).
+func (r *recordingSummarizer) lastPrompt() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.inputs) == 0 || len(r.inputs[len(r.inputs)-1]) == 0 {
+		return ""
+	}
+	return r.inputs[len(r.inputs)-1][0].Content
+}
+
+// Given a forced compaction carrying an instructions directive,
+// When the summarizer prompt is captured,
+// Then the directive rides it as one trailing line behind the unchanged
+// base prompt, while the automatic compaction carries no directive.
+func TestForceCompactThreadsInstructionsToTheSummarizer(t *testing.T) {
+	summarizer := &recordingSummarizer{FakeChatModel: language.NewFakeChatModel(language.WithResponses(messages.AI("summary")))}
+	a := newCompactionAgent(t, namedFake("glm-4.6", "reply"), summarizer, false, 1_000_000)
+	history := []messages.Message{
+		messages.Human("first question"), messages.AI("first answer"),
+		messages.Human("second question"), messages.AI("second answer"),
+	}
+	if _, err := a.ForceCompact(t.Context(), history, "keep the API decisions"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := summarizer.lastPrompt()
+	if !strings.HasPrefix(prompt, "You are performing a context compaction") {
+		t.Fatalf("the base summarization prompt must stay: %q", prompt)
+	}
+	if !strings.Contains(prompt, "\n\nFocus the summary on: keep the API decisions") {
+		t.Fatalf("the summarizer prompt missed the instructions: %q", prompt)
+	}
+
+	// The automatic rule summarizes the same history without a directive.
+	a2 := newCompactionAgent(t, namedFake("glm-4.6", "reply"), summarizer, false, 10)
+	a2.CompactHistory(t.Context(), history)
+	if prompt := summarizer.lastPrompt(); strings.Contains(prompt, "Focus the summary on:") {
+		t.Fatalf("the automatic compaction must not carry instructions: %q", prompt)
 	}
 }
 

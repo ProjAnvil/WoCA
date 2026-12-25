@@ -243,3 +243,72 @@ describe('ChatPanel activity header entry', () => {
     }
   })
 })
+
+describe('ChatPanel compacting liveness state', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('swaps the liveness label while the active run is the /compact command', async () => {
+    const wrapper = mountPanel()
+    const s = useSessionStore()
+    s.seed(
+      [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+      { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+    )
+    s.status = { s1: 'running' }
+    s.compacting['s1'] = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.stream-liveness .liveness-elapsed').text()).toBe(i18n.global.t('chat.compacting'))
+
+    // Back to the generic running label once the flag clears.
+    s.compacting['s1'] = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.stream-liveness .liveness-elapsed').text()).toMatch(/Running for \d/)
+  })
+})
+
+describe('ChatPanel mid-run /compact guard', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function seedRunning(wrapper: ReturnType<typeof mountPanel>) {
+    const s = useSessionStore()
+    s.seed(
+      [{ id: 's1', title: 'S', updatedAt: '', loaded: true, workspace: '', workspaceName: '' }],
+      { s1: [{ id: 'u1', kind: 'user', content: 'hi' }] },
+    )
+    s.status = { s1: 'running' }
+    return wrapper.get('textarea')
+  }
+
+  it('disables submission and shows the hint while a run is active', async () => {
+    const wrapper = mountPanel()
+    const textarea = seedRunning(wrapper)
+    await textarea.setValue('/compact keep the api work')
+    expect(wrapper.get('button.send-btn:not(.stop)').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.compact-guard').text()).toBe(i18n.global.t('chat.compactMidRun'))
+  })
+
+  it('keeps Enter from steering the command into the active run; the draft stays', async () => {
+    const wrapper = mountPanel()
+    const textarea = seedRunning(wrapper)
+    const steerSpy = vi.spyOn(useSessionStore(), 'steer').mockImplementation(() => {})
+    await textarea.setValue('/compact')
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
+    expect(steerSpy).not.toHaveBeenCalled()
+    expect(textarea.element.value).toBe('/compact')
+  })
+
+  it('submits /compact normally when no run is active', async () => {
+    const wrapper = mountPanel()
+    const sendSpy = vi.spyOn(useSessionStore(), 'send').mockImplementation(async () => {})
+    const textarea = wrapper.get('textarea')
+    await textarea.setValue('/compact')
+    expect(wrapper.find('.compact-guard').exists()).toBe(false)
+    expect(wrapper.get('button.send-btn:not(.stop)').attributes('disabled')).toBeUndefined()
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, isComposing: false })
+    expect(sendSpy).toHaveBeenCalledWith('/compact', [], [])
+  })
+})

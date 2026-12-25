@@ -11,14 +11,14 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 )
 
-const readDescription = `Read a UTF-8 text file and return its content with line numbers. Use offset/limit to read a slice. Truncates very large files with a note.
+const readDescription = `Read a UTF-8 text file and return its content with 1-based line numbers. Without limit, the whole file is returned; with limit, at most limit lines come back, ending with a "... (truncated; N lines total)" note when lines remain. offset skips leading lines (line 20 is offset 19) and a past-EOF offset yields empty output. Use limit on large files instead of reading them whole.
 
-Reading an image file (png/jpg/jpeg/gif/webp) attaches it to the tool result as an image block the model can see — use it for screenshots, diagrams, and photos; do not read images as text.`
+Reading an image file (.png, .jpg, .jpeg, .gif, .webp) attaches it to the tool result as an image block the model can see — use it for screenshots, diagrams, and photos; do not read images as text.`
 
 type readArgs struct {
-	FilePath string `json:"file_path"`
-	Offset   int    `json:"offset,omitempty"`
-	Limit    int    `json:"limit,omitempty"`
+	FilePath string `json:"file_path" desc:"Path of the file, relative to the working directory or absolute"`
+	Offset   int    `json:"offset,omitempty" desc:"Number of leading lines to skip; line N is offset N-1"`
+	Limit   int    `json:"limit,omitempty" desc:"Maximum number of lines to return; omit for the whole file"`
 }
 
 func readTool(d *Dir, execFor func(context.Context) executor.Executor) coretools.Tool {
@@ -66,7 +66,7 @@ func readTool(d *Dir, execFor func(context.Context) executor.Executor) coretools
 	return t
 }
 
-const writeDescription = `Write a file, creating parent directories as needed. Overwrites the file if it exists.`
+const writeDescription = `Write a file with the given content, creating parent directories as needed. Overwrites an existing file entirely — content is the complete new file, not a patch. Prefer Edit for changing part of an existing file.`
 
 type writeArgs struct {
 	FilePath string `json:"file_path"`
@@ -91,13 +91,13 @@ func writeTool(d *Dir, fh *FileHistory, execFor func(context.Context) executor.E
 	return t
 }
 
-const editDescription = `Replace old_string with new_string in a file. By default old_string must appear exactly once; set replace_all to replace every occurrence.`
+const editDescription = `Replace old_string with new_string in an existing file. old_string must match the file exactly, including whitespace and indentation, and appear exactly once; set replace_all to replace every occurrence instead. Fails when old_string is not found or is not unique — on failure, Read the file, copy the exact text, and widen old_string with surrounding lines until it is unique. The file must already exist; use Write to create it.`
 
 type editArgs struct {
-	FilePath   string `json:"file_path"`
-	OldString  string `json:"old_string"`
-	NewString  string `json:"new_string"`
-	ReplaceAll bool   `json:"replace_all,omitempty"`
+	FilePath   string `json:"file_path" desc:"Path of the file to edit, relative to the working directory or absolute"`
+	OldString  string `json:"old_string" desc:"Text to replace; must match exactly (whitespace included) and be unique unless replace_all is set"`
+	NewString  string `json:"new_string" desc:"Replacement text"`
+	ReplaceAll bool   `json:"replace_all,omitempty" desc:"Replace every occurrence instead of requiring a unique old_string"`
 }
 
 func editTool(d *Dir, fh *FileHistory, execFor func(context.Context) executor.Executor) coretools.Tool {

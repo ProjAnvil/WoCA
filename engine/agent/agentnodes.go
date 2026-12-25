@@ -437,6 +437,12 @@ func (a *Agent) toolsNode() lggraph.NodeFunc {
 		// Relevant-memory attachments: consume the turn's
 		// prefetch after the result batch.
 		results = append(results, a.takeMemoryAttachments(ctx)...)
+		// Todo-state re-injection: refresh the run's todo
+		// snapshot after the result batch when it changed since
+		// the last injection — the list lives in the registry,
+		// outside the conversation, and long multi-round runs
+		// would otherwise lose track of it.
+		results = append(results, a.takeTodoSnapshot(ctx)...)
 		// Between-turn tool refresh: re-collect extra tools so
 		// hot-added ones are available in the next round. Non-blocking: a
 		// slow MCP re-list runs in the background (singleflight-deduped,

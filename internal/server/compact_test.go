@@ -14,8 +14,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/compact"
 	"github.com/projanvil/woca/engine/config"
+	"github.com/projanvil/woca/engine/machinetag"
 	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/runstate"
 	"github.com/projanvil/woca/internal/wocadb"
@@ -33,6 +36,11 @@ import (
 )
 
 const compactSummaryText = "earlier work summarized"
+
+// compactedReport pins the manual command's report shape: exactly the
+// machine tag machinetag.CompactedTag builds (the streamed delta carries it
+// with the command run's trailing newline).
+var compactedReport = regexp.MustCompile(`^<context-compacted before="\d+" after="\d+"/>\n?$`)
 
 // failingSummarizer answers every summarization request with an error.
 type failingSummarizer struct{ *language.FakeChatModel }
@@ -97,7 +105,14 @@ func saveSession(t *testing.T, s *Server, sid string, history []messages.Message
 // postCompact sends /compact as a run and streams it to completion.
 func postCompact(t *testing.T, ts *httptest.Server, sid string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"session_id": sid, "prompt": "/compact"})
+	return postRunPrompt(t, ts, sid, "/compact", nil)
+}
+
+// postRunPrompt posts a run with the given prompt and optional attachments
+// and streams it to completion, returning the concatenated delta text.
+func postRunPrompt(t *testing.T, ts *httptest.Server, sid, prompt string, atts []runAttachment) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"session_id": sid, "prompt": prompt, "attachments": atts})
 	resp, err := http.Post(ts.URL+"/api/runs", "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		t.Fatal(err)
@@ -110,9 +125,36 @@ func postCompact(t *testing.T, ts *httptest.Server, sid string) string {
 		t.Fatal(err)
 	}
 	if resp.StatusCode != http.StatusOK || created.RunID == "" {
-		t.Fatalf("create /compact run = %d %s", resp.StatusCode, created.RunID)
+		t.Fatalf("create run (%q) = %d %s", prompt, resp.StatusCode, created.RunID)
 	}
 	return driveCommandRun(t, ts.URL, created.RunID)
+}
+
+// recordingSummarizer answers from the wrapped fake while recording every
+// streaming call's input — the prompt agent.SummarizeWithModel builds (the
+// summarizer streams, so Stream is the tap).
+type recordingSummarizer struct {
+	*language.FakeChatModel
+	mu     sync.Mutex
+	inputs [][]messages.Message
+}
+
+func (r *recordingSummarizer) Stream(ctx context.Context, input []messages.Message, opts ...runnables.Option) (runnables.Stream[messages.Message], error) {
+	r.mu.Lock()
+	r.inputs = append(r.inputs, input)
+	r.mu.Unlock()
+	return r.FakeChatModel.Stream(ctx, input, opts...)
+}
+
+// lastPrompt returns the most recent summarizer call's prompt text ("" when
+// none).
+func (r *recordingSummarizer) lastPrompt() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.inputs) == 0 || len(r.inputs[len(r.inputs)-1]) == 0 {
+		return ""
+	}
+	return r.inputs[len(r.inputs)-1][0].Content
 }
 
 // assertOpensWithSummary checks that got opens with the summarizer's
@@ -273,9 +315,9 @@ func TestCompactionKeepsTheSessionTitle(t *testing.T) {
 // Given a long session history and POST /api/runs with /compact (a command
 // run, under the session gate),
 // When the run completes,
-// Then it reports "context compacted:" in the chat, the persisted history
-// opens with the summary, and the /compact command turn rides behind the
-// compacted history.
+// Then it reports the compaction machine tag in the chat (the card the web
+// renders for the auto path), the persisted history opens with the summary,
+// and the /compact command turn rides behind the compacted history.
 func TestCompactCommandRewritesTheSession(t *testing.T) {
 	s, ts := newCompactServer(t, workingSummarizer())
 	const sid = "sess-compact-command"
@@ -284,7 +326,7 @@ func TestCompactCommandRewritesTheSession(t *testing.T) {
 	saved := trackSaves(s)
 
 	out := postCompact(t, ts, sid)
-	if !strings.HasPrefix(out, "context compacted:") {
+	if !compactedReport.MatchString(out) {
 		t.Fatalf("/compact reported %q", out)
 	}
 	awaitSave(t, saved, 1)
@@ -295,7 +337,7 @@ func TestCompactCommandRewritesTheSession(t *testing.T) {
 	if n >= len(history) {
 		t.Fatalf("the summarized messages must be gone, got %d messages", n)
 	}
-	if got[n-2].Role != messages.RoleHuman || got[n-2].Content != "/compact" || got[n-1].Role != messages.RoleAI || !strings.Contains(got[n-1].Content, "context compacted:") {
+	if got[n-2].Role != messages.RoleHuman || got[n-2].Content != "/compact" || got[n-1].Role != messages.RoleAI || !strings.HasPrefix(got[n-1].Content, machinetag.ContextCompacted) {
 		t.Fatalf("the command turn must follow the compacted history: %+v", got[n-2:])
 	}
 }
@@ -339,7 +381,7 @@ func TestCompactCommandSummarizesUnderTheThreshold(t *testing.T) {
 	saved := trackSaves(s)
 
 	out := postCompact(t, ts, sid)
-	if !strings.HasPrefix(out, "context compacted:") {
+	if !compactedReport.MatchString(out) {
 		t.Fatalf("/compact reported %q", out)
 	}
 	awaitSave(t, saved, 1)
@@ -351,11 +393,101 @@ func TestCompactCommandSummarizesUnderTheThreshold(t *testing.T) {
 	}
 }
 
+// Given /compact prompts in bare, argument-carrying, whitespace-padded,
+// and lookalike forms,
+// When parseCompactPrompt resolves each,
+// Then only a standing-alone command word yields instructions.
+func TestParseCompactPrompt(t *testing.T) {
+	for _, tt := range []struct {
+		prompt       string
+		instructions string
+		isCommand    bool
+	}{
+		{prompt: "/compact", isCommand: true},
+		{prompt: "  /compact  ", isCommand: true},
+		{prompt: "/compact keep the api work", instructions: "keep the api work", isCommand: true},
+		{prompt: "/compact\tkeep  the api work", instructions: "keep the api work", isCommand: true},
+		{prompt: "/compaction notes", isCommand: false},
+		{prompt: "/compacto", isCommand: false},
+		{prompt: "compact me please", isCommand: false},
+		{prompt: "", isCommand: false},
+	} {
+		instructions, ok := parseCompactPrompt(tt.prompt)
+		if ok != tt.isCommand || instructions != tt.instructions {
+			t.Errorf("parseCompactPrompt(%q) = (%q, %v), want (%q, %v)", tt.prompt, instructions, ok, tt.instructions, tt.isCommand)
+		}
+	}
+}
+
+// Given a /compact run carrying free-text instructions,
+// When it completes,
+// Then the instructions reached the summarizer prompt as one trailing
+// directive, the report is the compaction machine tag, and the persisted
+// command turn keeps the arguments.
+func TestCompactRunWithInstructionsThreadsThemToTheSummarizer(t *testing.T) {
+	summarizer := &recordingSummarizer{FakeChatModel: language.NewFakeChatModel(language.WithResponses(messages.AI(compactSummaryText)))}
+	s, ts := newCompactServer(t, summarizer)
+	const sid = "sess-compact-instructions"
+	saveSession(t, s, sid, longHistory(5))
+	saved := trackSaves(s)
+
+	out := postRunPrompt(t, ts, sid, "/compact keep the api decisions", nil)
+	if !compactedReport.MatchString(out) {
+		t.Fatalf("/compact with instructions reported %q", out)
+	}
+	if prompt := summarizer.lastPrompt(); !strings.Contains(prompt, "\n\nFocus the summary on: keep the api decisions") {
+		t.Fatalf("the summarizer prompt missed the instructions: %q", prompt)
+	}
+	awaitSave(t, saved, 1)
+	got := s.sessions.load(t.Context(), sid)
+	assertOpensWithSummary(t, got)
+	n := len(got)
+	if got[n-2].Role != messages.RoleHuman || got[n-2].Content != "/compact keep the api decisions" {
+		t.Fatalf("the command turn must persist with its arguments: %+v", got[n-2])
+	}
+}
+
+// Given a lookalike word or the command arriving with attachments,
+// When the run starts,
+// Then it stays a model run — the whole text goes to the model as the
+// user prompt and the command never fires.
+func TestCompactPrefixLookalikesAndAttachmentsStayModelRuns(t *testing.T) {
+	s, ts := newCompactServer(t, workingSummarizer())
+	const sid = "sess-compact-lookalike"
+	saveSession(t, s, sid, longHistory(5))
+	saved := trackSaves(s)
+
+	// 1x1 PNG (server_test.go's TestRunWithImageAttachment payload).
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	cases := []struct {
+		name        string
+		prompt      string
+		attachments []runAttachment
+	}{
+		{"lookalike word", "/compaction notes please", nil},
+		{"command with an attachment", "/compact keep the api decisions", []runAttachment{{Name: "shot.png", MimeType: "image/png", Data: png}}},
+	}
+	for i, tt := range cases {
+		out := postRunPrompt(t, ts, sid, tt.prompt, tt.attachments)
+		if out != "reply" {
+			t.Fatalf("%s: the run must be a model turn, reported %q", tt.name, out)
+		}
+		awaitSave(t, saved, 1)
+		got := s.sessions.load(t.Context(), sid)
+		if got[len(got)-2].Content != tt.prompt || got[len(got)-1].Content != "reply" {
+			t.Fatalf("%s: the whole text must persist as the user prompt: %+v", tt.name, got[len(got)-2:])
+		}
+		if i == 1 && len(got[len(got)-2].ContentBlocks) == 0 {
+			t.Fatalf("%s: the attachment block must ride the user turn", tt.name)
+		}
+	}
+}
+
 // Given a dispatch-mode server where model runs go to remote workers (the
 // /compact command still executes here, like /undo),
 // When /compact runs,
-// Then it rewrites the session history under the session gate, reports
-// "context compacted:", and takes a run-ledger row like any local run —
+// Then it rewrites the session history under the session gate, reports the
+// compaction machine tag, and takes a run-ledger row like any local run —
 // finished, not left claiming the session.
 func TestCompactCommandUnderDispatch(t *testing.T) {
 	db, err := wocadb.Open("sqlite:" + filepath.Join(t.TempDir(), "gate.db"))
@@ -382,7 +514,7 @@ func TestCompactCommandUnderDispatch(t *testing.T) {
 	saved := trackSaves(s)
 
 	out := postCompact(t, ts, sid)
-	if !strings.HasPrefix(out, "context compacted:") {
+	if !compactedReport.MatchString(out) {
 		t.Fatalf("/compact under dispatch reported %q", out)
 	}
 	awaitSave(t, saved, 1)

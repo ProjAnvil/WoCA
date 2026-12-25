@@ -122,7 +122,11 @@ type Model struct {
 	lines   []string
 	cur     string
 	running bool
-	ch      <-chan tea.Msg
+	// compacting marks an in-flight asynchronous /compact command (see
+	// startCompact): its history rewrite must not race a submitted turn, a
+	// session switch, or another command touching the history.
+	compacting bool
+	ch         <-chan tea.Msg
 	// notifyCh hands queued notifications (background shell/task
 	// completions, cron firings) from the agent observer to the Update
 	// loop; see wake.go.
@@ -453,6 +457,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.steer()
 				return m, nil
 			}
+			// A compaction is about to rewrite the live history; a turn
+			// submitted under it would be lost to the rewrite.
+			if m.compacting {
+				m.hint = "still compacting the context"
+				return m, nil
+			}
 			// In a completion menu (commands, skills, or @agents), Enter
 			// first accepts the highlighted entry; a second Enter submits.
 			if m.completionsMenuVisible() {
@@ -556,6 +566,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A notification landed (background shell/task completion, cron
 		// firing): wake the idle session and re-arm the listener.
 		return m, tea.Batch(m.maybeWake(), m.armNotifications())
+	case compactDoneMsg:
+		// The asynchronous /compact finished (startCompact): apply the
+		// rewritten history, print its result line, and refresh the context
+		// bar — the token estimate it shows just dropped.
+		m.compacting = false
+		if msg.err != nil {
+			m.systemLine("Error: " + msg.err.Error() + "\n")
+			return m, nil
+		}
+		m.history = msg.session.History
+		if msg.res.Output != "" {
+			m.systemLine(msg.res.Output)
+		}
+		m.refreshContext()
+		return m, m.maybeKickGoal()
 	case runDone:
 		m.running = false
 		m.cancelRun = nil

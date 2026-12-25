@@ -38,25 +38,42 @@ export function isNoticeContent(content: string): boolean {
 // carries — and render as dim notices with the summary body as their text.
 export const COMPACT_SUMMARY_MARKER = '<summary of earlier conversation>'
 
+// The handoff framing the Go side writes under the marker (summaryFraming in
+// engine/compact). It tells the continuation turn how to consume the summary;
+// it is not the summarizer's prose, so the card does not show it. Summaries
+// persisted before it existed carry none — the strip is conditional.
+const COMPACT_SUMMARY_FRAMING =
+  'The conversation so far has been compacted to free context. ' +
+  'Use what follows to continue your train of thought rather than starting over: ' +
+  'do not redo work it reports as done or re-run checks it reports as passed, ' +
+  'and re-check anything it marks unverified before relying on it.'
+
 export function isCompactSummary(m: TranscriptMessage): boolean {
   return m.role === 'system' && (m.content ?? '').startsWith(COMPACT_SUMMARY_MARKER)
 }
 
-// compactSummaryBody strips the marker line from a summary's content.
+// compactSummaryBody strips the marker line and handoff framing from a
+// summary's content, leaving the summarizer's prose alone.
 export function compactSummaryBody(content: string): string {
-  return content.slice(COMPACT_SUMMARY_MARKER.length).replace(/^\n/, '')
+  let body = content.slice(COMPACT_SUMMARY_MARKER.length).replace(/^\n/, '')
+  if (body.startsWith(COMPACT_SUMMARY_FRAMING)) {
+    body = body.slice(COMPACT_SUMMARY_FRAMING.length).replace(/^\n+/, '')
+  }
+  return body
 }
 
 // isRunStoppedNotice reports whether notice content is a persisted
 // <run-stopped run="…" reason="…"/> wrapper — the stop notice the server
 // derives for a cancelled run. Shared by the reload path's dedup seeding
 // (the sessions store) and the notice card's copy routing (ChatItemView).
-// A live compaction notice: the run-events stream reports that the server
+// A compaction notice: the run-events stream reports that the server
 // summarized the conversation (the `compaction` event), and the chat shows a
 // dim system notice for it. Its content is a machine tag carrying the token
 // estimates — the card renders the localized copy, so the tag never shows.
-// This notice is live only: it is not a persisted message, and a reload
-// shows the persisted summary card (COMPACT_SUMMARY_MARKER) instead.
+// The auto path's notice is live only (a reload shows the persisted summary
+// card, COMPACT_SUMMARY_MARKER); the manual /compact command persists the
+// same tag as its turn's AI message, so its card survives the reload
+// (isCompactedTag routes it in messagesToItems).
 // The prefix runs into the first attribute so a longer tag name
 // (<context-compacted-…>) is not mistaken for this one.
 export const COMPACTED_TAG = '<context-compacted before="'
@@ -67,6 +84,25 @@ export function compactedNotice(ev: { before?: number; after?: number }): string
 
 export function isCompactedNotice(content: string): boolean {
   return content.startsWith(COMPACTED_TAG)
+}
+
+// The manual /compact command's report is exactly one tag: the command run
+// streams it as a single delta and persists it as the AI message of its
+// turn. Match the full shape, not just the prefix above — the tag sits in
+// the transcript as history after a compact, so a model reply that merely
+// quotes its opening must not be mistaken for the report.
+const COMPACTED_TAG_SHAPE = /^<context-compacted before="-?\d+" after="-?\d+"\/>$/
+
+export function isCompactedTag(content: string): boolean {
+  return COMPACTED_TAG_SHAPE.test(content.trim())
+}
+
+// isCompactCommand reports whether a composer draft is the /compact harness
+// command: the whole word "/compact" first (the same rule as the server's
+// parseCompactPrompt — "/compaction" is an ordinary prompt), free-text
+// instructions may follow.
+export function isCompactCommand(text: string): boolean {
+  return /^\/compact(?:\s|$)/.test(text.trim())
 }
 
 export function parseCompacted(content: string): { before: number; after: number } {
@@ -185,7 +221,12 @@ export function messagesToItems(msgs: TranscriptMessage[]): ChatItem[] {
           out.push({ id: nid(), kind: 'reasoning', content: reasoning, streaming: false })
         }
         const content = m.content ?? ''
-        if (inGoal && content.startsWith('<goal-report>')) {
+        if (isCompactedTag(content)) {
+          // The manual /compact command's persisted report: the same machine
+          // tag the live compaction event carries, so the restored transcript
+          // renders the same card the live view showed.
+          out.push({ id: nid(), kind: 'notice', content })
+        } else if (inGoal && content.startsWith('<goal-report>')) {
           // The run's single unified reply: the one goal text shown as an
           // assistant bubble, with the persistence markers stripped.
           out.push({ id: nid(), kind: 'assistant', content: stripGoalReport(content), streaming: false })

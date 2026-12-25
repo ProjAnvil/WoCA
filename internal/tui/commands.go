@@ -33,6 +33,18 @@ func (m *Model) handleCommand(text string) (bool, tea.Cmd) {
 	if len(parts) == 0 {
 		return false, nil
 	}
+	// A compaction is rewriting the live history off the loop; any other
+	// command touching it would race the rewrite — wait it out.
+	if m.compacting {
+		m.hint = "still compacting the context"
+		return true, nil
+	}
+	// /compact blocks on a streaming summarizer call — potentially a minute.
+	// Like an agent turn it runs off the Update loop, a dim status line
+	// holding its place until compactDoneMsg applies the outcome.
+	if parts[0] == "compact" {
+		return true, m.startCompact(parts[1:])
+	}
 	session := &console.Session{History: m.history}
 	res, err := m.console.Execute(context.Background(), parts[0], parts[1:], session)
 	if err != nil {
@@ -56,6 +68,38 @@ func (m *Model) handleCommand(text string) (bool, tea.Cmd) {
 	// /goal set and /goal resume (or any command, really) may have left an
 	// active idle goal — kick the loop.
 	return true, m.maybeKickGoal()
+}
+
+// compactDoneMsg carries the outcome of the asynchronous /compact command:
+// the session with its rewritten history, and the command's result.
+type compactDoneMsg struct {
+	session *console.Session
+	res     console.Result
+	err     error
+}
+
+// startCompact runs /compact off the Update loop: ForceCompact blocks on a
+// streaming summarizer call — potentially a minute — and the UI must keep
+// rendering meanwhile (the run goroutines' channel idiom). A dim status
+// line holds the command's place; Update's compactDoneMsg branch applies
+// the rewritten history and prints the result line. Submission and session
+// switching wait it out (the enter key and sidebarBusy) so nothing races
+// the history rewrite.
+func (m *Model) startCompact(args []string) tea.Cmd {
+	if m.running {
+		m.hint = "finish or interrupt the running turn first (esc-esc)"
+		return nil
+	}
+	m.compacting = true
+	m.write(dimStyle.Render("· compacting context…") + "\n")
+	ch := make(chan tea.Msg, 1)
+	session := &console.Session{History: m.history}
+	go func() {
+		res, err := m.console.Execute(context.Background(), "compact", args, session)
+		ch <- compactDoneMsg{session: session, res: res, err: err}
+		close(ch)
+	}()
+	return readCmd(ch)
 }
 
 // submit appends a user message and starts one agent run.

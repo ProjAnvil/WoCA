@@ -96,6 +96,8 @@ export default {
   notice: 'System notice',
   compactNotice: 'Context compacted',
   compactedLive: 'The conversation before this run was replaced by a summary (~{before} → ~{after} tokens).',
+  compacting: 'Compacting context…',
+  compactMidRun: '/compact runs as its own turn — wait for the current run to finish, or stop it first.',
   toolStatusOk: 'Succeeded',
   toolStatusErr: 'Failed',
   generationStopped: 'Generation stopped',

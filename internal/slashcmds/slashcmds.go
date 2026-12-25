@@ -28,7 +28,7 @@ func Builtin() []Command {
 		{Name: "quota", Description: "show the plan's remaining quota (GLM Coding Plan)"},
 		{Name: "model", Description: "show or switch the model"},
 		{Name: "clear", Description: "clear the conversation and start fresh"},
-		{Name: "compact", Description: "summarize the conversation to free context"},
+		{Name: "compact", Description: "summarize the conversation to free context (/compact [instructions])"},
 		{Name: "context", Description: "show context window usage"},
 		{Name: "cost", Description: "show cumulative token usage and estimated cost"},
 		{Name: "init", Description: "analyze the codebase and generate an AGENTS.md project guide"},

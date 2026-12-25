@@ -73,7 +73,7 @@ const (
 	// summarizePrompt opens the prompt the harness sends its summarizer
 	// (agent.SummarizeWithModel). The summary reply is matched by the stage
 	// in the persisted transcript, so it carries the marker too.
-	summarizePrompt = "Summarize this conversation concisely"
+	summarizePrompt = "You are performing a context compaction"
 	summaryReply    = "woca-reg:summary"
 
 	// verdictAsk opens the JSON instruction the goal loop's verdict prompt

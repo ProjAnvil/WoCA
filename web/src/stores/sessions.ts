@@ -16,7 +16,7 @@ import * as api from '../api/client'
 import i18n from '../i18n'
 import { truncate, baseName } from '../lib/format'
 import { asksOf, hitlCardKey } from '../lib/hitl'
-import { isNoticeContent, isRunStoppedNotice, messagesToItems, nid, parseRunStopped, stopNoticeKey } from '../lib/transcript'
+import { isCompactCommand, isNoticeContent, isRunStoppedNotice, messagesToItems, nid, parseRunStopped, stopNoticeKey } from '../lib/transcript'
 import { useAgentStore, isPermissionMode, isThinkingLevel } from './agent'
 import { toErrorMessage } from '../lib/errors'
 import { useActivityStore } from './activity'
@@ -83,6 +83,11 @@ export const useSessionStore = defineStore('sessions', () => {
   // (run_started.auto) — the header marks such runs "auto" (UIUX §4.3).
   // Cleared when the run reaches done/error.
   const runAuto = ref<Record<string, boolean>>({})
+  // True while a session's live run is the manual /compact command run —
+  // set at send time (the command carries no event marker of its own), so
+  // the liveness row can show "Compacting context…" instead of the generic
+  // running state. Cleared when the run reaches done/error or is cancelled.
+  const compacting = ref<Record<string, boolean>>({})
   // Session activity panel state (F2): keyed by session inside the store;
   // this orchestrator only triggers its lifecycle (switch/delete/demo).
   const activity = useActivityStore()
@@ -141,6 +146,7 @@ export const useSessionStore = defineStore('sessions', () => {
     goal,
     goalRunning,
     runAuto,
+    compacting,
     items: mutations,
     sending,
     onRunCancelled: (sid, rid, reason) => pushStoppedNotice(sid, rid, reason),
@@ -173,6 +179,8 @@ export const useSessionStore = defineStore('sessions', () => {
   })
   const activeGoal = computed(() => goal.value[activeId.value] ?? null)
   const activePendingSteers = computed(() => pendingSteers.value[activeId.value] ?? [])
+  // The active session's live run is the manual /compact command run.
+  const activeCompacting = computed(() => !!compacting.value[activeId.value])
 
   // Sessions grouped by workspace (list is newest-first, so groups are too).
   // The key is the workspace path when known, falling back to its name.
@@ -363,7 +371,7 @@ export const useSessionStore = defineStore('sessions', () => {
     const target = sessions.value.find((s) => s.id === id)
     const wsPath = target?.workspace ?? ''
     sessions.value = sessions.value.filter((s) => s.id !== id)
-    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning, runAuto]) {
+    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning, runAuto, compacting]) {
       delete m.value[id]
     }
     activity.forget(id)
@@ -468,6 +476,11 @@ export const useSessionStore = defineStore('sessions', () => {
     // stream may deliver this run's `running` state before createRun
     // resolves, and maybeReattach must not treat it as a foreign run.
     sending.add(sid)
+    // A /compact command run gets its own in-progress affordance (the
+    // liveness row's "Compacting context…"): the command carries no event
+    // marker, so the draft is the signal (same whole-word rule the server's
+    // parseCompactPrompt applies).
+    compacting.value[sid] = isCompactCommand(prompt)
     try {
       const payload = (attachments ?? []).map((a) => ({
         name: a.name,
@@ -492,6 +505,7 @@ export const useSessionStore = defineStore('sessions', () => {
       closeStreaming(sid)
       error.value[sid] = toErrorMessage(e)
       status.value[sid] = 'error'
+      delete compacting.value[sid]
     }
   }
 
@@ -687,6 +701,9 @@ export const useSessionStore = defineStore('sessions', () => {
     closeReasoning(sid)
     closeGoalNote(sid)
     interrupt.value[sid] = null
+    // The aborted stream never delivers its terminal event, so the local
+    // compacting flag clears here (a cancelled /compact never compacted).
+    delete compacting.value[sid]
     // A run canceled with steers still pending resubmits them as a fresh
     // turn immediately (Codex parity) instead of losing them.
     const steers = pendingSteers.value[sid]
@@ -767,6 +784,10 @@ export const useSessionStore = defineStore('sessions', () => {
     // True while the session's current run was auto-started by the wake
     // driver — the header's running pill marks it "auto" (UIUX §4.3).
     runAuto,
+    // True while the session's current run is the manual /compact command
+    // run — the liveness row swaps in the "Compacting context…" state.
+    compacting,
+    activeCompacting,
     runId,
     queuePosition,
     workspaceGroups,

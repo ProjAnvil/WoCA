@@ -72,7 +72,7 @@ func stripHTML(html string) string {
 	return out
 }
 
-const webFetchDescription = `Fetch a URL and return its text content (HTML tags stripped, truncated).`
+const webFetchDescription = `Fetch a URL with GET and return its readable text: scripts, styles, and HTML tags stripped, whitespace collapsed, truncated at 20000 characters with a trailing "...". Only static content is fetched — JavaScript never executes. Non-200 responses fail with the status code, and URLs blocked by the SSRF policy (loopback and private hosts) are rejected. Prefer WebSearch when you do not know which URL has the information.`
 
 type webFetchArgs struct {
 	URL string `json:"url"`
@@ -94,7 +94,7 @@ func webFetchTool() coretools.Tool {
 	return t
 }
 
-const webSearchDescription = `Search the web and return a short list of titles, URLs, and snippets.`
+const webSearchDescription = `Search the web for a query and return numbered results ("N. Title" / URL / snippet). "No results found for this query." means the search succeeded with zero hits — rephrase the query or move on; backend failures come back as errors instead. Prefer this over WebFetch when you do not know which URL has the answer.`
 
 // noResultsText is what the model sees for a search that succeeded and found
 // nothing. It is deliberately unlike every error message: telling the model

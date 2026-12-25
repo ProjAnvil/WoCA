@@ -474,6 +474,15 @@
   color: var(--danger);
 }
 
+/* Mid-run /compact refusal: submission is disabled while a run is active,
+   and this hint says why (the command cannot ride a live run as steering). */
+.compact-guard {
+  max-width: var(--chat-col);
+  margin: 0 auto 10px;
+  font-size: var(--text-xs);
+  color: var(--faint);
+}
+
 /* Attachment thumbnails inside a sent user bubble */
 .msg-attachments {
   display: flex;

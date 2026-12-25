@@ -306,7 +306,12 @@ const latestEvent = computed(() => {
     <Transition name="fade">
       <div v-if="running" class="stream-liveness" role="status">
         <span class="liveness-dot" aria-hidden="true" />
-        <span class="liveness-elapsed">{{ t('chat.runningFor', { time: elapsedLabel }) }}</span>
+        <!-- The manual /compact command run swaps the generic label for its
+             own state (the store's send-time flag); the run is a summarizer
+             call, so the elapsed clock yields to it. -->
+        <span class="liveness-elapsed">
+          {{ store.activeCompacting ? t('chat.compacting') : t('chat.runningFor', { time: elapsedLabel }) }}
+        </span>
         <span v-if="latestEvent" class="liveness-event" :title="latestEvent">{{ latestEvent }}</span>
       </div>
     </Transition>

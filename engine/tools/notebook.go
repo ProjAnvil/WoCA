@@ -11,7 +11,7 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 )
 
-const notebookEditDescription = `Edit a Jupyter notebook (.ipynb) cell's source. Identify the cell by cell_id or cell_index (0-based).`
+const notebookEditDescription = `Replace the source of one cell in a Jupyter notebook (.ipynb). Identify the cell by cell_id (which takes precedence) or cell_index (0-based); fails when the id is not found or the index is out of range. new_source is the cell's entire new source.`
 
 type notebookEditArgs struct {
 	NotebookPath string `json:"notebook_path"`

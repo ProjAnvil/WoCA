@@ -63,12 +63,14 @@ func TestIsStopNotice(t *testing.T) {
 
 // IsNotice covers exactly the harness-injected notice family the Go
 // consumers exclude (retain.go's runQuestion skip, the TUI's prompt fold):
-// relevant-memory, queued-user-input, stop-hook, run-stopped, task-fork.
-// A scheduled-task block is deliberately NOT a member: cron-delivered
-// prompts are the run's actual request (runQuestion must return them).
+// relevant-memory, todo-state, queued-user-input, stop-hook, run-stopped,
+// task-fork. A scheduled-task block is deliberately NOT a member:
+// cron-delivered prompts are the run's actual request (runQuestion must
+// return them).
 func TestIsNoticeFamily(t *testing.T) {
 	members := []string{
 		"<relevant-memory>\nfact\n</relevant-memory>",
+		"<todo-state>\n[ ] item\n</todo-state>",
 		"<queued-user-input>\ntyped while busy\n</queued-user-input>",
 		"<stop-hook>\nfeedback\n</stop-hook>",
 		StopNotice("r", "parked_ttl"),
@@ -100,6 +102,7 @@ func TestIsNoticeFamily(t *testing.T) {
 func TestPrefixesPinTheFamily(t *testing.T) {
 	want := []string{
 		"<relevant-memory>",
+		"<todo-state>",
 		"<queued-user-input",
 		"<stop-hook>",
 		"<run-stopped",
@@ -112,5 +115,30 @@ func TestPrefixesPinTheFamily(t *testing.T) {
 		if Prefixes[i] != p {
 			t.Fatalf("Prefixes[%d] = %q, want %q", i, Prefixes[i], p)
 		}
+	}
+}
+
+// Given token estimates around a compaction,
+// When CompactedTag builds the report,
+// Then the tag is exactly `<context-compacted before="..." after="..."/>`
+// — attribute order included, the shape the web parser twin
+// (transcript.ts) matches on — and zero estimates stay ordinary values,
+// not omitted attributes.
+func TestCompactedTagBuildsExactTag(t *testing.T) {
+	if got := CompactedTag(1200, 300); got != `<context-compacted before="1200" after="300"/>` {
+		t.Fatalf("CompactedTag(1200, 300) = %q", got)
+	}
+	if got := CompactedTag(0, 0); got != `<context-compacted before="0" after="0"/>` {
+		t.Fatalf("CompactedTag(0, 0) = %q", got)
+	}
+}
+
+// Given the compaction report tag,
+// When it is checked against the excluded notice family,
+// Then it stays outside — it rides an AI message the model reads, not a
+// Human notice the retain pass folds away.
+func TestCompactedTagIsNotNoticeFamily(t *testing.T) {
+	if IsNotice(CompactedTag(10, 2)) {
+		t.Fatal("the compaction report tag must not join the excluded notice family")
 	}
 }

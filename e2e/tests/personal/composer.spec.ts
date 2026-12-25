@@ -60,7 +60,11 @@ test('"/" lists skills including /compact', async ({ page }) => {
   await page.locator('.chat-input textarea').fill('/');
   const popup = page.locator('.ac-popup');
   await expect(popup).toBeVisible();
-  await expect(popup.locator('.ac-item .ac-name').filter({ hasText: '/compact' }).first()).toBeVisible();
+  const compact = popup.locator('.ac-item').filter({ hasText: '/compact' }).first();
+  await expect(compact.locator('.ac-name')).toBeVisible();
+  // The description carries the [instructions] hint (the server's slash
+  // command table; descriptions stay English regardless of the locale).
+  await expect(compact.locator('.ac-desc')).toContainText('(/compact [instructions])');
 });
 
 test('the mode chip opens the permission popover and switches to plan', async ({ page }) => {

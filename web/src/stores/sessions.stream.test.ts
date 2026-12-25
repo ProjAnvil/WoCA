@@ -107,6 +107,43 @@ describe('live-block lifecycle', () => {
     void sent
   })
 
+  it('the manual /compact report delta parks the same notice instead of an assistant bubble', async () => {
+    const store = seedStore()
+    const sent = store.send('/compact')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+
+    // The command run streams its report as one delta (tag + the command
+    // path's trailing newline): it must become the notice card, and no
+    // streaming assistant bubble may open for it.
+    handlers.onDelta('<context-compacted before="1200" after="300"/>\n')
+
+    expect(store.activeItems.map((i) => i.kind)).toEqual(['user', 'notice'])
+    expect(store.activeItems.find((i) => i.kind === 'notice')).toMatchObject({
+      content: '<context-compacted before="1200" after="300"/>',
+    })
+    void sent
+  })
+
+  it('marks the run compacting at send time and clears it on done', async () => {
+    const store = seedStore()
+    const sent = store.send('/compact keep the api work')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+
+    expect(store.compacting['session-1']).toBe(true)
+    expect(store.activeCompacting).toBe(true)
+    handlers.onDelta('<context-compacted before="1200" after="300"/>\n')
+    handlers.onDone()
+    expect(store.activeCompacting).toBe(false)
+
+    // An ordinary prompt never sets it; a done without the flag stays clean.
+    const sent2 = store.send('go again')
+    await vi.waitFor(() => expect(handlers.onDelta).toBeTruthy())
+    expect(store.activeCompacting).toBe(false)
+    handlers.onDone()
+    void sent
+    void sent2
+  })
+
   it('orphan tool results become standalone cards, never dropped', async () => {
     const store = seedStore()
     const sent = store.send('go')

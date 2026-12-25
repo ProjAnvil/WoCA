@@ -96,6 +96,8 @@ export default {
   notice: '系统通知',
   compactNotice: '上下文已压缩',
   compactedLive: '本次运行之前的对话已替换为摘要（约 {before} → {after} tokens）。',
+  compacting: '压缩上下文中…',
+  compactMidRun: '/compact 需要单独执行——请等待当前运行结束，或先停止当前运行。',
   toolStatusOk: '成功',
   toolStatusErr: '出错',
   generationStopped: '已停止生成',

@@ -5,7 +5,7 @@ import { toErrorMessage } from '../../lib/errors'
 import i18n from '../../i18n'
 import * as api from '../../api/client'
 import type { CompactionPayload, RunStartedPayload } from '../../api/events'
-import { compactedNotice, nid } from '../../lib/transcript'
+import { compactedNotice, isCompactedTag, nid } from '../../lib/transcript'
 import { useActivityStore } from '../activity'
 import type { ItemMutations } from './items'
 
@@ -33,6 +33,10 @@ export interface StreamDeps {
   // True while a session's live run was auto-started by the wake driver —
   // set from run_started.auto, cleared on done/error.
   runAuto: Ref<Record<string, boolean>>
+  // True while a session's live run is the manual /compact command run —
+  // set at send time (the liveness row's "Compacting context…" state),
+  // cleared on done/error.
+  compacting: Ref<Record<string, boolean>>
   items: ItemMutations
   // Sends with a createRun POST in flight own the run they are about to
   // attach to — reattaching over them would reload the pre-run disk
@@ -69,6 +73,7 @@ export function createRunStreams(deps: StreamDeps) {
     goal,
     goalRunning,
     runAuto,
+    compacting,
     items,
     sending,
     onRunCancelled,
@@ -227,7 +232,17 @@ export function createRunStreams(deps: StreamDeps) {
     runStreamControllers.set(rid, controller)
     try {
       await api.streamRun(rid, {
-        onDelta: (t) => appendDelta(sid, t),
+        onDelta: (t) => {
+          // The manual /compact command streams its report as one delta
+          // carrying the machine tag: divert it to the notice card — the
+          // same card the compaction event below shows — instead of an
+          // assistant bubble quoting the raw tag.
+          if (isCompactedTag(t)) {
+            items.push(sid, { id: nid(), kind: 'notice', content: t.trim() })
+            return
+          }
+          appendDelta(sid, t)
+        },
         onReasoning: (t) => appendReasoning(sid, t),
         onGoalNote: (t) => appendGoalNote(sid, t),
         onCompaction: (ev: CompactionPayload) => {
@@ -319,6 +334,7 @@ export function createRunStreams(deps: StreamDeps) {
           status.value[sid] = 'done'
           delete queuePosition.value[sid]
           delete runAuto.value[sid]
+          delete compacting.value[sid]
           pendingSteers.value[sid] = []
           // A cancelled run persists its partial transcript, synthesized
           // tool results and the stop tag server-side (spec
@@ -343,6 +359,7 @@ export function createRunStreams(deps: StreamDeps) {
           status.value[sid] = 'error'
           delete queuePosition.value[sid]
           delete runAuto.value[sid]
+          delete compacting.value[sid]
           pendingSteers.value[sid] = []
         },
       }, controller.signal)

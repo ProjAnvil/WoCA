@@ -22,7 +22,7 @@ type Question struct {
 	MultiSelect bool             `json:"multi_select,omitempty"`
 }
 
-const askUserQuestionDescription = `Ask the user one or more multiple-choice questions to gather information, clarify ambiguity, or offer choices. Use only when genuinely needed.`
+const askUserQuestionDescription = `Ask the user one or more multiple-choice questions to gather information, clarify ambiguity, or offer choices. Each question carries options (label plus optional description) and may allow several answers (multi_select). The harness pauses the run and returns the user's selections. Use only when the answer genuinely changes what you do — never for anything you can determine yourself with the other tools.`
 
 type askUserQuestionArgs struct {
 	Questions []Question `json:"questions"`
@@ -56,7 +56,7 @@ func EnterPlanModeTool() coretools.Tool {
 	return t
 }
 
-const exitPlanModeDescription = `Signal that planning is complete and request user approval to proceed with implementation. Use only when in plan mode.`
+const exitPlanModeDescription = `Signal that planning is complete and request user approval to proceed with implementation. Include the full plan in the plan argument — the user reviews it when deciding. Use only when in plan mode.`
 
 type exitPlanModeArgs struct {
 	Plan string `json:"plan,omitempty"`

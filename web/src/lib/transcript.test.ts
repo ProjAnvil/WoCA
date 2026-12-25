@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   compactSummaryBody,
   compactedNotice,
+  isCompactCommand,
   isCompactedNotice,
+  isCompactedTag,
   isNoticeContent,
   isRunStoppedNotice,
   messagesToItems,
@@ -154,11 +156,46 @@ describe('messagesToItems', () => {
     expect(compactSummaryBody(summary)).toBe('The user asked about the build.')
   })
 
+  it('strips the handoff framing under the marker and keeps legacy bodies intact', () => {
+    // New summaries carry the continuation framing between the marker and
+    // the summarizer's prose; summaries persisted before it exist carry none.
+    const framed =
+      '<summary of earlier conversation>\n' +
+      'The conversation so far has been compacted to free context. ' +
+      'Use what follows to continue your train of thought rather than starting over: ' +
+      'do not redo work it reports as done or re-run checks it reports as passed, ' +
+      'and re-check anything it marks unverified before relying on it.\n\n' +
+      'The user asked about the build.'
+    expect(compactSummaryBody(framed)).toBe('The user asked about the build.')
+    expect(compactSummaryBody('<summary of earlier conversation>\nThe user asked about the build.')).toBe(
+      'The user asked about the build.',
+    )
+  })
+
   it('recognizes the run-stopped prefix via isNoticeContent', () => {
     expect(isNoticeContent('<run-stopped run="run-9" reason="parked_ttl"/>')).toBe(true)
     expect(isNoticeContent('<run-stop')).toBe(false)
     expect(isRunStoppedNotice('<run-stopped run="run-9" reason="parked_ttl"/>')).toBe(true)
     expect(isRunStoppedNotice('<queued-user-input>\nx\n</queued-user-input>')).toBe(false)
+  })
+
+  it('renders the persisted /compact report (an AI machine tag) as a notice, not an assistant bubble', () => {
+    const tag = '<context-compacted before="1200" after="300"/>'
+    const items = messagesToItems([
+      msg({ role: 'user', content: '/compact' }),
+      msg({ role: 'ai', content: tag }),
+      msg({ role: 'user', content: 'go on' }),
+      msg({ role: 'ai', content: 'a real reply' }),
+    ])
+    // Reload parity with the live view: the report renders through the same
+    // notice card the compaction event shows, and ordinary AI text stays an
+    // assistant bubble.
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'user', content: '/compact' }),
+      expect.objectContaining({ kind: 'notice', content: tag }),
+      expect.objectContaining({ kind: 'user', content: 'go on' }),
+      expect.objectContaining({ kind: 'assistant', content: 'a real reply' }),
+    ])
   })
 
   it('folds a coalesced multi-block notification into one notice', () => {
@@ -214,6 +251,32 @@ describe('live compaction notice', () => {
     expect(isCompactedNotice('<run-stopped run="r1" reason="user_stop"/>')).toBe(false)
     expect(isCompactedNotice('<context-compacted-other/>')).toBe(false)
     expect(parseCompacted(compactedNotice({}))).toEqual({ before: 0, after: 0 })
+  })
+})
+
+describe('manual /compact report tag', () => {
+  it('matches exactly one tag (surrounding whitespace tolerated)', () => {
+    expect(isCompactedTag(compactedNotice({ before: 1200, after: 300 }))).toBe(true)
+    expect(isCompactedTag(compactedNotice({ before: 1200, after: 300 }) + '\n')).toBe(true)
+    expect(isCompactedTag('  <context-compacted before="0" after="0"/>  ')).toBe(true)
+  })
+
+  it('rejects partial quotes and lookalikes — the tag sits in history, so a reply may quote it', () => {
+    expect(isCompactedTag('<context-compacted before="1200" after="300"/> and then some prose')).toBe(false)
+    expect(isCompactedTag('<context-compacted before="1200"/>')).toBe(false)
+    expect(isCompactedTag('<context-compacted-other/>')).toBe(false)
+    expect(isCompactedTag('')).toBe(false)
+  })
+
+  it('recognizes the command word the way the server does (whole word, args follow)', () => {
+    expect(isCompactCommand('/compact')).toBe(true)
+    expect(isCompactCommand('  /compact  ')).toBe(true)
+    expect(isCompactCommand('/compact keep the api work')).toBe(true)
+    expect(isCompactCommand('/compact\tkeep the api work')).toBe(true)
+    expect(isCompactCommand('/compaction notes')).toBe(false)
+    expect(isCompactCommand('/compacto')).toBe(false)
+    expect(isCompactCommand('compact me please')).toBe(false)
+    expect(isCompactCommand('')).toBe(false)
   })
 })
 

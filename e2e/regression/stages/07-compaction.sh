@@ -2,8 +2,10 @@
 # Stage 07 — context compaction, black-box on the real `woca serve` binary:
 #   auto-compaction at run start (SSE `compaction` event ahead of the first
 #   model output, the summary persisted with the transcript, the title
-#   kept) · manual /compact · its single-turn refusal · the derived default
-#   threshold when the model is switched to a smaller context window.
+#   kept) · manual /compact · manual /compact with instructions (the focus
+#   directive reaching the summarizer prompt) · its single-turn refusal ·
+#   the derived default threshold when the model is switched to a smaller
+#   context window.
 #
 # The model is the scripted fake unless a real provider is configured:
 #   REG_REAL_PROVIDER=anthropic|glm|deepseek   REG_REAL_MODEL=<name>
@@ -102,7 +104,7 @@ title_before=$(ph_session_title "$sidb")
 ph_run_capture "$sidb" "$P7/compact.txt" "$LOGS/p7-manual-3.sse" >/dev/null || die "the /compact run failed"
 reply=$(ph_last_ai "$sidb")
 case "$reply" in
-  'context compacted: ~'*) ok "/compact answered: $reply" ;;
+  '<context-compacted before="'*) ok "/compact answered: $reply" ;;
   *) die "/compact answered: $reply" ;;
 esac
 curl -s "$PERSONAL/api/sessions/$sidb" | jq -e --arg ask "$(cat "$P7/ask2.txt")" '
@@ -112,13 +114,54 @@ curl -s "$PERSONAL/api/sessions/$sidb" | jq -e --arg ask "$(cat "$P7/ask2.txt")"
   and .messages[1].role == "human" and .messages[1].content == $ask
   and .messages[2].role == "ai"
   and .messages[3].role == "human" and .messages[3].content == "/compact"
-  and .messages[4].role == "ai"' >/dev/null \
+  and .messages[4].role == "ai"
+  and (.messages[4].content | startswith("<context-compacted before=\""))' >/dev/null \
   || die "the transcript after /compact must be summary + the latest turn + the command turn: $(ph_session_shape "$sidb")"
 title_after=$(ph_session_title "$sidb")
 [ "$title_after" = "$title_before" ] || die "the title changed across /compact: '$title_before' -> '$title_after'"
 ok "transcript = summary + the latest turn + the command turn; title kept"
 
-# ── C. /compact on a single turn ──────────────────────────────────────
+# ── C. /compact with instructions ─────────────────────────────────────
+section "manual /compact with instructions"
+printf '/compact the api redesign and its open questions' >"$P7/compact-instr.txt"
+sidci=$(ph_new_session)
+[ -n "$sidci" ] || die "session create failed"
+ph_run_capture "$sidci" "$P7/ask1.txt" "$LOGS/p7-instr-1.sse" >/dev/null || die "run 1 failed"
+ph_run_capture "$sidci" "$P7/ask2.txt" "$LOGS/p7-instr-2.sse" >/dev/null || die "run 2 failed"
+[ "$REAL" = 0 ] && log_offset=$(wc -l <"$FAKE_LOG")
+ph_run_capture "$sidci" "$P7/compact-instr.txt" "$LOGS/p7-instr-3.sse" >/dev/null || die "the /compact-with-instructions run failed"
+reply=$(ph_last_ai "$sidci")
+case "$reply" in
+  '<context-compacted before="'*) ok "/compact with instructions answered: $reply" ;;
+  *) die "/compact with instructions answered: $reply" ;;
+esac
+if [ "$REAL" = 0 ]; then
+  # The fake model logs one line per request with its first user message,
+  # so the summarizer prompt is on record: the instruction text must ride
+  # it as a trailing directive, and the /compact run must make no other
+  # model request.
+  tail -n +"$((log_offset + 1))" "$FAKE_LOG" >"$LOGS/p7-instr-requests.log"
+  [ "$(wc -l <"$LOGS/p7-instr-requests.log" | tr -d ' ')" = 1 ] \
+    || die "the /compact run must only call the summarizer: $(cut -c1-120 "$LOGS/p7-instr-requests.log" | tr '\n' ' ')"
+  grep -q 'first-user="You are performing a context compaction' "$LOGS/p7-instr-requests.log" \
+    || die "the single request is not the summarizer's: $(cut -c1-120 "$LOGS/p7-instr-requests.log")"
+  grep -qF 'Focus the summary on: the api redesign and its open questions' "$LOGS/p7-instr-requests.log" \
+    || die "the summarizer prompt missed the instructions: $(cut -c1-160 "$LOGS/p7-instr-requests.log")"
+  ok "the instructions reached the summarizer prompt (its only model request)"
+fi
+curl -s "$PERSONAL/api/sessions/$sidci" | jq -e --arg ask "$(cat "$P7/ask2.txt")" --arg cmd "$(cat "$P7/compact-instr.txt")" '
+  (.messages | length) == 5
+  and .messages[0].role == "system"
+  and (.messages[0].content | startswith("<summary of earlier conversation>"))
+  and .messages[1].role == "human" and .messages[1].content == $ask
+  and .messages[2].role == "ai"
+  and .messages[3].role == "human" and .messages[3].content == $cmd
+  and .messages[4].role == "ai"
+  and (.messages[4].content | startswith("<context-compacted before=\""))' >/dev/null \
+  || die "the transcript after /compact with instructions must be summary + the latest turn + the command turn (args kept): $(ph_session_shape "$sidci")"
+ok "transcript = summary + the latest turn + the command turn (args kept)"
+
+# ── D. /compact on a single turn ──────────────────────────────────────
 section "/compact on a single turn"
 sidc=$(ph_new_session)
 [ -n "$sidc" ] || die "session create failed"
@@ -139,7 +182,7 @@ curl -s "$PERSONAL/api/sessions/$sidc" | jq -e --arg ask "$(cat "$P7/ask1.txt")"
 ok "the history is left alone"
 ph_stop_serve
 
-# ── D. the derived default across a model switch ──────────────────────
+# ── E. the derived default across a model switch ──────────────────────
 section "derived default: a switch to a smaller context window compacts before the first request"
 start_model="glm-4.6"      # 200k window: the 80% share is 160k tokens
 switch_model="glm-4.5"     # 128k window: the 80% share is 102.4k tokens
@@ -195,7 +238,7 @@ else
     # summarizer's call comes first, and the run's own request no longer
     # opens with the first seed turn.
     tail -n +"$((log_offset + 1))" "$FAKE_LOG" >"$LOGS/p7-switch-requests.log"
-    summary_line=$(grep -n 'first-user="Summarize this conversation' "$LOGS/p7-switch-requests.log" | head -1 | cut -d: -f1)
+    summary_line=$(grep -n 'first-user="You are performing a context compaction' "$LOGS/p7-switch-requests.log" | head -1 | cut -d: -f1)
     main_line=$(grep -n 'first-user="seed turn' "$LOGS/p7-switch-requests.log" | head -1 | cut -d: -f1)
     { [ -n "$summary_line" ] && [ -n "$main_line" ] && [ "$summary_line" -lt "$main_line" ]; } \
       || die "the summarizer request must precede the run's request: $(cut -c1-120 "$LOGS/p7-switch-requests.log" | tr '\n' ' ')"

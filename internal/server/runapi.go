@@ -77,8 +77,15 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 				undoN, redoN := s.agent.FileHistoryCounts(ctx)
 				return history, fmt.Sprintf("%s (%d undoable, %d redoable steps left)", output, undoN, redoN)
 			}
-		case "/compact":
-			command = s.compactSession
+		}
+		// /compact may carry free-text instructions after the command word
+		// ("/compact keep the API work"): they focus the summarizer. The
+		// attachments gate above covers the instruction form exactly as it
+		// covers the bare one.
+		if instructions, ok := parseCompactPrompt(req.Prompt); ok {
+			command = func(ctx context.Context, history []messages.Message) ([]messages.Message, string) {
+				return s.compactSession(ctx, history, instructions)
+			}
 		}
 	}
 	if command != nil {

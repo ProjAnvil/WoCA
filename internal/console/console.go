@@ -168,7 +168,7 @@ func (c *Console) Execute(ctx context.Context, name string, args []string, sessi
 		session.History = nil
 		return Result{Output: "conversation cleared\n", Clear: true}, nil
 	case "compact":
-		return c.compact(ctx, session)
+		return c.compact(ctx, args, session)
 	case "context":
 		return Result{Output: c.context(session)}, nil
 	case "undo":
@@ -331,9 +331,13 @@ func (c *Console) model(args []string) (Result, error) {
 	return Result{Output: "model switched to " + name + "\n"}, nil
 }
 
-func (c *Console) compact(ctx context.Context, session *Session) (Result, error) {
+// compact implements /compact: the conversation's history is summarized on
+// demand, freeing context. args, when present, are the command's free-text
+// focus directive — joined with single spaces and appended to the
+// summarizer prompt as one trailing directive line.
+func (c *Console) compact(ctx context.Context, args []string, session *Session) (Result, error) {
 	before := tokens.Estimate(session.History)
-	out, err := c.deps.Agent.ForceCompact(ctx, session.History)
+	out, err := c.deps.Agent.ForceCompact(ctx, session.History, strings.Join(args, " "))
 	switch {
 	case errors.Is(err, agent.ErrCompactUnavailable):
 		return Result{Output: "nothing to compact (no summarizer model is configured)\n"}, nil

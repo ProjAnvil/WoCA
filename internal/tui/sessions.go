@@ -55,9 +55,14 @@ func (m *Model) activeWorkspace() string {
 }
 
 // sidebarBusy reports whether a sidebar action must wait: a running turn
-// keeps writing into the live history, so swapping conversations under it
-// would corrupt the run. Sets the explanatory hint when busy.
+// keeps writing into the live history, and an in-flight /compact is about
+// to rewrite it — swapping conversations under either would corrupt the
+// run. Sets the explanatory hint when busy.
 func (m *Model) sidebarBusy() bool {
+	if m.compacting {
+		m.hint = "still compacting the context"
+		return true
+	}
 	if !m.running {
 		return false
 	}
@@ -124,6 +129,15 @@ func (m *Model) switchSession(id string) tea.Cmd {
 	m.refreshContext()
 	if len(msgs) > 0 {
 		m.systemLine(dimStyle.Render(fmt.Sprintf("⏵ resumed session (%d messages)", len(msgs))) + "\n")
+	}
+	// Compaction summaries restore as one dim marker line each, matching
+	// the live auto-compaction notice: the body is context for the model,
+	// not chatter for the transcript (/export and the review blocks carry
+	// the full text).
+	for _, msg := range msgs {
+		if compact.IsSummary(msg) {
+			m.systemLine(dimStyle.Render("· summary of earlier conversation") + "\n")
+		}
 	}
 	return nil
 }

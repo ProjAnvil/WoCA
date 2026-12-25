@@ -439,7 +439,7 @@ func (m *stubModel) Batch(ctx context.Context, inputs [][]messages.Message, opts
 func (m *stubModel) Stream(ctx context.Context, input []messages.Message, _ ...runnables.Option) (runnables.Stream[messages.Message], error) {
 	// A summarization streams too (agent.SummarizeWithModel): it is answered
 	// off the scripts, so they stay the conversation's turns.
-	if len(input) == 1 && strings.HasPrefix(input[0].Content, "Summarize this conversation") {
+	if len(input) == 1 && strings.HasPrefix(input[0].Content, "You are performing a context compaction") {
 		return &stubStream{script: stubScript{chunks: []messages.Message{messages.AI(m.summaryText())}}}, nil
 	}
 	m.mu.Lock()
