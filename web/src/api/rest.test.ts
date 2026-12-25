@@ -61,6 +61,19 @@ describe('chat REST surface', () => {
     expect(postJSON).toHaveBeenCalledWith('/api/runs/r1/input', { text: 'steer' })
   })
 
+  it('session queue snapshot, reorder and remove hit their routes', () => {
+    void chat.sessionQueue('s 1')
+    expect(request).toHaveBeenCalledWith('/api/sessions/s%201/queue', undefined, label('api.loadQueueFailed'))
+    void chat.reorderSessionQueue('s1', [3, 1, 2])
+    expect(postJSON).toHaveBeenCalledWith('/api/sessions/s1/queue/reorder', { ids: [3, 1, 2] })
+    void chat.deleteQueuedInput('s1', 7)
+    expect(request).toHaveBeenCalledWith(
+      '/api/sessions/s1/queue/7',
+      { method: 'DELETE' },
+      label('api.removeQueuedInputFailed'),
+    )
+  })
+
   it('agent controls and probes', () => {
     void chat.getAgent()
     expect(request).toHaveBeenCalledWith('/api/agent', undefined, label('api.loadAgentStateFailed'))

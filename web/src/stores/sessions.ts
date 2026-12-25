@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type {
   Attachment,
   CardAnswerEntry,
@@ -13,6 +13,7 @@ import type {
   WorkspaceGroup,
 } from '../types'
 import * as api from '../api/client'
+import type { SessionQueueItem } from '../api/client'
 import i18n from '../i18n'
 import { truncate, baseName } from '../lib/format'
 import { asksOf, hitlCardKey } from '../lib/hitl'
@@ -66,6 +67,13 @@ export const useSessionStore = defineStore('sessions', () => {
   // it to finish. Cleared on completion; resubmitted as a fresh turn if the
   // run is canceled before it lands (see cancel()).
   const pendingSteers = ref<Record<string, string[]>>({})
+  // Server-authoritative queue snapshot per session (the editable steering
+  // list): pending mid-turn input in delivery order, keyed by the stable
+  // ids the reorder/remove endpoints address. Refetched after every steer
+  // lands and at every run-terminal transition; a light poll keeps it
+  // fresh while the session is busy (drains consume entries with no
+  // event of their own).
+  const queue = ref<Record<string, SessionQueueItem[]>>({})
   const streamingId = ref<Record<string, string | null>>({})
   // The reasoning (thinking) item currently streaming for a session.
   const reasoningId = ref<Record<string, string | null>>({})
@@ -152,6 +160,7 @@ export const useSessionStore = defineStore('sessions', () => {
     onRunCancelled: (sid, rid, reason) => pushStoppedNotice(sid, rid, reason),
     loadSession: (id) => loadSession(id),
     refreshContext: () => refreshContext(),
+    refreshQueue: (sid) => void refreshQueue(sid),
   })
   const { serverRunState, runStateOf, seedRunState, connectGlobalEvents, maybeReattach, attachStream, abortRun } = streams
 
@@ -179,6 +188,8 @@ export const useSessionStore = defineStore('sessions', () => {
   })
   const activeGoal = computed(() => goal.value[activeId.value] ?? null)
   const activePendingSteers = computed(() => pendingSteers.value[activeId.value] ?? [])
+  // The active session's server-queue snapshot (the editable steering list).
+  const activeQueue = computed(() => queue.value[activeId.value] ?? [])
   // The active session's live run is the manual /compact command run.
   const activeCompacting = computed(() => !!compacting.value[activeId.value])
 
@@ -371,7 +382,7 @@ export const useSessionStore = defineStore('sessions', () => {
     const target = sessions.value.find((s) => s.id === id)
     const wsPath = target?.workspace ?? ''
     sessions.value = sessions.value.filter((s) => s.id !== id)
-    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning, runAuto, compacting]) {
+    for (const m of [items, status, queuePosition, error, runId, interrupt, streamingId, reasoningId, goalNoteId, goal, goalRunning, runAuto, compacting, queue]) {
       delete m.value[id]
     }
     activity.forget(id)
@@ -734,6 +745,11 @@ export const useSessionStore = defineStore('sessions', () => {
         // Mark the stopped run through the same guarded push the stream
         // path uses.
         if (wasBusy) pushStoppedNotice(sid, rid)
+        // The aborted stream never delivers its terminal event, so the
+        // queue snapshot re-reads here: undrained steers stay server-side
+        // (the wake driver / next run takes them) whatever the resubmission
+        // below does, and the list must show that truth.
+        void refreshQueue(sid)
         if (steers && steers.length) void send(steers.join('\n'))
       },
       (e) => {
@@ -746,7 +762,8 @@ export const useSessionStore = defineStore('sessions', () => {
   // steer feeds text into the active run's live input immediately (Codex-
   // style mid-turn steering) instead of waiting for it to finish. Silently a
   // no-op without a live run — the composer only calls this while busy with
-  // status 'running'.
+  // status 'running'. The POST landing refetches the queue snapshot so the
+  // editable list reflects the server's id-addressed entry right away.
   function steer(text: string) {
     const sid = activeId.value
     const rid = runId.value[sid]
@@ -755,10 +772,82 @@ export const useSessionStore = defineStore('sessions', () => {
     const arr = pendingSteers.value[sid] ?? []
     arr.push(prompt)
     pendingSteers.value[sid] = arr
-    void api.queueRunInput(rid, prompt).catch((e) => {
-      error.value[sid] = toErrorMessage(e)
-    })
+    void api.queueRunInput(rid, prompt).then(
+      () => void refreshQueue(sid),
+      (e) => {
+        error.value[sid] = toErrorMessage(e)
+      },
+    )
   }
+
+  // refreshQueue re-reads one session's server-queue snapshot. Failures are
+  // silent by design: the list is a notice, not a critical surface — the
+  // last snapshot stays rendered and the next poll / terminal refetch
+  // retries.
+  async function refreshQueue(sid: string) {
+    if (!sid || demo.value) return
+    try {
+      queue.value[sid] = await api.sessionQueue(sid)
+    } catch {
+      /* keep the last snapshot */
+    }
+  }
+
+  // reorderQueue rearranges the session's queued input server-side. The
+  // drop applies optimistically (the POST round-trip must not freeze the
+  // row under the cursor), then the response snapshot wins. A 409
+  // S-B-0202 means a drain raced the reorder — the documented contract is
+  // to silently re-read the authoritative order, never wedge the list.
+  async function reorderQueue(ids: number[]) {
+    const sid = activeId.value
+    if (!sid || demo.value) return
+    const current = queue.value[sid] ?? []
+    const byId = new Map(current.map((it) => [it.id, it]))
+    const optimistic = ids.map((id) => byId.get(id)).filter((it): it is SessionQueueItem => !!it)
+    if (optimistic.length === current.length) queue.value[sid] = optimistic
+    try {
+      queue.value[sid] = await api.reorderSessionQueue(sid, ids)
+    } catch (e) {
+      if (!(e instanceof api.ApiError && e.code === 'S-B-0202')) error.value[sid] = toErrorMessage(e)
+      void refreshQueue(sid)
+    }
+  }
+
+  // removeQueuedInput drops one queued input by id. Optimistic removal,
+  // then the DELETE response snapshot wins; any failure (404 = already
+  // drained or foreign) re-reads the truth instead of surfacing an error.
+  async function removeQueuedInput(qid: number) {
+    const sid = activeId.value
+    if (!sid || demo.value) return
+    queue.value[sid] = (queue.value[sid] ?? []).filter((it) => it.id !== qid)
+    try {
+      queue.value[sid] = await api.deleteQueuedInput(sid, qid)
+    } catch {
+      void refreshQueue(sid)
+    }
+  }
+
+  // While the active session is busy, drains consume queued entries
+  // server-side with no dedicated event, so a light 2s poll keeps the list
+  // truthful; idle sessions stop polling. The terminal refetch leaves the
+  // last snapshot rendered — entries that outlive a run go out with the
+  // next one (run-start prepend / wake driver), so the list stays honest.
+  let queuePoll: ReturnType<typeof setInterval> | null = null
+  watch(
+    [activeId, activeStatus],
+    ([sid, st]) => {
+      if (queuePoll !== null) {
+        clearInterval(queuePoll)
+        queuePoll = null
+      }
+      if (!sid) return
+      void refreshQueue(sid)
+      if (['running', 'awaiting', 'queued'].includes(st)) {
+        queuePoll = setInterval(() => void refreshQueue(sid), 2000)
+      }
+    },
+    { immediate: true },
+  )
 
   return {
     sessions,
@@ -777,6 +866,13 @@ export const useSessionStore = defineStore('sessions', () => {
     activeHitlCards,
     activeGoal,
     activePendingSteers,
+    // The active session's server-queue snapshot (editable steering list)
+    // and the actions over it — see refreshQueue/reorderQueue/
+    // removeQueuedInput above.
+    activeQueue,
+    refreshQueue,
+    reorderQueue,
+    removeQueuedInput,
     goal,
     goalRunning,
     goalPanelOpen,

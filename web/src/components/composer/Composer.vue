@@ -166,13 +166,16 @@ function cycleMode(e: KeyboardEvent) {
 /* ---------------------------------- send ----------------------------------- */
 
 // Next-message queue: sending mid-run parks the message; the moment the
-// run idles it flushes automatically (edit/cancel available on the badge).
-const { queued, enqueue, cancel: cancelQueued, takeForEdit } = useMessageQueue(busy, (text, atts) =>
-  store.send(text, atts),
+// run idles the list flushes in order (per-item edit/cancel/reorder on
+// the badge). Comments ride along — they are exactly why a rich send
+// parks instead of steering.
+const { queued, enqueue, cancelAt: cancelQueuedAt, move: moveQueued, takeForEditAt } = useMessageQueue(
+  busy,
+  (text, atts, comments) => store.send(text, atts, comments),
 )
 
-function editQueued() {
-  const q = takeForEdit()
+function editQueued(index: number) {
+  const q = takeForEditAt(index)
   if (!q) return
   draft.value = q.text
   attachments.value = q.attachments
@@ -231,11 +234,18 @@ defineExpose({ fillPrompt, focus })
 <template>
   <div class="chat-input">
     <SteeringBadge
-      v-if="store.activePendingSteers.length"
-      :count="store.activePendingSteers.length"
-      :text="store.activePendingSteers[store.activePendingSteers.length - 1]"
+      v-if="store.activeQueue.length"
+      :items="store.activeQueue"
+      @reorder="store.reorderQueue"
+      @remove="store.removeQueuedInput"
     />
-    <QueueBadge v-if="queued" :text="queued.text" @edit="editQueued" @cancel="cancelQueued" />
+    <QueueBadge
+      v-if="queued.length"
+      :items="queued"
+      @reorder="moveQueued"
+      @edit="editQueued"
+      @cancel="cancelQueuedAt"
+    />
     <!-- Mid-run /compact refusal (see compactBlocked): the command cannot
          ride a live run as steering, so say what to do instead. -->
     <div v-if="compactBlocked" class="compact-guard" role="note">{{ t('chat.compactMidRun') }}</div>

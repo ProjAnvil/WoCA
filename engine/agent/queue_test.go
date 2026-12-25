@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
+	"github.com/projanvil/woca/engine/agent/queue"
 	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/engine/tracing"
@@ -342,5 +344,106 @@ func TestQueueNotificationForOtherSessionStaysQueuedMidRun(t *testing.T) {
 	}
 	if got := a.QueuedInputCountFor("b"); got != 1 {
 		t.Fatalf("queued for b = %d, want 1 (must survive a's run)", got)
+	}
+}
+
+// TestQueuedInputsForReturnsCopies: given an agent holding one session's
+// queued steer,
+// When QueuedInputsFor's snapshot is taken and mutated,
+// Then the mutation never reaches the queue — a later drain still delivers
+// the original text — and the snapshot carries the stable ID the management
+// methods address.
+func TestQueuedInputsForReturnsCopies(t *testing.T) {
+	a := newQueueTestAgent(t, &recorder{}, 1)
+	a.QueueInputFor("a", "steer one")
+
+	items := a.QueuedInputsFor("a")
+	if len(items) != 1 || items[0].Text != "steer one" || items[0].ID == 0 {
+		t.Fatalf("snapshot = %+v, want the steer with its ID", items)
+	}
+	items[0].Text = "mutated"
+
+	if got := a.QueuedInputsFor("a"); got[0].Text != "steer one" {
+		t.Fatalf("mutation reached the queue: %+v", got)
+	}
+	drained := a.DrainQueuedInputsFor("a")
+	if len(drained) != 1 || drained[0].Text != "steer one" {
+		t.Fatalf("drain after mutating the snapshot = %+v, want the original text", drained)
+	}
+}
+
+// TestRemoveQueuedInputForReachesTheBuffer: given an agent holding two
+// session steers and another session's one,
+// When the middle id is removed through the delegate and the foreign id is
+// removed through the wrong session,
+// Then the removal takes exactly the named item (a later drain misses it)
+// and the foreign id answers false without removing anything.
+func TestRemoveQueuedInputForReachesTheBuffer(t *testing.T) {
+	a := newQueueTestAgent(t, &recorder{}, 1)
+	a.QueueInputFor("a", "one")
+	a.QueueInputFor("a", "two")
+	a.QueueInputFor("b", "b only")
+	items := a.QueuedInputsFor("a")
+	if len(items) != 2 {
+		t.Fatalf("snapshot for a = %+v, want two items", items)
+	}
+
+	if !a.RemoveQueuedInputFor("a", items[1].ID) {
+		t.Fatal("removing a's own item reported false")
+	}
+	drained := a.DrainQueuedInputsFor("a")
+	if len(drained) != 1 || drained[0].Text != "one" {
+		t.Fatalf("drain for a after remove = %+v, want only the first item", drained)
+	}
+	if a.RemoveQueuedInputFor("a", a.QueuedInputsFor("b")[0].ID) {
+		t.Fatal("removing b's item through session a reported true")
+	}
+	if got := a.QueuedInputCountFor("b"); got != 1 {
+		t.Fatalf("b's item must survive a's removal: %d left", got)
+	}
+}
+
+// TestReorderQueuedInputsForReachesTheBuffer: given an agent holding three
+// session steers,
+// When they are reordered through the delegate into a new order and the
+// session drains,
+// Then the drain returns exactly the requested order — the reorder reached
+// the buffer, not a copy of it.
+func TestReorderQueuedInputsForReachesTheBuffer(t *testing.T) {
+	a := newQueueTestAgent(t, &recorder{}, 1)
+	a.QueueInputFor("s", "one")
+	a.QueueInputFor("s", "two")
+	a.QueueInputFor("s", "three")
+	items := a.QueuedInputsFor("s")
+
+	if err := a.ReorderQueuedInputsFor("s", []uint64{items[2].ID, items[0].ID, items[1].ID}); err != nil {
+		t.Fatal(err)
+	}
+	drained := a.DrainQueuedInputsFor("s")
+	if len(drained) != 3 ||
+		drained[0].Text != "three" || drained[1].Text != "one" || drained[2].Text != "two" {
+		t.Fatalf("drain after reorder = %+v, want three, one, two", drained)
+	}
+}
+
+// TestReorderQueuedInputsForAfterDrainFails: given a session whose items
+// were just drained,
+// When a reorder built from the drained (now stale) ids is posted,
+// Then it answers queue.ErrQueueChanged — the error path surfaces to the
+// caller so it can tell the client to refresh — and the empty queue stays
+// empty (a failed reorder rearranges nothing).
+func TestReorderQueuedInputsForAfterDrainFails(t *testing.T) {
+	a := newQueueTestAgent(t, &recorder{}, 1)
+	a.QueueInputFor("s", "one")
+	a.QueueInputFor("s", "two")
+	items := a.QueuedInputsFor("s")
+	ids := []uint64{items[1].ID, items[0].ID}
+
+	a.DrainQueuedInputsFor("s")
+	if err := a.ReorderQueuedInputsFor("s", ids); !errors.Is(err, queue.ErrQueueChanged) {
+		t.Fatalf("reorder after drain = %v, want queue.ErrQueueChanged", err)
+	}
+	if got := a.QueuedInputCountFor("s"); got != 0 {
+		t.Fatalf("queue after the failed reorder = %d, want 0", got)
 	}
 }

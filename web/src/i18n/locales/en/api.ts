@@ -41,5 +41,7 @@ export default {
   loadWebSearchFailed: 'Failed to load web search settings',
   saveWebSearchFailed: 'Failed to save web search settings',
   testWebSearchFailed: 'Failed to run the test search',
+  loadQueueFailed: 'Failed to load the queued messages',
+  removeQueuedInputFailed: 'Failed to remove the queued message',
 
 }

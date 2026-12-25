@@ -37,6 +37,10 @@ const (
 	// CodeAbandoned: the caller went away before its queued request was
 	// acted on (HTTP 503).
 	CodeAbandoned = "0201"
+	// CodeQueueChanged: the queued-input set changed under the caller's
+	// reorder request (HTTP 409) — a raced drain or concurrent mutation;
+	// the client must refresh the snapshot and pick again.
+	CodeQueueChanged = "0202"
 )
 
 // Common internal/downstream codes (0500–0599).

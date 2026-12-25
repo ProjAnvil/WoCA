@@ -49,6 +49,11 @@ export interface StreamDeps {
   onRunCancelled: (sid: string, rid: string, reason?: string) => void
   loadSession: (id: string) => Promise<void>
   refreshContext: () => Promise<void>
+  /** Re-reads the session's queue snapshot at run-terminal transitions
+   * (done/error): the drain cycle is over, so what the buffer still holds
+   * is exactly what the next run would prepend — the editable steering
+   * list must re-sync to it. */
+  refreshQueue: (sid: string) => void
 }
 
 /*
@@ -79,6 +84,7 @@ export function createRunStreams(deps: StreamDeps) {
     onRunCancelled,
     loadSession,
     refreshContext,
+    refreshQueue,
   } = deps
   const { appendDelta, appendReasoning, appendGoalNote, addToolCall, addToolResult, closeStreaming, closeReasoning, closeGoalNote } = items
 
@@ -336,6 +342,7 @@ export function createRunStreams(deps: StreamDeps) {
           delete runAuto.value[sid]
           delete compacting.value[sid]
           pendingSteers.value[sid] = []
+          refreshQueue(sid)
           // A cancelled run persists its partial transcript, synthesized
           // tool results and the stop tag server-side (spec
           // 2026-11-19-cancel-partial-output), but the LIVE view still
@@ -361,6 +368,7 @@ export function createRunStreams(deps: StreamDeps) {
           delete runAuto.value[sid]
           delete compacting.value[sid]
           pendingSteers.value[sid] = []
+          refreshQueue(sid)
         },
       }, controller.signal)
     } catch (e) {
@@ -378,6 +386,7 @@ export function createRunStreams(deps: StreamDeps) {
       error.value[sid] = toErrorMessage(e)
       status.value[sid] = 'error'
       delete queuePosition.value[sid]
+      refreshQueue(sid)
     } finally {
       if (runStreamControllers.get(rid) === controller) runStreamControllers.delete(rid)
     }

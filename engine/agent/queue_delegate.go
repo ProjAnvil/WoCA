@@ -1,6 +1,7 @@
 // agent/queue_delegate.go is the Agent's face of the mid-turn queue:
-// queueing user input and notifications, draining, counting, and
-// prepending queued inputs to the next turn's history.
+// queueing user input and notifications, draining, counting, the id-addressed
+// management reads (list/remove/reorder), and prepending queued inputs to
+// the next turn's history.
 
 package agent
 
@@ -18,9 +19,10 @@ import (
 // The mid-turn queue's buffer mechanics live in internal/agent/queue
 // (queue-extract spec, same recipe as the activity extraction): that
 // subpackage owns QueuedInput, the thread-safe Buffer (Add/AddTagged/Drain/
-// Count/WakeableCount/TaggedCount/DropScope), the tagged rendering
-// (Format/Coalesce) and the run-scope read (SessionFrom) — and imports
-// nothing from this package. This file is the policy and delegation surface:
+// Count/WakeableCount/TaggedCount/DropScope/List/Remove/Reorder), the
+// tagged rendering (Format/Coalesce) and the run-scope read (SessionFrom) —
+// and imports nothing from this package. This file is the policy and
+// delegation surface:
 // the Agent keeps every public signature unchanged (thin one-line
 // delegations to its Buffer) and owns exactly the decisions the mechanics
 // must not make — the released-session predicate (handed to AddTagged so the
@@ -172,6 +174,38 @@ func (a *Agent) DrainQueuedInputs() []QueuedInput {
 // would receive: that session's own items plus the unscoped ones.
 func (a *Agent) DrainQueuedInputsFor(session string) []QueuedInput {
 	return a.inputs.Drain(session)
+}
+
+// QueuedInputsFor returns a snapshot of the queued inputs a run in session
+// would drain — that session's own items plus the unscoped ones, in delivery
+// order — without draining them. The items are copies (mutating the result
+// never reaches the queue) and carry the stable IDs the removal and reorder
+// methods address. The server's session-queue endpoints read through it.
+func (a *Agent) QueuedInputsFor(session string) []QueuedInput {
+	return a.inputs.List(session)
+}
+
+// RemoveQueuedInputFor removes one queued input by its stable ID and reports
+// whether the session had it. Items scoped to other sessions are invisible:
+// a foreign ID answers false exactly like an unknown one (no existence
+// oracle across sessions). A released session holds no scoped items (the
+// release path dropped its scope, D2), so removing against it degrades to
+// the harmless false — no released-predicate consult is needed, the drop
+// already emptied everything the session could have addressed.
+func (a *Agent) RemoveQueuedInputFor(session string, id uint64) bool {
+	return a.inputs.Remove(session, id)
+}
+
+// ReorderQueuedInputsFor rearranges the queued inputs a run in session would
+// drain into the order ids names: ids must be exactly the currently visible
+// set (one ID per visible item). A raced drain or a concurrent mutation
+// answers queue.ErrQueueChanged with the queue untouched — the caller tells
+// the client to refresh instead of guessing. A released session's reorder
+// sees only the unscoped leftovers (its scoped items are already dropped,
+// D2), so reordering can neither resurrect a deleted session's input nor
+// disturb another session's.
+func (a *Agent) ReorderQueuedInputsFor(session string, ids []uint64) error {
+	return a.inputs.Reorder(session, ids)
 }
 
 // QueuedInputCount reports how many inputs are currently queued.

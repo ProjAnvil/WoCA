@@ -502,6 +502,14 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /api/sessions/{id}/goal", authz.ScopeSessionsRead, s.handleGetGoal)
 	s.route(mux, "POST /api/sessions/{id}/goal", authz.ScopeSessionsWrite, s.handleGoalCommand)
 	s.route(mux, "GET /api/sessions/{id}/context", authz.ScopeSessionsRead, s.handleSessionContext)
+	// Session queue surface: one session's pending mid-turn input — the
+	// snapshot the UI renders and the reorder/remove actions over it,
+	// addressed by the stable ids the snapshot carries. Reading is a
+	// session read; reorder/remove steer what the next run sees, the same
+	// runs:write trust class as POST /api/runs/{id}/input.
+	s.route(mux, "GET /api/sessions/{id}/queue", authz.ScopeSessionsRead, s.handleSessionQueue)
+	s.route(mux, "POST /api/sessions/{id}/queue/reorder", authz.ScopeRunsWrite, s.handleSessionQueueReorder)
+	s.route(mux, "DELETE /api/sessions/{id}/queue/{qid}", authz.ScopeRunsWrite, s.handleSessionQueueRemove)
 	// Session activity surface (PM §4.3): the panel's snapshot and output
 	// tails read with the session scope; the stop/delete actions control
 	// execution, so they carry the run-control scope like run cancel (the

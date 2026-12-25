@@ -1,7 +1,8 @@
 // Package queue implements the mid-turn input buffer mechanics: the
 // thread-safe buffer that holds input submitted while a run is in flight
 // (or while the agent is idle), the session-scoped drain/count/drop reads,
-// and the tagged rendering that turns buffered items into messages.
+// the id-addressed list/remove/reorder management reads, and the tagged
+// rendering that turns buffered items into messages.
 //
 // Mid-turn input: input submitted while a run is in flight is buffered and,
 // once the current tool round completes, appended AFTER the tool results so
@@ -27,6 +28,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 
@@ -42,12 +44,19 @@ import (
 // notification that must never start a wake run (D1: a user-initiated stop):
 // it is delivered with the next run — at its start (the agent's run-start
 // prepend) or in a busy run's tool rounds — but the wake drivers treat it as
-// absent.
+// absent. ID is the stable identity the management surface (List/Remove/
+// Reorder) addresses items by: the buffer assigns it on insert, from a
+// per-Buffer monotonically increasing counter under its lock, so callers
+// construct items with the zero value and never choose IDs themselves. An ID
+// is unique among everything a Buffer ever held and is never reused, so a
+// client that saw ID n can always tell whether the item it names is still
+// the one it saw.
 type QueuedInput struct {
 	Text    string
 	Tag     string
 	Session string
 	Quiet   bool
+	ID      uint64
 }
 
 // queuedInputTag wraps queued text so the model can tell it apart from the
@@ -91,6 +100,19 @@ func SessionFrom(ctx context.Context) string {
 type Buffer struct {
 	mu    sync.Mutex
 	items []QueuedInput
+	// nextID is the ID the next insert takes. Guarded by mu and assigned
+	// together with the append under one critical section, so however
+	// concurrent the producers are, a buffer never issues the same ID
+	// twice.
+	nextID uint64
+}
+
+// appendLocked queues item under b.mu, stamping it with the buffer's next
+// stable ID (see QueuedInput.ID). The caller holds the lock.
+func (b *Buffer) appendLocked(item QueuedInput) {
+	b.nextID++
+	item.ID = b.nextID
+	b.items = append(b.items, item)
 }
 
 // Add buffers one unscoped, untagged item of typed user input. Blank text
@@ -101,7 +123,7 @@ func (b *Buffer) Add(text string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.items = append(b.items, QueuedInput{Text: text})
+	b.appendLocked(QueuedInput{Text: text})
 }
 
 // AddTagged buffers one tagged notification item (machine-generated input),
@@ -121,7 +143,7 @@ func (b *Buffer) AddTagged(reject func(session string) bool, item QueuedInput) b
 	if item.Session != "" && reject != nil && reject(item.Session) {
 		return false
 	}
-	b.items = append(b.items, item)
+	b.appendLocked(item)
 	return true
 }
 
@@ -148,6 +170,102 @@ func (b *Buffer) Drain(session string) []QueuedInput {
 	}
 	b.items = keep
 	return out
+}
+
+// List returns a snapshot of the items a run in session would receive — the
+// same visibility rule as Drain (everything for the unscoped "", otherwise
+// the unscoped items plus the session's own) — in current buffer order,
+// WITHOUT draining them. The returned items are copies: mutating them never
+// reaches the buffer, and a buffer with nothing visible yields an empty,
+// non-nil slice. The management surface (the server's session-queue
+// endpoints) reads through this; the snapshot's IDs are what Remove and
+// Reorder address.
+func (b *Buffer) List(session string) []QueuedInput {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]QueuedInput, 0, len(b.items))
+	for _, it := range b.items {
+		if tracing.VisibleTo(it.Session, session) {
+			out = append(out, it) // QueuedInput is a value: appending copies
+		}
+	}
+	return out
+}
+
+// ErrQueueChanged reports a Reorder whose ids no longer name exactly the
+// session's visible set — a drain, a removal, another reorder or a fresh
+// insert raced the request. Callers must not guess: re-list and let the
+// client pick again.
+var ErrQueueChanged = errors.New("queued inputs changed")
+
+// Remove removes exactly one visible item — the one whose ID matches — and
+// reports whether the session had it. Items scoped to other sessions are
+// invisible, so a foreign ID answers false exactly like an unknown one (no
+// existence oracle across sessions). Safe against a racing drain or
+// DropScope: whoever takes the item first wins and the loser reports false.
+func (b *Buffer) Remove(session string, id uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i, it := range b.items {
+		if it.ID == id && tracing.VisibleTo(it.Session, session) {
+			b.items = append(b.items[:i], b.items[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// Reorder rearranges the items a run in session would drain into the order
+// ids names. ids must be exactly the currently visible set for session, as a
+// set — one ID per visible item, no duplicates, no strangers; anything else
+// (a raced drain, a concurrent mutation) answers ErrQueueChanged with the
+// buffer untouched, so callers tell the client to refresh instead of
+// guessing. On success the interleaving rule is: invisible items are
+// ANCHORS that keep their exact positions in the backing slice, and the
+// visible slots are refilled with the requested order — so a session can
+// never move another session's items, and Drain, which walks the slice in
+// order, returns exactly the requested order next. Reordering the unscoped
+// "" reorders the whole buffer. An empty ids over an empty visible set is a
+// successful no-op; over a non-empty set it is the mismatch it looks like.
+func (b *Buffer) Reorder(session string, ids []uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// The requested set, rejecting duplicates on the way in.
+	want := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		if want[id] {
+			return ErrQueueChanged
+		}
+		want[id] = true
+	}
+	// The visible items' slice positions, in buffer order. A visible item
+	// the request does not name, or names a stranger instead of, is a
+	// mismatch.
+	var slots []int
+	for i, it := range b.items {
+		if !tracing.VisibleTo(it.Session, session) {
+			continue
+		}
+		if !want[it.ID] {
+			return ErrQueueChanged
+		}
+		delete(want, it.ID)
+		slots = append(slots, i)
+	}
+	if len(want) != 0 { // strangers: foreign, drained or unknown ids
+		return ErrQueueChanged
+	}
+	// Refill the visible slots with the requested order. The items are
+	// taken as copies first: the refill overwrites the very positions the
+	// copies came from. Invisible positions are never written.
+	byID := make(map[uint64]QueuedInput, len(slots))
+	for _, i := range slots {
+		byID[b.items[i].ID] = b.items[i]
+	}
+	for k, id := range ids {
+		b.items[slots[k]] = byID[id]
+	}
+	return nil
 }
 
 // Count reports how many items a run in session would drain (len for the

@@ -76,6 +76,43 @@ export function queueRunInput(runId: string, text: string): Promise<{ ok: boolea
   return postJSON(`/api/runs/${runId}/input`, { text })
 }
 
+// --- session queue (server-authoritative pending mid-turn input) ---
+
+/** One pending input in a session's queue snapshot: the stable id the
+ * reorder/remove actions address, and the text the item carries. */
+export interface SessionQueueItem {
+  id: number
+  text: string
+}
+
+/** Lists a session's pending mid-turn input in delivery order — exactly
+ * what its next drain would take. Bare array; `[]` when nothing waits. */
+export function sessionQueue(sessionId: string): Promise<SessionQueueItem[]> {
+  return request(
+    `/api/sessions/${encodeURIComponent(sessionId)}/queue`,
+    undefined,
+    i18n.global.t('api.loadQueueFailed'),
+  )
+}
+
+/** Rearranges the session's pending input into the given id order for the
+ * next drain. ids must name exactly the currently visible set; a raced
+ * drain answers 409 (code S-B-0202) — the caller re-reads the snapshot
+ * instead of guessing. Success returns the fresh snapshot. */
+export function reorderSessionQueue(sessionId: string, ids: number[]): Promise<SessionQueueItem[]> {
+  return postJSON(`/api/sessions/${encodeURIComponent(sessionId)}/queue/reorder`, { ids })
+}
+
+/** Removes one pending input by its stable id. A missing/foreign id
+ * answers 404; success returns the fresh snapshot. */
+export function deleteQueuedInput(sessionId: string, qid: number): Promise<SessionQueueItem[]> {
+  return request(
+    `/api/sessions/${encodeURIComponent(sessionId)}/queue/${qid}`,
+    { method: 'DELETE' },
+    i18n.global.t('api.removeQueuedInputFailed'),
+  )
+}
+
 // --- runtime agent controls (permission mode / thinking / quota) ---
 
 /** Live agent state for the chat-input toolbar. */

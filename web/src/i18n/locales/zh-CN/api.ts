@@ -41,5 +41,7 @@ export default {
   loadWebSearchFailed: '加载网络搜索设置失败',
   saveWebSearchFailed: '保存网络搜索设置失败',
   testWebSearchFailed: '测试搜索失败',
+  loadQueueFailed: '加载排队消息失败',
+  removeQueuedInputFailed: '移除排队消息失败',
 
 }
