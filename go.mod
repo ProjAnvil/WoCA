@@ -3,6 +3,7 @@ module github.com/projanvil/woca
 go 1.27.4
 
 require (
+	github.com/ProjAnvil/coffer/sdks/go v0.2.0
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
@@ -13,11 +14,11 @@ require (
 	github.com/muesli/termenv v0.16.0
 	github.com/nats-io/nats-server/v2 v2.15.2
 	github.com/nats-io/nats.go v1.56.0
-	github.com/projanvil/langchain-golang v0.19.2
+	github.com/projanvil/langchain-golang v0.20.0
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
-	github.com/ProjAnvil/coffer/sdks/go v0.2.0
-	github.com/projanvil/woca/engine v0.4.6
+	github.com/projanvil/woca/engine v0.4.9
 	github.com/projanvil/woca/partners/memory v0.1.0
+	github.com/projanvil/woca/partners/net v0.0.0-20261225170931-e65189d1f5af
 	github.com/projanvil/woca/partners/sandbox v0.1.0
 	github.com/projanvil/woca/partners/storage v0.1.0
 	github.com/prometheus/client_golang v1.25.0
@@ -45,6 +46,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProjAnvil/LadyM v0.11.0 // indirect
 	github.com/PuerkitoBio/goquery v1.14.0 // indirect
+	github.com/a2aproject/a2a-go/v2 v2.9.0 // indirect
 	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/antithesishq/antithesis-sdk-go v0.8.0-default-no-op // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
@@ -113,6 +115,7 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
