@@ -427,16 +427,19 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		// reads it back via Agent.PolicySource (see newRunContext and
 		// handleSetPermissionMode). Sessions without explicit state inherit
 		// the startup mode recorded here.
-		PolicySource:     agent.NewPerSessionPolicySource(cfg.PermissionMode),
-		RecursionLimit:   recursion,
-		WorkDir:          cfg.WorkDir,
-		Hooks:            hookRunner,
-		ToolGuards:       opts.ToolGuards,
-		StopGates:        opts.StopGates,
-		CompactInjectors: opts.CompactInjectors,
-		ModelHooks:       opts.ModelHooks,
-		ModelWrappers:    opts.ModelWrappers,
-		Middlewares:      opts.Middlewares,
+		PolicySource:          agent.NewPerSessionPolicySource(cfg.PermissionMode),
+		RecursionLimit:        recursion,
+		WorkDir:               cfg.WorkDir,
+		Hooks:                 hookRunner,
+		ToolGuards:            opts.ToolGuards,
+		StopGates:             opts.StopGates,
+		CompactInjectors:      opts.CompactInjectors,
+		ModelHooks:            opts.ModelHooks,
+		ModelWrappers:         opts.ModelWrappers,
+		ResponseObservers:     opts.ResponseObservers,
+		SubagentObservers:     opts.SubagentObservers,
+		NotificationObservers: opts.NotificationObservers,
+		Middlewares:           opts.Middlewares,
 		HooksFor: func(ws string) *hooks.Runner {
 			return hooks.NewRunner(LoadHooksConfig(ws, pluginList), ws, "woca",
 				hooks.WithLogger(base), hooks.WithCommandRunner(hooks.ExecutorCommandRunner(x)))

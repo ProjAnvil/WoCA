@@ -31,18 +31,79 @@ var wocaStateKeys = map[string]bool{
 }
 
 // middlewareOf returns the configured middlewares implementing at least one
-// woca-supported hook. WrapModelStreamHook is recognized but not yet wired
-// into the streaming path (P2): registering one is a documented no-op.
+// woca-supported hook. WrapModelStreamHook middlewares ride the stack so the
+// model node's streaming loop can compose their delta transform
+// (streamDeltaTransform below).
 func middlewareOf(all []any) []any {
 	out := make([]any, 0, len(all))
 	for _, mw := range all {
 		switch mw.(type) {
 		case agents.WrapModelCallHook, agents.WrapModelCallResultHook, agents.WrapToolCallHook,
-			middleware.StateSchemaContributor, middleware.ToolProvider:
+			middleware.StateSchemaContributor, middleware.ToolProvider, middleware.WrapModelStreamHook:
 			out = append(out, mw)
 		}
 	}
 	return out
+}
+
+// streamDeltaTransform composes the WrapModelStreamHook middlewares into the
+// single DeltaTransform the model node's streaming loop applies to each text
+// delta and to the assembled reply text. Mirrors the fork's model node
+// (langchain/agents/create_agent.go:3355-3375): composition starts from an
+// identity seed and folds BACKWARD over the middleware list, so the
+// FIRST-registered middleware ends up outermost — its TransformModelStream
+// receives the transform composed from everyone else and returns the closure
+// that wraps them, ordering identically to WrapModelCall/WrapToolCall
+// nesting. nil when no middleware implements the hook: the streaming loop's
+// zero-overhead gate (no transform call, byte-identical emission).
+//
+// Compose per model call, not once at assembly: stateful transforms (PII
+// lookback buffering, middleware/pii.go's per-call piiStreamState) must start
+// every call with fresh state, exactly as the fork composes inside
+// invokeModelStreaming before any delta flows.
+func (a *Agent) streamDeltaTransform() middleware.DeltaTransform {
+	found := false
+	transform := middleware.DeltaTransform(func(text string) string { return text })
+	for _, mw := range slices.Backward(a.middlewares) {
+		if hook, ok := mw.(middleware.WrapModelStreamHook); ok {
+			transform = hook.TransformModelStream(transform)
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return transform
+}
+
+// applyDeltaTransform rewrites the assembled reply's text through the
+// composed delta transform — both Content and any text content blocks —
+// mirroring the fork's applyDeltaTransform
+// (langchain/agents/create_agent.go:3460-3478): the assembled message the
+// model call returns (into state, the wrap chain, and downstream hooks)
+// stays consistent with the transformed deltas. Non-text blocks (tool-call
+// fragments, reasoning) are untouched, and re-running a per-delta transform
+// on the assembled text is intentional — the redaction use case is
+// idempotent, and it keeps final text == concat(transformed deltas).
+func applyDeltaTransform(msg messages.Message, transform middleware.DeltaTransform) messages.Message {
+	if msg.Content != "" {
+		msg.Content = transform(msg.Content)
+	}
+	for i, block := range msg.ContentBlocks {
+		switch b := block.(type) {
+		case messages.TextBlock:
+			if b.Text != "" {
+				b.Text = transform(b.Text)
+				msg.ContentBlocks[i] = b
+			}
+		case messages.PlainTextBlock:
+			if b.Text != "" {
+				b.Text = transform(b.Text)
+				msg.ContentBlocks[i] = b
+			}
+		}
+	}
+	return msg
 }
 
 // middlewareTools returns the tools ToolProvider middlewares contribute,

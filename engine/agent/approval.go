@@ -347,6 +347,9 @@ func (a *Agent) hooksAsk(ctx context.Context, call messages.ToolCall, guard bool
 	if h := a.hooksFor(ctx); h != nil {
 		_, _ = h.Notification(ctx, "permission required: "+call.Name)
 	}
+	// The Go Notified observers run right after the shell hook
+	// (Notification's in-process twin — see observers.go).
+	a.notifyNotificationObservers(ctx, "permission required: "+call.Name)
 	return callDecision{Ask: &askInfo{Kind: askPermission, Guard: guard}}
 }
 

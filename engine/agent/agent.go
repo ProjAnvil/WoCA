@@ -218,6 +218,20 @@ type Config struct {
 	// every tool rebind (the call-level extension point: caching, retries,
 	// fan-out). Observation stays outermost. Empty keeps the stack as-is.
 	ModelWrappers []ModelWrapper
+	// ResponseObservers are in-process response observers — PostSampling's
+	// Go twin (observers.go). Fired asynchronously after each completed
+	// model response; inherited by subagents. Empty keeps the model node
+	// byte-identical to the un-instrumented path.
+	ResponseObservers []ResponseObserver
+	// SubagentObservers are in-process subagent lifecycle observers — the
+	// SubagentStart/SubagentStop Go twin (observers.go). Fired alongside
+	// the shell hooks at the same emission points; inherited by subagents.
+	SubagentObservers []SubagentLifecycleObserver
+	// NotificationObservers are in-process notification observers — the
+	// Notification Go twin (observers.go). Fired right after the shell
+	// hook, immediately before permission interrupts; inherited by
+	// subagents.
+	NotificationObservers []NotificationObserver
 	// Middlewares are the agent-middleware plane (the fork's
 	// langchain/agents vocabulary: WrapModelCall/WrapToolCall wrap the
 	// model and tool calls inside the woca graph's own nodes;
@@ -354,11 +368,18 @@ type Agent struct {
 	toolGuards    []ToolGuard
 	modelHooks    []ModelHook
 	modelWrappers []ModelWrapper
-	skills        []skills.Skill
-	compactLimit  int
-	summarizer    language.ChatModel
-	summarizerExp bool // Summarizer was pinned in Config; otherwise it follows SetModel
-	bus           *bus.Bus
+	// responseObservers/subagentObservers/notificationObservers are the
+	// agent-side Go lifecycle observers (Config.ResponseObservers/
+	// SubagentObservers/NotificationObservers — see observers.go):
+	// read-only after New.
+	responseObservers     []ResponseObserver
+	subagentObservers     []SubagentLifecycleObserver
+	notificationObservers []NotificationObserver
+	skills                []skills.Skill
+	compactLimit          int
+	summarizer            language.ChatModel
+	summarizerExp         bool // Summarizer was pinned in Config; otherwise it follows SetModel
+	bus                   *bus.Bus
 	// agentName is this session's identity in a team (lead for the
 	// interactive session, the teammate name for spawned members).
 	agentName string
@@ -556,45 +577,48 @@ func New(cfg Config) (*Agent, error) {
 	}
 
 	a := &Agent{
-		model:            cfg.Model,
-		registry:         cfg.Registry,
-		exec:             cfg.Exec,
-		systemPrompt:     cfg.SystemPrompt,
-		mode:             cfg.PermissionMode,
-		workdir:          cfg.WorkDir,
-		recursionLimit:   cfg.RecursionLimit,
-		subagentModel:    cfg.SubagentModel,
-		tasks:            newTaskManager(),
-		taskList:         newTaskList(),
-		hooks:            cfg.Hooks,
-		toolGuards:       cfg.ToolGuards,
-		modelHooks:       cfg.ModelHooks,
-		modelWrappers:    cfg.ModelWrappers,
-		middlewares:      middlewareOf(cfg.Middlewares),
-		skills:           cfg.Skills,
-		compactLimit:     cfg.CompactThreshold,
-		summarizerExp:    !cfg.SummarizerFollowsModel,
-		bus:              cfg.Bus,
-		agentName:        LeadName,
-		perms:            cfg.Permissions,
-		agentDefs:        cfg.Agents,
-		bashPolicy:       cfg.BashPolicy,
-		mcpAuth:          cfg.McpAuth,
-		escalate:         cfg.MaxTokensEscalator,
-		emitSummaries:    cfg.EmitToolUseSummaries,
-		subagent:         cfg.Subagent,
-		refreshTools:     cfg.RefreshTools,
-		maxTurns:         cfg.MaxTurns,
-		obs:              cfg.Obs,
-		loadSettings:     cfg.LoadSettings,
-		promptFor:        cfg.SystemPromptFor,
-		promptForCtx:     cfg.SystemPromptForCtx,
-		stopGates:        cfg.StopGates,
-		compactInjectors: cfg.CompactInjectors,
-		skillsForFn:      cfg.SkillsFor,
-		agentsForFn:      cfg.AgentsFor,
-		hooksForFn:       cfg.HooksFor,
-		policy:           cfg.PolicySource,
+		model:                 cfg.Model,
+		registry:              cfg.Registry,
+		exec:                  cfg.Exec,
+		systemPrompt:          cfg.SystemPrompt,
+		mode:                  cfg.PermissionMode,
+		workdir:               cfg.WorkDir,
+		recursionLimit:        cfg.RecursionLimit,
+		subagentModel:         cfg.SubagentModel,
+		tasks:                 newTaskManager(),
+		taskList:              newTaskList(),
+		hooks:                 cfg.Hooks,
+		toolGuards:            cfg.ToolGuards,
+		modelHooks:            cfg.ModelHooks,
+		modelWrappers:         cfg.ModelWrappers,
+		responseObservers:     cfg.ResponseObservers,
+		subagentObservers:     cfg.SubagentObservers,
+		notificationObservers: cfg.NotificationObservers,
+		middlewares:           middlewareOf(cfg.Middlewares),
+		skills:                cfg.Skills,
+		compactLimit:          cfg.CompactThreshold,
+		summarizerExp:         !cfg.SummarizerFollowsModel,
+		bus:                   cfg.Bus,
+		agentName:             LeadName,
+		perms:                 cfg.Permissions,
+		agentDefs:             cfg.Agents,
+		bashPolicy:            cfg.BashPolicy,
+		mcpAuth:               cfg.McpAuth,
+		escalate:              cfg.MaxTokensEscalator,
+		emitSummaries:         cfg.EmitToolUseSummaries,
+		subagent:              cfg.Subagent,
+		refreshTools:          cfg.RefreshTools,
+		maxTurns:              cfg.MaxTurns,
+		obs:                   cfg.Obs,
+		loadSettings:          cfg.LoadSettings,
+		promptFor:             cfg.SystemPromptFor,
+		promptForCtx:          cfg.SystemPromptForCtx,
+		stopGates:             cfg.StopGates,
+		compactInjectors:      cfg.CompactInjectors,
+		skillsForFn:           cfg.SkillsFor,
+		agentsForFn:           cfg.AgentsFor,
+		hooksForFn:            cfg.HooksFor,
+		policy:                cfg.PolicySource,
 	}
 	// The four per-workspace caches are bounded LRU (wsCacheCapacity) — the
 	// sync.Map versions grew without bound across distinct workspaces.
@@ -835,10 +859,13 @@ func (a *Agent) askPermission(ctx context.Context, call messages.ToolCall) (bool
 		IsReadOnly: a.isReadOnly(call.Name, call.Args),
 	}
 	// Notification hooks fire immediately before the permission interrupt
-	// (desktop notifiers and the like); their output is not injected.
+	// (desktop notifiers and the like); their output is not injected. The
+	// Go Notified observers run right after the shell hook (Notification's
+	// in-process twin — see observers.go).
 	if h := a.hooksFor(ctx); h != nil {
 		_, _ = h.Notification(ctx, "permission required: "+call.Name)
 	}
+	a.notifyNotificationObservers(ctx, "permission required: "+call.Name)
 	answer := decodeResumeValue(decodeInterruptPayload(lggraph.Interrupt(ctx, encodeInterruptPayload(req))))
 	return parseAnswer(answer), nil
 }
@@ -906,6 +933,12 @@ func (a *Agent) newSubagent(ctx context.Context, def *agents.Definition) (*Agent
 		StopGates:        a.stopGates,
 		CompactInjectors: a.compactInjectors,
 		Middlewares:      a.middlewares,
+		// The agent-side Go lifecycle observers inherit with them: the
+		// child's model responses, subagent spawns and permission
+		// notifications observe through the parent's seams too.
+		ResponseObservers:     a.responseObservers,
+		SubagentObservers:     a.subagentObservers,
+		NotificationObservers: a.notificationObservers,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("agent: build subagent: %w", err)

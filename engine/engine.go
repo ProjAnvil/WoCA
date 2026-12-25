@@ -120,12 +120,15 @@ func (e *Engine) Close() error {
 // posture).
 func (e *Engine) Session(ctx context.Context) (*Session, error) {
 	s := &Session{
-		eng:       e,
-		opts:      e.opts,
-		ap:        e.ap,
-		sessionID: newID(),
-		observers: eventObservers(e.opts.Plugins),
-		stateless: e.opts.Stateless,
+		eng:                e,
+		opts:               e.opts,
+		ap:                 e.ap,
+		sessionID:          newID(),
+		observers:          eventObservers(e.opts.Plugins),
+		stateless:          e.opts.Stateless,
+		promptTransformers: promptTransformersOf(e.opts.Plugins),
+		sessionObservers:   sessionLifecycleObserversOf(e.opts.Plugins),
+		eventTransformers:  eventTransformersOf(e.opts.Plugins),
 	}
 	if e.opts.ThreadID != "" {
 		s.sessionID = e.opts.ThreadID // rehydration: rekey onto the prior identity
@@ -155,6 +158,11 @@ func (e *Engine) Session(ctx context.Context) (*Session, error) {
 	if fb, err := e.ap.Agent.RunSessionStart(ctx); err == nil && fb != "" {
 		e.log.Info().Str("feedback", fb).Msg("session-start hook feedback")
 	}
+	// SessionLifecycleObservers: SessionStart's Go twin, fired right after
+	// the shell hooks (see plugin.go).
+	for _, o := range s.sessionObservers {
+		o.SessionStarted(ctx)
+	}
 	return s, nil
 }
 
@@ -169,6 +177,15 @@ type Session struct {
 	ap        *agentbuild.App
 	sessionID string
 	observers []EventPlugin
+	// promptTransformers are the UserPromptSubmit Go twins (plugin.go):
+	// they rewrite the turn's prompt before the shell hook's prepend.
+	promptTransformers []PromptTransformer
+	// sessionObservers are the SessionStart/SessionEnd Go twins (plugin.go).
+	sessionObservers []SessionLifecycleObserver
+	// eventTransformers rewrite, filter, or inject the turn's run events
+	// ahead of every consumer (plugin.go): the chain runs before both the
+	// observer fan-out and the Events channel delivery.
+	eventTransformers []EventTransformer
 
 	mu         sync.Mutex
 	history    []messages.Message // next turn's input (system stripped)
@@ -357,18 +374,27 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	ctx = agent.WithPromptTurn(ctx, s.turnCount)
 	s.mu.Unlock()
 	// The tool lifecycle lane (spec §4.3): the agent's tools node observes
-	// into the event channel; the same events feed the EventPlugin lane.
-	ctx = agent.WithToolObserver(ctx, func(te agent.ToolEvent) {
-		typ := EventToolEnd
-		if te.Phase == agent.ToolPhaseStart {
-			typ = EventToolStart
+	// into the event channel; the same events feed the EventPlugin lane —
+	// both through the transformer seam, so every consumer sees one
+	// post-transform fact (applyEventTransformers, plugin.go). A
+	// transformed tool event without a Tool payload skips the channel
+	// send but still reaches the observers.
+	deliverToolEvent := func(out RunEvent) {
+		if out.Tool != nil {
+			typ := EventToolEnd
+			if out.Tool.Phase == agent.ToolPhaseStart {
+				typ = EventToolStart
+			}
+			send(ctx, events, Event{Type: typ, Tool: out.Tool})
 		}
-		send(ctx, events, Event{Type: typ, Tool: &te})
 		if len(s.observers) > 0 {
-			dispatchRunEvent(context.WithoutCancel(ctx), s.observers, RunEvent{
-				Kind: RunEventTool, SessionID: s.sessionID, RunID: runID, Tool: &te, At: time.Now(),
-			})
+			dispatchRunEvent(context.WithoutCancel(ctx), s.observers, out)
 		}
+	}
+	ctx = agent.WithToolObserver(ctx, func(te agent.ToolEvent) {
+		s.applyEventTransformers(ctx, RunEvent{
+			Kind: RunEventTool, SessionID: s.sessionID, RunID: runID, Tool: &te, At: time.Now(),
+		}, deliverToolEvent)
 	})
 	// The host event lane (spec §4.4): host tools Emit customs through the
 	// turn-scoped sink found on their invoke ctx.
@@ -384,7 +410,32 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 			send(ctx, events, Event{Type: typ, Delta: &d})
 		}})
 	}
-	dispatchRunEvent(ctx, s.observers, RunEvent{Kind: RunEventStart, SessionID: s.sessionID, RunID: runID, Prompt: prompt, At: time.Now()})
+	// run_start has no Events channel counterpart (the prompt is not a
+	// channel payload): its seam delivery is the observer fan-out alone,
+	// still post-transform like every other event.
+	dispatchStartEvent := func(out RunEvent) {
+		dispatchRunEvent(ctx, s.observers, out)
+	}
+	s.applyEventTransformers(ctx, RunEvent{Kind: RunEventStart, SessionID: s.sessionID, RunID: runID, Prompt: prompt, At: time.Now()}, dispatchStartEvent)
+
+	// The transcript lane: one message event passes the transformer seam
+	// once; the channel Event and the observer RunEvent come from the same
+	// post-transform fact (the wire type derives from the post-transform
+	// Role). A transformed message without a Message payload skips the
+	// channel send but still reaches the observers.
+	deliverMessageEvent := func(out RunEvent) {
+		if len(s.observers) > 0 {
+			dispatchRunEvent(ctx, s.observers, out)
+		}
+		if out.Message == nil {
+			return
+		}
+		typ := EventUser
+		if out.Message.Role == "assistant" {
+			typ = EventAssistant
+		}
+		send(ctx, events, Event{Type: typ, Message: out.Message})
+	}
 
 	render := func(chunk lggraph.StreamChunk) {
 		if chunk.Mode != lggraph.StreamUpdates {
@@ -399,13 +450,13 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 					if m.Content == "" && len(m.ToolCalls) == 0 {
 						continue
 					}
-					ev := Event{Type: EventAssistant, Message: messageFrom(m)}
-					s.observeMessage(ctx, ev.Message, runID)
-					send(ctx, events, ev)
+					s.applyEventTransformers(ctx, RunEvent{
+						Kind: RunEventMessage, SessionID: s.sessionID, RunID: runID, Message: messageFrom(m), At: time.Now(),
+					}, deliverMessageEvent)
 				case messages.RoleTool:
-					ev := Event{Type: EventUser, Message: messageFrom(m)}
-					s.observeMessage(ctx, ev.Message, runID)
-					send(ctx, events, ev)
+					s.applyEventTransformers(ctx, RunEvent{
+						Kind: RunEventMessage, SessionID: s.sessionID, RunID: runID, Message: messageFrom(m), At: time.Now(),
+					}, deliverMessageEvent)
 				}
 			}
 		}
@@ -424,9 +475,26 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	r.WallClock = s.opts.Limits.WallClock
 	r.IdleTimeout = s.opts.Limits.IdleTimeout
 
+	// The prompt seam, skipped on resume exactly like its shell twin: Go
+	// transformers (UserPromptSubmit's in-process twin — plugin.go) run
+	// chained in registration order BEFORE the shell hook, so the hook's
+	// stdout is prepended to the already-transformed prompt and both
+	// compose. A transformer error surfaces as the turn's error — the
+	// prompt never silently runs untransformed.
+	var promptErr error
 	if tc.resumeValue == nil {
-		if fb, err := a.RunUserPromptSubmit(ctx, prompt); err == nil && fb != "" {
-			prompt = fb + "\n" + prompt
+		for _, tr := range s.promptTransformers {
+			next, err := tr.TransformPrompt(ctx, prompt)
+			if err != nil {
+				promptErr = fmt.Errorf("engine: transform prompt: %w", err)
+				break
+			}
+			prompt = next
+		}
+		if promptErr == nil {
+			if fb, err := a.RunUserPromptSubmit(ctx, prompt); err == nil && fb != "" {
+				prompt = fb + "\n" + prompt
+			}
 		}
 	}
 
@@ -448,9 +516,12 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	before := a.Usage()
 	var result []messages.Message
 	var runErr error
-	if tc.resumeValue != nil {
+	switch {
+	case tc.resumeValue != nil:
 		result, runErr = r.RunResumed(ctx, *tc.resumeValue)
-	} else {
+	case promptErr != nil:
+		runErr = promptErr // the transformer rejected this prompt: fail the turn
+	default:
 		result, runErr = r.Run(ctx, hist)
 	}
 	delta := usageDelta(before, a.Usage())
@@ -496,10 +567,19 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	} else if errors.Is(runErr, runner.ErrIdleTimeout) {
 		final.Result.Subtype = "idle_timeout"
 	}
-	sendFinal(events, final)
-	dispatchRunEvent(context.WithoutCancel(ctx), s.observers, RunEvent{
+	// The terminal envelope rides the same seam: a transformer that drops
+	// run_end removes the channel's result event, and an injected extra
+	// run_end streams an extra EventResult — the transformer owns the
+	// stream it shapes (the channel still closes after the turn).
+	deliverFinalEvent := func(out RunEvent) {
+		if out.Result != nil {
+			sendFinal(events, Event{Type: EventResult, Result: out.Result})
+		}
+		dispatchRunEvent(context.WithoutCancel(ctx), s.observers, out)
+	}
+	s.applyEventTransformers(ctx, RunEvent{
 		Kind: RunEventEnd, SessionID: s.sessionID, RunID: runID, Result: final.Result, At: time.Now(),
-	})
+	}, deliverFinalEvent)
 	// The one-shot form ends its session with the turn, exactly like the
 	// CLI's -p path; NewSession sessions end at Close.
 	if s.oneShot {
@@ -513,27 +593,22 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	}
 }
 
-// observeMessage dispatches one transcript-message RunEvent to the
-// configured plugins (no-op without observers).
-func (s *Session) observeMessage(ctx context.Context, msg *Message, runID string) {
-	if len(s.observers) == 0 {
-		return
-	}
-	dispatchRunEvent(ctx, s.observers, RunEvent{
-		Kind: RunEventMessage, SessionID: s.sessionID, RunID: runID, Message: msg, At: time.Now(),
-	})
-}
-
 // endSession runs the session-end hooks exactly once (after the single turn
-// for the Query form, at Close otherwise).
+// for the Query form, at Close otherwise). The SessionLifecycleObservers'
+// SessionEnded arm (SessionEnd's Go twin) fires right after the shell hook
+// on the same detached context.
 func (s *Session) endSession() {
 	s.endOnce.Do(func() {
 		reason := "engine-session"
 		if s.oneShot {
 			reason = "oneshot"
 		}
-		if err := s.ap.Agent.RunSessionEnd(context.WithoutCancel(context.Background()), reason); err != nil {
+		ctx := context.WithoutCancel(context.Background())
+		if err := s.ap.Agent.RunSessionEnd(ctx, reason); err != nil {
 			s.eng.log.Error().Err(err).Msg("session-end hook failed")
+		}
+		for _, o := range s.sessionObservers {
+			o.SessionEnded(ctx, reason)
 		}
 	})
 }

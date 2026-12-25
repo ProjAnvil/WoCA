@@ -1,6 +1,6 @@
 // plugin.go defines the Plugin extension point — tool guards, model
-// hooks and wrappers, stop gates, compact injectors, event observers —
-// and the RunEvent dispatch that fans runs out to them.
+// hooks and wrappers, stop gates, compact injectors, event observers and
+// transformers — and the RunEvent dispatch that fans runs out to them.
 
 package engine
 
@@ -20,10 +20,10 @@ import (
 // injected at construction time (WithPlugins) — one assembly, reused for
 // the whole session — and must be safe for concurrent use.
 //
-// Power today is observe-only: an EventPlugin sees the run lifecycle as it
-// streams. Gating and transformation hooks (tool guards, model hooks) are
-// planned follow-ups; a plugin implementing only Plugin is accepted and
-// ignored until then.
+// Capabilities are opt-in interfaces on top: EventPlugin observes the run
+// lifecycle as it streams, EventTransformer rewrites that event stream,
+// ToolGuard/ModelHook/ModelWrapper gate and shape the calls. A plugin
+// implementing only Plugin is accepted and ignored.
 type Plugin interface {
 	Name() string
 }
@@ -53,12 +53,35 @@ type RunEvent struct {
 	At        time.Time
 }
 
-// EventPlugin observes the run lifecycle. Observe is called sequentially in
-// stream order from the run goroutine — keep it fast or dispatch
+// EventPlugin observes the run lifecycle (observe-only; implement
+// EventTransformer to rewrite the stream). Observe is called sequentially
+// in stream order from the run goroutine — keep it fast or dispatch
 // internally; a slow plugin delays the run.
 type EventPlugin interface {
 	Plugin
 	Observe(ctx context.Context, ev RunEvent)
+}
+
+// EventTransformer rewrites, filters, or expands run events before they
+// reach observers and the Events channel. TransformEvent returns nil or
+// an empty slice to DROP the event, the event unchanged for pass-through,
+// or several events to inject — every result proceeds to the next
+// transformer in registration order, chained (each transformer sees the
+// previous one's output).
+//
+// The chain runs at the engine's dispatch sites BEFORE both the
+// EventPlugin.Observe fan-out and the Events channel delivery, so every
+// consumer — channel readers and observers alike — reads ONE
+// post-transform fact source. EventPlugin remains the observe-only
+// capability for pure observers.
+//
+// Fail-open: a transformer that panics is skipped and the event it
+// received passes through untransformed — the event stream is
+// observability, not control, so a broken transformer must never kill the
+// run it observes.
+type EventTransformer interface {
+	Plugin
+	TransformEvent(ctx context.Context, ev RunEvent) []RunEvent
 }
 
 // dispatchRunEvent delivers ev to every observer, in plugin order.
@@ -68,12 +91,68 @@ func dispatchRunEvent(ctx context.Context, observers []EventPlugin, ev RunEvent)
 	}
 }
 
+// applyEventTransformers is the turn's dispatch seam: ev passes the
+// configured EventTransformer chain FIRST, then every surviving event
+// reaches deliver — the single post-transform fact source both consumers
+// (the Events channel lane and the EventPlugin fan-out) read from. With
+// no transformers configured it calls deliver exactly once with the
+// original event: no chain call, no per-event allocation (the middleware
+// plane's nil-gate — and the high-frequency delta lane never enters this
+// seam at all).
+func (s *Session) applyEventTransformers(ctx context.Context, ev RunEvent, deliver func(RunEvent)) {
+	if len(s.eventTransformers) == 0 {
+		deliver(ev)
+		return
+	}
+	current := []RunEvent{ev}
+	for _, tr := range s.eventTransformers {
+		next := make([]RunEvent, 0, len(current))
+		for _, e := range current {
+			next = append(next, s.transformOneEvent(ctx, tr, e)...)
+		}
+		if len(next) == 0 {
+			return // fully filtered: the event reaches no consumer
+		}
+		current = next
+	}
+	for _, out := range current {
+		deliver(out)
+	}
+}
+
+// transformOneEvent applies one transformer to one event, fail-open: a
+// panic skips the transformer and the event it received passes through
+// untransformed (the EventTransformer contract — the event stream is
+// observability, not control).
+func (s *Session) transformOneEvent(ctx context.Context, tr EventTransformer, ev RunEvent) (out []RunEvent) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.eng.log.Error().Str("plugin", tr.Name()).
+				Any("panic", r).Msg("event transformer panicked; passing the event through untransformed")
+			out = []RunEvent{ev}
+		}
+	}()
+	return tr.TransformEvent(ctx, ev)
+}
+
 // eventObservers extracts the EventPlugin views of the configured plugins.
 func eventObservers(ps []Plugin) []EventPlugin {
 	var out []EventPlugin
 	for _, p := range ps {
 		if ep, ok := p.(EventPlugin); ok {
 			out = append(out, ep)
+		}
+	}
+	return out
+}
+
+// eventTransformersOf extracts the EventTransformer views of the
+// configured plugins.
+func eventTransformersOf(ps []Plugin) []EventTransformer {
+	var out []EventTransformer
+	for _, p := range ps {
+		if t, ok := p.(EventTransformer); ok {
+			out = append(out, t)
 		}
 	}
 	return out
@@ -228,6 +307,98 @@ func compactInjectorsOf(ps []Plugin) []agent.CompactInjectFunc {
 		if ci, ok := p.(CompactInjector); ok {
 			inj := ci
 			out = append(out, inj.CompactContext)
+		}
+	}
+	return out
+}
+
+// Go lifecycle twins of the informational shell-hook events — the
+// in-process equivalents of the 13-event shell surface's non-gating
+// events, following the same capability pattern as StopGate (small
+// opt-in interfaces extracted from the configured plugins). The agent-
+// side twins (PostSampling / SubagentStart-Stop / Notification) live in
+// engine/agent (observers.go) next to their call sites; the two below run
+// at the engine's own call sites. PermissionRequest deliberately has NO
+// Go twin: ToolGuard's ask arm (AskTool) already covers the decision.
+
+// PromptTransformer rewrites the user's prompt before the turn runs —
+// UserPromptSubmit's Go twin. Transformers run chained in registration
+// order (each sees the previous one's output) BEFORE the shell
+// UserPromptSubmit hook fires, so the hook's stdout is prepended to the
+// already-transformed prompt and both compose. A transformer error
+// surfaces as the turn's error: the prompt must never silently run
+// untransformed.
+type PromptTransformer interface {
+	TransformPrompt(ctx context.Context, prompt string) (string, error)
+}
+
+// SessionLifecycleObserver watches session boundaries — SessionStart and
+// SessionEnd's Go twin. SessionStarted fires once per Session, right
+// after the shell SessionStart hooks; SessionEnded fires exactly once
+// when the session ends (the Query form ends with its single turn, other
+// sessions at Close) with the same reason string the shell hook receives.
+// The observer methods have no error return — a failing observer can
+// never disturb the session lifecycle.
+type SessionLifecycleObserver interface {
+	SessionStarted(ctx context.Context)
+	SessionEnded(ctx context.Context, reason string)
+}
+
+// promptTransformersOf extracts the PromptTransformer views of the
+// configured plugins.
+func promptTransformersOf(ps []Plugin) []PromptTransformer {
+	var out []PromptTransformer
+	for _, p := range ps {
+		if t, ok := p.(PromptTransformer); ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// sessionLifecycleObserversOf extracts the SessionLifecycleObserver views
+// of the configured plugins.
+func sessionLifecycleObserversOf(ps []Plugin) []SessionLifecycleObserver {
+	var out []SessionLifecycleObserver
+	for _, p := range ps {
+		if o, ok := p.(SessionLifecycleObserver); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// responseObserversOf extracts the agent.ResponseObserver views of the
+// configured plugins (PostSampling's Go twin).
+func responseObserversOf(ps []Plugin) []agent.ResponseObserver {
+	var out []agent.ResponseObserver
+	for _, p := range ps {
+		if o, ok := p.(agent.ResponseObserver); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// subagentLifecycleObserversOf extracts the agent.SubagentLifecycleObserver
+// views of the configured plugins (SubagentStart/SubagentStop's Go twin).
+func subagentLifecycleObserversOf(ps []Plugin) []agent.SubagentLifecycleObserver {
+	var out []agent.SubagentLifecycleObserver
+	for _, p := range ps {
+		if o, ok := p.(agent.SubagentLifecycleObserver); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// notificationObserversOf extracts the agent.NotificationObserver views of
+// the configured plugins (Notification's Go twin).
+func notificationObserversOf(ps []Plugin) []agent.NotificationObserver {
+	var out []agent.NotificationObserver
+	for _, p := range ps {
+		if o, ok := p.(agent.NotificationObserver); ok {
+			out = append(out, o)
 		}
 	}
 	return out

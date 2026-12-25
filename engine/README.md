@@ -322,8 +322,8 @@ Set `WithInterruptHandler` to override. The handler receives an
 
 `WithPlugins` attaches processing plugins to the engine — the in-process
 extension surface for embedding apps (the settings-file hooks stay available
-for end users). Plugins are injected at assembly time and observe the run
-lifecycle in stream order:
+for end users). Plugins are injected at assembly time and observe — or
+transform — the run lifecycle in stream order:
 
 ```go
 type auditPlugin struct{}
@@ -343,6 +343,24 @@ eng, err := engine.New(ctx, engine.WithPlugins(auditPlugin{}))
 `Observe` is called sequentially from the run goroutine — keep it fast or
 dispatch internally. Every `RunEvent` carries the run's `SessionID`/`RunID`
 so plugins can correlate with their own records.
+
+`EventPlugin` is the observe-only capability (pure observers change
+nothing). To filter, rewrite, or inject events, implement
+`EventTransformer` instead — the chain runs before BOTH the `Observe`
+fan-out and the `Events` channel, so every consumer reads one
+post-transform fact:
+
+```go
+func (redactPlugin) Name() string { return "redact" }
+func (redactPlugin) TransformEvent(_ context.Context, ev engine.RunEvent) []engine.RunEvent {
+	if ev.Kind == engine.RunEventMessage && ev.Message != nil && len(ev.Message.Content) > 5 {
+		c := *ev.Message
+		c.Content = c.Content[:5] + "…"
+		ev.Message = &c
+	}
+	return []engine.RunEvent{ev} // nil drops the event; several inject
+}
+```
 
 A plugin may also implement the gating and transformation capabilities
 (re-exported aliases of the harness types) in any combination:
@@ -401,6 +419,17 @@ Semantics worth knowing:
   `UsageMetadata` on synthesized replies), the first registered wrapper is
   the outermost, and implementations never need `BindTools` — the factory
   is re-applied after every bind.
+- **EventTransformer** — `TransformEvent(ctx, ev) []RunEvent` rewrites,
+  filters, or expands run events: return nil/empty to drop the event, the
+  event unchanged to pass it through, or several to inject (every result
+  proceeds to the next transformer in registration order, chained). The
+  chain runs at the engine's dispatch sites BEFORE both the
+  `EventPlugin.Observe` fan-out and the `Events` channel delivery — one
+  post-transform fact source for every consumer. Fail-open: a panicking
+  transformer is skipped and its input event passes through untransformed
+  (the event stream is observability, not control — a broken transformer
+  never kills the run). `EventPlugin` remains the observe-only capability
+  for pure observers.
 
 ```go
 type cachingPlugin struct{ cache map[string]messages.Message }
@@ -413,6 +442,59 @@ func (c *cachingPlugin) WrapModel(m engine.ChatModel) engine.ChatModel {
 
 (The `engine.ChatModel` alias exposes the harness's model interface; the
 wrapped types come from the same `langchain-golang` binding the engine uses.)
+
+### Go lifecycle twins (shell-hook parity)
+
+The 13-event shell-hook surface (`settings.json` `hooks`) has in-process Go
+equivalents so an embedder can rewrite prompts or observe responses without
+shelling out. Every family is a small opt-in capability: register the plugin
+with `WithPlugins` and the engine extracts the capability views (the
+`toolGuardsOf` pattern) — that is the primary registration path for all of
+them. Hosts assembling the agent directly can also set the `agent.Config`
+fields listed below.
+
+| Event | Shell hook | Go twin | Registration |
+| --- | --- | --- | --- |
+| PreToolUse / PostToolUse | `PreToolUse` / `PostToolUse` | `ToolGuard` (`BeforeTool`/`AfterTool`) | `WithPlugins` → `Config.ToolGuards` |
+| Stop | `Stop` | `StopGate` (`ValidateStop`; runs after the shell hooks) | `WithPlugins` → `Config.StopGates` |
+| PreCompact | `PreCompact` | `CompactInjector` (`CompactContext`) | `WithPlugins` → `Config.CompactInjectors` |
+| UserPromptSubmit | `UserPromptSubmit` | `PromptTransformer` (`TransformPrompt`) | `WithPlugins` (engine-side) |
+| SessionStart / SessionEnd | `SessionStart` / `SessionEnd` | `SessionLifecycleObserver` (`SessionStarted`/`SessionEnded`) | `WithPlugins` (engine-side) |
+| PostSampling | `PostSampling` | `agent.ResponseObserver` (`ObserveResponse`) | `WithPlugins` → `Config.ResponseObservers` |
+| SubagentStart / SubagentStop | `SubagentStart` / `SubagentStop` | `agent.SubagentLifecycleObserver` (`SubagentStarted`/`SubagentStopped`) | `WithPlugins` → `Config.SubagentObservers` |
+| Notification | `Notification` | `agent.NotificationObserver` (`Notified`) | `WithPlugins` → `Config.NotificationObservers` |
+| PostCompact | `PostCompact` | — (shell-only) | — |
+| PermissionRequest | `PermissionRequest` | — (see note) | — |
+
+Semantics:
+
+- **PromptTransformer** — `TransformPrompt(ctx, prompt) (string, error)` runs
+  chained in registration order (each sees the previous one's output) BEFORE
+  the shell `UserPromptSubmit` hook, so the hook's stdout is prepended to the
+  already-transformed prompt and both compose. A transformer error fails the
+  turn (an error result): the prompt never silently runs untransformed. Like
+  its shell twin it is skipped on resume.
+- **SessionLifecycleObserver** — `SessionStarted` fires once per session
+  right after the shell `SessionStart` hooks; `SessionEnded` fires exactly
+  once with the same reason string the shell hook receives
+  (`"engine-session"` at Close, `"oneshot"` for the Query form).
+- **ResponseObserver** — `ObserveResponse` fires per completed model
+  response in a detached goroutine on a cancellation-stripped context, the
+  same async posture as the shell `PostSampling` hook.
+- **SubagentLifecycleObserver / NotificationObserver** — fire right after
+  their shell twins at the same emission points (subagent spawn/finish,
+  immediately before permission interrupts). Like the middleware stack,
+  the agent-side observer families are inherited by subagents.
+- Observer methods have no error return: a failing observer can never
+  disturb the run it observes (the shell posture — observer output is
+  informational and swallowed).
+
+**PermissionRequest note:** there is deliberately no Go
+`PermissionRequest` twin. The decision it makes (pre-allow / pre-deny a
+tool call without asking the user) is already covered in-process by
+`ToolGuard`'s ask arm — return `AskTool()` from `BeforeTool` and the call
+escalates to the permission interrupt, whose handler the host owns
+(`WithInterruptHandler`); return `DenyTool(reason)` to pre-deny.
 
 ## Telemetry
 
@@ -505,10 +587,22 @@ Execution model:
 Fail-fast contract: `Command.Update` keys `jump_to` and
 `structured_response` (create_agent-only semantics) and any
 `Command` carrying Goto/Resume/Graph fail the run with an explicit error
-rather than being silently dropped. `WrapModelStreamHook` is recognized
-but not yet wired into the streaming path (planned; registering one today
-is a no-op). With no middleware installed the loop is byte-identical to
-the un-instrumented path.
+rather than being silently dropped. With no middleware installed the loop is
+byte-identical to the un-instrumented path.
+
+`WrapModelStreamHook` (streaming): a middleware's
+`TransformModelStream(next)` receives the inner transform and returns one
+wrapping it; composition folds backward over the stack so the
+first-registered middleware is outermost — identical ordering to
+`WrapModelCall` nesting. The composed transform is applied per model call
+to every streamed text delta before it is emitted (an empty result
+suppresses the delta — the PII-redaction case) and to the assembled reply
+text the call returns, so the final message stays consistent with the
+streamed deltas; the raw accumulation never leaves the call. Reasoning
+deltas and restart markers are not transformed (the hook is scoped to
+text). When a `WrapModelCall` chain holds the stream, the transform still
+runs inside the call and the chain rewrites on top of the transformed
+reply.
 
 Minimal embedder:
 

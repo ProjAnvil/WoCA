@@ -54,8 +54,11 @@ func (a *Agent) RunSessionEnd(ctx context.Context, reason string) error {
 }
 
 // runSubagentStart runs SubagentStart hooks when a Task subagent spawns
-// (name is the resolved subagent name/type).
+// (name is the resolved subagent name/type). The Go SubagentStarted
+// observers (SubagentStart's in-process twin — see observers.go) fire
+// right after the shell hooks, whatever the shell outcome.
 func (a *Agent) runSubagentStart(ctx context.Context, name string) (string, error) {
+	a.notifySubagentStarted(ctx, name)
 	h := a.hooksFor(ctx)
 	if h == nil {
 		return "", nil
@@ -68,8 +71,12 @@ func (a *Agent) runSubagentStart(ctx context.Context, name string) (string, erro
 // loop: the blocked flag is informational, and the caller appends the
 // feedback to the subagent report instead (documented divergence from
 // Claude Code's continue-the-subagent semantics). A failing hook never
-// disturbs the finished task: it degrades to no feedback.
+// disturbs the finished task: it degrades to no feedback. The Go
+// SubagentStopped observers (SubagentStop's in-process twin — see
+// observers.go) fire right after the shell hooks, on the finished task's
+// detached context.
 func (a *Agent) runSubagentStop(ctx context.Context, name string) (feedback string, blocked bool) {
+	defer a.notifySubagentStopped(ctx, name)
 	h := a.hooksFor(ctx)
 	if h == nil {
 		return "", false

@@ -1,11 +1,11 @@
 package agent
 
 // Middleware-plane tests: the fork-vocabulary stack (WrapModelCall /
-// WrapToolCall / StateSchemaContributor / ToolProvider) executed by the
-// woca graph's own nodes. Every case pins a ruling from the design:
-// nesting order, request construction, response rewriting, command
-// application, fail-fast on unsupported keys, permission orthogonality,
-// and subagent inheritance.
+// WrapToolCall / WrapModelStreamHook / StateSchemaContributor /
+// ToolProvider) executed by the woca graph's own nodes. Every case pins a
+// ruling from the design: nesting order, request construction, response
+// rewriting, command application, fail-fast on unsupported keys,
+// permission orthogonality, and subagent inheritance.
 
 import (
 	"context"
@@ -16,7 +16,9 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/projanvil/langchain-golang/langchain/agents/middleware"
 	"github.com/projanvil/langchain-golang/langgraph/channels"
+	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
 
+	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/tools"
 )
 
@@ -275,5 +277,221 @@ func TestSubagentsInheritTheMiddlewareStack(t *testing.T) {
 	}
 	if len(child.modelWrappers) != len(a.modelWrappers) {
 		t.Fatalf("child model wrappers = %d, want %d (inherited)", len(child.modelWrappers), len(a.modelWrappers))
+	}
+}
+
+// streamHookMiddleware implements WrapModelStreamHook in the fork PII
+// middleware's shape — its own rewrite applies to the text first, then the
+// inner transform (next(own(text)), middleware/pii.go:844-855) — logging
+// every text it observes so composition order is observable.
+type streamHookMiddleware struct {
+	name  string
+	log   *[]string
+	apply func(text string) string
+}
+
+func (m *streamHookMiddleware) TransformModelStream(next middleware.DeltaTransform) middleware.DeltaTransform {
+	return func(text string) string {
+		*m.log = append(*m.log, m.name+"("+text+")")
+		return next(m.apply(text))
+	}
+}
+
+// Given two WrapModelStreamHook middlewares registered [upper, bracket],
+// When the streaming loop composes the delta transform,
+// Then the first-registered middleware is outermost — its transform runs
+// first on the raw delta and the second sees the first's output — the
+// fork's backward-fold rule (create_agent.go:3364-3375: mws[0] wraps all
+// the others, ordering identically to WrapModelCall nesting).
+func TestStreamTransformComposesOutermostFirst(t *testing.T) {
+	var log []string
+	a := newMiddlewareAgent(t,
+		&streamHookMiddleware{name: "upper", log: &log, apply: strings.ToUpper},
+		&streamHookMiddleware{name: "bracket", log: &log, apply: func(text string) string {
+			return "[" + text + "]"
+		}})
+	transform := a.streamDeltaTransform()
+	if transform == nil {
+		t.Fatal("streamDeltaTransform = nil, want the composed transform")
+	}
+	if got := transform("hi"); got != "[HI]" {
+		t.Fatalf("transformed delta = %q, want [HI]", got)
+	}
+	if want := "upper(hi),bracket(HI)"; strings.Join(log, ",") != want {
+		t.Fatalf("composition trace = %v, want [%s]: the first-registered middleware must be outermost", log, want)
+	}
+}
+
+// Given an agent with no middleware, and one whose only middleware
+// implements no stream hook,
+// When the streaming loop asks for the composed delta transform,
+// Then it gets nil both times — the zero-overhead gate keeps the emission
+// sites byte-identical to the un-instrumented loop.
+func TestStreamTransformAbsentWithoutStreamHook(t *testing.T) {
+	a := newMiddlewareAgent(t)
+	if a.streamDeltaTransform() != nil {
+		t.Fatal("zero middleware must compose no transform")
+	}
+	b := newMiddlewareAgent(t, &recordingMiddleware{name: "A", order: &[]string{}})
+	if b.streamDeltaTransform() != nil {
+		t.Fatal("a middleware without WrapModelStreamHook must compose no transform")
+	}
+}
+
+// newStreamingModel builds a fake model that replays the given chunks
+// verbatim on its streaming path, for driving the model node's delta
+// emission end to end.
+func newStreamingModel(t *testing.T, chunks ...messages.Message) *language.FakeChatModel {
+	t.Helper()
+	return language.NewFakeChatModel(language.WithStreamChunks(chunks...))
+}
+
+// pumpStreamDeltas runs one streaming turn and returns the emitted string
+// deltas plus the final AI reply text.
+func pumpStreamDeltas(t *testing.T, a *Agent) (deltas []string, final string) {
+	t.Helper()
+	for chunk, err := range a.Stream(t.Context(), []messages.Message{messages.Human("go")}, "t") {
+		if err != nil {
+			t.Fatalf("stream: %v", err)
+		}
+		if chunk.Mode == lggraph.StreamCustom {
+			if s, ok := chunk.Payload.(string); ok {
+				deltas = append(deltas, s)
+			}
+		}
+		if chunk.Mode == lggraph.StreamValues {
+			if m, ok := chunk.Payload.(map[string]any); ok {
+				if msgs := MessagesFrom(m); len(msgs) > 0 {
+					final = msgs[len(msgs)-1].Content
+				}
+			}
+		}
+	}
+	return deltas, final
+}
+
+// Given a model streaming two text chunks and no stream-hook middleware
+// (a zero stack, and a WrapToolCall-only middleware that keeps the
+// live-delta path),
+// When the turn streams,
+// Then the emitted deltas are the raw chunks, unchanged, and the reply
+// carries the raw text.
+func TestStreamDeltasPassThroughWithoutStreamHook(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		mws  []any
+	}{
+		{"zero middleware", nil},
+		{"middleware without the stream hook", []any{toolRewriteMiddleware{}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a, err := New(Config{
+				Model:          newStreamingModel(t, messages.AI("alpha "), messages.AI("beta")),
+				Registry:       tools.NewRegistry(t.TempDir()),
+				Middlewares:    tt.mws,
+				SystemPrompt:   "test",
+				PermissionMode: config.ModeBypass,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deltas, final := pumpStreamDeltas(t, a)
+			if strings.Join(deltas, "|") != "alpha |beta" {
+				t.Fatalf("emitted deltas = %q, want the raw chunks", deltas)
+			}
+			if final != "alpha beta" {
+				t.Fatalf("reply = %q, want the raw text", final)
+			}
+		})
+	}
+}
+
+// Given a stream transform that erases the token SECRET (delta "SECRET"
+// transforms to empty),
+// When the turn streams,
+// Then the empty-result delta is suppressed from the stream while the raw
+// chunk still feeds the accumulation, and the assembled reply carries the
+// transform applied to the full raw text (the fork rewrites the assembled
+// model_end message too, create_agent.go:3460-3494 — so the reply equals
+// the concatenated transformed deltas for an idempotent transform).
+func TestStreamTransformSuppressesDeltasAndTransformsTheReply(t *testing.T) {
+	a, err := New(Config{
+		Model: newStreamingModel(t,
+			messages.AI("keep "), messages.AI("SECRET"), messages.AI(" tail")),
+		Registry: tools.NewRegistry(t.TempDir()),
+		Middlewares: []any{
+			&streamHookMiddleware{name: "redact", log: &[]string{}, apply: func(text string) string {
+				return strings.ReplaceAll(text, "SECRET", "")
+			}},
+		},
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deltas, final := pumpStreamDeltas(t, a)
+	if strings.Join(deltas, "|") != "keep | tail" {
+		t.Fatalf("emitted deltas = %q, want the SECRET delta suppressed", deltas)
+	}
+	if final != "keep  tail" {
+		t.Fatalf("reply = %q, want the transformed full text %q", final, "keep  tail")
+	}
+	if joined := strings.Join(deltas, ""); joined != final {
+		t.Fatalf("concat(deltas) = %q, want it to match the reply %q", joined, final)
+	}
+}
+
+// wrapRewriteMiddleware is a WrapModelCall middleware that embeds the reply
+// content the chain observed, proving what the inner call returned.
+type wrapRewriteMiddleware struct {
+	saw string
+}
+
+func (m *wrapRewriteMiddleware) WrapModelCall(ctx context.Context, request middleware.ModelRequest, handler middleware.ModelHandler) (middleware.ModelResponse, error) {
+	resp, err := handler(ctx, request)
+	if err != nil {
+		return resp, err
+	}
+	if len(resp.Result) > 0 {
+		m.saw = resp.Result[0].Content
+		rewritten := resp.Result[0]
+		rewritten.Content = "chain:[" + m.saw + "]"
+		resp.Result = []messages.Message{rewritten}
+	}
+	return resp, nil
+}
+
+// Given a WrapModelCall middleware rewriting the final reply and a stream
+// transform uppercasing text,
+// When the turn runs through the middleware path,
+// Then the transform runs inside the model call — the chain observes and
+// rewrites the TRANSFORMED reply (the fork applies the delta transform
+// within the streaming model call; the wrap chain composes around it,
+// create_agent.go:3341-3511) — and the held reply is emitted once, whole.
+func TestStreamTransformComposesWithWrapModelCallRewrite(t *testing.T) {
+	wrap := &wrapRewriteMiddleware{}
+	a, err := New(Config{
+		Model:    newStreamingModel(t, messages.AI("raw "), messages.AI("reply")),
+		Registry: tools.NewRegistry(t.TempDir()),
+		Middlewares: []any{
+			wrap,
+			&streamHookMiddleware{name: "upper", log: &[]string{}, apply: strings.ToUpper},
+		},
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deltas, final := pumpStreamDeltas(t, a)
+	if wrap.saw != "RAW REPLY" {
+		t.Fatalf("chain observed %q, want the stream-transformed reply", wrap.saw)
+	}
+	if final != "chain:[RAW REPLY]" {
+		t.Fatalf("reply = %q, want the rewrite composed over the transformed text", final)
+	}
+	if strings.Join(deltas, "|") != "chain:[RAW REPLY]" {
+		t.Fatalf("emitted = %q, want the held reply emitted once, whole", deltas)
 	}
 }

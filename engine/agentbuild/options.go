@@ -151,6 +151,14 @@ type Options struct {
 	ToolGuards    []agent.ToolGuard
 	ModelHooks    []agent.ModelHook
 	ModelWrappers []agent.ModelWrapper
+	// ResponseObservers/SubagentObservers/NotificationObservers are the
+	// agent-side Go lifecycle observers (the PostSampling / SubagentStart-
+	// Stop / Notification shell-hook twins — agent/observers.go), passed
+	// through to the agent and inherited by subagents. Nil keeps the
+	// emission points un-instrumented.
+	ResponseObservers     []agent.ResponseObserver
+	SubagentObservers     []agent.SubagentLifecycleObserver
+	NotificationObservers []agent.NotificationObserver
 	// Middlewares are agent middleware in the fork's vocabulary, executed
 	// by the engine's own nodes (WrapModelCall/WrapToolCall wrap the model
 	// and tool calls; StateSchemaContributor/ToolProvider contribute at

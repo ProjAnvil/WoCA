@@ -388,6 +388,12 @@ func (o Options) buildOptions(prompt string) (agentbuild.Options, error) {
 	opts.CompactLimit = compactLimit
 	opts.ToolGuards, opts.ModelHooks, opts.ModelWrappers = toolGuardsOf(o.Plugins), modelHooksOf(o.Plugins), modelWrappersOf(o.Plugins)
 	opts.StopGates, opts.CompactInjectors = stopGatesOf(o.Plugins), compactInjectorsOf(o.Plugins)
+	// Agent-side Go lifecycle observers (the PostSampling / SubagentStart-
+	// Stop / Notification shell-hook twins) ride the same extraction path
+	// as the guards: plugins opt in by implementing the capability.
+	opts.ResponseObservers = responseObserversOf(o.Plugins)
+	opts.SubagentObservers = subagentLifecycleObserversOf(o.Plugins)
+	opts.NotificationObservers = notificationObserversOf(o.Plugins)
 	opts.Middlewares = append(append([]any(nil), o.Middlewares...), middlewaresOf(o.Plugins)...)
 	if o.StreamDeltas {
 		// Innermost: closest to the provider, after any host wrappers.

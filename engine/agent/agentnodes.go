@@ -88,6 +88,12 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			}
 			defer func() { _ = stream.Close() }()
 
+			// WrapModelStreamHook composition for THIS call (fresh state
+			// per model call, per the fork's invokeModelStreaming). nil
+			// with no stream middleware: the emission sites below stay
+			// byte-identical to the un-instrumented loop.
+			deltaTransform := a.streamDeltaTransform()
+
 			var full messages.Message
 			var specIDs []string
 			for {
@@ -113,7 +119,18 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 					continue
 				}
 				if text := TextDelta(chunk); text != "" && emit != nil && !hold {
-					emit(text)
+					// Text deltas only: reasoning deltas and restart
+					// markers below stay raw (the fork scopes the stream
+					// transform to text-delta blocks,
+					// create_agent.go:3398-3406). Empty transformed text
+					// suppresses the emission — the PII redaction case —
+					// while the raw chunk still feeds the accumulation.
+					if deltaTransform != nil {
+						text = deltaTransform(text)
+					}
+					if text != "" {
+						emit(text)
+					}
 				}
 				if r := ReasoningDeltaText(chunk); r != "" && emit != nil {
 					emit(ReasoningDelta{Text: r})
@@ -143,6 +160,13 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			// The stream is done: strip the fragment accumulator blocks
 			// before the reply leaves the node.
 			FinishToolCallMerge(&full)
+			// The assembled reply carries the transformed text (the fork's
+			// applyDeltaTransform): state, the wrap chain, and downstream
+			// hooks see a message consistent with the streamed deltas —
+			// the raw accumulation never leaves the call.
+			if deltaTransform != nil {
+				full = applyDeltaTransform(full, deltaTransform)
+			}
 			// Session usage accounting (cost tracking): fold this call's
 			// reported tokens into the running totals for /cost. Recorded
 			// here — at the real call — so a downstream rewrite of the
@@ -167,6 +191,10 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			if h := a.hooksFor(ctx); h != nil && len(final) > 0 && (final[0].Content != "" || len(final[0].ToolCalls) > 0) {
 				resp := final[0].Content
 				go func() { _ = h.PostSampling(context.WithoutCancel(ctx), resp) }()
+			}
+			// ResponseObservers: PostSampling's Go twin, same async posture.
+			if len(final) > 0 && (final[0].Content != "" || len(final[0].ToolCalls) > 0) {
+				a.observeResponseAsync(ctx, final[0].Content)
 			}
 			return update, nil
 		}
@@ -205,6 +233,10 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 		if h := a.hooksFor(ctx); h != nil && (full.Content != "" || len(full.ToolCalls) > 0) {
 			resp := full.Content
 			go func() { _ = h.PostSampling(context.WithoutCancel(ctx), resp) }()
+		}
+		// ResponseObservers: PostSampling's Go twin, same async posture.
+		if full.Content != "" || len(full.ToolCalls) > 0 {
+			a.observeResponseAsync(ctx, full.Content)
 		}
 		return map[string]any{"messages": []messages.Message{full}}, nil
 	}
