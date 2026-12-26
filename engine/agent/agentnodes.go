@@ -184,6 +184,30 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			final := update["messages"].([]messages.Message)
 			// The chain held the stream's text: emit the (possibly
 			// rewritten) reply once, whole.
+			//
+			// Deprecated ModelHooks still run under a middleware chain:
+			// BeforeModel ran ahead of it (the buffered block above);
+			// AfterModel sees the post-chain result — the legacy surface
+			// observes the final reply, not the raw one, so installing
+			// middleware cannot silently disable it.
+			if buffered && len(final) > 0 {
+				reply := &ModelReply{Text: final[0].Content}
+				for _, tc := range final[0].ToolCalls {
+					reply.ToolCalls = append(reply.ToolCalls, ToolCallInfo{ID: tc.ID, Name: tc.Name, Args: tc.Args})
+				}
+				turn := &ModelTurn{Model: a.CurrentModelName(), Prompt: lastHumanPrompt(msgs)}
+				for _, h := range a.modelHooks {
+					if r := h.AfterModel(ctx, turn, reply); r != nil {
+						reply = r
+					}
+				}
+				if reply.Text != final[0].Content {
+					replaced := final[0]
+					replaced.Content = reply.Text
+					final[0] = replaced
+				}
+				update["messages"] = final
+			}
 			if emit != nil && len(final) > 0 && final[0].Content != "" {
 				emit(final[0].Content)
 			}

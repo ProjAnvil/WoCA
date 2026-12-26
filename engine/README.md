@@ -425,7 +425,11 @@ Semantics worth knowing:
   proceeds to the next transformer in registration order, chained). The
   chain runs at the engine's dispatch sites BEFORE both the
   `EventPlugin.Observe` fan-out and the `Events` channel delivery — one
-  post-transform fact source for every consumer. Fail-open: a panicking
+  post-transform fact source for every RunEvent consumer. Boundary: the
+  `Events` channel's custom lane (host tools emitting through
+  `EventSink`) and the delta lane never enter the seam — a custom event
+  a host tool emits is delivered as-is, with no transformer in between.
+  Fail-open: a panicking
   transformer is skipped and its input event passes through untransformed
   (the event stream is observability, not control — a broken transformer
   never kills the run). `EventPlugin` remains the observe-only capability

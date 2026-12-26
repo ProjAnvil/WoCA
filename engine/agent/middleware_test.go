@@ -1240,3 +1240,48 @@ func TestSubagentsInheritTheRunHooks(t *testing.T) {
 		t.Fatal("the subagent must inherit the run-hook middleware stack")
 	}
 }
+
+// afterModelHook records what AfterModel sees.
+type afterModelHook struct {
+	seen []string
+}
+
+func (h *afterModelHook) BeforeModel(ctx context.Context, turn *ModelTurn) BeforeModelResult {
+	return BeforeModelResult{}
+}
+
+func (h *afterModelHook) AfterModel(ctx context.Context, turn *ModelTurn, reply *ModelReply) *ModelReply {
+	h.seen = append(h.seen, reply.Text)
+	return nil
+}
+
+// Given an agent with both a deprecated ModelHook and a reply-rewriting
+// WrapModelCall middleware installed,
+// When one model round runs,
+// Then AfterModel still fires — on the post-middleware result — so
+// installing the middleware plane cannot silently disable the legacy
+// hook surface.
+func TestAfterModelStillRunsUnderAMiddlewareChain(t *testing.T) {
+	hook := &afterModelHook{}
+	a, err := New(Config{
+		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("raw reply"))),
+		Registry:       tools.NewRegistry(t.TempDir()),
+		Middlewares:    []any{&recordingMiddleware{name: "A", order: &[]string{}, rewrite: "rewritten"}},
+		ModelHooks:     []ModelHook{hook},
+		SystemPrompt:   "test",
+		PermissionMode: config.ModeBypass,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deltas, final := pumpStreamDeltas(t, a)
+	if final != "rewritten" {
+		t.Fatalf("reply = %q, want the middleware rewrite", final)
+	}
+	if strings.Join(deltas, "|") != "rewritten" {
+		t.Fatalf("emitted = %q, want the held rewritten reply", deltas)
+	}
+	if len(hook.seen) != 1 || hook.seen[0] != "rewritten" {
+		t.Fatalf("AfterModel saw %v, want the post-middleware result once", hook.seen)
+	}
+}
