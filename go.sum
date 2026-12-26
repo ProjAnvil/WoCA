@@ -166,8 +166,8 @@ github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10 h1:M
 github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10/go.mod h1:hA4ADpSDSTOtFTTDCw529hxemK7zMpQmmtVanI9X+dE=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10 h1:AM316h5ukgpVbSWnl00xl6GgvETx6SIfoZWT8yTz9lg=
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
-github.com/projanvil/woca/engine v0.4.9 h1:FEW1Yq5wVfD6O893HarQ9T7p+MREH2UJIhM3DO+UkzY=
-github.com/projanvil/woca/engine v0.4.9/go.mod h1:fI1cy0wlttyjzrFIaUG1PqgZdusluMjOA4twVhsbPnc=
+github.com/projanvil/woca/engine v0.5.0 h1:eWXMeWZ642yqHhVLYk/LhRw1PUsjzfhTBOyqtmaGLgg=
+github.com/projanvil/woca/engine v0.5.0/go.mod h1:fI1cy0wlttyjzrFIaUG1PqgZdusluMjOA4twVhsbPnc=
 github.com/projanvil/woca/partners/memory v0.1.0 h1:d33S8NtWrcRtretZNqjP/DTpBv8M1tWhpibACavcykU=
 github.com/projanvil/woca/partners/memory v0.1.0/go.mod h1:HL0MKXewrr3OuM/PEDiop4qNB8VUEGiSC5Xw4ZF9B0o=
 github.com/projanvil/woca/partners/net v0.1.0 h1:daT6XJgoUyh38anpX2vaSHmLoloo8rHRvRK9iNW1qg0=

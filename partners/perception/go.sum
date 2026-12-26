@@ -31,8 +31,8 @@ github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10 h1:AM3
 github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10/go.mod h1:vLE6QxCCi0qNcXndaE6rrnH3Y36rymmjZfGjcCXAjqg=
 github.com/projanvil/vectra v0.14.4 h1:M7HL4xwkUFE75yu6J/rAQVnpPkCdz6znXLOnQW5CguE=
 github.com/projanvil/vectra v0.14.4/go.mod h1:brpbmy7yEXGnhzG0yhu2CNBQl9Sc3VTBP9ZagU6zSFM=
-github.com/projanvil/woca/engine v0.4.9 h1:FEW1Yq5wVfD6O893HarQ9T7p+MREH2UJIhM3DO+UkzY=
-github.com/projanvil/woca/engine v0.4.9/go.mod h1:fI1cy0wlttyjzrFIaUG1PqgZdusluMjOA4twVhsbPnc=
+github.com/projanvil/woca/engine v0.5.0 h1:eWXMeWZ642yqHhVLYk/LhRw1PUsjzfhTBOyqtmaGLgg=
+github.com/projanvil/woca/engine v0.5.0/go.mod h1:fI1cy0wlttyjzrFIaUG1PqgZdusluMjOA4twVhsbPnc=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/rs/zerolog v1.35.1 h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=
