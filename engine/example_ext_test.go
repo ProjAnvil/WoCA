@@ -67,7 +67,7 @@ func (redactor) TransformEvent(ctx context.Context, ev engine.RunEvent) []engine
 // 5. ToolProvider + StateSchemaContributor in one middleware.
 type checklist struct{}
 
-func (checklist) ProvidedTools() []coretools.Tool { return nil } // a real impl returns its tools
+func (checklist) ProvidedTools() []coretools.Tool { return nil } // a real implementation returns its tools
 func (checklist) StateSchema() []middleware.StateField {
 	return []middleware.StateField{{Name: "checklist_items"}}
 }

@@ -115,11 +115,12 @@ func observedMessages(evs []RunEvent) []RunEvent {
 	return out
 }
 
-// TestEventTransformerPassThroughLeavesStreamUnchanged: given one
-// EventTransformer that returns every event unchanged next to a recording
-// observer, when Query runs a turn, then both consumers see the untouched
-// stream — the assistant text arrives whole on the channel and the
-// observer sees run_start, the message, and run_end in order.
+// Given one EventTransformer that returns every event unchanged next to a
+// recording observer,
+// When Query runs a turn,
+// Then both consumers see the untouched stream — the assistant text
+// arrives whole on the channel and the observer sees run_start, the
+// message, and run_end in order.
 func TestEventTransformerPassThroughLeavesStreamUnchanged(t *testing.T) {
 	channel, observed := runTransformedQuery(t, &transformFnPlugin{name: "identity"})
 
@@ -143,9 +144,9 @@ func TestEventTransformerPassThroughLeavesStreamUnchanged(t *testing.T) {
 	}
 }
 
-// TestEventTransformerFiltersMessageEvents: given an EventTransformer
-// that drops every message event (returns nil), when Query runs a turn,
-// then the Events channel never carries the assistant message (only the
+// Given an EventTransformer that drops every message event (returns nil),
+// When Query runs a turn,
+// Then the Events channel never carries the assistant message (only the
 // result event streams) and the observer never sees a message RunEvent —
 // the filter ran before both consumers.
 func TestEventTransformerFiltersMessageEvents(t *testing.T) {
@@ -175,9 +176,9 @@ func TestEventTransformerFiltersMessageEvents(t *testing.T) {
 	}
 }
 
-// TestEventTransformerRewritesMessageForBothConsumers: given an
-// EventTransformer that truncates message text, when Query runs a turn,
-// then BOTH the Events channel and the observing plugin see the truncated
+// Given an EventTransformer that truncates message text,
+// When Query runs a turn,
+// Then BOTH the Events channel and the observing plugin see the truncated
 // value — one post-transform fact source for every consumer — while the
 // terminal result still carries the transcript's real text (the
 // transformation shapes the event stream, not the run).
@@ -198,14 +199,15 @@ func TestEventTransformerRewritesMessageForBothConsumers(t *testing.T) {
 	}
 	res := channel[len(channel)-1]
 	if res.Result == nil || res.Result.Text != "hello from fake" {
-		t.Fatalf("result text = %q, want the untouched transcript text", res.Result.Text)
+		t.Fatalf("terminal channel event = %+v, want the untouched result text", res)
 	}
 }
 
-// TestEventTransformerInjectsEventsInOrder: given an EventTransformer
-// that expands the message event into two (first/second), when Query runs
-// a turn, then both injected events flow downstream in order — the
-// channel streams two assistant events and the observer sees two message
+// Given an EventTransformer that expands the message event into two
+// (first/second),
+// When Query runs a turn,
+// Then both injected events flow downstream in order — the channel
+// streams two assistant events and the observer sees two message
 // RunEvents, first before second on both lanes.
 func TestEventTransformerInjectsEventsInOrder(t *testing.T) {
 	twin := &transformFnPlugin{name: "twinning", fn: func(_ context.Context, ev RunEvent) []RunEvent {
@@ -225,11 +227,11 @@ func TestEventTransformerInjectsEventsInOrder(t *testing.T) {
 	}
 }
 
-// TestEventTransformersChainInRegistrationOrder: given two
-// EventTransformers registered A then B, each appending its mark to
-// message text, when Query runs a turn, then A's mark lands before B's —
-// the first registered transformer runs first and B composes on A's
-// output.
+// Given two EventTransformers registered A then B, each appending its
+// mark to message text,
+// When Query runs a turn,
+// Then A's mark lands before B's — the first registered transformer runs
+// first and B composes on A's output.
 func TestEventTransformersChainInRegistrationOrder(t *testing.T) {
 	marker := func(mark string) *transformFnPlugin {
 		return &transformFnPlugin{name: "marker-" + mark, fn: func(_ context.Context, ev RunEvent) []RunEvent {
@@ -250,11 +252,11 @@ func TestEventTransformersChainInRegistrationOrder(t *testing.T) {
 	}
 }
 
-// TestPanickingEventTransformerFailsOpen: given an EventTransformer that
-// panics on message events, when Query runs a turn, then the run
-// completes and BOTH consumers see the original untransformed message —
-// a broken transformer never kills the run it observes (fail-open to the
-// untransformed event).
+// Given an EventTransformer that panics on message events,
+// When Query runs a turn,
+// Then the run completes and BOTH consumers see the original
+// untransformed message — a broken transformer never kills the run it
+// observes (fail-open to the untransformed event).
 func TestPanickingEventTransformerFailsOpen(t *testing.T) {
 	exploding := &transformFnPlugin{name: "exploding", fn: func(_ context.Context, ev RunEvent) []RunEvent {
 		if ev.Kind == RunEventMessage {
@@ -276,11 +278,11 @@ func TestPanickingEventTransformerFailsOpen(t *testing.T) {
 	}
 }
 
-// TestEventDispatchSeamZeroTransformersPassesOriginal: given the
-// dispatch seam with no configured transformers, when one event passes
-// through, then the deliver callback fires exactly once with the original
-// event — no chain call, no rewrite (the nil-gate keeps the
-// zero-transformer path byte-identical).
+// Given the dispatch seam with no configured transformers,
+// When one event passes through,
+// Then the deliver callback fires exactly once with the original event —
+// no chain call, no rewrite (the nil-gate keeps the zero-transformer
+// path byte-identical).
 func TestEventDispatchSeamZeroTransformersPassesOriginal(t *testing.T) {
 	s := &Session{}
 	ev := RunEvent{Kind: RunEventStart, Prompt: "untouched", RunID: "run-1"}
@@ -296,10 +298,10 @@ func TestEventDispatchSeamZeroTransformersPassesOriginal(t *testing.T) {
 	}
 }
 
-// TestEventDispatchSeamRecoversPanicToUntransformedEvent: given the
-// dispatch seam with one panicking transformer, when an event passes
-// through, then the panic is recovered and deliver fires once with the
-// event the transformer received — untransformed.
+// Given the dispatch seam with one panicking transformer,
+// When an event passes through,
+// Then the panic is recovered and deliver fires once with the event the
+// transformer received — untransformed.
 func TestEventDispatchSeamRecoversPanicToUntransformedEvent(t *testing.T) {
 	lvl, err := logging.ParseLevel("error")
 	if err != nil {
@@ -323,11 +325,11 @@ func TestEventDispatchSeamRecoversPanicToUntransformedEvent(t *testing.T) {
 	}
 }
 
-// TestPluginObservesItsOwnTransformedEvents: given one plugin implementing
-// BOTH EventTransformer and EventPlugin, when Query runs a turn, then its
-// Observe receives exactly the transformed events in stream order — the
-// chain runs before the fan-out, so a transforming observer never sees
-// its own input.
+// Given one plugin implementing BOTH EventTransformer and EventPlugin,
+// When Query runs a turn,
+// Then its Observe receives exactly the transformed events in stream
+// order — the chain runs before the fan-out, so a transforming observer
+// never sees its own input.
 func TestPluginObservesItsOwnTransformedEvents(t *testing.T) {
 	p := &observingTransformer{fn: func(_ context.Context, ev RunEvent) []RunEvent {
 		if ev.Kind == RunEventMessage && ev.Message != nil {
@@ -354,10 +356,10 @@ func TestPluginObservesItsOwnTransformedEvents(t *testing.T) {
 	}
 }
 
-// TestEventTransformerCapabilityExtraction: given plugins implementing
-// EventTransformer next to a name-only plugin, when the capability
-// extraction runs, then exactly the implementing plugins join the
-// transformer view, in registration order (the toolGuardsOf pattern).
+// Given plugins implementing EventTransformer next to a name-only plugin,
+// When the capability extraction runs,
+// Then exactly the implementing plugins join the transformer view, in
+// registration order (the toolGuardsOf pattern).
 func TestEventTransformerCapabilityExtraction(t *testing.T) {
 	ps := []Plugin{&transformFnPlugin{name: "a"}, nameOnlyPlugin{}, &transformFnPlugin{name: "b"}}
 	got := eventTransformersOf(ps)

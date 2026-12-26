@@ -160,10 +160,10 @@ type BeforeModelResult struct {
 //
 // Deprecated: ModelHook predates the middleware plane and its view is
 // limited (model name + last prompt; no message list, no rewrites of the
-// request). New code should implement WrapModelCall middleware (Config
-// .Middlewares): rewriting Messages there covers PrependContext and reply
-// replacement with full request visibility. ModelHook keeps working and
-// runs inside the same buffered regime.
+// request). New code should implement WrapModelCall middleware
+// (Config.Middlewares): rewriting Messages there covers PrependContext
+// and reply replacement with full request visibility. ModelHook keeps
+// working and runs inside the same buffered regime.
 type ModelHook interface {
 	BeforeModel(ctx context.Context, turn *ModelTurn) BeforeModelResult
 	AfterModel(ctx context.Context, turn *ModelTurn, reply *ModelReply) *ModelReply

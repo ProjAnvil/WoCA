@@ -57,8 +57,7 @@ func (r *recordingObservers) snapshot() (responses, subStarted, subStopped, noti
 		append([]string(nil), r.notifications...)
 }
 
-// TestResponseObserverFiresAsynchronouslyWithResponse: given a
-// ResponseObserver (PostSampling's Go twin) and one model sample,
+// Given a ResponseObserver (PostSampling's Go twin) and one model sample,
 // When the run completes,
 // Then the observer fires asynchronously (poll for the detached goroutine)
 // carrying the sampled response text — and no other family fires.
@@ -83,15 +82,14 @@ func TestResponseObserverFiresAsynchronouslyWithResponse(t *testing.T) {
 	}, "ResponseObserver firing")
 	responses, subStarted, subStopped, notifications := rec.snapshot()
 	if len(responses) != 1 || responses[0] != "sampled response" {
-		t.Fatalf("observed responses = %v", responses)
+		t.Fatalf("observed responses = %v, want [sampled response]", responses)
 	}
 	if len(subStarted) != 0 || len(subStopped) != 0 || len(notifications) != 0 {
 		t.Fatalf("unrelated families fired: started=%v stopped=%v notified=%v", subStarted, subStopped, notifications)
 	}
 }
 
-// TestSubagentLifecycleObserversFireWithNames: given a parent configured
-// with SubagentObservers and a foreground Task,
+// Given a parent configured with SubagentObservers and a foreground Task,
 // When the task runs through the Send fan-out,
 // Then SubagentStarted fires before the subagent's round and
 // SubagentStopped after its report, both carrying the resolved agent name —
@@ -114,7 +112,7 @@ func TestSubagentLifecycleObserversFireWithNames(t *testing.T) {
 	final := runTaskViaGraph(t, a, "thread-go-subagent-lifecycle")
 	res, ok := taskResultFor(final, "t0")
 	if !ok || res.Content != "report body" {
-		t.Fatalf("report = %q, ok=%v (transcript %v)", res.Content, ok, final)
+		t.Fatalf("report = %q, ok=%v, want %q (transcript %v)", res.Content, ok, "report body", final)
 	}
 	_, subStarted, subStopped, _ := rec.snapshot()
 	if len(subStarted) != 1 || subStarted[0] != "general" {
@@ -125,8 +123,7 @@ func TestSubagentLifecycleObserversFireWithNames(t *testing.T) {
 	}
 }
 
-// TestNotificationObserverFiresOnPermissionInterrupt: given a
-// default-mode Write call and a NotificationObserver,
+// Given a default-mode Write call and a NotificationObserver,
 // When the run pauses on the permission interrupt,
 // Then Notified fires exactly once with "permission required: Write"
 // immediately before the pause — the Notification Go twin at the same
@@ -165,8 +162,7 @@ func TestNotificationObserverFiresOnPermissionInterrupt(t *testing.T) {
 	}
 }
 
-// TestSubagentsInheritGoLifecycleObservers: given a parent configured
-// with all three agent-side observer families,
+// Given a parent configured with all three agent-side observer families,
 // When a subagent is built,
 // Then the child carries the same observer slices — observation does not
 // stop at the Task boundary (the middleware-stack precedent).
@@ -198,8 +194,7 @@ func TestSubagentsInheritGoLifecycleObservers(t *testing.T) {
 	}
 }
 
-// TestZeroGoLifecycleObserversLeaveRunUnchanged: given an agent with no
-// observer configured,
+// Given an agent with no observer configured,
 // When a run executes,
 // Then it completes exactly as the un-instrumented path (the observers
 // are pure seams: nothing fires, nothing fails).

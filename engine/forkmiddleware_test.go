@@ -15,7 +15,7 @@ import (
 	"github.com/projanvil/woca/engine"
 )
 
-// drainShelf consumes one Ask's events to its result.
+// drainShelf drains one Ask's event stream up to its result event.
 func drainShelf(t *testing.T, evs <-chan engine.Event) engine.Result {
 	t.Helper()
 	var res engine.Result
@@ -31,7 +31,7 @@ func drainShelf(t *testing.T, evs <-chan engine.Event) engine.Result {
 // scripted model, and the permissive posture the shelf tests need.
 func newShelfEngine(t *testing.T, mws ...any) *engine.Engine {
 	t.Helper()
-	eng, err := engine.New(context.Background(),
+	eng, err := engine.New(t.Context(),
 		engine.WithModel("claude-sonnet-4-5"),
 		engine.WithChatModel(language.NewFakeChatModel(
 			language.WithResponses(messages.AI("shelf reply")),

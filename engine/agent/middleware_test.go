@@ -186,14 +186,14 @@ func TestApplyMiddlewareCommandAppendsMessagesAndStateKeys(t *testing.T) {
 	}
 	for _, key := range []string{"jump_to", "structured_response"} {
 		err := applyMiddlewareCommand(map[string]any{"messages": []messages.Message{}}, &middleware.Command{Update: map[string]any{key: "model"}})
-		if err == nil || !strings.Contains(err.Error(), "not supported") {
+		if err == nil || !strings.Contains(err.Error(), "is not supported by the woca graph") {
 			t.Fatalf("command key %q = %v, want the unsupported error", key, err)
 		}
 	}
 }
 
 // Given an agent with no model middleware,
-// When the model node path picks,
+// When the model node picks its path,
 // Then the chain helpers report absent and middlewareOf drops hookless
 // entries — the zero-middleware loop stays byte-identical.
 func TestZeroMiddlewareKeepsThePlainPath(t *testing.T) {
@@ -268,8 +268,9 @@ func (messagesMiddleware) StateSchema() []middleware.StateField {
 
 // Given a parent agent configured with model middleware,
 // When a subagent is built,
-// Then the child carries the same middleware stack (and the model wrappers
-// the old seam dropped) — interception does not stop at the Task boundary.
+// Then the child carries the same middleware stack (including the model
+// wrappers, which the old inheritance seam dropped) — interception does
+// not stop at the Task boundary.
 func TestSubagentsInheritTheMiddlewareStack(t *testing.T) {
 	a := newMiddlewareAgent(t, &recordingMiddleware{name: "A", order: &[]string{}})
 	child, err := a.newSubagent(t.Context(), nil)
@@ -628,8 +629,16 @@ func TestModelMiddlewareSwapRunsTheSwappedModelThroughTheWrapperChain(t *testing
 	if rec.wraps != baseWraps+2 {
 		t.Fatalf("wraps %d -> %d, want the swapped model through the wrapper chain (+2)", baseWraps, rec.wraps)
 	}
-	if len(rec.binds) != baseBinds+1 || rec.binds[len(rec.binds)-1] == "" {
+	if len(rec.binds) != baseBinds+1 {
 		t.Fatalf("binds = %v, want exactly one bind of the request's tools on the swapped stack", rec.binds)
+	}
+	// The one bind carries exactly the request's tool list, in order.
+	want := make([]string, len(a.toolList))
+	for i, tool := range a.toolList {
+		want[i] = tool.Name()
+	}
+	if got := rec.binds[len(rec.binds)-1]; got != strings.Join(want, ",") {
+		t.Fatalf("bound tools = %q, want exactly the request's tool list %v", got, want)
 	}
 }
 
@@ -953,7 +962,7 @@ func TestBeforeAgentJumpToFailsTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = a.Invoke(t.Context(), []messages.Message{messages.Human("hi")}, "t-before-jump")
-	if err == nil || !strings.Contains(err.Error(), "not supported") {
+	if err == nil || !strings.Contains(err.Error(), "is not supported by the woca graph") {
 		t.Fatalf("err = %v, want the explicit jump_to unsupported error", err)
 	}
 	if wrap.ran != 0 {

@@ -144,8 +144,7 @@ func mustTempDir(t *testing.T) string {
 	return d
 }
 
-// TestQueryRewritesPromptViaPromptTransformer: given a PromptTransformer
-// plugin (UserPromptSubmit's Go twin),
+// Given a PromptTransformer plugin (UserPromptSubmit's Go twin),
 // When Query runs a turn,
 // Then the model request carries the transformed prompt — the rewrite
 // happened before the model saw it — and the turn still succeeds.
@@ -179,9 +178,8 @@ func TestQueryRewritesPromptViaPromptTransformer(t *testing.T) {
 	}
 }
 
-// TestPromptTransformerComposesWithShellHook: given both a
-// PromptTransformer plugin and a shell UserPromptSubmit hook (project
-// settings) ,
+// Given both a PromptTransformer plugin and a shell UserPromptSubmit hook
+// (project settings),
 // When Query runs a turn,
 // Then the transformer rewrites first and the shell hook's stdout is
 // prepended to the already-transformed prompt — both effects reach the
@@ -234,8 +232,7 @@ func TestPromptTransformerComposesWithShellHook(t *testing.T) {
 	}
 }
 
-// TestPromptTransformerErrorSurfacesAsTurnError: given a
-// PromptTransformer that fails,
+// Given a PromptTransformer that fails,
 // When Query runs the turn,
 // Then the turn errors with the transformer's message (the prompt never
 // silently runs untransformed) and the model is never called.
@@ -271,8 +268,7 @@ func TestPromptTransformerErrorSurfacesAsTurnError(t *testing.T) {
 	}
 }
 
-// TestSessionLifecycleObserversFireAtOpenAndClose: given a
-// SessionLifecycleObserver plugin,
+// Given a SessionLifecycleObserver plugin,
 // When a NewSession session runs one turn and closes,
 // Then SessionStarted fires exactly once at open (right after the shell
 // SessionStart hooks) and SessionEnded exactly once at Close with the
@@ -314,8 +310,7 @@ func TestSessionLifecycleObserversFireAtOpenAndClose(t *testing.T) {
 	}
 }
 
-// TestQuerySessionObserverEndsOneShot: given a SessionLifecycleObserver
-// plugin,
+// Given a SessionLifecycleObserver plugin,
 // When the one-shot Query form drains,
 // Then SessionEnded fires once with the "oneshot" reason (the session
 // ends with its single turn, not at Close).
@@ -340,8 +335,7 @@ func TestQuerySessionObserverEndsOneShot(t *testing.T) {
 	}
 }
 
-// TestQueryResponseObserverSeesModelReply: given a plugin implementing
-// the agent-side ResponseObserver capability,
+// Given a plugin implementing the agent-side ResponseObserver capability,
 // When Query runs through the full sdk assembly,
 // Then ObserveResponse fires with the sampled reply text — the
 // engine-level plugin extraction feeds the agent's PostSampling twin.
@@ -365,7 +359,7 @@ func TestQueryResponseObserverSeesModelReply(t *testing.T) {
 		responses, _, _ := p.snapshot()
 		if len(responses) == 1 {
 			if responses[0] != "hello from fake" {
-				t.Fatalf("observed response = %q", responses[0])
+				t.Fatalf("observed response = %q, want %q", responses[0], "hello from fake")
 			}
 			return
 		}
@@ -374,8 +368,8 @@ func TestQueryResponseObserverSeesModelReply(t *testing.T) {
 	t.Fatal("ObserveResponse never fired")
 }
 
-// TestLifecycleCapabilityExtraction: given plugins implementing the Go
-// lifecycle capabilities next to a name-only plugin,
+// Given plugins implementing the Go lifecycle capabilities next to a
+// name-only plugin,
 // When the option assembly extracts the capability views,
 // Then every family picks up exactly its implementing plugin (the
 // toolGuardsOf pattern) and the name-only one joins no view.

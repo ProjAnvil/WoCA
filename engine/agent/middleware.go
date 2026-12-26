@@ -688,8 +688,8 @@ func (a *Agent) applyBeforeAgent(ctx context.Context, state map[string]any) (map
 // interrupt-driven pause (each is terminal for ITS invocation; a resumed
 // run is a new one that fires them again at its own ending). The hooks are
 // the cleanup slot (fork precedent: ShellToolMiddleware closing sessions):
-// woca rebuilds state per run, so an update-returning hook's (AfterAgentUpdateHook)
-// update is deliberately NOT written back, and a hook error is logged, never
+// woca rebuilds state per run, so an AfterAgentUpdateHook's update is
+// deliberately NOT written back, and a hook error is logged, never
 // fatal — the asymmetry with BeforeAgent (whose errors fail the run cleanly
 // before anything started) is intentional: the run already produced its
 // result, and a cleanup error must not bury it.

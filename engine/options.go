@@ -270,8 +270,8 @@ func WithTelemetry(s ...TelemetrySink) Option {
 
 // WithMiddleware appends agent middleware (WrapModelCall/WrapToolCall and
 // friends, the fork's langchain/agents vocabulary) to the engine's loop —
-// in the order middleware runs for the outermost wrap, mirroring the
-// fork's WithAgentMiddleware.
+// registration order is execution order for the outermost wrap, mirroring
+// the fork's WithAgentMiddleware.
 func WithMiddleware(mw ...any) Option {
 	return func(o *Options) { o.Middlewares = append(o.Middlewares, mw...) }
 }
