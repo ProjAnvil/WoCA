@@ -373,12 +373,21 @@ func (a *Agent) runSubagent(ctx context.Context, history []messages.Message, onT
 	// The child runs on its own goroutine, so it must not see the parent
 	// run's execution-meta carrier (see detachRunMetaCtx).
 	ctx = detachRunMetaCtx{ctx}
+	// The child is its own invocation for the run-scoped middleware hooks
+	// (fork parity: every agent graph carries before/after_agent): a fresh
+	// scope keyed by the child, so the parent's once-flags do not suppress
+	// the child's hooks (the non-streaming twin gets this via sub.Invoke).
+	ctx = sub.beginRunHooks(ctx)
+	childState, err := sub.applyBeforeAgent(ctx, sub.NewState(ctx, history))
+	if err != nil {
+		return "", err
+	}
 	final := ""
 	childErr := ""
-	for chunk, err := range sub.Graph().Stream(ctx, sub.NewState(ctx, history), lggraph.StreamOptions{
+	for chunk, err := range sub.afterAgentStream(ctx, sub.Graph().Stream(ctx, childState, lggraph.StreamOptions{
 		Options: lggraph.Options{ThreadID: NewThreadID()},
 		Modes:   []lggraph.StreamMode{lggraph.StreamUpdates, lggraph.StreamValues},
-	}) {
+	})) {
 		if err != nil {
 			return "", err
 		}

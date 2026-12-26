@@ -572,12 +572,51 @@ Execution model:
   an `ExtendedModelResponse`'s `Command.Update` writes state (`messages`
   appends through the reducer; contributed keys ride their reducers;
   unknown keys ride langgraph's implicit LastValue).
+- `WrapModelCall` Model and Tools rewrites take effect per call
+  (`request.Override(middleware.WithModel(...))` /
+  `WithTools(...)`): the innermost handler re-prepares the call from the
+  request the chain produced — a swapped model is run through the same
+  wrapper chain assembly applies (`Config.ModelWrappers` + the chat-span
+  observation, so swapped calls still record spans and keep wrapper
+  semantics) with the request's tools bound, and a changed tools list on
+  the same model rebinds the tools on the bound stack. A request that
+  still matches what was bound (same model, same tool entries) runs the
+  bound model itself — no rebind. The request's `Model` must be a
+  `language.ChatModel` and its `Tools` entries `core/tools.Tool` (the
+  fork's checks). `ToolChoice` and `ResponseFormat` overrides remain
+  unsupported — woca has no structured-output face; the fields ride the
+  request for middleware visibility only.
 - `WrapToolCall` wraps pure tool execution only — the permission chain
   (tool guards, PreToolUse hooks, approval) decides upstream whether the
   call runs at all. Middleware may rewrite args, substitute the result, or
   redirect the implementation (`ToolCallRequest.Override`). A wrapped
   result carries content only; execution metadata belongs to the real
   path middleware may have bypassed.
+- `BeforeAgentHook` runs once per agent invocation, before the first
+  model node, against the invocation's initial state (the assembled
+  messages plus channels). Its returned update merges into the initial
+  state the graph starts from: a `"messages"` key rides the seeding
+  reducer (an injection appends to the conversation, it does not replace
+  it) and custom keys ride their channels, so state injections survive
+  into the run — visible to `WrapModelCall` in `request.State`. The
+  hooks run in registration order; Invoke's internal retries
+  (compaction, output-limit recovery) replay the recorded update instead
+  of re-running them.
+- `AfterAgentHook` (error-only) / `AfterAgentUpdateHook`
+  (update-returning) run once after the invocation's terminal state —
+  normal completion, an error result, or an interrupt-driven pause; a
+  resumed run fires them again at its own ending. They are the cleanup
+  slot (fork precedent: `ShellToolMiddleware` closing sessions), and the
+  two hook shapes are deliberately asymmetric with `BeforeAgent`: woca
+  rebuilds state per run, so an after update is NOT written back, and an
+  after-hook error is logged (obs store, when wired), never fatal — the
+  run already produced its result; a cleanup error must not bury it. A
+  Before error, by contrast, fails the run cleanly before anything
+  started. Resume never re-runs `BeforeAgent` — its injections are
+  already in the checkpointed history (the once-flag rides the
+  invocation, not the process). Background Task children are their own
+  invocations (a fresh scope per child); the goal-mode execute cycles
+  are fresh agent invocations, so the hooks fire per cycle.
 - `StateSchemaContributor` fields register at graph build, before the
   woca-owned channels (a name conflict keeps the woca reducer).
   `ToolProvider` tools merge ahead of the caller's extra tools.
@@ -585,10 +624,12 @@ Execution model:
   at the Task boundary.
 
 Fail-fast contract: `Command.Update` keys `jump_to` and
-`structured_response` (create_agent-only semantics) and any
-`Command` carrying Goto/Resume/Graph fail the run with an explicit error
-rather than being silently dropped. With no middleware installed the loop is
-byte-identical to the un-instrumented path.
+`structured_response` (create_agent-only semantics — woca has no jump
+graph) and any `Command` carrying Goto/Resume/Graph fail the run with an
+explicit error rather than being silently dropped; a `BeforeAgent` update
+carrying either key fails the run the same way, before any model call.
+With no middleware installed the loop is byte-identical to the
+un-instrumented path.
 
 `WrapModelStreamHook` (streaming): a middleware's
 `TransformModelStream(next)` receives the inner transform and returns one

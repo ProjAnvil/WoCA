@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
 	lggraph "github.com/projanvil/langchain-golang/langgraph/graph"
@@ -75,13 +76,11 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 		}
 		// runStream is the real model call — the existing streaming loop —
 		// lifted into a closure so the middleware chain (below) can wrap
-		// exactly this, and the plain path can run it unchanged.
-		runStream := func(ctx context.Context, callMsgs []messages.Message) (messages.Message, error) {
-			// Snapshot the bound model under a.mu: SetModel and tool
-			// refreshes swap it concurrently (settings API, plugin toggles).
-			a.mu.Lock()
-			bound := a.boundModel
-			a.mu.Unlock()
+		// exactly this, and the plain path can run it unchanged. It streams
+		// the model it is handed: the plain path passes the a.boundModel
+		// snapshot, the middleware path passes what the (possibly
+		// rewritten) request resolved to (middleware.go's prepareModelCall).
+		runStream := func(ctx context.Context, bound language.ChatModel, callMsgs []messages.Message) (messages.Message, error) {
 			stream, err := bound.Stream(ctx, callMsgs)
 			if err != nil {
 				return messages.Message{}, err
@@ -198,7 +197,12 @@ func (a *Agent) modelNode() lggraph.NodeFunc {
 			}
 			return update, nil
 		}
-		full, err := runStream(ctx, msgs)
+		// Snapshot the bound model under a.mu: SetModel and tool refreshes
+		// swap it concurrently (settings API, plugin toggles).
+		a.mu.Lock()
+		bound := a.boundModel
+		a.mu.Unlock()
+		full, err := runStream(ctx, bound, msgs)
 		if err != nil {
 			return nil, err
 		}

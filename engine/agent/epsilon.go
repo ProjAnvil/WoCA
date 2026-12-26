@@ -173,6 +173,9 @@ func markerResults(calls []messages.ToolCall, text string) []messages.Message {
 // (the model asking fresh work) parks with the usual GraphInterrupt shape.
 func (a *Agent) finishResumedTurn(ctx context.Context, g *lggraph.CompiledGraph, threadID string) ([]messages.Message, error) {
 	res, err := g.InvokeWithOptions(ctx, nil, lggraph.Options{ThreadID: threadID})
+	if scope := runHookScopeOf(ctx, a); scope != nil {
+		scope.noteGraphRun(res.Values) // the diverted path ran the graph: arm the after hooks
+	}
 	if err != nil {
 		return nil, err
 	}
