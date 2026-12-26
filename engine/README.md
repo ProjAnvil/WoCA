@@ -664,3 +664,25 @@ func (logger) WrapModelCall(ctx context.Context, r middleware.ModelRequest,
 
 eng, _ := engine.New(engine.WithMiddleware(logger{}))
 ```
+
+### Prebuilt middleware from the langchain-golang shelf
+
+Because the plane speaks the fork's vocabulary, the fork's own prebuilt
+middleware mounts directly — `engine.WithMiddleware(mw)` with no adapter.
+Verified by test (`engine/forkmiddleware_test.go`):
+
+| Prebuilt | Mounts | Notes |
+|---|---|---|
+| `middleware.NewModelRetryMiddleware` | yes | transient-error retry around the model call |
+| `middleware.NewToolRetryMiddleware` | yes | retry around tool calls |
+| `middleware.NewModelFallbackMiddleware` | yes | model chain fallback; models resolve through the fork's chatmodels registry |
+| `middleware.NewSummarizationMiddleware` | yes | its state fields ride StateSchemaContributor; woca's own compaction stays authoritative for history |
+| `middleware.NewPIIMiddleware` / `NewPIIStreamTransformer` | yes | input/output scanning + stream redaction; contributes its fingerprint state field |
+| `middleware.NewModelCallLimitMiddleware` | yes (run limit) | the thread-limit counter rides state that woca rebuilds per run, so on this plane a thread limit degrades to per-run; host-side cross-run counting belongs in a BeforeAgent hook |
+
+Not mountable: the middleware whose semantics assume create_agent's
+control flow — `HumanInTheLoopMiddleware` (interrupt-mode) and anything
+routing through `jump_to` — fail fast on the woca plane by design. The
+shell/todo/file-search families mount interface-wise but overlap woca's
+own builtin tools (Bash, TodoWrite, Grep) — evaluate per embedding
+rather than stacking both.
