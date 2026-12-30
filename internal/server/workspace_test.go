@@ -286,10 +286,10 @@ func TestIsPreviewable(t *testing.T) {
 func TestReadWorkspaceFileErrors(t *testing.T) {
 	root := t.TempDir()
 	// Empty root / blank rel path.
-	if _, err := readWorkspaceFile("", "x.go"); !errors.Is(err, errNotFound) {
+	if _, err := readWorkspaceFile("", "x.go", 0); !errors.Is(err, errNotFound) {
 		t.Fatalf("empty root err = %v", err)
 	}
-	if _, err := readWorkspaceFile(root, "   "); !errors.Is(err, errNotFound) {
+	if _, err := readWorkspaceFile(root, "   ", 0); !errors.Is(err, errNotFound) {
 		t.Fatalf("blank rel err = %v", err)
 	}
 
@@ -298,7 +298,7 @@ func TestReadWorkspaceFileErrors(t *testing.T) {
 	if err := os.WriteFile(big, make([]byte, workspaceMaxFilePreview+1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readWorkspaceFile(root, "big.txt"); !errors.Is(err, errFileTooLarge) {
+	if _, err := readWorkspaceFile(root, "big.txt", 0); !errors.Is(err, errFileTooLarge) {
 		t.Fatalf("oversized err = %v, want errFileTooLarge", err)
 	}
 
@@ -307,12 +307,12 @@ func TestReadWorkspaceFileErrors(t *testing.T) {
 	if err := os.WriteFile(bin, []byte{0xff, 0xfe, 'h', 'i'}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readWorkspaceFile(root, "bin.txt"); !errors.Is(err, errNotPreviewable) {
+	if _, err := readWorkspaceFile(root, "bin.txt", 0); !errors.Is(err, errNotPreviewable) {
 		t.Fatalf("binary err = %v, want errNotPreviewable", err)
 	}
 
 	// A directory is not a previewable file.
-	if _, err := readWorkspaceFile(root, "."); !errors.Is(err, errNotFound) {
+	if _, err := readWorkspaceFile(root, ".", 0); !errors.Is(err, errNotFound) {
 		t.Fatalf("dir err = %v, want errNotFound", err)
 	}
 }
@@ -335,7 +335,7 @@ func TestReadWorkspaceFileUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Stat succeeds, the read does not: mapped to 404.
-	if _, err := readWorkspaceFile(root, "locked.txt"); !errors.Is(err, errNotFound) {
+	if _, err := readWorkspaceFile(root, "locked.txt", 0); !errors.Is(err, errNotFound) {
 		t.Fatalf("unreadable err = %v, want errNotFound", err)
 	}
 }

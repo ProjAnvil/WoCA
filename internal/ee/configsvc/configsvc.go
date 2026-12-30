@@ -333,6 +333,12 @@ func (u *update) patches() []patch {
 		{settings.KeyScvIdleDelay, intPtr(u.ScvIdleDelay)},
 		{settings.KeyScvBin, u.ScvBin},
 		{settings.KeyScvHome, u.ScvHome},
+		// Interactive apps (AppWrite tool + chat cards): console-managed;
+		// settings.Apply enforces the [64 KiB, 2 MiB] range here. The
+		// enabled switch pins both values — the pack's pinned-bool channel
+		// carries a managed false.
+		{settings.KeyAppsEnabled, u.boolPtr(u.AppsEnabled)},
+		{settings.KeyAppsMaxBytes, intPtr(u.AppsMaxBytes)},
 	}
 	// The enterprise plugin set (a JSON array of enabled built-ins) rides
 	// as one settings key; present means "pin this set", absent leaves

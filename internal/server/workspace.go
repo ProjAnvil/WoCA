@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/projanvil/woca/engine/tools"
 )
 
 const (
@@ -21,8 +23,13 @@ const (
 	workspaceMaxContent = 64 * 1024
 	// workspaceMaxFilePreview bounds on-demand file previews served to the
 	// right sidebar (larger than the inline markdown cap so real source files
-	// render fully).
+	// render fully). App files under .woca/apps/ read with the apps-max-bytes
+	// setting instead (the chat card's fetch path).
 	workspaceMaxFilePreview = 256 * 1024
+	// appsPreviewPrefix is the chat-card app directory — the same
+	// confinement contract the AppWrite tool writes into (engine/tools'
+	// exported AppsDir), so the two modules cannot drift.
+	appsPreviewPrefix = tools.AppsDir + "/"
 )
 
 var (
@@ -315,11 +322,26 @@ func readVolumeFile(root *os.Root, rel string, max int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, max+1))
 }
 
+// isAppPath reports whether rel (slash-separated, workspace-relative) is a
+// chat-card app file: a single .html directly under .woca/apps/ — the exact
+// shape the AppWrite tool confines its writes to.
+func isAppPath(rel string) bool {
+	rest, ok := strings.CutPrefix(filepath.ToSlash(rel), appsPreviewPrefix)
+	if !ok || rest == "" || strings.Contains(rest, "/") {
+		return false
+	}
+	return strings.HasSuffix(rest, ".html")
+}
+
 // readVolumeWorkspaceFile is the EE preview: one file (relative to the
 // workspace) loaded through the os.Root jail — traversal and escaping
 // symlinks fail as not-found (no path oracle), the type/size/UTF-8 rules
-// match the personal path.
-func readVolumeWorkspaceFile(root *os.Root, rel string) (*workspaceNode, error) {
+// match the personal path. max bounds the read (the generic preview cap, or
+// the apps cap for app files).
+func readVolumeWorkspaceFile(root *os.Root, rel string, max int64) (*workspaceNode, error) {
+	if max <= 0 {
+		max = workspaceMaxFilePreview
+	}
 	if strings.TrimSpace(rel) == "" {
 		return nil, errNotFound
 	}
@@ -331,11 +353,11 @@ func readVolumeWorkspaceFile(root *os.Root, rel string) (*workspaceNode, error) 
 	if !isPreviewable(info.Name()) {
 		return nil, errNotPreviewable
 	}
-	if info.Size() > workspaceMaxFilePreview {
+	if info.Size() > max {
 		return nil, errFileTooLarge
 	}
-	b, err := readVolumeFile(root, p, workspaceMaxFilePreview)
-	if err != nil || len(b) > workspaceMaxFilePreview {
+	b, err := readVolumeFile(root, p, max)
+	if err != nil || int64(len(b)) > max {
 		return nil, errNotFound
 	}
 	if !utf8.Valid(b) {
@@ -387,8 +409,12 @@ func isPreviewable(name string) bool {
 
 // readWorkspaceFile loads one file (relative to the workdir root) for preview.
 // It rejects path traversal, non-previewable types, binary content and
-// oversized files.
-func readWorkspaceFile(root, rel string) (*workspaceNode, error) {
+// oversized files. max bounds the read (the generic preview cap, or the apps
+// cap for app files).
+func readWorkspaceFile(root, rel string, max int64) (*workspaceNode, error) {
+	if max <= 0 {
+		max = workspaceMaxFilePreview
+	}
 	if root == "" || strings.TrimSpace(rel) == "" {
 		return nil, errNotFound
 	}
@@ -407,7 +433,7 @@ func readWorkspaceFile(root, rel string) (*workspaceNode, error) {
 	if !isPreviewable(info.Name()) {
 		return nil, errNotPreviewable
 	}
-	if info.Size() > workspaceMaxFilePreview {
+	if info.Size() > max {
 		return nil, errFileTooLarge
 	}
 	b, err := os.ReadFile(p)

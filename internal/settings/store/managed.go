@@ -14,6 +14,11 @@ import (
 type managedState struct {
 	mu      sync.Mutex
 	overlay *settings.Settings
+	// pinnedBools carries the config plane's explicit bool pins (Key*
+	// constants): a managed false cannot ride the struct (its zero value is
+	// indistinguishable from "not managed"), so SetManagedPinned delivers
+	// the keys the operator actually pinned, both values.
+	pinnedBools map[string]bool
 }
 
 // applyOverlay merges the overlay onto db-loaded settings (overlay wins).
@@ -122,6 +127,17 @@ func (m *managedState) applyOverlay(out *settings.Settings) {
 	if o.ScvIdleIndex {
 		out.ScvIdleIndex = true
 	}
+	// Pinned bools (apps-enabled is the first): the explicit pin applies
+	// both values — the operator's off switch must survive the struct's
+	// zero-value. Unpinned bools keep the only-true semantics above.
+	if v, ok := m.pinnedBools[settings.KeyAppsEnabled]; ok {
+		out.AppsEnabled = v
+	}
+	// The app size cap is a plain int overlay (zero never survives
+	// Normalize, so the zero-value ambiguity does not arise).
+	if o.AppsMaxBytes != 0 {
+		out.AppsMaxBytes = o.AppsMaxBytes
+	}
 	if o.ScvIdleDelay != 0 {
 		out.ScvIdleDelay = o.ScvIdleDelay
 	}
@@ -225,6 +241,13 @@ func (m *managedState) lockedFields() []string {
 	}
 	add(settings.KeyScvBin, o.ScvBin)
 	add(settings.KeyScvHome, o.ScvHome)
+	// Pinned bools are locked at both values (see applyOverlay).
+	if _, ok := m.pinnedBools[settings.KeyAppsEnabled]; ok {
+		out = append(out, settings.KeyAppsEnabled)
+	}
+	if o.AppsMaxBytes != 0 {
+		out = append(out, settings.KeyAppsMaxBytes)
+	}
 	return out
 }
 
@@ -304,6 +327,14 @@ func (m *managedState) checkWritable(cfg settings.Settings) error {
 	// switch means an overlay-enabled plugin cannot be turned off locally.
 	if o.LangfuseEnabled && !cfg.LangfuseEnabled {
 		return fmt.Errorf("%w: langfuse-enabled (enabled by the console)", settings.ErrManagedLocked)
+	}
+	// The pinned bools lock at their pinned value, both ways: a pinned
+	// apps-enabled=false cannot be turned on locally either.
+	if v, ok := m.pinnedBools[settings.KeyAppsEnabled]; ok && cfg.AppsEnabled != v {
+		return fmt.Errorf("%w: apps-enabled (pinned %v by the config plane)", settings.ErrManagedLocked, v)
+	}
+	if o.AppsMaxBytes != 0 && cfg.AppsMaxBytes != 0 && cfg.AppsMaxBytes != o.AppsMaxBytes {
+		return fmt.Errorf("%w: apps-max-bytes (set to %d)", settings.ErrManagedLocked, o.AppsMaxBytes)
 	}
 	// LadyMAutoRetain and LadyMSystem2 (bools, like DebugLog) are not
 	// lockable here: a managed false is indistinguishable from unset.

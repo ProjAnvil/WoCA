@@ -300,10 +300,10 @@ func TestRuntimeDeliversAndApplies(t *testing.T) {
 	}
 }
 
-// Given packs of unknown version, legacy v1, and current v2, When
-// each is decoded, Then unknown and v1 are refused outright (fresh
-// deployments only, never half-applied) and v2 decodes with its
-// settings.
+// Given packs of unknown version, legacy v1/v2, and current v3, When
+// each is decoded, Then unknown and the legacy versions are refused
+// outright (fresh deployments only, never half-applied) and v3 decodes
+// with its settings.
 func TestPackVersionGuard(t *testing.T) {
 	if _, err := DecodePack(`{"version":99,"generation":"","settings":{}}`); err == nil {
 		t.Fatal("unknown pack version must be refused")
@@ -312,7 +312,13 @@ func TestPackVersionGuard(t *testing.T) {
 	if _, err := DecodePack(`{"version":1,"generation":"g","settings":{"model":"m"}}`); err == nil {
 		t.Fatal("v1 pack must be refused")
 	}
-	p, err := DecodePack(`{"version":2,"generation":"g","settings":{"model":"m"}}`)
+	// v2 packs predate the pinned-bool channel (apps-enabled's managed
+	// off): a role silently accepting one would fail-open the disable
+	// gate, so it refuses.
+	if _, err := DecodePack(`{"version":2,"generation":"g","settings":{}}`); err == nil {
+		t.Fatal("v2 pack must be refused")
+	}
+	p, err := DecodePack(`{"version":3,"generation":"g","settings":{"model":"m"}}`)
 	if err != nil || p.Settings.Model != "m" {
 		t.Fatalf("decode: %v %+v", err, p)
 	}

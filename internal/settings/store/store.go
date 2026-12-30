@@ -33,12 +33,29 @@ func (s *Store) ManagedFields() []string {
 }
 
 func (s *Store) SetManaged(m settings.Settings) {
+	s.SetManagedPinned(m, nil)
+}
+
+// SetManagedPinned installs the managed overlay with explicitly pinned bool
+// keys: a Settings struct cannot express a managed false (its zero value is
+// indistinguishable from "not managed"), but a config plane can pin one —
+// apps-enabled=false is the operator's off switch. pinned maps Key*
+// constants to their managed values; only the keys present are pinned, and
+// only bools need the mechanism (every other managed field has a
+// non-zero-value spelling). Callers with raw key/value pairs parse the
+// values themselves (settings.Apply) and pass the bool subset here.
+func (s *Store) SetManagedPinned(m settings.Settings, pinned map[string]bool) {
 	if s == nil {
 		return
 	}
 	s.managed.mu.Lock()
 	defer s.managed.mu.Unlock()
-	if reflect.DeepEqual(m, settings.Settings{}) {
+	if len(pinned) > 0 {
+		s.managed.pinnedBools = pinned
+	} else {
+		s.managed.pinnedBools = nil
+	}
+	if reflect.DeepEqual(m, settings.Settings{}) && len(pinned) == 0 {
 		s.managed.overlay = nil
 		return
 	}
@@ -86,6 +103,13 @@ func (s *Store) Generation() string {
 	if s.managed.overlay != nil {
 		if raw, err := json.Marshal(s.managed.overlay); err == nil {
 			ov = fmt.Sprintf("%x", fnv64(raw))
+		}
+	}
+	// The pinned bools ride the fingerprint too: a pack that only pins a
+	// managed false (struct zero-value unchanged) must still wake rebuilds.
+	if len(s.managed.pinnedBools) > 0 {
+		if raw, err := json.Marshal(s.managed.pinnedBools); err == nil {
+			ov += "/" + fmt.Sprintf("%x", fnv64(raw))
 		}
 	}
 	s.managed.mu.Unlock()
@@ -279,6 +303,13 @@ func (s *Store) Save(cfg settings.Settings) error {
 	// agent registry falls back to its built-in default for 0 regardless).
 	if cfg.SubagentsMaxConcurrent != 0 {
 		fields = append(fields, field{"subagents_max_concurrent", strconv.Itoa(cfg.SubagentsMaxConcurrent)})
+	}
+	// apps-enabled is always written explicitly (false included) so turning
+	// the interactive-app capability off persists; apps-max-bytes skips
+	// when zero (the default applies on load).
+	fields = append(fields, field{"apps_enabled", strconv.FormatBool(cfg.AppsEnabled)})
+	if cfg.AppsMaxBytes != 0 {
+		fields = append(fields, field{"apps_max_bytes", strconv.Itoa(cfg.AppsMaxBytes)})
 	}
 	for _, f := range fields {
 		if f.val == "" {

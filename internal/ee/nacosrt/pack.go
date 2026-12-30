@@ -18,7 +18,7 @@ import (
 
 // packVersion guards the codec: a role that cannot understand a pack
 // refuses it loudly instead of half-applying.
-const packVersion = 2
+const packVersion = 3
 
 // SkillRow / MCPRow mirror the config plane's managed tables (the
 // operator-delivered skills and MCP servers that materialize at the
@@ -62,9 +62,14 @@ type Pack struct {
 	Version    int               `json:"version"`
 	Generation string            `json:"generation"`
 	Settings   settings.Settings `json:"settings"`
-	Secrets    map[string]string `json:"secrets,omitempty"`
-	Skills     []SkillRow        `json:"skills,omitempty"`
-	MCP        []MCPRow          `json:"mcp,omitempty"`
+	// PinnedBools carries the config plane's explicit bool pins (settings
+	// Key* constants, pack v3): the Settings struct cannot express a
+	// managed false, but an operator pinning apps-enabled=false must have
+	// the off survive materialization. Only pinned keys appear here.
+	PinnedBools map[string]bool   `json:"pinned_bools,omitempty"`
+	Secrets     map[string]string `json:"secrets,omitempty"`
+	Skills      []SkillRow        `json:"skills,omitempty"`
+	MCP         []MCPRow          `json:"mcp,omitempty"`
 	// Sandboxes are the managed sandbox backends (pack v2; the API keys
 	// ride Secrets under "sandbox-api-key:<id>").
 	Sandboxes []SandboxRow      `json:"sandboxes,omitempty"`
@@ -79,6 +84,15 @@ func ExportPack(ctx context.Context, st *settingsstore.Store, db *wocadb.DB) (*P
 		Version:    packVersion,
 		Generation: st.Generation(),
 		Settings:   st.Load(),
+	}
+	// Bool pins ride as their raw rows (pack v3): a row the operator wrote
+	// pins both values — apps-enabled=false must reach roles as a managed
+	// off, not collapse into the struct's zero value.
+	if st.HasKey("apps_enabled") { // the settings ROW spelling (Save writes snake_case)
+		if p.PinnedBools == nil {
+			p.PinnedBools = map[string]bool{}
+		}
+		p.PinnedBools[settings.KeyAppsEnabled] = p.Settings.AppsEnabled
 	}
 	if names := st.SecretNames(); len(names) > 0 {
 		p.Secrets = map[string]string{}

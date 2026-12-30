@@ -217,6 +217,14 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	if v, ok := pairs["local_sandbox_image"]; ok {
 		out.LocalSandboxImage = v
 	}
+	if v, ok := pairs["apps_enabled"]; ok {
+		out.AppsEnabled, _ = settings.ParseBool(v)
+	}
+	if v, ok := pairs["apps_max_bytes"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			out.AppsMaxBytes = n
+		}
+	}
 }
 
 func orDefaultStr(v, def string) string {

@@ -1,12 +1,13 @@
 package store
 
 import (
-	"github.com/projanvil/woca/engine/settings"
-
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // Given a user-saved model and a managed overlay setting provider and
@@ -200,4 +201,63 @@ func TestManagedOverlayAllFieldsAndLocks(t *testing.T) {
 	if got := st.Load(); got.Model != "m1" || got.Provider != "openai" {
 		t.Fatalf("after clear = %+v", got)
 	}
+}
+
+// Given an apps-enabled pin in either direction (the config plane can turn
+// the capability off AND on — the pin channel exists because the overlay
+// struct cannot express a managed false), When Load resolves and Save
+// attempts local flips, Then both pinned values apply and both directions
+// are locked; the max-bytes overlay locks the same way and an un-pinned
+// store keeps local control.
+func TestManagedPinnedAppsBothDirections(t *testing.T) {
+	t.Run("pinned false locks on", func(t *testing.T) {
+		st := newCryptoStore(t)
+		st.SetManagedPinned(settings.Settings{AppsEnabled: false}, map[string]bool{settings.KeyAppsEnabled: false})
+		if st.Load().AppsEnabled {
+			t.Fatal("pinned false did not apply")
+		}
+		// Flipping it on locally is refused — the pin locks both ways.
+		cfg := st.Load()
+		cfg.AppsEnabled = true
+		if err := st.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-enabled") {
+			t.Fatalf("local enable of a pinned-off capability saved: %v", err)
+		}
+	})
+
+	t.Run("pinned true locks off", func(t *testing.T) {
+		st := newCryptoStore(t)
+		st.SetManagedPinned(settings.Settings{AppsEnabled: true}, map[string]bool{settings.KeyAppsEnabled: true})
+		if !st.Load().AppsEnabled {
+			t.Fatal("pinned true did not apply")
+		}
+		cfg := st.Load()
+		cfg.AppsEnabled = false
+		if err := st.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-enabled") {
+			t.Fatalf("local disable of a pinned-on capability saved: %v", err)
+		}
+		// The locked surface reports the pin so settings UIs render it
+		// read-only with its source.
+		if !slices.Contains(st.ManagedFields(), settings.KeyAppsEnabled) {
+			t.Fatalf("managed fields = %v", st.ManagedFields())
+		}
+	})
+
+	t.Run("max-bytes overlays and locks, zero leaves the field", func(t *testing.T) {
+		st := newCryptoStore(t)
+		st.SetManagedPinned(settings.Settings{AppsMaxBytes: 524288}, nil)
+		if got := st.Load().AppsMaxBytes; got != 524288 {
+			t.Fatalf("max-bytes overlay = %d", got)
+		}
+		cfg := st.Load()
+		cfg.AppsMaxBytes = 131072
+		if err := st.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-max-bytes") {
+			t.Fatalf("local cap change under a managed cap saved: %v", err)
+		}
+		// An overlay without the pin leaves the field local.
+		st.SetManagedPinned(settings.Settings{}, nil)
+		cfg = st.Load()
+		if err := st.Save(cfg); err != nil {
+			t.Fatalf("unpinned save refused: %v", err)
+		}
+	})
 }

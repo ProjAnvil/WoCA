@@ -391,7 +391,19 @@ func applyManaged(st *settingsstore.Store, kv map[string]string) error {
 	set("scv-home", func(v string) { cfg.ScvHome = v })
 	set("langfuse-base-url", func(v string) { cfg.LangfuseBaseURL = v })
 	set("langfuse-public-key", func(v string) { cfg.LangfusePublicKey = v })
-	st.SetManaged(cfg)
+	// Interactive apps: apps-enabled pins BOTH values (the operator's off
+	// switch is the point of the key) — the raw pair rides the pinned-bool
+	// mechanism because the overlay struct cannot express a managed false.
+	// apps-max-bytes is a plain int overlay.
+	pinned := map[string]bool{}
+	set("apps-enabled", func(v string) {
+		if b, err := settings.ParseBool(v); err == nil {
+			cfg.AppsEnabled = b
+			pinned[settings.KeyAppsEnabled] = b
+		}
+	})
+	set("apps-max-bytes", func(v string) { _, _ = fmt.Sscanf(v, "%d", &cfg.AppsMaxBytes) })
+	st.SetManagedPinned(cfg, pinned)
 	// Provider API keys are secrets: they land in the encrypted store,
 	// never in the overlay struct (R4 — they do not travel past the
 	// bridge's server process).

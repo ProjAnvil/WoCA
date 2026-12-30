@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/internal/wocadb"
 )
 
@@ -59,7 +61,7 @@ func createV1Tables(t *testing.T, db *wocadb.DB) {
 // with its probe fields, the key rides Secrets under the sandbox
 // namespace (never the row), and the encoded pack decodes back with
 // the sandbox intact.
-func TestPackV2RoundTripWithSandboxes(t *testing.T) {
+func TestPackV3RoundTripWithSandboxes(t *testing.T) {
 	db := openPackDB(t)
 	createV1Tables(t, db)
 	createSandboxTable(t, db)
@@ -74,8 +76,8 @@ func TestPackV2RoundTripWithSandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if pack.Version != 2 {
-		t.Fatalf("pack version = %d want 2", pack.Version)
+	if pack.Version != 3 {
+		t.Fatalf("pack version = %d want 3", pack.Version)
 	}
 	if len(pack.Sandboxes) != 1 {
 		t.Fatalf("sandboxes = %+v", pack.Sandboxes)
@@ -123,11 +125,80 @@ func TestPackV1Refused(t *testing.T) {
 	}
 }
 
-// TestPackV3Refused: a future pack must not half-apply. Given a v3
+// TestPackV4Refused: a future pack must not half-apply. Given a v4
 // pack, When it is decoded, Then it is refused.
-func TestPackV3Refused(t *testing.T) {
-	if _, err := DecodePack(`{"version":3,"generation":"","settings":{}}`); err == nil {
-		t.Fatal("v3 pack must be refused")
+func TestPackV4Refused(t *testing.T) {
+	if _, err := DecodePack(`{"version":4,"generation":"","settings":{}}`); err == nil {
+		t.Fatal("v4 pack must be refused")
+	}
+}
+
+// Given a config store with the operator's apps-enabled=false row written,
+// When the pack is exported and applied to a role's settings store,
+// Then the pinned false survives the round trip — the role's effective
+// settings carry a managed off, not the struct's indistinguishable zero.
+func TestPackPinsManagedAppsOff(t *testing.T) {
+	db := openPackDB(t)
+	createV1Tables(t, db)
+	createSandboxTable(t, db)
+	st := openTestStore(t)
+	cfg := st.Load()
+	cfg.AppsEnabled = false
+	if err := st.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !st.HasKey("apps_enabled") {
+		t.Fatal("save did not write the apps_enabled row")
+	}
+
+	pack, err := ExportPack(context.Background(), st, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pack.PinnedBools["apps-enabled"] {
+		t.Fatalf("pinned = %v, want a managed false", pack.PinnedBools)
+	}
+
+	role := openTestStore(t)
+	role.SetManagedPinned(pack.Settings, pack.PinnedBools)
+	if role.Load().AppsEnabled {
+		t.Fatal("role effective settings kept apps enabled despite the pinned false")
+	}
+}
+
+// Given a config store with apps-enabled pinned ON (a row the operator
+// wrote), When the pack round-trips to a role, Then the managed true
+// applies and locks the switch against a local disable — the pin channel
+// carries both values, the whole point of pack v3.
+func TestPackPinsManagedAppsOn(t *testing.T) {
+	db := openPackDB(t)
+	createV1Tables(t, db)
+	createSandboxTable(t, db)
+	st := openTestStore(t)
+	if err := st.Save(settings.Default()); err != nil {
+		t.Fatal(err)
+	}
+	if !st.HasKey("apps_enabled") {
+		t.Fatal("save did not write the apps_enabled row")
+	}
+
+	pack, err := ExportPack(context.Background(), st, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pack.PinnedBools["apps-enabled"] {
+		t.Fatalf("pinned = %v, want a managed true", pack.PinnedBools)
+	}
+
+	role := openTestStore(t)
+	role.SetManagedPinned(pack.Settings, pack.PinnedBools)
+	if !role.Load().AppsEnabled {
+		t.Fatal("managed true did not survive the round trip")
+	}
+	cfg := role.Load()
+	cfg.AppsEnabled = false
+	if err := role.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-enabled") {
+		t.Fatalf("local disable of a pinned-on capability saved: %v", err)
 	}
 }
 

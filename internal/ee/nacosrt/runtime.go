@@ -230,7 +230,7 @@ func (r *Runtime) apply(ctx context.Context, pack *Pack) error {
 	if r.cfg.St == nil {
 		return nil
 	}
-	r.cfg.St.SetManaged(pack.Settings)
+	r.cfg.St.SetManagedPinned(pack.Settings, pack.PinnedBools)
 	for name, value := range pack.Secrets {
 		if err := r.cfg.St.SetSecret(name, value); err != nil {
 			return fmt.Errorf("secret %s: %w", name, err)

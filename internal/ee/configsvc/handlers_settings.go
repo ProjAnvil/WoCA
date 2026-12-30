@@ -55,6 +55,8 @@ func (s *Service) handleGet(w http.ResponseWriter, _ *http.Request) {
 		ScvIdleDelay:            cfg.ScvIdleDelay,
 		ScvBin:                  cfg.ScvBin,
 		ScvHome:                 cfg.ScvHome,
+		AppsEnabled:             cfg.AppsEnabled,
+		AppsMaxBytes:            cfg.AppsMaxBytes,
 		LadyMEndpoint:           cfg.LadyMEndpoint,
 		LadyMAPIUsername:        cfg.LadyMAPIUsername,
 		PostgresURLSet:          s.settings.HasSecret(settings.SecretPostgresURL),

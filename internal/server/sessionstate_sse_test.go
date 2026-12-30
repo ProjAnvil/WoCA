@@ -116,14 +116,14 @@ func TestWorkspaceHelperGuards(t *testing.T) {
 	if got := buildWorkspaceTree(""); got != nil {
 		t.Fatalf("empty root = %v", got)
 	}
-	if _, err := readWorkspaceFile("", "x"); err != errNotFound {
+	if _, err := readWorkspaceFile("", "x", 0); err != errNotFound {
 		t.Fatalf("empty root err = %v", err)
 	}
 	root := t.TempDir()
-	if _, err := readWorkspaceFile(root, ""); err != errNotFound {
+	if _, err := readWorkspaceFile(root, "", 0); err != errNotFound {
 		t.Fatalf("empty rel err = %v", err)
 	}
-	if _, err := readWorkspaceFile(root, "../escape"); err != errNotFound {
+	if _, err := readWorkspaceFile(root, "../escape", 0); err != errNotFound {
 		t.Fatalf("traversal err = %v", err)
 	}
 }

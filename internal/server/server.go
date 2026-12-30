@@ -541,6 +541,10 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "POST /api/sessions/{id}/truncate", authz.ScopeSessionsWrite, s.handleTruncateSession)
 	s.route(mux, "POST /api/sessions/{id}/btw", authz.ScopeRunsWrite, s.handleBtwRun)
 	s.route(mux, "GET /api/workspace/file", authz.ScopeWorkspaceRead, s.handleWorkspaceFile)
+	// The chat card's app frame document (workspaceapi.go): same read
+	// confinement and scope as the file endpoint, raw text/html under a
+	// server-controlled content policy.
+	s.route(mux, "GET /api/workspace/app", authz.ScopeWorkspaceRead, s.handleWorkspaceApp)
 	s.route(mux, "GET /api/completions", authz.ScopeSessionsRead, s.handleCompletions)
 	// Model presets (design §16): the consumer frontend lists the
 	// operator-authored presets and applies one when the user picks it —

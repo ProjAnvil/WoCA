@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,4 +327,72 @@ func gwSelfSignedCert(t *testing.T) tls.Certificate {
 	}
 	leaf, _ := x509.ParseCertificate(der)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+// Given a config package carrying the interactive-apps keys in either
+// direction, When applyManaged converts it into the bridge's overlay,
+// Then the managed off survives as a pinned false (the struct alone cannot
+// express it), the managed on locks the switch against local disabling,
+// and the size cap rides the plain int overlay — the config plane's
+// off-switch is the reason the pin channel exists.
+// newBridgeTestStore opens an isolated settings store for applyManaged tests.
+func newBridgeTestStore(t *testing.T) *settingsstore.Store {
+	t.Helper()
+	st, err := settingsstore.Open("sqlite:" + filepath.Join(t.TempDir(), "bridge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestApplyManagedCarriesAppsPins(t *testing.T) {
+	t.Run("managed off reaches the bridge as a pinned false", func(t *testing.T) {
+		st := newBridgeTestStore(t)
+		kv := map[string]string{"apps-enabled": "false", "apps-max-bytes": "524288"}
+		if err := applyManaged(st, kv); err != nil {
+			t.Fatal(err)
+		}
+		got := st.Load()
+		if got.AppsEnabled {
+			t.Fatal("managed off did not survive the overlay")
+		}
+		if got.AppsMaxBytes != 524288 {
+			t.Fatalf("cap = %d", got.AppsMaxBytes)
+		}
+		// The pin locks both ways: a local flip on is refused.
+		cfg := st.Load()
+		cfg.AppsEnabled = true
+		if err := st.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-enabled") {
+			t.Fatalf("local enable under a managed off saved: %v", err)
+		}
+	})
+
+	t.Run("managed on locks against local disabling", func(t *testing.T) {
+		st := newBridgeTestStore(t)
+		if err := applyManaged(st, map[string]string{"apps-enabled": "true"}); err != nil {
+			t.Fatal(err)
+		}
+		if !st.Load().AppsEnabled {
+			t.Fatal("managed on did not apply")
+		}
+		cfg := st.Load()
+		cfg.AppsEnabled = false
+		if err := st.Save(cfg); err == nil || !strings.Contains(err.Error(), "apps-enabled") {
+			t.Fatalf("local disable under a managed on saved: %v", err)
+		}
+	})
+
+	t.Run("absent keys leave the field local", func(t *testing.T) {
+		st := newBridgeTestStore(t)
+		if err := applyManaged(st, map[string]string{}); err != nil {
+			t.Fatal(err)
+		}
+		if !st.Load().AppsEnabled { // the default posture keeps it on
+			t.Fatal("absent key flipped the capability off")
+		}
+		if slices.Contains(st.ManagedFields(), settings.KeyAppsEnabled) {
+			t.Fatalf("absent key still locked the field: %v", st.ManagedFields())
+		}
+	})
 }

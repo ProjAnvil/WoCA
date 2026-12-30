@@ -80,6 +80,16 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 	if cfg.ScvHome != "" {
 		kv["scv-home"] = cfg.ScvHome
 	}
+	// Interactive apps (pack v3 vocabulary): the raw-row signal pins both
+	// keys, both values — an operator turning the capability off must
+	// reach managed machines as a managed false, and the size cap pins
+	// whenever the operator wrote a row.
+	if s.settings.HasKey("apps_enabled") { // the settings ROW spelling (Save writes snake_case)
+		kv["apps-enabled"] = strconv.FormatBool(cfg.AppsEnabled)
+	}
+	if s.settings.HasKey("apps_max_bytes") {
+		kv["apps-max-bytes"] = strconv.Itoa(cfg.AppsMaxBytes)
+	}
 	// The Langfuse observability plugin rides when the console enabled it
 	// (its secret travels via ManagedSecretKeys below).
 	if cfg.LangfuseEnabled {
@@ -256,6 +266,14 @@ type payload struct {
 	ScvIdleDelay int    `json:"scv_idle_delay"`
 	ScvBin       string `json:"scv_bin"`
 	ScvHome      string `json:"scv_home"`
+
+	// Interactive apps (AppWrite tool + chat cards): apps-enabled removes the
+	// capability unit from runs assembled after the change takes effect (a
+	// restart-class switch — the toolset resolves at assembly);
+	// apps-max-bytes bounds one app file, enforced at the write and again at
+	// the card's read path.
+	AppsEnabled  bool `json:"apps_enabled"`
+	AppsMaxBytes int  `json:"apps_max_bytes"`
 }
 
 // update is the PUT body. Pointer fields distinguish "unchanged" (absent)
@@ -332,6 +350,9 @@ type update struct {
 	ScvIdleDelay *int    `json:"scv_idle_delay"`
 	ScvBin       *string `json:"scv_bin"`
 	ScvHome      *string `json:"scv_home"`
+
+	AppsEnabled  *bool `json:"apps_enabled"`
+	AppsMaxBytes *int  `json:"apps_max_bytes"`
 }
 
 type patch struct {

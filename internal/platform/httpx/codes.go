@@ -43,6 +43,19 @@ const (
 	CodeQueueChanged = "0202"
 )
 
+// Workspace app-card codes (0300–0399) — the chat card's app read path
+// (GET /api/workspace/file on .woca/apps/ files, the AppWrite tool's
+// directory).
+const (
+	// CodeAppNotFound: the app file is absent from the workspace (HTTP 404).
+	CodeAppNotFound = "0301"
+	// CodeAppTooLarge: the app file exceeds the apps-max-bytes cap (HTTP 413).
+	CodeAppTooLarge = "0302"
+	// CodeAppUnreadable: the app file is present but its bytes are not
+	// valid UTF-8 (HTTP 415).
+	CodeAppUnreadable = "0303"
+)
+
 // Common internal/downstream codes (0500–0599).
 const (
 	CodeInternal         = "0500"
