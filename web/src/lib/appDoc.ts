@@ -17,10 +17,15 @@ export const APP_INITIAL_HEIGHT_PX = 320
  *  height do not retrigger the transition. */
 export const APP_HEIGHT_EPSILON_PX = 8
 
-/** The workspace-relative path of one app file (the AppWrite tool's
- *  directory contract). */
+/** The chat-card app directory (the AppWrite tool's confinement contract).
+ *  The directory — not any single file — is the watch granularity: the
+ *  server's change stream reports directory-wide bursts without file
+ *  detail. */
+export const APP_DIR = '.woca/apps'
+
+/** The workspace-relative path of one app file. */
 export function appFilePath(slug: string): string {
-  return `.woca/apps/${slug}.html`
+  return `${APP_DIR}/${slug}.html`
 }
 
 /** The frame document URL: the app endpoint that serves the file under the

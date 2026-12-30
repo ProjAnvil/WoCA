@@ -11,9 +11,26 @@ import { getWorkspaceFile } from '../api/workspace'
 // error states — the frame mounts only when the card is open, carries
 // sandbox="allow-scripts" (never allow-same-origin) and no-referrer, and
 // loads its document from the policy-header endpoint (never srcdoc, never
-// the host DOM). The api module is mocked at the boundary.
+// the host DOM). The api modules are mocked at the boundary.
 vi.mock('../api/workspace', () => ({ getWorkspaceFile: vi.fn() }))
 const fetchFile = vi.mocked(getWorkspaceFile)
+
+import { watchDirectory } from '../api/fsWatch'
+vi.mock('../api/fsWatch', () => ({ watchDirectory: vi.fn() }))
+const watchDir = vi.mocked(watchDirectory)
+
+// AppCard resolves the watch directory (and the file fetch's workspace)
+// from the session store; the stub gives the tests a fixed absolute root.
+vi.mock('../stores/sessions', () => ({
+  useSessionStore: () => ({ activeWorkspace: { path: '/ws' }, activeId: 's1' }),
+}))
+
+/** The captured directory-change callback for the last started watch. */
+function dirChangedCallback(): () => void {
+  const call = watchDir.mock.calls.at(-1)
+  if (!call) throw new Error('watchDirectory was not called')
+  return call[1]
+}
 
 const appHtml = '<html><head><title>demo</title></head><body><h1>hello</h1></body></html>'
 
@@ -30,6 +47,8 @@ function mountCard(props: { slug?: string; running?: boolean } = {}) {
 
 beforeEach(() => {
   fetchFile.mockReset()
+  watchDir.mockReset()
+  watchDir.mockImplementation((_dir: string, cb: () => void) => ({ stop: () => {} }))
 })
 
 describe('AppCard', () => {
@@ -44,7 +63,7 @@ describe('AppCard', () => {
     fetchFile.mockResolvedValue(fileNode())
     const w = mountCard()
     await Promise.resolve()
-    expect(fetchFile).toHaveBeenCalledWith('.woca/apps/demo.html', '')
+    expect(fetchFile).toHaveBeenCalledWith('.woca/apps/demo.html', '/ws')
     // A done card mounts collapsed (the reloaded posture) — the state fetch
     // is eager, but the frame (and the app's scripts) wait for the expand.
     expect(w.find('iframe.app-frame').exists()).toBe(false)
@@ -55,7 +74,7 @@ describe('AppCard', () => {
     expect(frame.attributes('referrerpolicy')).toBe('no-referrer')
     // The document comes from the policy-header endpoint, not srcdoc: the
     // app's bytes never ride the host page's attribute surface at all.
-    expect(frame.attributes('src')).toBe('/api/workspace/app?path=.woca%2Fapps%2Fdemo.html')
+    expect(frame.attributes('src')).toBe('/api/workspace/app?path=.woca%2Fapps%2Fdemo.html&workspace=%2Fws')
     expect(frame.attributes('srcdoc')).toBeUndefined()
   })
 
@@ -143,5 +162,64 @@ describe('AppCard', () => {
     const w = mountCard()
     await flushPromises()
     expect(w.get('.w-collapse-meta').text()).toContain('KiB')
+  })
+
+  it('live refresh: an open ready card watches the app directory', async () => {
+    fetchFile.mockResolvedValue(fileNode())
+    const w = mountCard()
+    await flushPromises()
+    // Collapsed: no watch (idle cards must not hold server-side polls).
+    expect(watchDir).not.toHaveBeenCalled()
+    await w.find('.w-collapse-head').trigger('click')
+    await flushPromises()
+    expect(watchDir).toHaveBeenCalledWith('/ws/.woca/apps', expect.any(Function))
+  })
+
+  it('live refresh: a dir-changed burst re-reads the app and remounts the frame', async () => {
+    fetchFile.mockResolvedValue(fileNode())
+    const w = mountCard()
+    await flushPromises()
+    await w.find('.w-collapse-head').trigger('click')
+    await flushPromises()
+    const fetchesBefore = fetchFile.mock.calls.length
+    const frameBefore = w.find('iframe.app-frame').element as HTMLIFrameElement
+
+    dirChangedCallback()()
+    await flushPromises()
+
+    // The burst re-read the JSON endpoint and replaced the frame element
+    // (the URL is stable, so only a remount loads the new bytes).
+    expect(fetchFile.mock.calls.length).toBe(fetchesBefore + 1)
+    const frameAfter = w.find('iframe.app-frame').element as HTMLIFrameElement
+    expect(frameAfter).not.toBe(frameBefore)
+    expect(frameAfter.getAttribute('src')).toContain('/api/workspace/app?path=')
+  })
+
+  it('live refresh: collapsing stops the watch', async () => {
+    fetchFile.mockResolvedValue(fileNode())
+    const stops: number[] = []
+    watchDir.mockImplementation((_d: string, _cb: () => void) => ({
+      stop: () => stops.push(1),
+    }))
+    const w = mountCard()
+    await flushPromises()
+    await w.find('.w-collapse-head').trigger('click')
+    await flushPromises()
+    expect(stops).toHaveLength(0)
+    await w.find('.w-collapse-head').trigger('click')
+    expect(stops).toHaveLength(1)
+  })
+
+  it('live refresh: a refresh that finds the file gone lands terminal', async () => {
+    fetchFile.mockResolvedValue(fileNode())
+    const w = mountCard()
+    await flushPromises()
+    await w.find('.w-collapse-head').trigger('click')
+    await flushPromises()
+    fetchFile.mockRejectedValue(new ApiError('gone', 'S-B-0301'))
+    dirChangedCallback()()
+    await flushPromises()
+    expect(w.find('.app-error').text()).toBe(i18n.global.t('chat.app.missing'))
+    expect(w.find('iframe').exists()).toBe(false)
   })
 })

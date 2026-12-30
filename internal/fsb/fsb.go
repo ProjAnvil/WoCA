@@ -291,8 +291,11 @@ func (s *Service) Watch(ctx context.Context, path string) (<-chan struct{}, erro
 	return out, nil
 }
 
-// signature fingerprints a directory's direct children (name+mtime) so the
-// watcher can detect additions, removals, and renames.
+// signature fingerprints a directory's direct children — every entry,
+// files included: name, kind and mtime. The change stream's consumers need
+// to notice a file rewritten in place (the app card's live refresh), not
+// just directory additions/removals/renames; a files-blind fingerprint
+// would hide exactly those mutations.
 func (s *Service) signature(path string) string {
 	root, rel, err := s.jail(path)
 	if err != nil {
@@ -310,13 +313,16 @@ func (s *Service) signature(path string) string {
 	}
 	var b strings.Builder
 	for _, e := range entries {
+		kind := "d"
 		if !e.IsDir() {
-			continue
+			kind = "f"
 		}
 		mtime := ""
 		if info, err := e.Info(); err == nil {
 			mtime = info.ModTime().Format(time.RFC3339Nano)
 		}
+		b.WriteString(kind)
+		b.WriteByte('|')
 		b.WriteString(e.Name())
 		b.WriteByte('|')
 		b.WriteString(mtime)

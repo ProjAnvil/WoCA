@@ -4,9 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { AppWindow, Check, Loader2, X } from 'lucide-vue-next'
 import WCollapseCard from './ui/WCollapseCard.vue'
 import { getWorkspaceFile } from '../api/workspace'
+import { watchDirectory, type DirWatch } from '../api/fsWatch'
 import { ApiError } from '../api/transport'
 import { useSessionStore } from '../stores/sessions'
 import {
+  APP_DIR,
   APP_HEIGHT_EPSILON_PX,
   APP_INITIAL_HEIGHT_PX,
   appFilePath,
@@ -45,6 +47,9 @@ const heightPx = ref(APP_INITIAL_HEIGHT_PX)
 const open = ref(props.running)
 
 const frame = ref<HTMLIFrameElement | null>(null)
+// Bumping this remounts the frame element: the src URL is stable across
+// refreshes, so without a new key the browser would keep the old document.
+const frameKey = ref(0)
 
 async function ensureLoaded() {
   if (props.running || state.value !== 'idle') return
@@ -76,6 +81,23 @@ async function ensureLoaded() {
   }
 }
 
+// Live refresh: re-read the app through the JSON endpoint and remount the
+// frame, resetting the height to the placeholder until the new document's
+// bootstrap reports. A refresh that finds the file gone lands in the same
+// terminal states as a first load — the copy is accurate because the file
+// really is gone. A refresh while a fetch is in flight is dropped (the next
+// burst or expand re-reads).
+async function refresh() {
+  if (props.running || state.value === 'loading') return
+  state.value = 'idle'
+  heightPx.value = APP_INITIAL_HEIGHT_PX
+  await ensureLoaded()
+  // Bump unconditionally: a ready re-read remounts the frame (the URL is
+  // stable, so only a new key loads the new bytes), and an error state has
+  // no frame to remount — the bump just reserves a fresh key.
+  frameKey.value++
+}
+
 // The height handshake: only the frame's own window, with a finite
 // in-bounds number — clamped by the shared validator. Reports within the
 // hysteresis window do not retrigger the transition.
@@ -95,11 +117,22 @@ onMounted(() => {
   // lazy — an app's scripts never run until the card is open.
   void ensureLoaded()
 })
-onBeforeUnmount(() => window.removeEventListener('message', onMessage))
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onMessage)
+  stopWatch()
+})
 // Collapsed cards stay lazy: the frame mounts (and the app runs) only when
 // the card is open; the content fetch rides along.
 watch(open, (v) => {
-  if (v) void ensureLoaded()
+  if (v) {
+    // Expand after a completed load re-reads once — a collapsed card does
+    // not keep a watch open (each watch is a server-side poll), so this is
+    // where changes made while folded surface.
+    if (state.value === 'ready') void refresh()
+    else void ensureLoaded()
+  } else {
+    stopWatch()
+  }
 })
 watch(
   () => props.running,
@@ -107,6 +140,32 @@ watch(
     // The result just arrived: fetch on the next tick so the card is live.
     if (was && !r && open.value) void ensureLoaded()
   },
+)
+
+// The change watch runs only while the card is open and loaded: the
+// directory stream is an enhancement surface with a terminal failure
+// posture (a refused or failed watch simply stops automatic refresh), and
+// idle cards must not hold server-side polling open. The fs endpoints take
+// absolute paths (the folder browser's jail semantics), so the watch rides
+// the session workspace's absolute root; no workspace resolution means no
+// watch (the expand re-read still refreshes the card).
+let dirWatch: DirWatch | null = null
+function stopWatch() {
+  dirWatch?.stop()
+  dirWatch = null
+}
+watch(
+  [open, state],
+  ([isOpen, st]) => {
+    const wsRoot = sessions.activeWorkspace?.path ?? ''
+    if (isOpen && st === 'ready' && wsRoot) {
+      if (dirWatch) return
+      dirWatch = watchDirectory(`${wsRoot}/${APP_DIR}`, () => void refresh())
+    } else {
+      stopWatch()
+    }
+  },
+  { immediate: true },
 )
 
 const meta = computed(() => {
@@ -177,6 +236,7 @@ const ariaLabel = computed(() => `${t('chat.app.typeLabel')}: ${props.title}`)
     <div v-else-if="state === 'ready'" class="app-stage">
       <iframe
         ref="frame"
+        :key="frameKey"
         class="app-frame"
         sandbox="allow-scripts"
         referrerpolicy="no-referrer"

@@ -255,6 +255,24 @@ test('reload parity: the card re-derives from the transcript and renders again',
   await expect.poll(() => frameHeight(page), { timeout: 10_000 }).toBe('420px');
 });
 
+test('live refresh: a changed app file re-renders the open card in place', async ({ page }) => {
+  await openChat(page);
+  const frame = await expandCard(page);
+  // The demo body is 420px; the height handshake settles there first.
+  await expect.poll(() => frameHeight(page), { timeout: 10_000 }).toBe('420px');
+
+  // Rewrite the app on disk (the agent iterating the same slug): the
+  // directory watch fires, the card re-reads, and the remounted frame
+  // reports the new height — no reload, no re-run, the card itself
+  // refreshes.
+  const file = path.join(ws, '.woca', 'apps', 'cost-calculator.html');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('min-height:420px', 'min-height:500px'));
+  await expect.poll(() => frameHeight(page), { timeout: 10_000 }).toBe('500px');
+  // The remounted frame keeps the full isolation attribute set.
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+});
+
 test('a deleted app file is a terminal card error with the coded identity copy', async ({ page }) => {
   fs.rmSync(path.join(ws, '.woca', 'apps', 'cost-calculator.html'));
   await openChat(page);
