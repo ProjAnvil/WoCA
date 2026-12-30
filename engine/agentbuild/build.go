@@ -39,6 +39,34 @@ import (
 // the first assembly only — see the comment at the SetEventHook call.
 var searchEventHookOnce sync.Once
 
+// appsSkillName is the interactive-apps capability's builtin authoring skill
+// (woca-plugins/skills/interactive-apps): the AppWrite tool and this skill
+// form one capability unit, gated together by the apps-enabled setting.
+const appsSkillName = "interactive-apps"
+
+// registerAppsTool mounts the interactive-app writer on the default
+// posture's registry. The gate is the startup settings snapshot plus the
+// composition posture: an explicit ToolPlan or a verbatim ToolRegistry is
+// the host's own composition and never gets the tool implicitly. The size
+// cap clamps to the settings range here — the managed overlay applies
+// after Normalize, so an out-of-range overlay value must never lift the
+// bound the write side enforces.
+func registerAppsTool(reg *tools.Registry, opts Options, cfg settings.Settings) {
+	if opts.ToolPlan == nil && opts.ToolRegistry == nil && cfg.AppsEnabled {
+		max := cfg.AppsMaxBytes
+		if max <= 0 {
+			max = settings.DefaultAppsMaxBytes
+		}
+		if max < settings.MinAppsMaxBytes {
+			max = settings.MinAppsMaxBytes
+		}
+		if max > settings.MaxAppsMaxBytes {
+			max = settings.MaxAppsMaxBytes
+		}
+		reg.Register(tools.AppWriteTool(reg.Dir(), reg.FileHistory(), max, reg.ExecForFn()))
+	}
+}
+
 // BuildAgent constructs the configured agent (model, prompt, hooks, skills,
 // MCP tools, compaction, storage backends) shared by the REPL/one-shot, the
 // TUI, and the web server. Provider credentials resolve in order: CLI flag →
@@ -154,6 +182,14 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		}
 	}
 
+	// The capability's builtin authoring skill is withheld with its tool:
+	// a manifest entry pointing at an unbound tool sends the model into
+	// calls that cannot exist. apps-enabled is restart-class, and both read
+	// the same startup snapshot, so tool and skill gate atomically.
+	appsSkillExcluded := []string{appsSkillName}
+	if dbSettings.AppsEnabled {
+		appsSkillExcluded = nil
+	}
 	// Assemble the system prompt with collected context. The same builder
 	// runs for every run workspace and the active model name (the agent
 	// caches per workspace+model), so serve-mode sessions in other projects
@@ -173,7 +209,7 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 			sys += "\n\n" + c
 		}
 		if skillBound {
-			if list := LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log); len(list) > 0 {
+			if list := LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log, appsSkillExcluded...); len(list) > 0 {
 				sys += "\n\n# Available skills\n\nInvoke with the Skill tool; the list is scoped to this workspace.\n" + SkillManifest(list)
 			}
 		}
@@ -197,7 +233,7 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 			log.Info().Strs("skills", linked).Msg("imported claude skills via ~/.woca/skills")
 		}
 	}
-	skillList := LoadSkillsFrom(env.home, workdir, st.Load().BuiltinSkills, pluginList, log)
+	skillList := LoadSkillsFrom(env.home, workdir, st.Load().BuiltinSkills, pluginList, log, appsSkillExcluded...)
 	agentDefs := LoadAgentsFrom(env.home, workdir, log)
 	// Plugin agents keep append semantics (no layered merge); Source is
 	// tagged for the /agents display.
@@ -340,6 +376,12 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		return fail(fmt.Errorf("agentbuild: tool plan: %w", err))
 	}
 	applyOmitToRegistry(reg, opts.ToolPlan)
+	// Interactive apps (AppWrite): the capability unit registers on the
+	// default posture's registry only — an explicit ToolPlan or a verbatim
+	// registry is the host's own composition and never gets it implicitly.
+	// apps-enabled is a restart-class switch: the toolset resolves here,
+	// once per process, from the startup settings snapshot.
+	registerAppsTool(reg, opts, dbSettings)
 
 	// Storage backends arrive injected (the sqlite/postgres constructors
 	// live in the assembly layer). The checkpointer defaults to the
@@ -446,7 +488,7 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		},
 		Skills: skillList,
 		SkillsFor: func(ws string) []skills.Skill {
-			return LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log)
+			return LoadSkillsFrom(env.home, ws, st.Load().BuiltinSkills, pluginList, log, appsSkillExcluded...)
 		},
 		ExtraTools:             extraTools,
 		ToolFilter:             toolFilterFor(opts.ToolRegistry, opts.ToolPlan, extraTools),
@@ -518,5 +560,5 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 	a.SetMemoryWorkspace(cfg.WorkDir)
 	// App.Log stays the base logger: its holders (the assembly's server
 	// base, the engine host) stamp their own components on it.
-	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: base, Teardown: teardown}, nil
+	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: base, Teardown: teardown, skillExcludes: appsSkillExcluded}, nil
 }

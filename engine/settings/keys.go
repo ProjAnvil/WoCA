@@ -96,6 +96,20 @@ const (
 	KeyScvIdleDelay = "scv-idle-delay"
 	KeyScvBin       = "scv-bin"
 	KeyScvHome      = "scv-home"
+	// Interactive apps (AppWrite tool + inline app cards): apps-enabled
+	// gates the capability unit at toolset assembly (tool and authoring
+	// skill register only when on); apps-max-bytes bounds one app file,
+	// enforced at the write and again at the card's read path.
+	KeyAppsEnabled  = "apps-enabled"
+	KeyAppsMaxBytes = "apps-max-bytes"
+)
+
+// DefaultAppsMaxBytes is the default size cap of one interactive app file
+// (256 KiB); Min/MaxAppsMaxBytes bound the settable range (64 KiB–2 MiB).
+const (
+	DefaultAppsMaxBytes = 262144
+	MinAppsMaxBytes     = 65536
+	MaxAppsMaxBytes     = 2097152
 )
 
 // DefaultScvIdleDelay is the quiet window in minutes before the idle
@@ -153,6 +167,7 @@ func KeyNames() []string {
 		KeySearchProviders, KeySearchSearXNGEndpoint, KeySearchCustomEndpoint,
 		KeySearchCustomKey, KeySearchAllowedDomains, KeySearchDeniedDomains,
 		KeyScvIdleIndex, KeyScvIdleDelay, KeyScvBin, KeyScvHome,
+		KeyAppsEnabled, KeyAppsMaxBytes,
 	}
 }
 
@@ -316,6 +331,10 @@ func KeyHelp(key string) string {
 		return "scv executable path override (empty = autodetect $SCV_HOME/bin/scv, ~/.scv-native/bin/scv, PATH)"
 	case KeyScvHome:
 		return "SCV home the idle driver manages (empty = ~/.woca/scv)"
+	case KeyAppsEnabled:
+		return "enable the AppWrite tool and interactive app cards in chat answers: true | false"
+	case KeyAppsMaxBytes:
+		return "maximum size in bytes of one interactive app file (65536-2097152, default 262144 = 256 KiB)"
 	}
 	return "unknown key"
 }
@@ -559,6 +578,18 @@ func Apply(cfg *Settings, key, value string) error {
 		cfg.ScvBin = value
 	case KeyScvHome:
 		cfg.ScvHome = value
+	case KeyAppsEnabled:
+		b, err := ParseBool(value)
+		if err != nil {
+			return err
+		}
+		cfg.AppsEnabled = b
+	case KeyAppsMaxBytes:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < MinAppsMaxBytes || n > MaxAppsMaxBytes {
+			return fmt.Errorf("apps-max-bytes must be an integer in [%d,%d], got %q", MinAppsMaxBytes, MaxAppsMaxBytes, value)
+		}
+		cfg.AppsMaxBytes = n
 	case KeySubagentsMaxConcurrent:
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 1 || n > MaxSubagentsConcurrent {
@@ -819,6 +850,10 @@ func KeyValue(cfg Settings, key string) string {
 		return cfg.ScvBin
 	case KeyScvHome:
 		return cfg.ScvHome
+	case KeyAppsEnabled:
+		return strconv.FormatBool(cfg.AppsEnabled)
+	case KeyAppsMaxBytes:
+		return strconv.Itoa(cfg.AppsMaxBytes)
 	case KeySubagentsMaxConcurrent:
 		return strconv.Itoa(cfg.SubagentsMaxConcurrent)
 	case KeySearchProviders:

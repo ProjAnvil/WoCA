@@ -42,6 +42,13 @@ type App struct {
 	// them at shutdown, after the agent and plugin manager close.
 	Teardown []func()
 
+	// skillExcludes holds the capability-gated builtin skills withheld at
+	// assembly (the interactive-apps authoring skill when apps-enabled is
+	// off). Post-build reloads (ApplyClaudeEnv) re-read the skill layers
+	// and must withhold the same names from the same startup snapshot — a
+	// live re-read would drift from the toolset the process assembled.
+	skillExcludes []string
+
 	memMu     sync.Mutex
 	MemEngine memory.Engine
 	// cfgMu guards the Cfg copy against runtime mutations (thinking-level

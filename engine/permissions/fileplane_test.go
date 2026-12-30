@@ -67,6 +67,27 @@ func TestFilePlaneRules(t *testing.T) {
 			want:  ActionAsk,
 		},
 		{
+			name:  "filewrite plane covers appwrite by slug",
+			rules: Rules{Allow: []string{"FileWrite(cost-*)"}},
+			tool:  "AppWrite",
+			args:  map[string]any{"title": "Cost", "slug": "cost-explorer", "html": "<html></html>"},
+			want:  ActionAllow,
+		},
+		{
+			name:  "appwrite direct rule matches its slug",
+			rules: Rules{Deny: []string{"AppWrite(board)"}},
+			tool:  "AppWrite",
+			args:  map[string]any{"title": "Board", "slug": "board", "html": "<html></html>"},
+			want:  ActionDeny,
+		},
+		{
+			name:  "appwrite outside the slug glob stays untouched",
+			rules: Rules{Deny: []string{"AppWrite(sec-*)"}},
+			tool:  "AppWrite",
+			args:  map[string]any{"title": "Board", "slug": "board", "html": "<html></html>"},
+			want:  "",
+		},
+		{
 			name:  "filewrite plane excludes reads",
 			rules: Rules{Ask: []string{"FileWrite(secrets/**)"}},
 			tool:  "Read",

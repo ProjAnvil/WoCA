@@ -123,13 +123,18 @@ var fileToolPathArgs = map[string]string{
 	"Glob":         "path",
 	"Grep":         "path",
 	"ListDir":      "path",
+	// AppWrite's file-plane coordinate is its slug: the directory is fixed
+	// by the tool (.woca/apps/), so path-shaped rules match the slug — a
+	// single segment with no separators. Slugs can never carry traversal or
+	// directory structure, keeping the class fail-closed.
+	"AppWrite": "slug",
 }
 
 // planeMembers maps the virtual file-plane rule names to the tools they
 // cover: FileWrite is the write operation class, FileRead the read class
 // (deepagents' permission model).
 var planeMembers = map[string][]string{
-	"FileWrite": {"Write", "Edit", "NotebookEdit"},
+	"FileWrite": {"Write", "Edit", "NotebookEdit", "AppWrite"},
 	"FileRead":  {"Read", "Glob", "Grep", "ListDir"},
 }
 

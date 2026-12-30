@@ -87,6 +87,9 @@ var categoryByName = map[string]Category{
 	"DocxWrite":       CatWrite,
 	"XlsxWrite":       CatWrite,
 	"PptxWrite":       CatWrite,
+	// Interactive app writer (assembly-registered, engine/tools/app.go): a
+	// workspace write confined to .woca/apps/.
+	"AppWrite": CatWrite,
 }
 
 // CategoryOf returns the permission category of a tool by name. Unknown tools

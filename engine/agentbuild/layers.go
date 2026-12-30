@@ -145,13 +145,28 @@ func managedRootFrom(home string) string {
 // builtinSkills loads the embedded method-skill set (woca-plugins/skills,
 // vendored from open-source collections such as obra/superpowers). allow,
 // when non-empty, keeps only the named skills (the builtin-skills settings
-// key); empty means the whole set. They enter the merge at the lowest level,
-// so operator-delivered, user and workspace skills of the same name shadow
-// them.
-func builtinSkills(allow []string) []skills.Skill {
+// key); empty means the whole set. excluded drops named skills regardless of
+// the allowlist — the capability gates use it (an authoring skill must not
+// advertise a tool the toolset does not carry). Builtin skills enter the
+// merge at the lowest level, so operator-delivered, user and workspace
+// skills of the same name shadow them.
+func builtinSkills(allow, excluded []string) []skills.Skill {
 	list, err := skills.LoadFS(pluginsfs.SkillsFS())
 	if err != nil || len(list) == 0 {
 		return nil
+	}
+	if len(excluded) > 0 {
+		drop := make(map[string]bool, len(excluded))
+		for _, n := range excluded {
+			drop[n] = true
+		}
+		filtered := make([]skills.Skill, 0, len(list))
+		for _, s := range list {
+			if !drop[s.Name] {
+				filtered = append(filtered, s)
+			}
+		}
+		list = filtered
 	}
 	if len(allow) > 0 {
 		keep := make(map[string]bool, len(allow))
@@ -169,17 +184,17 @@ func builtinSkills(allow []string) []skills.Skill {
 	return list
 }
 
-func LoadSkills(workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger) []skills.Skill {
+func LoadSkills(workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger, excluded ...string) []skills.Skill {
 	home, _ := os.UserHomeDir()
-	return LoadSkillsFrom(home, workdir, builtinAllow, pluginList, log)
+	return LoadSkillsFrom(home, workdir, builtinAllow, pluginList, log, excluded...)
 }
 
 // LoadSkillsFrom is LoadSkills with an explicit host home ("" drops the
 // user and managed layers - the NoHostImports posture).
-func LoadSkillsFrom(home, workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger) []skills.Skill {
+func LoadSkillsFrom(home, workdir string, builtinAllow []string, pluginList []plugins.Plugin, log zerolog.Logger, excluded ...string) []skills.Skill {
 	var es []merge.Entry[skills.Skill]
 	// Builtin layer (lowest): method skills shipped in the binary.
-	for _, s := range builtinSkills(builtinAllow) {
+	for _, s := range builtinSkills(builtinAllow, excluded) {
 		es = append(es, merge.Entry[skills.Skill]{
 			Name: s.Name, Value: s, Level: merge.LevelBuiltin, Order: 0, Source: s.Source,
 		})

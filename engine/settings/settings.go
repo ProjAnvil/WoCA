@@ -199,6 +199,14 @@ type Settings struct {
 	ScvIdleDelay int    `json:"scv_idle_delay"`
 	ScvBin       string `json:"scv_bin"`
 	ScvHome      string `json:"scv_home"`
+	// Interactive apps: AppsEnabled gates the AppWrite tool and its builtin
+	// authoring skill at toolset assembly (registered only when on — the
+	// model has no awareness of the capability when off). AppsMaxBytes
+	// bounds one app file, enforced at the write and again at the card's
+	// read path; zero loads as DefaultAppsMaxBytes. Both apply to runs
+	// assembled after the change — no mid-run revocation.
+	AppsEnabled  bool `json:"apps_enabled"`
+	AppsMaxBytes int  `json:"apps_max_bytes"`
 }
 
 // Default returns the default settings: sqlite storage under ~/.woca.
@@ -216,6 +224,8 @@ func Default() Settings {
 		AutoWakeLimit:          DefaultAutoWakeLimit,
 		SubagentsMaxConcurrent: DefaultSubagentsMaxConcurrent,
 		ScvIdleDelay:           DefaultScvIdleDelay,
+		AppsEnabled:            true,
+		AppsMaxBytes:           DefaultAppsMaxBytes,
 	}
 }
 
@@ -284,6 +294,15 @@ func (s Settings) Normalize() (Settings, error) {
 	}
 	if out.ScvIdleDelay > MaxScvIdleDelay {
 		out.ScvIdleDelay = MaxScvIdleDelay
+	}
+	if out.AppsMaxBytes == 0 {
+		out.AppsMaxBytes = DefaultAppsMaxBytes
+	}
+	if out.AppsMaxBytes < MinAppsMaxBytes {
+		out.AppsMaxBytes = MinAppsMaxBytes // Apply rejects out-of-range writes; direct DB loads clamp
+	}
+	if out.AppsMaxBytes > MaxAppsMaxBytes {
+		out.AppsMaxBytes = MaxAppsMaxBytes
 	}
 	out.ScvBin = strings.TrimSpace(out.ScvBin)
 	out.ScvHome = strings.TrimSpace(out.ScvHome)

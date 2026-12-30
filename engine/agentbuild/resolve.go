@@ -22,6 +22,7 @@ import (
 	"github.com/projanvil/woca/engine/mcp"
 	"github.com/projanvil/woca/engine/plugins"
 	"github.com/projanvil/woca/engine/settings"
+	"github.com/projanvil/woca/engine/skills"
 )
 
 // wocaRoot returns ~/.woca (best-effort; ".woca" relative when the home
@@ -228,10 +229,20 @@ func (ap *App) ApplyClaudeEnv(skills, mcp []string) error {
 		return err
 	}
 	// Live skill reload: loadSkills folds the plugin layer in (plugin
-	// skills merge at their level, commands append).
-	list := LoadSkills(ap.Workdir, ap.Settings.Load().BuiltinSkills, PluginListOrEmpty(ap.Opts, ap.Settings), ap.Log)
-	ap.Agent.SetSkills(list)
+	// skills merge at their level, commands append). The capability-gated
+	// exclusions ride the build's snapshot (App.skillExcludes) so a reload
+	// can never resurrect a skill whose tool the assembled toolset lacks.
+	ap.Agent.SetSkills(ap.SkillList())
 	return nil
+}
+
+// SkillList composes the live skill layers the way the build and the
+// claude-env reload both do: user and workspace layers fold over the
+// plugin and builtin layers, with the capability-gated builtin exclusions
+// from the build's snapshot applied. Hosts and tests read the effective
+// list through here — the same composition the running agent last saw.
+func (ap *App) SkillList() []skills.Skill {
+	return LoadSkills(ap.Workdir, ap.Settings.Load().BuiltinSkills, PluginListOrEmpty(ap.Opts, ap.Settings), ap.Log, ap.skillExcludes...)
 }
 
 // PluginListOrEmpty loads the enabled marketplace plugins (the
