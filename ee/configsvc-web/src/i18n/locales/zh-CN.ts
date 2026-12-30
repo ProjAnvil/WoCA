@@ -9,7 +9,7 @@ export default {
     connect: '登录',
     invalid: '用户名或密码错误',
   },
-  nav: { model: '模型', storage: '存储', memory: '记忆', codeindex: '代码索引', msgplane: '消息面', langfuse: '可观测', skills: 'Skills & MCP', sandbox: '沙箱', websearch: '网络搜索', ops: '运维' },
+  nav: { model: '模型', storage: '存储', memory: '记忆', codeindex: '代码索引', msgplane: '消息面', langfuse: '可观测', skills: 'Skills & MCP', sandbox: '沙箱', websearch: '网络搜索', apps: '交互应用', ops: '运维' },
   sandbox: {
     intro: '登记沙箱执行后端；启用的后端承接远端租户的任务执行。「测试连接」会对全链路探活（命令、文件、进程、归档）。',
     newBackend: '＋ 新建后端',
@@ -189,6 +189,16 @@ export default {
     testFailed: '测试搜索失败。',
     save: '保存',
     saving: '保存中…',
+  },
+
+  apps: {
+    title: '交互应用',
+    intro:
+      '启用后，agent 可以创建单文件交互应用，直接渲染在对话回答中。应用与 woca 会话相互隔离，且不加载任何外部资源。',
+    enable: '启用交互应用',
+    enableHint: '该开关在各服务器重启后生效（工具集在启动时装配）。工作区中已有的文件不受影响。',
+    maxKib: '应用大小上限（KiB）',
+    maxKibHint: '单个应用的最大体积，超出的写入会直接失败。范围 64–2048 KiB。',
   },
 
 }

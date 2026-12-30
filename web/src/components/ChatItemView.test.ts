@@ -6,6 +6,12 @@ import ChatItemView from './ChatItemView.vue'
 import { useSettingsStore } from '../stores/settings'
 import { useServerSettingsStore } from '../stores/serverSettings'
 import type { ChatItem } from '../types'
+import { getWorkspaceFile } from '../api/workspace'
+
+// The AppWrite branch mounts AppCard, whose fetch rides the workspace api —
+// mocked here so the card tests stay hermetic (other items never touch it).
+vi.mock('../api/workspace', () => ({ getWorkspaceFile: vi.fn() }))
+const fetchFile = vi.mocked(getWorkspaceFile)
 
 function mountItem(item: ChatItem) {
   return mount(ChatItemView, {
@@ -324,5 +330,58 @@ describe('notice card content routing', () => {
     const body = w.get('.tool-output').text()
     expect(body).toContain('The user asked about the build.')
     expect(body).not.toContain('summary of earlier conversation')
+  })
+})
+
+describe('inline app card (AppWrite)', () => {
+  const appCall = (result?: string): ChatItem =>
+    ({
+      id: 'a1',
+      kind: 'tool_call',
+      toolCallId: 'ac1',
+      name: 'AppWrite',
+      args: { title: 'Cost Explorer', slug: 'cost-explorer', html: '<html></html>' },
+      ...(result !== undefined ? { result } : {}),
+    }) as ChatItem
+
+  it('renders the app card instead of the generic tool card, with the args title', async () => {
+    fetchFile.mockReset()
+    const w = mountItem(appCall('Wrote app "Cost Explorer" (15 bytes) to .woca/apps/cost-explorer.html'))
+    expect(w.findComponent({ name: 'AppCard' }).exists()).toBe(true)
+    expect(w.find('.tool-args').exists()).toBe(false)
+    expect(w.get('.w-collapse-title').text()).toBe('Cost Explorer')
+    // Done cards start collapsed (the reloaded posture); the fetch is eager
+    // but the frame never mounts until the expand.
+    await Promise.resolve()
+    expect(fetchFile).toHaveBeenCalled()
+    expect(w.find('iframe').exists()).toBe(false)
+  })
+
+  it('a running AppWrite shows the live app card, never the tool-input card', () => {
+    fetchFile.mockReset()
+    const w = mountItem(appCall())
+    expect(w.findComponent({ name: 'AppCard' }).exists()).toBe(true)
+    expect(w.get('.stream-card').text()).not.toContain(i18n.global.t('chat.input'))
+    expect(w.find('.w-collapse-live').exists()).toBe(true)
+  })
+
+  it('other tool names keep the generic card (the branch is name-scoped)', () => {
+    const w = mountItem({
+      id: 't9', kind: 'tool_call', toolCallId: 'tc9', name: 'Write',
+      args: { file_path: 'x.go' }, result: 'Wrote 1 bytes to x.go',
+    } as ChatItem)
+    expect(w.findComponent({ name: 'AppCard' }).exists()).toBe(false)
+    expect(w.get('.stream-card').text()).toContain('Write')
+  })
+
+  it('a failed AppWrite falls back to the generic tool card (no app exists)', async () => {
+    fetchFile.mockReset()
+    const w = mountItem(appCall('Error: slug must be 1-64 characters of a-z, 0-9, -'))
+    expect(w.findComponent({ name: 'AppCard' }).exists()).toBe(false)
+    expect(w.get('.stream-card').text()).toContain('AppWrite')
+    await Promise.resolve()
+    // Nothing fetches: the app-shaped missing-copy must never describe a
+    // validation rejection.
+    expect(fetchFile).not.toHaveBeenCalled()
   })
 })

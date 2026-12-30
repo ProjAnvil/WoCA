@@ -25,6 +25,7 @@ import { dropLastTurn } from '../api/client'
 import Avatar from './Avatar.vue'
 import WCollapseCard from './ui/WCollapseCard.vue'
 import WDropdown from './ui/WDropdown.vue'
+import AppCard from './AppCard.vue'
 
 const props = defineProps<{ item: ChatItem; undoable?: boolean }>()
 const emit = defineEmits<{ (e: 'render-tick'): void }>()
@@ -236,6 +237,26 @@ const toolFailed = computed(() => {
 // expand per card.
 const collapsed = ref(settings.autoCollapseTools)
 
+// The AppWrite tool's card is the app itself, not the generic input/output
+// card: metadata rides the structured args (title, slug), so the branch
+// derives everything from them — nothing is parsed from the result text.
+// Both mapping layers (live stream, transcript reload) produce this same
+// tool_call shape, so reload parity is structural. A FAILED call (result
+// begins with "Error:") falls through to the generic tool card: no app
+// file exists, and the app-shaped "no longer in the workspace" copy would
+// misdescribe a validation rejection.
+const isAppCard = computed(() => {
+  const it = props.item
+  return it.kind === 'tool_call' && it.name === 'AppWrite' && !/error:/i.test(String(it.result ?? '').trimStart())
+})
+const appMeta = computed(() => {
+  const it = props.item
+  if (it.kind !== 'tool_call' || it.name !== 'AppWrite') return null
+  const title = typeof it.args.title === 'string' ? it.args.title : t('chat.app.typeLabel')
+  const slug = typeof it.args.slug === 'string' ? it.args.slug : ''
+  return { title, slug, running: it.result === undefined }
+})
+
 /* -------------------------------- copy actions ---------------------------- */
 
 const copied = ref<'md' | 'plain' | 'debug' | ''>('')
@@ -420,6 +441,19 @@ function copyDebugInfo() {
       <pre class="tool-output">{{ noticeBody }}</pre>
     </template>
   </WCollapseCard>
+
+  <!-- interactive app (AppWrite): the deliverable IS the card — a sandboxed
+       frame the user manipulates, not input/output JSON. Structured args
+       carry the metadata; the generic tool card never renders for this
+       name. -->
+  <AppCard
+    v-else-if="isAppCard && appMeta"
+    class="stream-card"
+    :title="appMeta.title"
+    :slug="appMeta.slug"
+    :running="appMeta.running"
+    @render-tick="emit('render-tick')"
+  />
 
   <!-- tool call: input and output share one card (result merges in when it
        arrives; a still-running call shows a live hint instead of the output) -->

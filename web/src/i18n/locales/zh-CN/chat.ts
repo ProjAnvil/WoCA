@@ -139,4 +139,15 @@ export default {
   revokeGrant: '撤销这条授权',
   modeSessionNote: '权限模式仅对当前会话生效',
   modeSessionBadge: '本会话',
+
+  // --- 回答内嵌交互应用（AppWrite 工具卡片）---
+  app: {
+    typeLabel: '应用',
+    loading: '正在加载应用…',
+    meta: '{type} · {kib} KiB',
+    missing: '该应用已不在工作区中。',
+    tooLarge: '该应用超出大小上限。',
+    unreadable: '无法读取该应用的文件。',
+    loadFailed: '应用加载失败。',
+  },
 }

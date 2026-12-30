@@ -9,7 +9,7 @@ export default {
     connect: 'Sign in',
     invalid: 'Wrong username or password',
   },
-  nav: { model: 'Model', storage: 'Storage', memory: 'Memory', codeindex: 'Code index', msgplane: 'Message plane', langfuse: 'Observability', skills: 'Skills & MCP', sandbox: 'Sandboxes', websearch: 'Web search', ops: 'Ops' },
+  nav: { model: 'Model', storage: 'Storage', memory: 'Memory', codeindex: 'Code index', msgplane: 'Message plane', langfuse: 'Observability', skills: 'Skills & MCP', sandbox: 'Sandboxes', websearch: 'Web search', apps: 'Interactive apps', ops: 'Ops' },
   sandbox: {
     intro: 'Register sandbox execution backends; the enabled one runs remote tenants\' tasks. Verify probes the full chain (exec, files, processes, archives).',
     newBackend: '+ New backend',
@@ -190,6 +190,17 @@ export default {
     testFailed: 'The test search failed.',
     save: 'Save',
     saving: 'Saving…',
+  },
+
+  apps: {
+    title: 'Interactive apps',
+    intro:
+      'When enabled, the agent can create single-file interactive apps that render inside chat answers. Apps run isolated from the woca session and load no external resources.',
+    enable: 'Enable interactive apps',
+    enableHint:
+      'The switch takes effect after each server restarts (the toolset resolves at startup). Existing workspace files are untouched.',
+    maxKib: 'App size limit (KiB)',
+    maxKibHint: 'Largest single app the agent may write; larger writes fail outright. 64–2048 KiB.',
   },
 
 }

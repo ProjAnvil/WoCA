@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, provide, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Box, Brain, Cpu, Database, FileCode, MessageSquare, MessagesSquare, Search, ServerCog, Settings2, Sparkles } from 'lucide-vue-next'
+import { Activity, AppWindow, Box, Brain, Cpu, Database, FileCode, MessageSquare, MessagesSquare, Search, ServerCog, Settings2, Sparkles } from 'lucide-vue-next'
 import type { Settings } from './types'
 import type { CfgContext } from './inject'
 import ModelSection from './components/ModelSection.vue'
@@ -14,6 +14,7 @@ import OpsSection from './components/OpsSection.vue'
 import SkillsSection from './components/SkillsSection.vue'
 import SandboxSection from './components/SandboxSection.vue'
 import WebSearchSection from './components/WebSearchSection.vue'
+import AppsSection from './components/AppsSection.vue'
 
 const { t, locale } = useI18n()
 
@@ -174,6 +175,12 @@ async function save(extra?: Record<string, unknown>) {
       body['scv_idle_delay'] = Number(drafts.value['scv_idle_delay']) || 15
     str('scv_bin', 'scv_bin')
     str('scv_home', 'scv_home')
+    // interactive apps (AppWrite + chat cards): the switch pins both values;
+    // the size cap pins whenever the operator touched the field
+    if (drafts.value['apps_enabled'] !== undefined)
+      body['apps_enabled'] = drafts.value['apps_enabled'] === 'true'
+    if (drafts.value['apps_max_bytes'] !== undefined)
+      body['apps_max_bytes'] = Number(drafts.value['apps_max_bytes']) || 262144
 
     const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) })
     if (!resp.ok) {
@@ -199,6 +206,7 @@ const sections = computed(() => [
   { id: 'skills', label: t('nav.skills'), icon: Sparkles },
   { id: 'sandbox', label: t('nav.sandbox'), icon: Box },
   { id: 'websearch', label: t('nav.websearch'), icon: Search },
+  { id: 'apps', label: t('nav.apps'), icon: AppWindow },
   { id: 'ops', label: t('nav.ops'), icon: Settings2 },
 ])
 const active = ref('model')
@@ -275,6 +283,7 @@ onMounted(() => {
         <SkillsSection v-if="active === 'skills'" />
         <SandboxSection v-if="active === 'sandbox'" />
           <WebSearchSection v-if="active === 'websearch'" />
+        <AppsSection v-if="active === 'apps'" />
         <OpsSection v-if="active === 'ops'" />
         <div v-if="savedFlash" class="flash">
           <MessageSquare :size="12" style="vertical-align: -2px" /> {{ savedFlash }}

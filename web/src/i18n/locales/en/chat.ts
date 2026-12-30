@@ -139,4 +139,15 @@ export default {
   revokeGrant: 'Revoke this grant',
   modeSessionNote: 'Applies to this session only',
   modeSessionBadge: 'this session',
+
+  // --- inline interactive apps (the AppWrite tool's card) ---
+  app: {
+    typeLabel: 'App',
+    loading: 'Loading app…',
+    meta: '{type} · {kib} KiB',
+    missing: 'This app is no longer in the workspace.',
+    tooLarge: 'This app exceeds the size limit.',
+    unreadable: "This app's file could not be read.",
+    loadFailed: 'This app failed to load.',
+  },
 }

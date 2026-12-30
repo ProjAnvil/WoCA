@@ -53,6 +53,8 @@ export interface Settings {
   scv_idle_delay: number
   scv_bin: string
   scv_home: string
+  apps_enabled: boolean
+  apps_max_bytes: number
 }
 
 // The backend's execution options (design §17): image, runtime, network,
