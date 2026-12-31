@@ -225,6 +225,9 @@ func (s *Server) newRegisteredRun(origin context.Context, sessionID, workspace s
 		return nil, sid, workspace, nil, err
 	}
 	run := newRun(id, s.agent, ctx, cancel)
+	if s.parkedTTL != 0 {
+		run.parkedTTL = s.parkedTTL
+	}
 	run.sandboxClose = sandboxClose
 	s.registerRun(id, run)
 	history := s.sessions.load(run.ctx, sid)

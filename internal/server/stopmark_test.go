@@ -307,13 +307,20 @@ func TestQueuedCancelWhileHolderRunsPersistsBoth(t *testing.T) {
 // aborted result, notice] with reason=parked_ttl (distinct from a user
 // stop), and the done payload carries parked_ttl.
 func TestParkedTTLRunPersistsStopNoticeWithParkedReason(t *testing.T) {
-	old := parkedRunTTL
-	parkedRunTTL = 150 * time.Millisecond
-	defer func() { parkedRunTTL = old }()
-
 	// The first model turn parks on an ask-user interrupt that nothing
 	// answers (newTestAgent's shape; ModeDefault so the ask really parks).
-	s, ts := newWakeServer(t, newTestAgent(t), nil)
+	// A per-server ParkedTTL drives the timeout — no process-global to
+	// race with the parallel suite's live runs.
+	s := New(Config{
+		Agent:      newTestAgent(t),
+		Static:     fstest.MapFS{},
+		Logger:     zerolog.Nop(),
+		SessionDir: t.TempDir(),
+		WorkDir:    t.TempDir(),
+		ParkedTTL:  150 * time.Millisecond,
+	})
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
 	saved := trackSaves(s)
 
 	runID, sid, _ := postRun(t, ts.URL, "s1", "awaiting an answer")

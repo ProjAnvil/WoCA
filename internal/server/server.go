@@ -127,6 +127,12 @@ type Config struct {
 	// Settings is the persisted settings store backing /api/settings. Nil
 	// disables the settings API.
 	Settings *settingsstore.Store
+	// ParkedTTL bounds how long a run may sit parked on an unanswered
+	// interrupt before it is cancelled (runanswer.go waitParked). Zero
+	// keeps the production default (defaultParkedTTL in run.go) — the
+	// field exists so integration tests drive the timeout without a
+	// process-global the parallel suite races on.
+	ParkedTTL time.Duration
 	// Memory is the memoryStore (currently informational; used by future
 	// memory APIs).
 	// MemoryEngine is the construction-time fallback engine for /api/memory:
@@ -272,6 +278,7 @@ type Server struct {
 	workdir       string
 	grafanaURL    string // ops console link from WOCA_GRAFANA_URL (design §12.3)
 	settings      *settingsstore.Store
+	parkedTTL     time.Duration // snapshot of Config.ParkedTTL (0 = defaultParkedTTL)
 	memEngine     memory.Engine
 	rebuildMemory func() error
 	rebuildModel  func() error
@@ -403,6 +410,7 @@ func New(cfg Config) *Server {
 		workdir:                 cfg.WorkDir,
 		grafanaURL:              cfg.GrafanaURL,
 		settings:                cfg.Settings,
+		parkedTTL:               cfg.ParkedTTL,
 		memEngine:               cfg.MemoryEngine,
 		rebuildMemory:           cfg.RebuildMemory,
 		rebuildModel:            cfg.RebuildModel,

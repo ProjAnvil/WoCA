@@ -165,15 +165,11 @@ func classifyCard(c agent.PauseCard) (parkedCard, error) {
 	}
 }
 
-// parkedRunTTL bounds how long a run may sit parked on an unanswered
-// interrupt before it is cancelled (local decision — no industry
-// precedent; see spec §6.3).
-var parkedRunTTL = 2 * time.Hour
-
 // waitParked emits the parked pause (one card per pending interrupt) and
 // blocks until an answer is posted or the run is cancelled. Unanswered
-// interrupts are also bounded by parkedRunTTL: the run emits a timeout
-// event and is cancelled so a forgotten ask cannot pin a session forever.
+// interrupts are also bounded by the run's parkedTTL (snapshotted at
+// construction, defaultParkedTTL in run.go): the run emits a timeout event
+// and is cancelled so a forgotten ask cannot pin a session forever.
 func (r *Run) waitParked(cards []parkedCard, reply chan any) (any, error) {
 	kind := "multi" // several pending cards: no single top-level payload
 	var payload any
@@ -190,7 +186,14 @@ func (r *Run) waitParked(cards []parkedCard, reply chan any) (any, error) {
 		r.onPark()
 	}
 
-	timer := time.AfterFunc(parkedRunTTL, func() {
+	// A zero parkedTTL (a bare &Run{} in tests that never went through
+	// newRun) means the default bound — not "fire at once": AfterFunc(0)
+	// would cancelRun before the park's first reader, a nil-pending panic.
+	ttl := r.parkedTTL
+	if ttl <= 0 {
+		ttl = defaultParkedTTL
+	}
+	timer := time.AfterFunc(ttl, func() {
 		// The TTL is a stop cause like any other: cancelRun is the single
 		// write point that stamps it (first writer wins — a user cancel
 		// that landed first keeps user_stop).

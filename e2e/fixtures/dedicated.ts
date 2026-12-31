@@ -96,8 +96,14 @@ export async function startDedicatedServe(name: string, serveArgs: string[] = []
     if (child.exitCode !== null) {
       throw new Error(`dedicated woca serve exited early (code ${child.exitCode}): ${stderr.join('').slice(-500)}`);
     }
+    // Probe a real API route, not /api/health: health answers 200 during
+    // the booting window too (servefront's startingHandler keeps the
+    // readiness probe happy), and a configureModel PUT fired right after a
+    // health-only probe can land in that window and eat a 503 "starting" —
+    // the long-standing parallel-flake false red. GET /api/settings turns
+    // 503 until the agent is actually serving.
     try {
-      const res = await fetch(`${at}/api/health`);
+      const res = await fetch(`${at}/api/settings`);
       if (res.ok) break;
     } catch {
       // not up yet

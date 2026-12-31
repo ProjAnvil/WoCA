@@ -136,15 +136,27 @@ type Run struct {
 	// never record state (command runs, bare tests).
 	onPark   func()
 	onResume func()
+	// parkedTTL bounds how long this run may sit parked on an unanswered
+	// interrupt before it is cancelled (runanswer.go waitParked). A per-run
+	// value, snapshotted at construction: tests override it on their own
+	// instance, so no two runs (or a test and a live run) share a mutable
+	// global — that sharing was a data race under the parallel test load.
+	parkedTTL time.Duration
 }
+
+// defaultParkedTTL is the production bound: how long a run may sit parked
+// on an unanswered interrupt before it is cancelled (local decision — no
+// industry precedent; see spec §6.3).
+const defaultParkedTTL = 2 * time.Hour
 
 func newRun(id string, a *agent.Agent, ctx context.Context, cancel context.CancelFunc) *Run {
 	return &Run{
-		id:     id,
-		a:      a,
-		ctx:    ctx,
-		cancel: cancel,
-		subs:   map[*subscriber]struct{}{},
+		id:        id,
+		a:         a,
+		ctx:       ctx,
+		cancel:    cancel,
+		subs:      map[*subscriber]struct{}{},
+		parkedTTL: defaultParkedTTL,
 	}
 }
 

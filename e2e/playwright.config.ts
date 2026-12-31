@@ -58,7 +58,7 @@ export default defineConfig({
         'mkdir -p e2e/.runtime/personal-home',
         `exec env HOME=${RUNTIME}/personal-home WOCA_HOME=${RUNTIME}/personal-home WOCA_DB=${RUNTIME}/personal-home/woca.db WOCA_PLUGIN_ROOT=${RUNTIME}/personal-home/plugins WOCA_NO_BROWSER=1 ./e2e/.bin/woca serve --addr 127.0.0.1:${PORTS.personal} --no-browser --log-level warn`,
       ].join(' && '),
-      url: `${base(PORTS.personal)}/api/health`,
+      url: `${base(PORTS.personal)}/api/settings`,
       cwd: repoRoot,
       env: { ...process.env },
       reuseExistingServer: false,

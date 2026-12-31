@@ -68,18 +68,14 @@ func TestEmitDropCounter(t *testing.T) {
 	}
 }
 
-// Given a parked approval nobody answers and a tiny parkedRunTTL,
+// Given a parked approval nobody answers and a run with a tiny parkedTTL,
 // When the TTL lapses,
 // Then the park returns a ctx error, the run's context is cancelled, and a
 // timeout event lands in history.
 func TestParkTimesOut(t *testing.T) {
-	old := parkedRunTTL
-	parkedRunTTL = 50 * time.Millisecond
-	defer func() { parkedRunTTL = old }()
-
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	r := &Run{id: "test", ctx: ctx, cancel: cancel, subs: map[*subscriber]struct{}{}}
+	r := &Run{id: "test", ctx: ctx, cancel: cancel, subs: map[*subscriber]struct{}{}, parkedTTL: 50 * time.Millisecond}
 	done := make(chan error, 1)
 	go func() {
 		cards := []parkedCard{{id: "p1", kind: "permission", payload: map[string]any{"tool_name": "Write"}}}
