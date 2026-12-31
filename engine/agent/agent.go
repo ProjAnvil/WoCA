@@ -324,6 +324,12 @@ type Config struct {
 	// receive it through the config pack's managed overlay). Zero or
 	// negative keeps the built-in default (defaultMaxSubagents).
 	MaxConcurrentSubagents int
+	// SubagentOverCap selects the over-cap behavior for foreground Task
+	// calls over MaxConcurrentSubagents: "" or "reject" refuses the call
+	// at the decision pass (D12); "queue" lets the child hold at its node
+	// entry until a slot frees. The subagents.over-cap settings value,
+	// injected at assembly like the cap itself.
+	SubagentOverCap string
 }
 
 // Agent is the compiled coding-agent graph plus its runtime dependencies.
@@ -637,7 +643,7 @@ func New(cfg Config) (*Agent, error) {
 	// comes from Config.MaxConcurrentSubagents (the subagents.max-concurrent
 	// settings key, D12); newSubagentRuns falls back to the built-in
 	// default for a zero/unset value.
-	a.subagents = newSubagentRuns(cfg.MaxConcurrentSubagents)
+	a.subagents = newSubagentRuns(cfg.MaxConcurrentSubagents, cfg.SubagentOverCap == subagentOverCapQueue)
 	// The cron scheduler's only host dependency is the notification queue;
 	// the method value is safe to capture before the rest of the wiring
 	// because it is only invoked by the scheduler loop, never here. The

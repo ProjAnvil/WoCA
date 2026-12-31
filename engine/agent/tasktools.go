@@ -167,8 +167,8 @@ func forkBase(snapshot []messages.Message) (turns []messages.Message, systemProm
 // returns either a Send (node + child initial state) or a rejection override
 // result; (nil, nil) means the call is none of the fan-out's business (not a
 // Task, background, or already decided). admitted is the running admission
-// count (active children plus this batch's earlier admissions) — the cap
-// rejects, never queues.
+// count (active children plus this batch's earlier admissions) — reject
+// mode refuses at the cap; queue mode defers to the child-node slot gate.
 func (a *Agent) classifyTaskCall(ctx context.Context, call messages.ToolCall, admitted *int) (*lgtypes.Send, *coretools.Result) {
 	if call.Name != "Task" {
 		return nil, nil
@@ -196,7 +196,11 @@ func (a *Agent) classifyTaskCall(ctx context.Context, call messages.ToolCall, ad
 	if child == nil {
 		return nil, &coretools.Result{Content: fmt.Sprintf("Error: subagent %q could not be registered in this run's graph (its definition changed mid-run); retry in a new turn", def.Name)}
 	}
-	if admitted != nil {
+	// D12 admission: reject mode keeps the decision-pass check (the cap
+	// rejects with a reason); queue mode defers the gate to the child node
+	// (subagentRuns.waitForSlot), so the batch still dispatches and the
+	// over-cap children hold at their node entry until a slot frees.
+	if admitted != nil && !a.subagents.queueMode() {
 		if *admitted >= a.subagents.capLimit() {
 			return nil, &coretools.Result{Content: fmt.Sprintf("Error: subagent concurrency limit reached (%d); retry later or run in background", a.subagents.capLimit())}
 		}

@@ -553,6 +553,7 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 		// settings store, and the settings-generation watcher rebuilds the
 		// agent). Zero/unset falls back to the agent's built-in default (8).
 		MaxConcurrentSubagents: dbSettings.SubagentsMaxConcurrent,
+		SubagentOverCap:        dbSettings.SubagentsOverCap,
 	})
 	if err != nil {
 		return fail(err)

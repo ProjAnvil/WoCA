@@ -40,6 +40,16 @@ func toolCallIDFrom(ctx context.Context) string {
 	return v.id
 }
 
+// WithCallOrigin stamps ctx with the run and tool-call identity that
+// spawned externally driven work — the subagent child node's carrier pair
+// (design §3.2), opened to hosts: per-run keys follow the spawning call
+// and shells attribute to owner. Bound sessions (engine.BindSession)
+// enter through here.
+func WithCallOrigin(ctx context.Context, callID, owner string) context.Context {
+	ctx = withToolCallID(ctx, callID)
+	return tools.WithShellOwner(ctx, owner)
+}
+
 // graphCarrierKey reports whether key is one of the named unexported
 // context-carrier types in the pinned langgraph-golang fork's graph package,
 // matched by type identity via reflection (the module is pinned; the tests

@@ -36,6 +36,11 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyLadyMSystem2, "false"},
 		{KeyLadyMSystem2Interval, "120"},
 		{KeyDebugLog, "true"},
+		{KeySubagentsOverCap, "queue"},
+		{KeyModelsMaxConcurrent, "8"},
+		{KeyWorkflowsEnabled, "false"},
+		{KeyWorkflowsMaxAgents, "16"},
+		{KeyWorkflowsQueueDepth, "512"},
 	}
 	cfg := Settings{}
 	for _, kv := range valid {
@@ -57,6 +62,12 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 	}
 	if cfg.LadyMTopK != 12 || cfg.LadyMSystem2Interval != 120 {
 		t.Fatalf("cfg ladym = %+v", cfg)
+	}
+	if cfg.SubagentsOverCap != "queue" || cfg.ModelsMaxConcurrent != 8 || cfg.WorkflowsEnabled {
+		t.Fatalf("cfg workflow/concurrency = %+v", cfg)
+	}
+	if cfg.WorkflowsMaxAgents != 16 || cfg.WorkflowsQueueDepth != 512 {
+		t.Fatalf("cfg workflow limits = %+v", cfg)
 	}
 	if len(cfg.ClaudeSkills) != 2 || len(cfg.ClaudeMCP) != 1 || len(cfg.BuiltinPlugins) != 1 || len(cfg.DisabledPlugins) != 1 {
 		t.Fatalf("cfg lists = %+v", cfg)
@@ -88,6 +99,13 @@ func TestApplyAllKeysAndErrors(t *testing.T) {
 		{KeyLadyMSystem2, "maybe"},
 		{KeyLadyMSystem2Interval, "10"},
 		{KeyDebugLog, "maybe"},
+		{KeySubagentsOverCap, "wait"},
+		{KeyModelsMaxConcurrent, "129"},
+		{KeyModelsMaxConcurrent, "-1"},
+		{KeyWorkflowsMaxAgents, "0"},
+		{KeyWorkflowsQueueDepth, "0"},
+		{KeyWorkflowsQueueDepth, "5000"},
+		{KeyWorkflowsEnabled, "maybe"},
 		{"no-such-key", "x"},
 	}
 	for _, kv := range invalid {
@@ -150,6 +168,8 @@ func TestKeyValueAllKeys(t *testing.T) {
 		OutputStyle:         "concise",
 		ScvIdleIndex:        true, ScvIdleDelay: 20, ScvBin: "/opt/scv/bin/scv", ScvHome: "/var/scv",
 		LocalSandboxEnabled: true, LocalSandboxImage: "docker.io/library/alpine:3.21",
+		SubagentsOverCap: SubagentsOverCapQueue, WorkflowsMaxAgents: 12, WorkflowsQueueDepth: 64,
+		ModelsMaxConcurrent: 4,
 	}
 	for _, k := range KeyNames() {
 		if _, ok := SecretFor(k); ok {

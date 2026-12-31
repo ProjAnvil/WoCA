@@ -406,6 +406,15 @@ func (a *Agent) childNode(fn lggraph.NodeFunc) lggraph.NodeFunc {
 			return fn(rt, state)
 		}
 		rt = childRuntime(rt, meta)
+		if p := a.runParent; p != nil {
+			// Queue mode's slot gate (subagents.over-cap): an over-cap
+			// child holds here until a sibling reaches a terminal state
+			// or the run cancels; reject mode never waits (the decision
+			// pass already refused the call).
+			if err := p.subagents.waitForSlot(rt, meta.Session); err != nil {
+				return nil, err
+			}
+		}
 		a.beginChildRun(rt, meta)
 		return fn(rt, state)
 	}

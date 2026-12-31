@@ -188,6 +188,10 @@ type Settings struct {
 	// assembly (internal/agentbuild seeds the agent's runs registry with
 	// it); zero loads as DefaultSubagentsMaxConcurrent.
 	SubagentsMaxConcurrent int `json:"subagents_max_concurrent"`
+	// SubagentsOverCap picks the over-cap behavior for foreground Task
+	// calls: "reject" (the D12 default) or "queue" at the child node.
+	// Read at agent assembly together with SubagentsMaxConcurrent.
+	SubagentsOverCap string `json:"subagents_over_cap"`
 	// Idle SCV code indexing: when on, the server's idle driver runs the
 	// SCV analyzer over each workspace after it stays quiet for
 	// ScvIdleDelay minutes and injects the generated documents into the
@@ -207,6 +211,16 @@ type Settings struct {
 	// assembled after the change — no mid-run revocation.
 	AppsEnabled  bool `json:"apps_enabled"`
 	AppsMaxBytes int  `json:"apps_max_bytes"`
+	// Dynamic workflows: WorkflowsEnabled gates the workflow toolset and
+	// its builtin authoring skill at toolset assembly (registered only
+	// when on). WorkflowsMaxAgents caps concurrently running workflow
+	// task sessions; WorkflowsQueueDepth bounds the pending task queue (a
+	// deeper fan-out fails the run). ModelsMaxConcurrent caps in-flight
+	// model requests per assembled agent (0 = unlimited, no limiter).
+	WorkflowsEnabled    bool `json:"workflows_enabled"`
+	WorkflowsMaxAgents  int  `json:"workflows_max_agents"`
+	WorkflowsQueueDepth int  `json:"workflows_queue_depth"`
+	ModelsMaxConcurrent int  `json:"models_max_concurrent"`
 }
 
 // Default returns the default settings: sqlite storage under ~/.woca.
@@ -226,6 +240,10 @@ func Default() Settings {
 		ScvIdleDelay:           DefaultScvIdleDelay,
 		AppsEnabled:            true,
 		AppsMaxBytes:           DefaultAppsMaxBytes,
+		SubagentsOverCap:       SubagentsOverCapReject,
+		WorkflowsEnabled:       true,
+		WorkflowsMaxAgents:     DefaultWorkflowsMaxAgents,
+		WorkflowsQueueDepth:    DefaultWorkflowsQueueDepth,
 	}
 }
 
@@ -270,6 +288,19 @@ func (s Settings) Normalize() (Settings, error) {
 	}
 	if out.SandboxArchiveMaxBytes == 0 {
 		out.SandboxArchiveMaxBytes = DefaultSandboxArchiveMaxBytes
+	}
+	switch out.SubagentsOverCap {
+	case "":
+		out.SubagentsOverCap = SubagentsOverCapReject
+	case SubagentsOverCapReject, SubagentsOverCapQueue:
+	default:
+		return out, fmt.Errorf("settings: unknown subagent over-cap mode %q", out.SubagentsOverCap)
+	}
+	if out.WorkflowsMaxAgents == 0 {
+		out.WorkflowsMaxAgents = DefaultWorkflowsMaxAgents
+	}
+	if out.WorkflowsQueueDepth == 0 {
+		out.WorkflowsQueueDepth = DefaultWorkflowsQueueDepth
 	}
 	if out.LadyMTopK == 0 {
 		out.LadyMTopK = DefaultLadyMTopK

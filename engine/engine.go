@@ -176,6 +176,9 @@ type Session struct {
 	opts      Options
 	ap        *agentbuild.App
 	sessionID string
+	// origin carries the BindSession binding (nil for plain sessions):
+	// turns stamp its attribution onto the run ctx.
+	origin    *SessionOrigin
 	observers []EventPlugin
 	// promptTransformers are the UserPromptSubmit Go twins (plugin.go):
 	// they rewrite the turn's prompt before the shell hook's prepend.
@@ -367,6 +370,12 @@ func (s *Session) turn(ctx context.Context, cancel context.CancelFunc, done chan
 	// session/run identity, so an installed TelemetrySink — e.g. the
 	// Langfuse exporter — can group spans per run.
 	ctx = tracing.WithRun(ctx, runID, s.sessionID)
+	if s.origin != nil {
+		// A bound session's turns carry the spawning run/call attribution
+		// (BindSession): undo, the command ledger, and tenant propagation
+		// follow it instead of treating the session as unrelated.
+		ctx = agent.WithCallOrigin(ctx, s.origin.CallID, s.origin.RunID)
+	}
 	// The host prompt seam reads the turn ordinal off the run ctx (spec
 	// §3): sessions number their turns 1-based.
 	s.mu.Lock()

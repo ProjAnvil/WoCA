@@ -102,6 +102,22 @@ const (
 	// enforced at the write and again at the card's read path.
 	KeyAppsEnabled  = "apps-enabled"
 	KeyAppsMaxBytes = "apps-max-bytes"
+	// Dynamic workflows: workflows.enabled gates the workflow toolset and
+	// its authoring skill at assembly (the same capability-unit shape as
+	// apps-enabled); workflows.max-agents caps concurrently running
+	// workflow task sessions; workflows.queue-depth bounds the pending
+	// task queue — a fan-out deeper than the queue fails the run, never a
+	// silent trim.
+	KeyWorkflowsEnabled    = "workflows.enabled"
+	KeyWorkflowsMaxAgents  = "workflows.max-agents"
+	KeyWorkflowsQueueDepth = "workflows.queue-depth"
+	// Model-call concurrency: models.max-concurrent caps in-flight model
+	// requests per assembled agent (0 = unlimited); over-cap calls queue.
+	KeyModelsMaxConcurrent = "models.max-concurrent"
+	// subagents.over-cap picks what a foreground Task over
+	// subagents.max-concurrent does: reject (the D12 default) or queue at
+	// the child node until a slot frees.
+	KeySubagentsOverCap = "subagents.over-cap"
 )
 
 // DefaultAppsMaxBytes is the default size cap of one interactive app file
@@ -171,6 +187,26 @@ const DefaultSubagentsMaxConcurrent = 8
 // session fan out without limit.
 const MaxSubagentsConcurrent = 64
 
+// Workflow-plane bounds: max-agents caps concurrently running workflow
+// task sessions; queue-depth bounds the pending task queue.
+const (
+	DefaultWorkflowsMaxAgents  = 8
+	MaxWorkflowsMaxAgents      = 64
+	DefaultWorkflowsQueueDepth = 256
+	MinWorkflowsQueueDepth     = 1
+	MaxWorkflowsQueueDepth     = 4096
+)
+
+// MaxModelsMaxConcurrent bounds models.max-concurrent from above; 0 means
+// unlimited (the default — no limiter is installed).
+const MaxModelsMaxConcurrent = 128
+
+// Subagent over-cap modes.
+const (
+	SubagentsOverCapReject = "reject"
+	SubagentsOverCapQueue  = "queue"
+)
+
 // KeyNames lists all settable keys in display order.
 func KeyNames() []string {
 	return []string{
@@ -196,6 +232,8 @@ func KeyNames() []string {
 		KeySearchCustomKey, KeySearchAllowedDomains, KeySearchDeniedDomains,
 		KeyScvIdleIndex, KeyScvIdleDelay, KeyScvBin, KeyScvHome,
 		KeyAppsEnabled, KeyAppsMaxBytes,
+		KeyWorkflowsEnabled, KeyWorkflowsMaxAgents, KeyWorkflowsQueueDepth,
+		KeyModelsMaxConcurrent, KeySubagentsOverCap,
 	}
 }
 
@@ -340,7 +378,7 @@ func KeyHelp(key string) string {
 	case KeyAutoWakeLimit:
 		return "max chained auto-wake runs before capping (a user run resets the chain; set -1 for unlimited; default 20)"
 	case KeySubagentsMaxConcurrent:
-		return "max concurrently active foreground subagent children per session (1-64, default 8; over-cap calls are rejected, never queued)"
+		return "max concurrently active foreground subagent children per session (1-64, default 8; see subagents.over-cap for the over-cap behavior)"
 	case KeySearchProviders:
 		return "web-search backends in failover order as a JSON array (ddg-html, ddg-lite, searxng, tavily, custom); a backend is enabled by being listed"
 	case KeySearchSearXNGEndpoint:
@@ -365,6 +403,16 @@ func KeyHelp(key string) string {
 		return "enable the AppWrite tool and interactive app cards in chat answers: true | false"
 	case KeyAppsMaxBytes:
 		return "maximum size in bytes of one interactive app file (65536-2097152, default 262144 = 256 KiB)"
+	case KeyWorkflowsEnabled:
+		return "enable the workflow toolset (graph authoring tool + builtin skill) in assembled runs: true | false"
+	case KeyWorkflowsMaxAgents:
+		return "max concurrently running workflow task sessions (1-64, default 8)"
+	case KeyWorkflowsQueueDepth:
+		return "max pending workflow tasks in the queue (1-4096, default 256); a deeper fan-out fails the run, never a silent trim"
+	case KeyModelsMaxConcurrent:
+		return "max in-flight model requests per assembled agent (0-128, 0 = unlimited, default 0); over-cap calls queue"
+	case KeySubagentsOverCap:
+		return "what a foreground Task over subagents.max-concurrent does: reject (default) or queue"
 	}
 	return "unknown key"
 }
@@ -637,6 +685,37 @@ func Apply(cfg *Settings, key, value string) error {
 			return fmt.Errorf("subagents.max-concurrent must be an integer in [1,%d], got %q", MaxSubagentsConcurrent, value)
 		}
 		cfg.SubagentsMaxConcurrent = n
+	case KeyWorkflowsEnabled:
+		b, err := ParseBool(value)
+		if err != nil {
+			return err
+		}
+		cfg.WorkflowsEnabled = b
+	case KeyWorkflowsMaxAgents:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > MaxWorkflowsMaxAgents {
+			return fmt.Errorf("workflows.max-agents must be an integer in [1,%d], got %q", MaxWorkflowsMaxAgents, value)
+		}
+		cfg.WorkflowsMaxAgents = n
+	case KeyWorkflowsQueueDepth:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < MinWorkflowsQueueDepth || n > MaxWorkflowsQueueDepth {
+			return fmt.Errorf("workflows.queue-depth must be an integer in [%d,%d], got %q", MinWorkflowsQueueDepth, MaxWorkflowsQueueDepth, value)
+		}
+		cfg.WorkflowsQueueDepth = n
+	case KeyModelsMaxConcurrent:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 || n > MaxModelsMaxConcurrent {
+			return fmt.Errorf("models.max-concurrent must be an integer in [0,%d], got %q", MaxModelsMaxConcurrent, value)
+		}
+		cfg.ModelsMaxConcurrent = n
+	case KeySubagentsOverCap:
+		switch value {
+		case SubagentsOverCapReject, SubagentsOverCapQueue:
+			cfg.SubagentsOverCap = value
+		default:
+			return fmt.Errorf("subagents.over-cap must be %q or %q, got %q", SubagentsOverCapReject, SubagentsOverCapQueue, value)
+		}
 	case KeySearchProviders:
 		list, err := ParseNameList(value)
 		if err != nil {
@@ -790,6 +869,11 @@ func Describe(cfg Settings, secretSet func(string) bool, dbPath string) string {
 	fmt.Fprintf(&b, "auto-wake: %s\n", strconv.FormatBool(cfg.AutoWake))
 	fmt.Fprintf(&b, "auto-wake-limit: %s\n", strconv.Itoa(cfg.AutoWakeLimit))
 	fmt.Fprintf(&b, "subagents.max-concurrent: %s\n", orDefault(strconv.Itoa(cfg.SubagentsMaxConcurrent), strconv.Itoa(DefaultSubagentsMaxConcurrent)))
+	fmt.Fprintf(&b, "subagents.over-cap: %s\n", orDefault(cfg.SubagentsOverCap, SubagentsOverCapReject))
+	fmt.Fprintf(&b, "workflows.enabled: %s\n", strconv.FormatBool(cfg.WorkflowsEnabled))
+	fmt.Fprintf(&b, "workflows.max-agents: %s\n", orDefault(strconv.Itoa(cfg.WorkflowsMaxAgents), strconv.Itoa(DefaultWorkflowsMaxAgents)))
+	fmt.Fprintf(&b, "workflows.queue-depth: %s\n", orDefault(strconv.Itoa(cfg.WorkflowsQueueDepth), strconv.Itoa(DefaultWorkflowsQueueDepth)))
+	fmt.Fprintf(&b, "models.max-concurrent: %s\n", strconv.Itoa(cfg.ModelsMaxConcurrent))
 	return b.String()
 }
 
@@ -899,6 +983,16 @@ func KeyValue(cfg Settings, key string) string {
 		return strconv.Itoa(cfg.AppsMaxBytes)
 	case KeySubagentsMaxConcurrent:
 		return strconv.Itoa(cfg.SubagentsMaxConcurrent)
+	case KeyWorkflowsEnabled:
+		return strconv.FormatBool(cfg.WorkflowsEnabled)
+	case KeyWorkflowsMaxAgents:
+		return strconv.Itoa(cfg.WorkflowsMaxAgents)
+	case KeyWorkflowsQueueDepth:
+		return strconv.Itoa(cfg.WorkflowsQueueDepth)
+	case KeyModelsMaxConcurrent:
+		return strconv.Itoa(cfg.ModelsMaxConcurrent)
+	case KeySubagentsOverCap:
+		return cfg.SubagentsOverCap
 	case KeySearchProviders:
 		return FormatNameList(cfg.SearchProviders)
 	case KeySearchSearXNGEndpoint:

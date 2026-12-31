@@ -101,7 +101,7 @@ func TestParseServerEntryErrors(t *testing.T) {
 
 // Given plain, empty, spaced, apostrophe-bearing, and tilde words,
 // When shellWord and shellQuote quote them, Then safe words pass through,
-// empty words become '', spaces and tildes force quoting, apostrophes are
+// empty words become ”, spaces and tildes force quoting, apostrophes are
 // escaped, and multi-argument commands quote each part.
 func TestShellWordQuoting(t *testing.T) {
 	for _, c := range []struct{ in, want string }{

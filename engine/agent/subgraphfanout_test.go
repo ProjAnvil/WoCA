@@ -259,6 +259,42 @@ func TestSubgraphCapRejects(t *testing.T) {
 	}
 }
 
+// Given queue mode at the default cap, When a batch of cap+1 Task calls
+// fans out, Then every child runs to done — the ninth holds at its node
+// entry until a sibling frees a slot, and nothing is rejected.
+func TestSubgraphCapQueues(t *testing.T) {
+	workdir := t.TempDir()
+	parent := &manyTaskModel{n: defaultMaxSubagents + 1}
+	a, err := New(Config{
+		Model:           parent,
+		SubagentModel:   language.NewFakeChatModel(language.WithResponses(messages.AI("sub done"))),
+		Registry:        tools.NewRegistry(workdir),
+		SystemPrompt:    "t",
+		PermissionMode:  config.ModeBypass,
+		WorkDir:         workdir,
+		SubagentOverCap: subagentOverCapQueue,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := runTaskViaGraphHist(t, a, "thread-cap-queue", messages.Human("go"))
+	reports := 0
+	for _, m := range final {
+		if m.Role != messages.RoleTool {
+			continue
+		}
+		switch {
+		case m.Content == "sub done":
+			reports++
+		default:
+			t.Fatalf("unexpected tool result %q", m.Content)
+		}
+	}
+	if reports != defaultMaxSubagents+1 {
+		t.Fatalf("reports=%d, want %d (no rejection in queue mode)", reports, defaultMaxSubagents+1)
+	}
+}
+
 // manyTaskModel emits n Task calls (ids t0..t(n-1)) until every one has a
 // tool result, then reports done.
 type manyTaskModel struct{ n int }

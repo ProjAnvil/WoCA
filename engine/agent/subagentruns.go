@@ -15,6 +15,7 @@ package agent
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -85,19 +86,84 @@ type SubagentEvent struct {
 // subagentRuns is the session-scoped registry behind Agent.subagents. Safe
 // for concurrent use; observers must not block.
 type subagentRuns struct {
-	mu       sync.Mutex
-	runs     map[string]*SubagentRun
-	bases    map[string]int
-	max      int
-	onChange func(session string)
-	onEvent  func(session string, ev SubagentEvent)
+	mu         sync.Mutex
+	runs       map[string]*SubagentRun
+	bases      map[string]int
+	max        int
+	queue      bool          // queue mode: over-cap children wait for slots (subagents.over-cap)
+	slotSignal chan struct{} // closed and replaced to wake slot waiters
+	onChange   func(session string)
+	onEvent    func(session string, ev SubagentEvent)
 }
 
-func newSubagentRuns(max int) *subagentRuns {
+// subagentOverCapQueue mirrors settings.SubagentsOverCapQueue ("queue");
+// duplicated so the agent package stays independent of the settings
+// vocabulary module.
+const subagentOverCapQueue = "queue"
+
+func newSubagentRuns(max int, queue bool) *subagentRuns {
 	if max <= 0 {
 		max = defaultMaxSubagents
 	}
-	return &subagentRuns{runs: map[string]*SubagentRun{}, bases: map[string]int{}, max: max}
+	return &subagentRuns{runs: map[string]*SubagentRun{}, bases: map[string]int{}, max: max, queue: queue}
+}
+
+// queueMode reports whether over-cap foreground children wait for slots
+// instead of being rejected at the decision pass.
+func (r *subagentRuns) queueMode() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.queue
+}
+
+// waitForSlot blocks until the session has a free foreground slot under
+// the cap, the ctx is done, or the registry is not in queue mode (no
+// gate). Callers pass the child node's Runtime: a cancelled parent run
+// aborts the wait. The wake signal is the close-and-replace slotSignal,
+// fired from finish and stopSession.
+func (r *subagentRuns) waitForSlot(ctx context.Context, session string) error {
+	if !r.queueMode() {
+		return nil
+	}
+	for {
+		r.mu.Lock()
+		if r.activeLocked(session) < r.max {
+			r.mu.Unlock()
+			return nil
+		}
+		if r.slotSignal == nil {
+			r.slotSignal = make(chan struct{})
+		}
+		ch := r.slotSignal
+		r.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// signalSlot wakes every slot waiter: a child reached a terminal state or
+// a session was torn down, so a slot may have freed.
+func (r *subagentRuns) signalSlot() {
+	r.mu.Lock()
+	if r.slotSignal != nil {
+		close(r.slotSignal)
+		r.slotSignal = nil
+	}
+	r.mu.Unlock()
+}
+
+// activeLocked is activeCount with the mutex already held.
+func (r *subagentRuns) activeLocked(session string) int {
+	n := 0
+	for _, run := range r.runs {
+		if run.Session == session && !run.State.terminal() {
+			n++
+		}
+	}
+	return n
 }
 
 func runKey(session, callID string) string { return session + "\x00" + callID }
@@ -211,6 +277,7 @@ func (r *subagentRuns) finish(run SubagentRun, state SubagentRunState) bool {
 	r.pruneFinishedLocked(session)
 	ev := SubagentEvent{Def: cur.Def, CallID: cur.CallID, Session: session, State: cur.State, Tokens: cur.Tokens, Report: cur.Report}
 	r.mu.Unlock()
+	r.signalSlot()
 	r.fire(ev)
 	r.change(session)
 	return true
@@ -258,13 +325,7 @@ func (r *subagentRuns) SetOnEvent(fn func(session string, ev SubagentEvent)) {
 func (r *subagentRuns) activeCount(session string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
-	for _, run := range r.runs {
-		if run.Session == session && !run.State.terminal() {
-			n++
-		}
-	}
-	return n
+	return r.activeLocked(session)
 }
 
 // capLimit reports the configured maximum (the subagents.max-concurrent
@@ -294,6 +355,7 @@ func (r *subagentRuns) stopSession(session string) int {
 		r.fire(ev)
 	}
 	if len(stopped) > 0 {
+		r.signalSlot()
 		r.change(session)
 	}
 	return len(stopped)

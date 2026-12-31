@@ -35,7 +35,7 @@ func testRun(session, callID string) SubagentRun {
 // stop cannot override done), active drops to 0, and the event trail reads
 // started/waiting/running/waiting/done.
 func TestSubagentRunsLifecycle(t *testing.T) {
-	r := newSubagentRuns(0) // 0 → the default cap
+	r := newSubagentRuns(0, false) // 0 → the default cap
 	if r.capLimit() != defaultMaxSubagents {
 		t.Fatalf("capLimit = %d, want the default %d", r.capLimit(), defaultMaxSubagents)
 	}
@@ -93,7 +93,7 @@ func TestSubagentRunsLifecycle(t *testing.T) {
 // When active counts and snapshots are read,
 // Then the entries are distinct per session.
 func TestSubagentRunsSessionScoped(t *testing.T) {
-	r := newSubagentRuns(8)
+	r := newSubagentRuns(8, false)
 	r.start(testRun("s1", "t1"))
 	r.start(testRun("s2", "t1")) // same call id, other session: distinct entry
 	if got := r.activeCount("s1"); got != 1 {
@@ -112,7 +112,7 @@ func TestSubagentRunsSessionScoped(t *testing.T) {
 // Then it stops the running and waiting children — not the done one —
 // leaving zero active, and is idempotent.
 func TestSubagentRunsStopSession(t *testing.T) {
-	r := newSubagentRuns(8)
+	r := newSubagentRuns(8, false)
 	r.start(testRun("s1", "t1"))
 	r.start(testRun("s1", "t2"))
 	r.waiting(testRun("s1", "t3")) // waiting children stop too
@@ -176,7 +176,7 @@ func TestSubagentsCapFromConfig(t *testing.T) {
 // Then at most MaxFinishedRecordsPerSession finished records survive, with
 // the newest kept.
 func TestSubagentRunsFinishedRecordsCapped(t *testing.T) {
-	r := newSubagentRuns(8)
+	r := newSubagentRuns(8, false)
 	for i := range 32 {
 		run := testRun("s1", string(rune('a'+i)))
 		r.start(run)
