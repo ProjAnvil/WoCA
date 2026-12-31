@@ -7,7 +7,7 @@ require (
 	github.com/projanvil/langchain-golang v0.20.0
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.10
 	github.com/projanvil/langchain-golang/langgraph/checkpoint/sqlite v0.3.10
-	github.com/projanvil/woca/engine v0.5.1
+	github.com/projanvil/woca/engine v0.5.2
 )
 
 require (
