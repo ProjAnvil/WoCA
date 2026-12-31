@@ -3,14 +3,17 @@ package prompt
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/projanvil/woca/engine/settings"
 )
 
 // Given known and bogus style names, When FindStyle resolves each,
-// Then empty/default/explanatory/learning resolve and bogus does not.
+// Then empty/default/concise/explanatory/learning resolve and bogus does not.
 func TestFindStyle(t *testing.T) {
-	for _, name := range []string{"", "default", "explanatory", "learning"} {
+	for _, name := range append([]string{""}, StyleNames()...) {
 		if _, ok := FindStyle(name); !ok {
 			t.Errorf("FindStyle(%q) not found", name)
 		}
@@ -37,9 +40,34 @@ func TestBuildWithStyleAppendsSection(t *testing.T) {
 	if !strings.HasPrefix(expl, base) {
 		t.Fatal("style section must append after the shared base (prompt-cache stable)")
 	}
+	concise := BuildWithStyle(dir, "", "m", "concise")
+	if !strings.Contains(concise, "Output style: Concise") {
+		t.Fatal("concise section missing")
+	}
+	// The brevity contract carries its safety carve-out verbatim: errors,
+	// test failures, and destructive-action confirmations stay full.
+	for _, want := range []string{"first sentence", "1-3 sentences", "Never truncate safety-critical output"} {
+		if !strings.Contains(concise, want) {
+			t.Errorf("concise section missing %q", want)
+		}
+	}
 	learn := BuildWithStyle(dir, "", "m", "learning")
 	if !strings.Contains(learn, "Output style: Learning") {
 		t.Fatal("learning section missing")
+	}
+}
+
+// Given the prompt-side style registry and the settings-side vocabulary
+// (keys.go hardcodes the names instead of importing this package — the
+// storage layer must not depend on prompt building, the same ownership
+// rule as the web-search provider ids), When the two lists are compared,
+// Then they match exactly: drift would make settings.Apply reject a style
+// the prompt offers, or accept one whose section FindStyle silently skips.
+func TestStyleNamesMatchSettingsVocabulary(t *testing.T) {
+	got := StyleNames()
+	want := settings.KnownOutputStyles()
+	if !slices.Equal(got, want) {
+		t.Fatalf("prompt.StyleNames() = %v but settings.KnownOutputStyles() = %v — update engine/settings/keys.go's output-style vocabulary (and its drift-guarded constants) to match engine/prompt/outputstyles.go", got, want)
 	}
 }
 

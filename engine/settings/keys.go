@@ -123,6 +123,34 @@ const (
 // for the worker's sandbox round-trip (512 MiB, design §10.3 m-7).
 const DefaultSandboxArchiveMaxBytes int64 = 536870912
 
+// Output-style names (the system prompt's answer-presentation presets).
+//
+// Ownership (same rule as the web-search provider ids, arch-cleanup F6):
+// the vocabulary lives here, hardcoded, because Apply must reject unknown
+// style names on write and the storage layer must not import the
+// prompt-building package (engine/prompt) to learn them. The prompt side
+// keeps its own registry in engine/prompt/outputstyles.go; the drift test
+// there (TestStyleNamesMatchSettingsVocabulary) fails when the two lists
+// diverge, so a style added to the prompt without this list is a test
+// failure, not a runtime surprise.
+const (
+	OutputStyleDefault     = "default"
+	OutputStyleConcise     = "concise"
+	OutputStyleExplanatory = "explanatory"
+	OutputStyleLearning    = "learning"
+)
+
+// KnownOutputStyles lists the style names accepted in output-style, in the
+// prompt registry's display order.
+func KnownOutputStyles() []string {
+	return []string{
+		OutputStyleDefault,
+		OutputStyleConcise,
+		OutputStyleExplanatory,
+		OutputStyleLearning,
+	}
+}
+
 // DefaultMsgPlaneSubject is the default run-dispatch notification subject.
 // It mirrors the message plane's own constant so the settings surface does
 // not depend on the enterprise plane package.
@@ -151,7 +179,7 @@ func KeyNames() []string {
 		KeyAnthropicAPIKey, KeyOpenAIAPIKey,
 		KeyClaudeSkills, KeyClaudeMCP, KeyBuiltinPlugins, KeyBuiltinSkills,
 		KeyDisabledPlugins,
-		KeyCheckpoint, KeyCheckpointDir, KeyPostgresURL,
+		KeyCheckpoint, KeyCheckpointDir, KeyPostgresURL, KeyOutputStyle,
 		KeyMemoryEngine, KeyLadyMDBPath, KeyLadyMEmbedding, KeyLadyMEmbeddingModel,
 		KeyLadyMEmbeddingBaseURL, KeyLadyMEmbeddingAPIKey, KeyLadyMLLM, KeyLadyMAutoRetain,
 		KeyLadyMTopK, KeyLadyMSystem2, KeyLadyMSystem2Interval,
@@ -243,6 +271,8 @@ func KeyHelp(key string) string {
 		return "checkpoint backend: none | file | sqlite | postgres (default sqlite; file keeps a sqlite checkpoints.db inside checkpoint-dir)"
 	case KeyCheckpointDir:
 		return "directory for the file checkpoint backend"
+	case KeyOutputStyle:
+		return "answer presentation style: default | concise | explanatory | learning (applies to sessions started after a restart; the TUI /output-style command switches live)"
 	case KeyPostgresURL:
 		return "postgres DSN for postgres backends (stored encrypted)"
 	case KeyMemoryEngine:
@@ -415,6 +445,17 @@ func Apply(cfg *Settings, key, value string) error {
 		cfg.CheckpointBackend = value
 	case KeyCheckpointDir:
 		cfg.CheckpointDir = value
+	case KeyOutputStyle:
+		// Fail-closed on writes, tolerant on reads: a typo is rejected here
+		// rather than silently skipping the style section, while a stored
+		// unknown value (a style removed in a newer woca) still loads —
+		// Normalize deliberately leaves OutputStyle as-is.
+		switch value {
+		case "", OutputStyleDefault, OutputStyleConcise, OutputStyleExplanatory, OutputStyleLearning:
+		default:
+			return fmt.Errorf("output-style must be one of %s, got %q", strings.Join(KnownOutputStyles(), " | "), value)
+		}
+		cfg.OutputStyle = value
 	case KeyMemoryEngine:
 		switch value {
 		case MemoryEngineLadyM, MemoryEngineNone, MemoryEngineRemote:
@@ -784,6 +825,8 @@ func KeyValue(cfg Settings, key string) string {
 		return cfg.CheckpointBackend
 	case KeyCheckpointDir:
 		return cfg.CheckpointDir
+	case KeyOutputStyle:
+		return cfg.OutputStyle
 	case KeyMemoryEngine:
 		return cfg.MemoryEngine
 	case KeyLadyMDBPath:

@@ -23,6 +23,13 @@ type Style struct {
 // Styles are the built-in output styles.
 var Styles = []Style{
 	{Name: "default", Description: "normal coding-assistant behavior"},
+	{Name: "concise", Description: "answer-first brevity — no preamble, no closing summary", Text: `# Output style: Concise
+
+Lead with the outcome: the first sentence states what happened or directly answers the question. Omit preamble, process narration, and closing summaries — do not restate the plan or wrap up at the end.
+
+For simple questions, answer in 1-3 sentences. Use structure (lists, code blocks, tables) only when the answer itself is structured.
+
+Never truncate safety-critical output to stay brief: errors, test failures, and destructive-action confirmations keep their full content.`},
 	{Name: "explanatory", Description: "answer first, then explain the reasoning", Text: `# Output style: Explanatory
 
 Provide the best possible answer to the user's request first. Then add a brief explanation section covering:

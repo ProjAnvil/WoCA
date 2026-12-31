@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -146,6 +147,7 @@ func TestKeyValueAllKeys(t *testing.T) {
 		SearchProviders: []string{"ddg-html"}, SearchSearXNGEndpoint: "https://searx.example",
 		SearchCustomEndpoint: "https://search.example/api", SearchAllowedDomains: []string{"go.dev"},
 		SearchDeniedDomains: []string{"spam.example"},
+		OutputStyle:         "concise",
 		ScvIdleIndex:        true, ScvIdleDelay: 20, ScvBin: "/opt/scv/bin/scv", ScvHome: "/var/scv",
 		LocalSandboxEnabled: true, LocalSandboxImage: "docker.io/library/alpine:3.21",
 	}
@@ -282,5 +284,36 @@ func TestProviderKeyRejectsGatewayNames(t *testing.T) {
 		if err := Apply(&cfg, KeyProvider, v); err == nil {
 			t.Fatalf("Apply(provider=%q) = nil error, want rejection", v)
 		}
+	}
+}
+
+// Given the output-style key, When Apply parses the vocabulary plus bogus
+// and case-drifted values, Then every known style and "" (the clear-to-
+// default spelling) land in the struct while unknown names are rejected
+// (fail-closed on writes), the key is listed in KeyNames, and KeyValue
+// renders it back.
+func TestApplyOutputStyle(t *testing.T) {
+	for _, v := range append([]string{""}, KnownOutputStyles()...) {
+		cfg := Settings{}
+		if err := Apply(&cfg, KeyOutputStyle, v); err != nil {
+			t.Fatalf("Apply(output-style=%q): %v", v, err)
+		}
+		if cfg.OutputStyle != v {
+			t.Fatalf("OutputStyle = %q, want %q", cfg.OutputStyle, v)
+		}
+	}
+	// Unknown and miscapitalized names must not silently fall back to the
+	// default style's missing section (Apply trims, so only post-trim
+	// garbage is a reject case).
+	for _, v := range []string{"bogus", "Concise"} {
+		if err := Apply(&Settings{}, KeyOutputStyle, v); err == nil {
+			t.Errorf("Apply(output-style=%q) = nil error, want rejection", v)
+		}
+	}
+	if !slices.Contains(KeyNames(), KeyOutputStyle) {
+		t.Fatal("KeyNames missing output-style")
+	}
+	if v := KeyValue(Settings{OutputStyle: "concise"}, KeyOutputStyle); v != "concise" {
+		t.Fatalf("KeyValue(output-style) = %q, want concise", v)
 	}
 }
