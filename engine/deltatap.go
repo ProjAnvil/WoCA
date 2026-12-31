@@ -27,6 +27,8 @@ import (
 	"github.com/projanvil/langchain-golang/core/runnables"
 	"github.com/projanvil/langchain-golang/core/schema"
 	coretools "github.com/projanvil/langchain-golang/core/tools"
+
+	"github.com/projanvil/woca/engine/agent"
 )
 
 // BlockType classifies one delta.
@@ -188,15 +190,8 @@ func (s *tappedStream) forward(chunk messages.Message) {
 }
 
 // reasoningKwargs reads the CC reasoning delta slice (deepseek
-// "reasoning_content", OpenRouter "reasoning").
+// "reasoning_content", OpenRouter "reasoning") — the agent package's
+// ReasoningKwargs, the one source shared with the SSE reasoning lane.
 func reasoningKwargs(kwargs map[string]any) string {
-	if kwargs == nil {
-		return ""
-	}
-	for _, key := range []string{"reasoning_content", "reasoning"} {
-		if s, ok := kwargs[key].(string); ok && s != "" {
-			return s
-		}
-	}
-	return ""
+	return agent.ReasoningKwargs(kwargs)
 }

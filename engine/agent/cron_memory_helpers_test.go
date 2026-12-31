@@ -1273,3 +1273,33 @@ func TestRetainGoalRecordsFileOperation(t *testing.T) {
 		t.Fatalf("blocked outcome = %q, want blocked", f.ops[1].Outcome)
 	}
 }
+
+// Given a Chat-Completions reasoning chunk (the CC kwargs shape:
+// reasoning_content rides AdditionalKwargs — the deepseek/OpenRouter
+// semantics the openai assembly surfaces via WithReasoningContentKwargs),
+// When ReasoningDeltaText extracts,
+// Then the kwargs reasoning joins the block reasoning: the web's SSE
+// reasoning lane feeds from this helper, and a kwargs-only chunk must not
+// fold into the answer text.
+func TestReasoningDeltaTextReadsChatCompletionsKwargs(t *testing.T) {
+	cc := messages.Message{
+		Content:          "answer",
+		AdditionalKwargs: map[string]any{"reasoning_content": "step one"},
+	}
+	if got := ReasoningDeltaText(cc); got != "step one" {
+		t.Fatalf("kwargs reasoning = %q, want %q", got, "step one")
+	}
+	// Both shapes in one chunk concatenate (blocks first, then kwargs).
+	mixed := messages.Message{
+		ContentBlocks:    []messages.ContentBlock{messages.ReasoningBlock{Reasoning: "block then "}},
+		AdditionalKwargs: map[string]any{"reasoning_content": "kwargs"},
+	}
+	if got := ReasoningDeltaText(mixed); got != "block then kwargs" {
+		t.Fatalf("mixed reasoning = %q", got)
+	}
+	// The OpenRouter spelling is the fallback.
+	or := messages.Message{AdditionalKwargs: map[string]any{"reasoning": "openrouter step"}}
+	if got := ReasoningDeltaText(or); got != "openrouter step" {
+		t.Fatalf("openrouter reasoning = %q", got)
+	}
+}

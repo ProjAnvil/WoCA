@@ -39,7 +39,12 @@ func TextDelta(chunk messages.Message) string {
 
 // ReasoningDeltaText extracts the incremental chain-of-thought text from a
 // streaming chunk (Anthropic thinking deltas, DeepSeek/GLM
-// reasoning_content), leaving the answer text to TextDelta.
+// reasoning_content), leaving the answer text to TextDelta. Two producer
+// shapes: Anthropic-family chunks carry a ReasoningBlock; Chat
+// Completions chunks (the deepseek semantics the openai assembly surfaces
+// via WithReasoningContentKwargs) carry the slice on
+// AdditionalKwargs["reasoning_content"] (OpenRouter spelling "reasoning")
+// — the same two shapes the delta tap consumes (deltatap.go).
 func ReasoningDeltaText(chunk messages.Message) string {
 	var b strings.Builder
 	for _, block := range chunk.ContentBlocks {
@@ -47,7 +52,26 @@ func ReasoningDeltaText(chunk messages.Message) string {
 			b.WriteString(rb.Reasoning)
 		}
 	}
+	if r := ReasoningKwargs(chunk.AdditionalKwargs); r != "" {
+		b.WriteString(r)
+	}
 	return b.String()
+}
+
+// ReasoningKwargs reads the Chat-Completions reasoning delta slice
+// (deepseek "reasoning_content", OpenRouter "reasoning"). One source for
+// both reasoning consumers: this helper (the SSE reasoning lane) and the
+// engine's delta tap (the host Events lane, deltatap.go).
+func ReasoningKwargs(kwargs map[string]any) string {
+	if kwargs == nil {
+		return ""
+	}
+	for _, key := range []string{"reasoning_content", "reasoning"} {
+		if s, ok := kwargs[key].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // MergeStreamChunks accumulates a streaming chunk into full. The first chunk
