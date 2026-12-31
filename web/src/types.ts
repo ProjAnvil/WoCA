@@ -290,6 +290,10 @@ export interface AppSettings {
   debug_log: boolean
   /** Where observability logs live (~/.woca/logs), empty when unwired. */
   log_dir: string
+  /** Answer-presentation preset baked into the system prompt ("default" when unset). */
+  output_style: string
+  /** The accepted output_style vocabulary, served so the radio list cannot drift from the engine registry. */
+  output_styles?: string[]
   memory_engine: 'ladym' | 'remote' | 'none'
   ladym_db_path: string
   ladym_embedding: string
@@ -358,6 +362,7 @@ export interface AppSettingsUpdate {
   checkpoint_dir?: string
   postgres_url?: string
   debug_log?: boolean
+  output_style?: string
   memory_engine?: string
   ladym_db_path?: string
   ladym_embedding?: string

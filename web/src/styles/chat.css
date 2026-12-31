@@ -542,6 +542,61 @@ html.dark .avatar.woca {
   display: block;
   color: var(--text);
 }
+
+/* Rendered mermaid diagrams (decorated post-render, sanitized SVG). Mermaid
+ * v13 draws through --mermaid-* custom properties whose fallbacks bake the
+ * render-time theme, so mapping them onto semantic tokens lets one render
+ * follow the html.dark toggle with no re-render — the same one-render,
+ * CSS-swaps approach as the shiki dual themes. */
+.mermaid-view {
+  padding: var(--space-4);
+  background: var(--surface);
+  overflow-x: auto;
+  --mermaid-fontFamily: var(--font-sans);
+  --mermaid-fontSize: var(--text-sm);
+  --mermaid-mainBkg: var(--surface-2);
+  --mermaid-nodeBorder: var(--border-strong);
+  --mermaid-primaryBorderColor: var(--border-strong);
+  --mermaid-nodeTextColor: var(--text);
+  --mermaid-lineColor: var(--muted);
+  --mermaid-arrowheadColor: var(--muted);
+  /* Generic text/fill slots shared across diagram families. */
+  --mermaid-textColor: var(--text);
+  --mermaid-primaryTextColor: var(--text);
+  --mermaid-primaryColor: var(--surface-2);
+  --mermaid-background: var(--surface);
+  --mermaid-edgeLabelBackground: var(--surface);
+  --mermaid-clusterBkg: var(--surface-2);
+  --mermaid-classText: var(--text);
+  /* Family-specific slots (sequence/state/er/gantt) so one render reads
+   * correctly in both modes; per-diagram accent palettes stay mermaid's. */
+  --mermaid-actorBkg: var(--surface-2);
+  --mermaid-actorBorder: var(--border-strong);
+  --mermaid-actorTextColor: var(--text);
+  --mermaid-actorLineColor: var(--border-strong);
+  --mermaid-signalColor: var(--muted);
+  --mermaid-signalTextColor: var(--text);
+  --mermaid-stateBkg: var(--surface-2);
+  --mermaid-stateLabelColor: var(--text);
+  --mermaid-transitionColor: var(--muted);
+  --mermaid-erMarkerFill: var(--muted);
+  --mermaid-erEdgeLabelBackground: var(--surface);
+  --mermaid-erEdgeLabelColor: var(--text);
+  --mermaid-taskBkgColor: var(--surface-2);
+  --mermaid-taskBorderColor: var(--border-strong);
+  --mermaid-taskTextColor: var(--text);
+  --mermaid-sectionBkgColor: var(--surface-2);
+  --mermaid-titleColor: var(--text);
+  --mermaid-gridColor: var(--border);
+  --mermaid-mindmapSectionFill: var(--surface-2);
+  --mermaid-mindmapSectionBorder: var(--border-strong);
+}
+.mermaid-view svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+}
 .markdown-body pre code {
   background: none;
   border: none;

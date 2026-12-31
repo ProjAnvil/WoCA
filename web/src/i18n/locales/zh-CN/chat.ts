@@ -150,4 +150,17 @@ export default {
     unreadable: '无法读取该应用的文件。',
     loadFailed: '应用加载失败。',
   },
+
+  // --- 回答内嵌待办清单（TodoWrite 工具卡片）---
+  todo: {
+    typeLabel: '任务',
+    progress: '已完成 {done}/{total}',
+    empty: '本次更新没有任务',
+    status: {
+      pending: '待处理',
+      in_progress: '进行中',
+      completed: '已完成',
+      cancelled: '已取消',
+    },
+  },
 }

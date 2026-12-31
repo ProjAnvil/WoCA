@@ -14,6 +14,7 @@ import {
   Globe,
   Lock,
   LogOut,
+  MessageSquareText,
   Network,
   Palette,
   Plug,
@@ -49,6 +50,7 @@ import { getEdgeBridges, type EdgeBridge } from '../api/client'
 import MessagePlaneSection from './settings/MessagePlaneSection.vue'
 import CodeIndexSection from './settings/CodeIndexSection.vue'
 import SandboxSection from './settings/SandboxSection.vue'
+import OutputStyleSection from './settings/OutputStyleSection.vue'
 import MemorySection from './settings/MemorySection.vue'
 import ModelSection from './settings/ModelSection.vue'
 import StatsSection from './settings/StatsSection.vue'
@@ -66,6 +68,7 @@ const isAdmin = computed(() => auth.me?.role === 'admin' || auth.me?.role === 't
 const baseSections = [
   { id: 'appearance', label: 'settings.nav.appearance', icon: Palette },
   { id: 'preferences', label: 'settings.nav.preferences', icon: Settings2 },
+  { id: 'outputstyle', label: 'settings.nav.outputstyle', icon: MessageSquareText },
   { id: 'provider', label: 'settings.nav.provider', icon: Server },
   { id: 'claudeenv', label: 'settings.nav.claudeenv', icon: Plug },
   { id: 'plugins', label: 'settings.nav.plugins', icon: Puzzle },
@@ -81,17 +84,17 @@ const baseSections = [
 // The message plane is an enterprise feature: the nav entry appears only
 // when the server reports a dispatching deployment.
 const sections = computed(() => [
-  ...baseSections.slice(0, 4), // through claudeenv
+  ...baseSections.slice(0, 5), // through claudeenv
   // The Org config page (config-plane delivery, read-only): bridge only —
   // personal and plain-server editions have no config-plane channel.
   ...(statusInfo.value?.edition === 'bridge'
     ? [{ id: 'managed', label: 'settings.nav.managed', icon: CloudDownload }]
     : []),
-  ...baseSections.slice(4, 7), // plugins, websearch, storage
+  ...baseSections.slice(5, 8), // plugins, websearch, storage
   ...(server.server?.msg_plane_available
     ? [{ id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio }]
     : []),
-  ...baseSections.slice(8), // memory, codeindex, sandbox, model, stats
+  ...baseSections.slice(9), // memory, codeindex, sandbox, model, stats
   // The bridge switcher (access point) appears only behind an edge access
   // point — the probe answers null on direct-bridge and personal
   // origins, so nothing else changes shape.
@@ -285,6 +288,7 @@ onBeforeUnmount(() => {
             <div :key="active" class="settings-section-host">
               <AppearanceSection v-if="active === 'appearance'" />
               <PreferencesSection v-if="active === 'preferences'" />
+              <OutputStyleSection v-if="active === 'outputstyle'" />
               <ProviderSection v-if="active === 'provider'" :locked="providerLocked" @navigate="active = $event" />
               <ClaudeEnvSection v-if="active === 'claudeenv'" :bridge="isBridge" />
               <ManagedSection v-if="active === 'managed'" :status="statusInfo" />

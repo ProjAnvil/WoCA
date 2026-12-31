@@ -72,6 +72,9 @@ const SCV_KEYS = [
 // Local sandbox keys (sandbox section): live-applied on the next run.
 const SANDBOX_KEYS = ['local_sandbox_enabled', 'local_sandbox_image'] as const
 
+// Output style key (outputstyle section): applies after a restart.
+const OUTPUT_STYLE_KEYS = ['output_style'] as const
+
 // Secret keys: forwarded only when the user typed a non-empty draft.
 const SECRET_KEYS = [
   'anthropic_api_key',
@@ -87,6 +90,7 @@ const REGISTERED = [
   ...LANGFUSE_KEYS,
   ...SCV_KEYS,
   ...SANDBOX_KEYS,
+  ...OUTPUT_STYLE_KEYS,
   ...SECRET_KEYS,
 ]
 
@@ -110,6 +114,10 @@ describe('serverSettings SECTION_KEYS registry', () => {
   })
 
   it.each([...SECRET_KEYS])('secret key %s lands in a section', (key) => {
+    expect(sectionsOwning(key).length).toBeGreaterThan(0)
+  })
+
+  it.each([...OUTPUT_STYLE_KEYS])('output-style key %s lands in a section', (key) => {
     expect(sectionsOwning(key).length).toBeGreaterThan(0)
   })
 
@@ -229,6 +237,27 @@ describe('serverSettings saveSection subset PUT', () => {
     expect(patch.langfuse_enabled).toBe(true)
     expect(patch.langfuse_base_url).toBe('https://lf.example')
     expect(Object.keys(patch).every((k) => k.startsWith('langfuse_'))).toBe(true)
+  })
+
+  it('output-style save PUTs only the style key and drafts the radio value', async () => {
+    const s = useServerSettingsStore()
+    api.getSettings.mockResolvedValue(
+      settingsDoc({ output_style: 'explanatory', output_styles: ['default', 'concise', 'explanatory'] }),
+    )
+    await s.loadServer()
+    expect(s.outputStyle).toBe('explanatory')
+    // The radio list comes from the served vocabulary, not a web-side copy.
+    expect(s.outputStyles).toEqual(['default', 'concise', 'explanatory'])
+    s.outputStyle = 'concise'
+    expect(s.sectionDirty('outputstyle')).toBe(true)
+    await s.saveSection('outputstyle')
+    await flushPromises()
+    expect(api.updateSettings).toHaveBeenCalledTimes(1)
+    const patch = api.updateSettings.mock.calls[0][0] as Record<string, unknown>
+    expect(patch).toEqual({ output_style: 'concise' })
+    // The post-save reload keeps the radio on the saved style.
+    expect(s.outputStyle).toBe('explanatory')
+    expect(s.sectionDirty('outputstyle')).toBe(false)
   })
 })
 

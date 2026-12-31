@@ -33,6 +33,7 @@ export default {
   nav: {
     appearance: '外观',
     preferences: '偏好',
+    outputstyle: '输出风格',
     provider: '模型服务商',
     claudeenv: '技能与 MCP',
     plugins: '插件',
@@ -71,6 +72,23 @@ export default {
     debugLog: '调试日志',
     debugLogHint: '开启后记录 graph / session / message 级完整日志（即时生效）{dir}',
     debugLogTitle: '服务端持久化设置：开启后气泡下出现 debug 复制按钮',
+  },
+  outputStyle: {
+    title: '输出风格',
+    intro:
+      '决定助手如何呈现答案——工具与知识不变，只改变表达方式。保存后在重启后的新会话生效。（终端应用另有 /output-style 命令可即时切换其当前会话；在网页聊天里输入它只会当作普通消息发送。）',
+    style: {
+      default: '默认',
+      concise: '简洁',
+      explanatory: '讲解',
+      learning: '学习',
+    },
+    styleHint: {
+      default: '常规编码助手行为',
+      concise: '第一句给答案；无开场白，无收尾总结',
+      explanatory: '先给答案，再解释推理过程',
+      learning: '苏格拉底式——引导而非代劳',
+    },
   },
   provider: {
     title: '模型服务商',

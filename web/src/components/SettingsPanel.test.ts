@@ -126,6 +126,7 @@ describe('SettingsPanel', () => {
     const ids = [
       'appearance',
       'preferences',
+      'outputstyle',
       'provider',
       'claudeenv',
       'plugins',
@@ -156,6 +157,7 @@ describe('SettingsPanel', () => {
     const ids = [
       'appearance',
       'preferences',
+      'outputstyle',
       'provider',
       'claudeenv',
       'plugins',

@@ -33,6 +33,7 @@ import { useToastStore } from './toast'
 export type SectionId =
   | 'appearance'
   | 'preferences'
+  | 'outputstyle'
   | 'provider'
   | 'storage'
   | 'memory'
@@ -44,6 +45,7 @@ export type SectionId =
 export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
   appearance: [],
   preferences: [],
+  outputstyle: ['output_style'],
   provider: [
     'provider',
     'model',
@@ -160,6 +162,13 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   const memoryBackend = ref<MemoryBackend>('sqlite')
   const postgresURL = ref('')
   const debugLog = ref(false)
+  // Answer-presentation preset (server-persisted; applies after restart —
+  // the section's save toast carries that, not a live swap). outputStyles
+  // is the served vocabulary: the radio list renders from it, so an
+  // engine-side style addition flows here without a web change (the
+  // pre-load default matches the current registry only for first paint).
+  const outputStyle = ref('default')
+  const outputStyles = ref<string[]>(['default', 'concise', 'explanatory', 'learning'])
   const langfuseEnabled = ref(false)
   const langfuseBaseURL = ref('')
   const langfusePublicKey = ref('')
@@ -273,6 +282,8 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       }
       checkpointBackend.value = s.checkpoint_backend || 'sqlite'
       memoryBackend.value = s.memory_backend || 'sqlite'
+      outputStyle.value = s.output_style || 'default'
+      if (s.output_styles?.length) outputStyles.value = s.output_styles
       // Drift past the dispatch baseline is a mid-flight toggle — keep it;
       // otherwise the ref takes the server's truth verbatim.
       const debugLogDrifted = debugLog.value !== debugLogBaseline ? debugLog.value : null
@@ -343,6 +354,7 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       set: (v) => (memoryBackend.value = v as MemoryBackend),
     },
     postgres_url: { get: () => postgresURL.value, set: (v) => (postgresURL.value = String(v)) },
+    output_style: { get: () => outputStyle.value, set: (v) => (outputStyle.value = String(v)) },
     memory_engine: {
       get: () => memoryEngine.value,
       set: (v) => (memoryEngine.value = v as 'ladym' | 'remote' | 'none'),
@@ -599,6 +611,8 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     memoryBackend,
     postgresURL,
     debugLog,
+    outputStyle,
+    outputStyles,
     msgPlaneMode,
     msgPlaneNATSURL,
     msgPlaneSubject,

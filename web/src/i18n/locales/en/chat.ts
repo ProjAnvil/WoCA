@@ -150,4 +150,17 @@ export default {
     unreadable: "This app's file could not be read.",
     loadFailed: 'This app failed to load.',
   },
+
+  // --- inline task list (the TodoWrite tool's card) ---
+  todo: {
+    typeLabel: 'Tasks',
+    progress: '{done} of {total} done',
+    empty: 'No tasks in this update',
+    status: {
+      pending: 'Pending',
+      in_progress: 'In progress',
+      completed: 'Done',
+      cancelled: 'Cancelled',
+    },
+  },
 }

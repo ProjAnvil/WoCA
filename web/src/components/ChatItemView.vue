@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bell, Brain, Bug, Check, ChevronDown, Copy, Loader2, RotateCcw, Target, X } from 'lucide-vue-next'
-import type { ChatItem } from '../types'
+import type { ChatItem, TodoItem } from '../types'
 import { renderMarkdown, markdownToPlain } from '../lib/markdown'
 import { decorateCodeBlocks, highlightCodeBlocks } from '../lib/codeBlocks'
 import {
@@ -26,6 +26,7 @@ import Avatar from './Avatar.vue'
 import WCollapseCard from './ui/WCollapseCard.vue'
 import WDropdown from './ui/WDropdown.vue'
 import AppCard from './AppCard.vue'
+import TodoCard from './TodoCard.vue'
 
 const props = defineProps<{ item: ChatItem; undoable?: boolean }>()
 const emit = defineEmits<{ (e: 'render-tick'): void }>()
@@ -257,6 +258,66 @@ const appMeta = computed(() => {
   return { title, slug, running: it.result === undefined }
 })
 
+// The TodoWrite tool's card is the session's task list at the call's
+// position — Codex's update_plan card. The checklist rides the structured
+// args (todos: content/status/active_form), nothing is parsed from the
+// result text. By default TodoWrite replaces the list wholesale (the tool
+// description's "send every item each time"), so each card is a snapshot
+// of its own call and the last call's card is the current state. A merge
+// call (merge:true) carries only a delta in its args — untouched
+// pre-existing items never appear in them, so the args cannot reconstruct
+// the merged list; those calls fall back to the generic tool card (whose
+// result text shows the merged list), keeping the card's whole-list
+// invariant true. Like the app card, both mapping layers (live stream,
+// transcript reload) produce this same tool_call shape, so reload parity is
+// structural — and a FAILED call (result begins with "Error:") falls back
+// to the generic tool card too: the list never landed, and a checklist
+// would misdescribe a rejected write.
+const isTodoCard = computed(() => {
+  const it = props.item
+  return (
+    it.kind === 'tool_call' &&
+    it.name === 'TodoWrite' &&
+    it.args.merge !== true &&
+    !/error:/i.test(String(it.result ?? '').trimStart())
+  )
+})
+
+// The wire-stable todo statuses (the web twin of tools.Todo's Status values
+// in engine/tools/todo.go); anything else degrades to pending so a garbled
+// arg never renders raw.
+const TODO_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'completed', 'cancelled'])
+
+function isTodoStatus(value: unknown): value is TodoItem['status'] {
+  return typeof value === 'string' && TODO_STATUSES.has(value)
+}
+
+// todoItemsOf normalizes the args' todos array into TodoItem rows — the same
+// tolerant per-field reads the app card applies to its args (title, slug):
+// non-objects drop out, unknown statuses degrade to pending, and only
+// non-empty active_form strings pass through.
+function todoItemsOf(args: Record<string, unknown>): TodoItem[] {
+  const raw = args.todos
+  if (!Array.isArray(raw)) return []
+  const out: TodoItem[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const e = entry as Record<string, unknown>
+    out.push({
+      content: typeof e.content === 'string' ? e.content : '',
+      status: isTodoStatus(e.status) ? e.status : 'pending',
+      ...(typeof e.active_form === 'string' && e.active_form ? { active_form: e.active_form } : {}),
+    })
+  }
+  return out
+}
+
+const todoMeta = computed(() => {
+  const it = props.item
+  if (it.kind !== 'tool_call' || it.name !== 'TodoWrite') return null
+  return { todos: todoItemsOf(it.args), running: it.result === undefined }
+})
+
 /* -------------------------------- copy actions ---------------------------- */
 
 const copied = ref<'md' | 'plain' | 'debug' | ''>('')
@@ -453,6 +514,16 @@ function copyDebugInfo() {
     :slug="appMeta.slug"
     :running="appMeta.running"
     @render-tick="emit('render-tick')"
+  />
+
+  <!-- task list (TodoWrite): the model's declared plan at the call's
+       position — a checklist rendered from the structured args, never the
+       result text; the generic tool card never renders for this name. -->
+  <TodoCard
+    v-else-if="isTodoCard && todoMeta"
+    class="stream-card"
+    :todos="todoMeta.todos"
+    :running="todoMeta.running"
   />
 
   <!-- tool call: input and output share one card (result merges in when it

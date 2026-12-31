@@ -1,11 +1,14 @@
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import i18n from '../i18n'
 import ChatItemView from './ChatItemView.vue'
 import { useSettingsStore } from '../stores/settings'
 import { useServerSettingsStore } from '../stores/serverSettings'
-import type { ChatItem } from '../types'
+import { messagesToItems } from '../lib/transcript'
+import { createItemMutations } from '../stores/sessions/items'
+import type { ChatItem, TranscriptMessage } from '../types'
 import { getWorkspaceFile } from '../api/workspace'
 
 // The AppWrite branch mounts AppCard, whose fetch rides the workspace api —
@@ -383,5 +386,147 @@ describe('inline app card (AppWrite)', () => {
     // Nothing fetches: the app-shaped missing-copy must never describe a
     // validation rejection.
     expect(fetchFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('inline task list card (TodoWrite)', () => {
+  const todoArgs = {
+    todos: [
+      { content: 'scan the registry', status: 'completed' },
+      { content: 'wire the panel', status: 'in_progress', active_form: 'wiring the panel' },
+      { content: 'write the spec', status: 'pending' },
+    ],
+  }
+  const todoResult = '[x] scan the registry\n[>] wiring the panel\n[ ] write the spec\n'
+
+  const todoCall = (result?: string): ChatItem =>
+    ({
+      id: 'tw1',
+      kind: 'tool_call',
+      toolCallId: 'tcw1',
+      name: 'TodoWrite',
+      args: todoArgs,
+      ...(result !== undefined ? { result } : {}),
+    }) as ChatItem
+
+  const openCard = async (w: ReturnType<typeof mountItem>) => {
+    await w.get('.w-collapse-head').trigger('click')
+  }
+
+  it('derives the task card through both mapping layers (reload + live stream)', () => {
+    // The reload layer: messagesToItems rebuilds the persisted transcript
+    // (AI tool_calls + the tool result message).
+    const msgs: TranscriptMessage[] = [
+      { role: 'ai', content: '', tool_calls: [{ id: 'tw-r', name: 'TodoWrite', args: todoArgs }] },
+      { role: 'tool', tool_call_id: 'tw-r', content: todoResult },
+    ]
+    const reloaded = messagesToItems(msgs).filter((i) => i.kind === 'tool_call')
+    expect(reloaded).toHaveLength(1)
+
+    // The live-stream layer: the sessions store's item mutations apply the
+    // same SSE events a running turn delivers (tool_call, then tool_result).
+    const state = {
+      items: ref<Record<string, ChatItem[]>>({}),
+      streamingId: ref<Record<string, string | null>>({}),
+      reasoningId: ref<Record<string, string | null>>({}),
+      goalNoteId: ref<Record<string, string | null>>({}),
+      runId: ref<Record<string, string>>({}),
+    }
+    const live = createItemMutations(state)
+    live.addToolCall('s1', { id: 'tw-s', name: 'TodoWrite', args: todoArgs })
+    live.addToolResult('s1', { tool_call_id: 'tw-s', content: todoResult })
+    const streamed = state.items.value['s1']
+    expect(streamed).toHaveLength(1)
+
+    // Both layers' items are the tool_call shape the card derives from —
+    // the derivation is structural, so reload parity holds by construction.
+    for (const item of [reloaded[0], streamed[0]]) {
+      const w = mountItem(item)
+      expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(true)
+      expect(w.find('.tool-args').exists()).toBe(false)
+    }
+  })
+
+  it('renders the checklist from the args (statuses, active_form lead, sr-only text)', async () => {
+    const w = mountItem(todoCall(todoResult))
+    expect(w.get('.w-collapse-title').text()).toBe(i18n.global.t('chat.todo.typeLabel'))
+    // Settled meta counts the completed rows (the activity panel's rule).
+    expect(w.get('.stream-card').text()).toContain(
+      i18n.global.t('chat.todo.progress', { done: 1, total: 3 }),
+    )
+    await openCard(w)
+    const rows = w.findAll('.todo-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('scan the registry')
+    // in_progress leads with the present-tense label, not the content.
+    expect(rows[1].text()).toContain('wiring the panel')
+    expect(rows[1].text()).not.toContain('wire the panel')
+    expect(rows[2].text()).toContain('write the spec')
+    // Status words reach screen readers too (never color alone).
+    for (const key of ['pending', 'in_progress', 'completed'] as const) {
+      expect(w.text()).toContain(i18n.global.t(`chat.todo.status.${key}`))
+    }
+  })
+
+  it('a running TodoWrite shows the live task card, never the tool-input card', () => {
+    const w = mountItem(todoCall())
+    expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(true)
+    expect(w.get('.stream-card').text()).toContain(i18n.global.t('chat.running'))
+    expect(w.get('.stream-card').text()).not.toContain(i18n.global.t('chat.input'))
+    expect(w.find('.w-collapse-live').exists()).toBe(true)
+    expect(w.find('.tool-status-running').exists()).toBe(true)
+  })
+
+  it('an emptied list renders the empty state (whole-replace clears it)', async () => {
+    const w = mountItem({
+      id: 'tw2',
+      kind: 'tool_call',
+      toolCallId: 'tcw2',
+      name: 'TodoWrite',
+      args: { todos: [] },
+      result: '(no todos)',
+    } as ChatItem)
+    expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(true)
+    await openCard(w)
+    expect(w.get('.todo-empty').text()).toContain(i18n.global.t('chat.todo.empty'))
+    expect(w.find('.todo-row').exists()).toBe(false)
+  })
+
+  it('a failed TodoWrite falls back to the generic tool card (no list landed)', async () => {
+    const w = mountItem(todoCall('Error: unmarshaling tool arguments: invalid character'))
+    expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(false)
+    expect(w.get('.stream-card').text()).toContain('TodoWrite')
+    await openCard(w)
+    expect(w.find('.tool-args').exists()).toBe(true)
+  })
+
+  it('a merge TodoWrite falls back to the generic tool card (args are only a delta)', async () => {
+    // merge:true updates matching entries and appends new ones (the store's
+    // Merge), so untouched pre-existing items never appear in the args — a
+    // checklist rendered from them would omit rows and undercount the
+    // progress meta. The merged list is not reconstructible from the
+    // structured args, and the result text must not be parsed, so the call
+    // keeps the generic card (its result text shows the merged list).
+    const w = mountItem({
+      id: 'tw3',
+      kind: 'tool_call',
+      toolCallId: 'tcw3',
+      name: 'TodoWrite',
+      args: { merge: true, todos: [{ content: 'wire the panel', status: 'completed' }] },
+      result: '[x] scan the registry\n[x] wire the panel\n[ ] write the spec\n',
+    } as ChatItem)
+    expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(false)
+    await openCard(w)
+    expect(w.get('.stream-card').text()).toContain('TodoWrite')
+    expect(w.find('.tool-args').exists()).toBe(true)
+  })
+
+  it('other tool names keep the generic card (the branch is name-scoped)', () => {
+    const w = mountItem({
+      id: 't9', kind: 'tool_call', toolCallId: 'tc9', name: 'Write',
+      args: { file_path: 'x.go' }, result: 'Wrote 1 bytes to x.go',
+    } as ChatItem)
+    expect(w.findComponent({ name: 'TodoCard' }).exists()).toBe(false)
+    expect(w.get('.stream-card').text()).toContain('Write')
   })
 })

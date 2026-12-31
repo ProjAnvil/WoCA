@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { highlightCode } from './highlight'
 
 export interface CodeCopyLabels {
@@ -20,9 +21,13 @@ export function decorateCodeBlocks(root: HTMLElement, labels: CodeCopyLabels): v
     root.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.code-copy')
       if (!btn) return
-      const code = btn.closest('.code-block')?.querySelector('pre code')
-      if (!code) return
-      void navigator.clipboard.writeText(code.textContent ?? '').then(() => {
+      const block = btn.closest<HTMLElement>('.code-block')
+      // A rendered mermaid diagram keeps its source in a data attribute (the
+      // <pre> it copied from is gone); plain code blocks copy the <code>.
+      const text =
+        block?.querySelector('pre code')?.textContent ?? block?.dataset.mermaidSource ?? ''
+      if (!text) return
+      void navigator.clipboard.writeText(text).then(() => {
         btn.classList.add('copied')
         btn.setAttribute('aria-label', labels.copied)
         window.setTimeout(() => {
@@ -54,6 +59,103 @@ export function decorateCodeBlocks(root: HTMLElement, labels: CodeCopyLabels): v
     head.append(label, btn)
     pre.replaceWith(wrap)
     wrap.append(head, pre)
+    if (lang === 'mermaid') {
+      // Keep the source reachable for the copy button once the <pre> is
+      // replaced by the rendered view.
+      wrap.dataset.mermaidSource = code?.textContent ?? ''
+      void renderMermaidInto(wrap, wrap.dataset.mermaidSource)
+    }
+  }
+}
+
+// ---- mermaid diagrams (fenced ```mermaid blocks) ----
+
+/** Sanitizer profile for rendered diagram SVG: the diagram is model-authored
+ * (untrusted) markup rendered into the host DOM, and mermaid v13 does not
+ * sanitize its own output (v12's securityLevel/DOMPurify pass is gone), so
+ * this pass is the isolation boundary. foreignObject stays because some
+ * diagram types (block/usecase/venn) lay labels out with it; DOMPurify
+ * sanitizes its HTML content under the html profile. */
+const MERMAID_SANITIZE: Parameters<typeof DOMPurify.sanitize>[1] = {
+  USE_PROFILES: { svg: true, svgFilters: true, html: true },
+  ADD_TAGS: ['foreignObject'],
+}
+
+let mermaidSeq = 0
+
+/** Mermaid theme following the light/dark toggle (html.dark), the same mode
+ * signal the shiki dual themes key off. */
+function currentMermaidTheme(): 'default' | 'dark' {
+  return document.documentElement.classList.contains('dark') ? 'dark' : 'default'
+}
+
+let themeObserver: MutationObserver | null = null
+
+/** Re-render diagrams whose baked theme fallbacks went stale after a theme
+ * flip. The --mermaid-* token overrides in chat.css follow html.dark without
+ * a re-render; per-diagram accent palettes do not, so those are refreshed.
+ * One document-level observer, created only after the first diagram renders.
+ * A render in flight marks its .code-block wrapper pending, and the sweep
+ * skips pending wrappers so rapid toggles cannot stack concurrent renders of
+ * the same diagram. */
+function watchMermaidTheme(): void {
+  if (themeObserver) return
+  themeObserver = new MutationObserver(() => {
+    const theme = currentMermaidTheme()
+    for (const view of Array.from(document.querySelectorAll<HTMLElement>('.mermaid-view'))) {
+      const host = view.closest<HTMLElement>('.code-block') ?? view
+      if (view.dataset.mermaidTheme === theme || host.dataset.mermaidPending === '1') continue
+      void renderMermaidInto(host, view.dataset.mermaidSource ?? '')
+    }
+  })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+}
+
+/**
+ * Lazy-render a mermaid diagram inside its .code-block wrapper: dynamic
+ * import (the mermaid chunk loads only when a diagram is on the page),
+ * render to an SVG string, sanitize, and swap the <pre> for a .mermaid-view
+ * div. On failure the fenced source simply stays visible in the <pre>. A
+ * render landing on a node v-html has since replaced is inert (same
+ * convention as the shiki pass). While a render is in flight the wrapper
+ * carries data-mermaid-pending, which the theme sweep respects — including
+ * across the converging re-render, which re-marks the wrapper before its
+ * first await and owns the flag from there (the outer call's cleanup skips
+ * it, so no window exists where an in-flight render is unmarked).
+ */
+async function renderMermaidInto(wrap: HTMLElement, source: string): Promise<void> {
+  if (!source) return
+  wrap.dataset.mermaidPending = '1'
+  const theme = currentMermaidTheme()
+  // Set when the completion-time staleness re-check hands off to a fresh
+  // render: the flag then belongs to the re-entered call, and this call's
+  // finally must NOT clear it.
+  let handedOff = false
+  try {
+    const mermaid = (await import('mermaid')).default
+    const { svg } = await mermaid.render(`woca-mermaid-${++mermaidSeq}`, source, {
+      config: { theme },
+    })
+    if (!wrap.isConnected) return
+    const view = document.createElement('div')
+    view.className = 'mermaid-view'
+    view.dataset.mermaidTheme = theme
+    view.dataset.mermaidSource = wrap.dataset.mermaidSource ?? source
+    view.innerHTML = DOMPurify.sanitize(svg, MERMAID_SANITIZE)
+    for (const old of Array.from(wrap.querySelectorAll('pre, .mermaid-view'))) old.remove()
+    wrap.append(view)
+    watchMermaidTheme()
+    delete wrap.dataset.mermaidPending
+    // A flip during the render leaves the baked fallbacks one theme behind;
+    // one converging re-render, which re-marks the wrapper pending itself.
+    if (theme !== currentMermaidTheme()) {
+      handedOff = true
+      void renderMermaidInto(wrap, source)
+    }
+  } catch {
+    // Parse or render failure: the source <pre> is the honest fallback.
+  } finally {
+    if (!handedOff) delete wrap.dataset.mermaidPending
   }
 }
 

@@ -33,6 +33,7 @@ export default {
   nav: {
     appearance: 'Appearance',
     preferences: 'Preferences',
+    outputstyle: 'Output style',
     provider: 'Model Provider',
     claudeenv: 'Skills & MCP',
     plugins: 'Plugins',
@@ -75,6 +76,23 @@ export default {
       'When enabled, records full graph / session / message level logs (takes effect immediately){dir}',
     debugLogTitle:
       'Server-persisted setting: when enabled, a debug copy button appears under message bubbles',
+  },
+  outputStyle: {
+    title: 'Output style',
+    intro:
+      'How the assistant presents its answers — same tools and knowledge, a different presentation contract. Saved changes apply to sessions started after a restart. (The terminal app also has a /output-style command that switches its live session; typing it here in the web chat just sends it as a message.)',
+    style: {
+      default: 'Default',
+      concise: 'Concise',
+      explanatory: 'Explanatory',
+      learning: 'Learning',
+    },
+    styleHint: {
+      default: 'normal coding-assistant behavior',
+      concise: 'the first sentence answers; no preamble, no closing summary',
+      explanatory: 'answer first, then explain the reasoning',
+      learning: 'Socratic mode — guide instead of solving',
+    },
   },
   provider: {
     title: 'Model Provider',
