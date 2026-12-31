@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -136,5 +137,58 @@ func TestSettingsSaveFailureAfterClose(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("PUT after close: status %d, want 500", resp.StatusCode)
+	}
+}
+
+// Given a settings store, When output_style is patched end to end, Then a
+// valid name persists and reports restart_required (the style is baked
+// into the system prompt at agent assembly — RebuildModel does not rebuild
+// it), the GET payload echoes the concrete name ("default" when unset),
+// and an unknown name is a 400 that leaves the store unchanged.
+func TestSettingsOutputStylePatch(t *testing.T) {
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ts := newTestServer(t, Config{Settings: st})
+
+	// Unset loads and GETs as the concrete default, and the payload serves
+	// the accepted vocabulary so the web radio list cannot drift from the
+	// engine registry.
+	if got := getSettings(t, ts)["output_style"]; got != "default" {
+		t.Fatalf("output_style before PUT = %v, want default", got)
+	}
+	if got := getSettings(t, ts)["output_styles"]; !reflect.DeepEqual(got, []any{"default", "concise", "explanatory", "learning"}) {
+		t.Fatalf("output_styles = %v, want the settings.KnownOutputStyles() vocabulary", got)
+	}
+
+	status, body := putSettings(t, ts, `{"output_style":"concise"}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT status = %d, body %v", status, body)
+	}
+	if !body["restart_required"].(bool) {
+		t.Fatal("output_style patch must report restart_required")
+	}
+	if got := getSettings(t, ts)["output_style"]; got != "concise" {
+		t.Fatalf("output_style after PUT = %v, want concise", got)
+	}
+
+	// Unknown names are rejected by settings.Apply's enum.
+	status, _ = putSettings(t, ts, `{"output_style":"bogus"}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("PUT bogus output_style status = %d, want 400", status)
+	}
+	if got := getSettings(t, ts)["output_style"]; got != "concise" {
+		t.Fatalf("output_style after rejected PUT = %v, want concise", got)
+	}
+
+	// Selecting default clears the stored row ("" is a value, not a skip).
+	status, body = putSettings(t, ts, `{"output_style":"default"}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT default status = %d, body %v", status, body)
+	}
+	if got := getSettings(t, ts)["output_style"]; got != "default" {
+		t.Fatalf("output_style after default PUT = %v, want default", got)
 	}
 }

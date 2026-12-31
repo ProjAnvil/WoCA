@@ -192,7 +192,6 @@ func (s *Store) Save(cfg settings.Settings) error {
 		{"openai_base_url", cfg.OpenAIBaseURL},
 		{"checkpoint_backend", cfg.CheckpointBackend},
 		{"checkpoint_dir", cfg.CheckpointDir},
-		{"output_style", cfg.OutputStyle},
 		{"memory_engine", cfg.MemoryEngine},
 		{"ladym_db_path", cfg.LadyMDBPath},
 		{"ladym_embedding", cfg.LadyMEmbedding},
@@ -227,11 +226,15 @@ func (s *Store) Save(cfg settings.Settings) error {
 	)
 	// Search endpoints are plain strings, so the loop below would skip them
 	// when empty and a removed endpoint would come back on the next load.
-	// They are written (or deleted) explicitly instead.
+	// They are written (or deleted) explicitly instead. output_style is the
+	// same shape: "" IS a value (the default style), so it must delete the
+	// row — skipping it would let a stored style survive a web patch that
+	// selects default.
 	for _, f := range []field{
 		{"search_searxng_endpoint", cfg.SearchSearXNGEndpoint},
 		{"search_custom_endpoint", cfg.SearchCustomEndpoint},
 		{"local_sandbox_image", cfg.LocalSandboxImage},
+		{"output_style", cfg.OutputStyle},
 	} {
 		if f.val == "" {
 			if err := s.Clear(f.key); err != nil {

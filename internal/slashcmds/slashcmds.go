@@ -40,7 +40,7 @@ func Builtin() []Command {
 		{Name: "export", Description: "export the conversation as markdown or resumable JSON"},
 		{Name: "rename", Description: "name the current session snapshot for later --resume"},
 		{Name: "agents", Description: "manage subagent definitions (list | show | new | rm)"},
-		{Name: "output-style", Description: "show or set the output style (default | explanatory | learning)"},
+		{Name: "output-style", Description: "show or set the output style (default | concise | explanatory | learning)"},
 		{Name: "plugins", Description: "manage plugins (list | install | rm)"},
 		{Name: "theme", Description: "show or set the color theme (dark | light | high-contrast)"},
 		{Name: "vim", Description: "toggle vim modal input editing"},

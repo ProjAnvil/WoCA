@@ -40,6 +40,16 @@ type appSettings struct {
 	DebugLog           bool    `json:"debug_log"`
 	LogDir             string  `json:"log_dir"`
 
+	// OutputStyle is the answer-presentation preset baked into the system
+	// prompt at agent assembly: a saved change applies to sessions started
+	// after a restart. Always concrete ("default" when unset) so the radio
+	// list always carries a selection. OutputStyles carries the accepted
+	// vocabulary so the web radio list cannot drift from the registry
+	// (the third copy of the names, after prompt.Styles and
+	// settings.KnownOutputStyles).
+	OutputStyle  string   `json:"output_style"`
+	OutputStyles []string `json:"output_styles"`
+
 	MemoryEngine            string `json:"memory_engine"`
 	LadyMDBPath             string `json:"ladym_db_path"`
 	LadyMEmbedding          string `json:"ladym_embedding"`
@@ -115,6 +125,7 @@ type appSettingsUpdate struct {
 	CheckpointDir     *string  `json:"checkpoint_dir"`
 	PostgresURL       *string  `json:"postgres_url"`
 	DebugLog          *bool    `json:"debug_log"`
+	OutputStyle       *string  `json:"output_style"`
 
 	MemoryEngine          *string `json:"memory_engine"`
 	LadyMDBPath           *string `json:"ladym_db_path"`
@@ -172,6 +183,8 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 		Database:           st.Path(),
 		DebugLog:           cfg.DebugLog,
 		LogDir:             logDir,
+		OutputStyle:        orDefaultStr(cfg.OutputStyle, settings.OutputStyleDefault),
+		OutputStyles:       settings.KnownOutputStyles(),
 
 		MemoryEngine:            cfg.MemoryEngine,
 		LadyMDBPath:             cfg.LadyMDBPath,
@@ -291,6 +304,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		// Storage backends only take effect after a restart.
 		strPatch(settings.KeyCheckpoint, req.CheckpointBackend, effRestart),
 		strPatch(settings.KeyCheckpointDir, req.CheckpointDir, effRestart),
+		// The output style is baked into the system prompt at agent
+		// assembly (agentbuild's BuildWithStyle); RebuildModel swaps only
+		// the model, so a saved style applies after a restart — the TUI's
+		// /output-style command is the live-switching exception.
+		strPatch(settings.KeyOutputStyle, req.OutputStyle, effRestart),
 		// Memory-engine keys participate in engine construction: they
 		// trigger a live rebuild (no restart required).
 		strPatch(settings.KeyMemoryEngine, req.MemoryEngine, effMemory),
