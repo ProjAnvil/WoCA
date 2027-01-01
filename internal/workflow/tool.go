@@ -172,3 +172,10 @@ var (
 	_ Invoker        = (func(ctx context.Context, h []messages.Message, t string) ([]messages.Message, error))(nil)
 	_ SettingsSource = settings.None{}
 )
+
+// ObjectivePrompt shapes a /workflow invocation into the binding trigger
+// the WorkflowRun contract requires: the user named workflow as the means,
+// so the routing question is closed.
+func ObjectivePrompt(objective string) string {
+	return objective + "\n\n(The user explicitly requested a workflow for this: author one WorkflowRun graph for the objective and run it.)"
+}

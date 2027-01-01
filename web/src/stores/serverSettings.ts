@@ -41,6 +41,7 @@ export type SectionId =
   | 'msgplane'
   | 'langfuse'
   | 'sandbox'
+  | 'workflow'
 
 export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
   appearance: [],
@@ -77,6 +78,13 @@ export const SECTION_KEYS: Record<SectionId, readonly string[]> = {
     'langfuse_secret_key',
   ],
   sandbox: ['local_sandbox_enabled', 'local_sandbox_image'],
+  workflow: [
+    'workflows_enabled',
+    'workflows_max_agents',
+    'workflows_queue_depth',
+    'models_max_concurrent',
+    'subagents_over_cap',
+  ],
 }
 
 // Secret keys ride the PUT only when the user typed a non-empty draft (an
@@ -201,6 +209,15 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   const localSandboxEnabled = ref(false)
   const localSandboxImage = ref('')
 
+  // Dynamic workflows and concurrency. The queue keys are live; the
+  // enabled flag, the model gate, and over-cap are restart-class (the
+  // server reports restart_required on save).
+  const workflowsEnabled = ref(true)
+  const workflowsMaxAgents = ref(8)
+  const workflowsQueueDepth = ref(256)
+  const modelsMaxConcurrent = ref(0)
+  const subagentsOverCap = ref('reject')
+
   // Unified credential fields: one Base URL + one API Key input that target
   // the selected provider's stored fields (the user picks a provider, not a
   // per-provider form). Drafts are kept per provider so switching back and
@@ -305,6 +322,11 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       scvHome.value = s.scv_home ?? ''
       localSandboxEnabled.value = Boolean(s.local_sandbox_enabled)
       localSandboxImage.value = s.local_sandbox_image ?? ''
+      workflowsEnabled.value = s.workflows_enabled !== false
+      workflowsMaxAgents.value = s.workflows_max_agents || 8
+      workflowsQueueDepth.value = s.workflows_queue_depth || 256
+      modelsMaxConcurrent.value = s.models_max_concurrent || 0
+      subagentsOverCap.value = s.subagents_over_cap || 'reject'
       ladymEmbeddingAPIKey.value = ''
       apiKeys.value = { anthropic: '', openai: '' }
       postgresURL.value = ''
@@ -401,6 +423,14 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       get: () => localSandboxEnabled.value,
       set: (v) => (localSandboxEnabled.value = Boolean(v)),
     },
+    workflows_enabled: {
+      get: () => workflowsEnabled.value,
+      set: (v) => (workflowsEnabled.value = Boolean(v)),
+    },
+    workflows_max_agents: { get: () => workflowsMaxAgents.value, set: (v) => (workflowsMaxAgents.value = Number(v)) },
+    workflows_queue_depth: { get: () => workflowsQueueDepth.value, set: (v) => (workflowsQueueDepth.value = Number(v)) },
+    models_max_concurrent: { get: () => modelsMaxConcurrent.value, set: (v) => (modelsMaxConcurrent.value = Number(v)) },
+    subagents_over_cap: { get: () => subagentsOverCap.value, set: (v) => (subagentsOverCap.value = String(v)) },
     local_sandbox_image: {
       get: () => localSandboxImage.value,
       set: (v) => (localSandboxImage.value = String(v)),
@@ -641,6 +671,11 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     scvHome,
     scvIndexRuns: computed(() => server.value?.scv_index ?? []),
     localSandboxEnabled,
+    workflowsEnabled,
+    workflowsMaxAgents,
+    workflowsQueueDepth,
+    modelsMaxConcurrent,
+    subagentsOverCap,
     localSandboxImage,
     localSandboxSupported: computed(() => Boolean(server.value?.local_sandbox_supported)),
     localSandboxReason: computed(() => server.value?.local_sandbox_reason ?? ''),

@@ -328,6 +328,11 @@ export interface AppSettings {
   /** Local VM sandbox (personal edition): live keys (next-run effect). */
   local_sandbox_enabled: boolean
   local_sandbox_image: string
+  workflows_enabled?: boolean
+  workflows_max_agents?: number
+  workflows_queue_depth?: number
+  models_max_concurrent?: number
+  subagents_over_cap?: string
   /** False with a reason when the platform/CLI cannot run the sandbox. */
   local_sandbox_supported: boolean
   local_sandbox_reason?: string
@@ -387,6 +392,11 @@ export interface AppSettingsUpdate {
   scv_home?: string
   local_sandbox_enabled?: boolean
   local_sandbox_image?: string
+  workflows_enabled?: boolean
+  workflows_max_agents?: number
+  workflows_queue_depth?: number
+  models_max_concurrent?: number
+  subagents_over_cap?: string
 }
 
 // --- memory (mirror /api/memory) ---

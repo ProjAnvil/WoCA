@@ -25,6 +25,7 @@ import {
   Settings2,
   Unplug,
   X,
+  Workflow,
 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
@@ -49,6 +50,7 @@ import ManagedSection from './settings/ManagedSection.vue'
 import { getEdgeBridges, type EdgeBridge } from '../api/client'
 import MessagePlaneSection from './settings/MessagePlaneSection.vue'
 import CodeIndexSection from './settings/CodeIndexSection.vue'
+import WorkflowSettingsSection from './settings/WorkflowSettingsSection.vue'
 import SandboxSection from './settings/SandboxSection.vue'
 import OutputStyleSection from './settings/OutputStyleSection.vue'
 import MemorySection from './settings/MemorySection.vue'
@@ -77,6 +79,7 @@ const baseSections = [
   { id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio },
   { id: 'memory', label: 'settings.nav.memory', icon: Brain },
   { id: 'codeindex', label: 'settings.nav.codeindex', icon: FileCode2 },
+  { id: 'workflow', label: 'settings.nav.workflow', icon: Workflow },
   { id: 'sandbox', label: 'settings.nav.sandbox', icon: Box },
   { id: 'model', label: 'settings.nav.model', icon: Cpu },
   { id: 'stats', label: 'settings.nav.stats', icon: Activity },
@@ -302,6 +305,7 @@ onBeforeUnmount(() => {
               />
               <MemorySection v-if="active === 'memory'" />
               <CodeIndexSection v-if="active === 'codeindex'" />
+              <WorkflowSettingsSection v-if="active === 'workflow'" />
               <SandboxSection v-if="active === 'sandbox'" />
               <ModelSection v-if="active === 'model'" />
               <StatsSection v-if="active === 'stats'" />

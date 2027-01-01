@@ -84,6 +84,16 @@ const SECRET_KEYS = [
   'langfuse_secret_key',
 ] as const
 
+// Dynamic-workflow keys (workflow section): queue limits live, the
+// toggle / model gate / over-cap restart-class.
+const WORKFLOW_KEYS = [
+  'workflows_enabled',
+  'workflows_max_agents',
+  'workflows_queue_depth',
+  'models_max_concurrent',
+  'subagents_over_cap',
+]
+
 const REGISTERED = [
   ...BASE_PATCH_KEYS,
   ...MSG_PLANE_KEYS,
@@ -91,6 +101,7 @@ const REGISTERED = [
   ...SCV_KEYS,
   ...SANDBOX_KEYS,
   ...OUTPUT_STYLE_KEYS,
+  ...WORKFLOW_KEYS,
   ...SECRET_KEYS,
 ]
 
@@ -118,6 +129,10 @@ describe('serverSettings SECTION_KEYS registry', () => {
   })
 
   it.each([...OUTPUT_STYLE_KEYS])('output-style key %s lands in a section', (key) => {
+    expect(sectionsOwning(key).length).toBeGreaterThan(0)
+  })
+
+  it.each([...WORKFLOW_KEYS])('workflow key %s lands in a section', (key) => {
     expect(sectionsOwning(key).length).toBeGreaterThan(0)
   })
 

@@ -339,6 +339,14 @@ func (u *update) patches() []patch {
 		// carries a managed false.
 		{settings.KeyAppsEnabled, u.boolPtr(u.AppsEnabled)},
 		{settings.KeyAppsMaxBytes, intPtr(u.AppsMaxBytes)},
+		// Dynamic workflows: the enabled switch pins the capability unit
+		// (tool + authoring skill, restart-class); the queue limits and
+		// the model gate ride the same managed channel per tenant.
+		{settings.KeyWorkflowsEnabled, u.boolPtr(u.WorkflowsEnabled)},
+		{settings.KeyWorkflowsMaxAgents, intPtr(u.WorkflowsMaxAgents)},
+		{settings.KeyWorkflowsQueueDepth, intPtr(u.WorkflowsQueueDepth)},
+		{settings.KeyModelsMaxConcurrent, intPtr(u.ModelsMaxConcurrent)},
+		{settings.KeySubagentsOverCap, u.SubagentsOverCap},
 	}
 	// The enterprise plugin set (a JSON array of enabled built-ins) rides
 	// as one settings key; present means "pin this set", absent leaves

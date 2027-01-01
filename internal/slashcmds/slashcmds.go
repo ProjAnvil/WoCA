@@ -49,6 +49,7 @@ func Builtin() []Command {
 		{Name: "undo", Description: "revert the last file change made by Write/Edit (repeatable; Bash changes are not tracked)"},
 		{Name: "redo", Description: "re-apply the most recently undone file change"},
 		{Name: "goal", Description: "autonomous goal loop (<objective> | set | status | pause | resume | budget | clear)"},
+		{Name: "workflow", Description: "run an objective as a workflow graph (/workflow <objective>)"},
 		{Name: "tasks", Description: "show the shared task list"},
 		{Name: "team", Description: "show the agent team (teammates, shared tasks, inbox)"},
 		{Name: "skills", Description: "list loaded skills"},

@@ -27,6 +27,7 @@ import (
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 	"github.com/projanvil/woca/internal/slashcmds"
 	"github.com/projanvil/woca/internal/webgui"
+	"github.com/projanvil/woca/internal/workflow"
 )
 
 // Session is the mutable conversation state commands operate on.
@@ -169,6 +170,15 @@ func (c *Console) Execute(ctx context.Context, name string, args []string, sessi
 		return Result{Output: "conversation cleared\n", Clear: true}, nil
 	case "compact":
 		return c.compact(ctx, args, session)
+	case "workflow":
+		// The binding trigger: the user named workflow as the means, so
+		// the objective goes to the model with the WorkflowRun contract's
+		// explicit-request framing.
+		objective := strings.TrimSpace(strings.Join(args, " "))
+		if objective == "" {
+			return Result{}, fmt.Errorf("usage: /workflow <objective>")
+		}
+		return Result{Prompt: workflow.ObjectivePrompt(objective)}, nil
 	case "context":
 		return Result{Output: c.context(session)}, nil
 	case "undo":

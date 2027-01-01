@@ -20,6 +20,7 @@ import (
 	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/projanvil/woca/internal/platform/httpx"
 	"github.com/projanvil/woca/internal/runstate"
+	"github.com/projanvil/woca/internal/workflow"
 )
 
 func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,14 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "prompt is required")
 		return
 	}
+	// /workflow <objective>: the slash form's web path — rewrite into the
+	// binding trigger the console command submits (same ObjectivePrompt).
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(req.Prompt), "/workflow "); ok {
+		if objective := strings.TrimSpace(rest); objective != "" {
+			req.Prompt = workflow.ObjectivePrompt(objective)
+		}
+	}
+
 	human, err := humanMessage(buildPrompt(req.Prompt, req.Comments), req.Attachments)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

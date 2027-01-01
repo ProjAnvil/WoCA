@@ -90,6 +90,23 @@ func (s *Service) bridgeConfig(_ context.Context, _ string) (string, map[string]
 	if s.settings.HasKey("apps_max_bytes") {
 		kv["apps-max-bytes"] = strconv.Itoa(cfg.AppsMaxBytes)
 	}
+	// Dynamic workflows and concurrency (same raw-row signal shape): a
+	// written row pins the value onto managed machines.
+	if s.settings.HasKey("workflows_enabled") {
+		kv["workflows-enabled"] = strconv.FormatBool(cfg.WorkflowsEnabled)
+	}
+	if s.settings.HasKey("workflows_max_agents") {
+		kv["workflows-max-agents"] = strconv.Itoa(cfg.WorkflowsMaxAgents)
+	}
+	if s.settings.HasKey("workflows_queue_depth") {
+		kv["workflows-queue-depth"] = strconv.Itoa(cfg.WorkflowsQueueDepth)
+	}
+	if s.settings.HasKey("models_max_concurrent") {
+		kv["models-max-concurrent"] = strconv.Itoa(cfg.ModelsMaxConcurrent)
+	}
+	if s.settings.HasKey("subagents_over_cap") {
+		kv["subagents-over-cap"] = cfg.SubagentsOverCap
+	}
 	// The Langfuse observability plugin rides when the console enabled it
 	// (its secret travels via ManagedSecretKeys below).
 	if cfg.LangfuseEnabled {
@@ -274,6 +291,12 @@ type payload struct {
 	// the card's read path.
 	AppsEnabled  bool `json:"apps_enabled"`
 	AppsMaxBytes int  `json:"apps_max_bytes"`
+
+	WorkflowsEnabled    bool   `json:"workflows_enabled"`
+	WorkflowsMaxAgents  int    `json:"workflows_max_agents"`
+	WorkflowsQueueDepth int    `json:"workflows_queue_depth"`
+	ModelsMaxConcurrent int    `json:"models_max_concurrent"`
+	SubagentsOverCap    string `json:"subagents_over_cap"`
 }
 
 // update is the PUT body. Pointer fields distinguish "unchanged" (absent)
@@ -353,6 +376,12 @@ type update struct {
 
 	AppsEnabled  *bool `json:"apps_enabled"`
 	AppsMaxBytes *int  `json:"apps_max_bytes"`
+
+	WorkflowsEnabled    *bool   `json:"workflows_enabled"`
+	WorkflowsMaxAgents  *int    `json:"workflows_max_agents"`
+	WorkflowsQueueDepth *int    `json:"workflows_queue_depth"`
+	ModelsMaxConcurrent *int    `json:"models_max_concurrent"`
+	SubagentsOverCap    *string `json:"subagents_over_cap"`
 }
 
 type patch struct {
