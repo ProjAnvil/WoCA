@@ -4,13 +4,8 @@ go 1.27.2
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-<<<<<<< HEAD
 	github.com/projanvil/langchain-golang v0.21.0
-	github.com/projanvil/woca/engine v0.5.3
-=======
-	github.com/projanvil/langchain-golang v0.20.0
-	github.com/projanvil/woca/engine v0.5.4
->>>>>>> origin/main
+	github.com/projanvil/woca/engine v0.5.5
 	google.golang.org/grpc v1.83.2
 )
 
