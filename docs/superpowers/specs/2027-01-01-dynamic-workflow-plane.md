@@ -127,11 +127,26 @@ restart-class flags) and the CLI settings surface.
   currently carries the whole contract).
 - Confirmation card rendering the phase/command set through the HITL
   surface before first run (the tool runs synchronously in-turn for now).
-- Amend/resume tool variants (the journal already keys for them).
-- Web run pane and settings section (the settingsapi contract is ready).
+- Amend/resume: the Claude Code shape (relaunching the same graph inside
+  the session replays settled nodes from the journal) already works
+  implicitly; explicit tool variants are deferred.
+- Web settings section (the settingsapi contract is ready); the workflow
+  run card itself shipped (see §6.1).
 - Background execution with completion notification.
 - EE: pg journal is table-ready; per-tenant workflow caps ride the
   settings pack.
+
+### 6.1 The workflow run card (shipped)
+
+The run's live observation surface — the ZCode chat-card shape, mounted
+on the AppCard idiom: the runner emits lifecycle events
+(`Options.OnEvent`), the tool folds them into per-session snapshots
+(`workflow.ActiveStatuses`, scoped by `tracing.RunFrom`), and
+`GET /api/sessions/{id}/workflow` serves them to `WorkflowCard.vue`,
+which polls while its tool call is in flight and renders the node list
+with per-node states plus the settled report (reload parity from the
+persisted result). A failed call falls through to the generic tool card,
+same posture as the app card. No SSE contract change.
 
 ## 7. Test inventory
 
