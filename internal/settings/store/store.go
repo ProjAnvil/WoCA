@@ -314,6 +314,22 @@ func (s *Store) Save(cfg settings.Settings) error {
 	if cfg.AppsMaxBytes != 0 {
 		fields = append(fields, field{"apps_max_bytes", strconv.Itoa(cfg.AppsMaxBytes)})
 	}
+	// Workflow/concurrency keys: the enabled flag and the over-cap mode
+	// are always written explicitly (a set default persists when chosen
+	// again); the numeric limits skip when zero so defaults apply on load.
+	fields = append(fields, field{"workflows_enabled", strconv.FormatBool(cfg.WorkflowsEnabled)})
+	if cfg.SubagentsOverCap != "" {
+		fields = append(fields, field{"subagents_over_cap", cfg.SubagentsOverCap})
+	}
+	if cfg.WorkflowsMaxAgents != 0 {
+		fields = append(fields, field{"workflows_max_agents", strconv.Itoa(cfg.WorkflowsMaxAgents)})
+	}
+	if cfg.WorkflowsQueueDepth != 0 {
+		fields = append(fields, field{"workflows_queue_depth", strconv.Itoa(cfg.WorkflowsQueueDepth)})
+	}
+	if cfg.ModelsMaxConcurrent != 0 {
+		fields = append(fields, field{"models_max_concurrent", strconv.Itoa(cfg.ModelsMaxConcurrent)})
+	}
 	for _, f := range fields {
 		if f.val == "" {
 			continue

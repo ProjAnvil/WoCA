@@ -107,6 +107,17 @@ type appSettings struct {
 	LocalSandboxSupported bool   `json:"local_sandbox_supported"`
 	LocalSandboxReason    string `json:"local_sandbox_reason,omitempty"`
 	LocalSandboxVersion   string `json:"local_sandbox_version,omitempty"`
+
+	// Dynamic workflows and concurrency. workflows.enabled and
+	// models.max-concurrent are restart-class (the toolset and the model
+	// gate freeze at assembly); subagents.over-cap is agent-assembly
+	// state (restart-class); the workflow queue keys are re-read per
+	// workflow run (live).
+	WorkflowsEnabled    bool   `json:"workflows_enabled"`
+	WorkflowsMaxAgents  int    `json:"workflows_max_agents"`
+	WorkflowsQueueDepth int    `json:"workflows_queue_depth"`
+	ModelsMaxConcurrent int    `json:"models_max_concurrent"`
+	SubagentsOverCap    string `json:"subagents_over_cap"`
 }
 
 // appSettingsUpdate is the PUT body. Pointer fields distinguish "unchanged"
@@ -155,6 +166,12 @@ type appSettingsUpdate struct {
 
 	LocalSandboxEnabled *bool   `json:"local_sandbox_enabled"`
 	LocalSandboxImage   *string `json:"local_sandbox_image"`
+
+	WorkflowsEnabled    *bool   `json:"workflows_enabled"`
+	WorkflowsMaxAgents  *int    `json:"workflows_max_agents"`
+	WorkflowsQueueDepth *int    `json:"workflows_queue_depth"`
+	ModelsMaxConcurrent *int    `json:"models_max_concurrent"`
+	SubagentsOverCap    *string `json:"subagents_over_cap"`
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
@@ -217,6 +234,12 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, _ *http.Request) {
 
 		LocalSandboxEnabled: cfg.LocalSandboxEnabled,
 		LocalSandboxImage:   cfg.LocalSandboxImage,
+
+		WorkflowsEnabled:    cfg.WorkflowsEnabled,
+		WorkflowsMaxAgents:  cfg.WorkflowsMaxAgents,
+		WorkflowsQueueDepth: cfg.WorkflowsQueueDepth,
+		ModelsMaxConcurrent: cfg.ModelsMaxConcurrent,
+		SubagentsOverCap:    cfg.SubagentsOverCap,
 	}
 	if s.scvIdle != nil {
 		payload.ScvIndex = s.scvIdle.scvIndexSnapshot()
@@ -333,6 +356,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		// changes apply to the next run, no rebuild, no restart.
 		boolPatch(settings.KeyLocalSandboxEnabled, req.LocalSandboxEnabled, 0),
 		strPatch(settings.KeyLocalSandboxImage, req.LocalSandboxImage, 0),
+		// The workflow toolset and the model gate freeze at assembly;
+		// over-cap is agent-assembly state — all three are restart-class.
+		boolPatch(settings.KeyWorkflowsEnabled, req.WorkflowsEnabled, effRestart),
+		intPatch(settings.KeyWorkflowsMaxAgents, req.WorkflowsMaxAgents, 0),
+		intPatch(settings.KeyWorkflowsQueueDepth, req.WorkflowsQueueDepth, 0),
+		intPatch(settings.KeyModelsMaxConcurrent, req.ModelsMaxConcurrent, effRestart),
+		strPatch(settings.KeySubagentsOverCap, req.SubagentsOverCap, effRestart),
 	}
 
 	// The message plane is an enterprise feature (design §5.4): it only

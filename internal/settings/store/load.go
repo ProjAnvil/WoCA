@@ -220,6 +220,29 @@ func applyPairs(out *settings.Settings, pairs map[string]string) {
 	if v, ok := pairs["apps_enabled"]; ok {
 		out.AppsEnabled, _ = settings.ParseBool(v)
 	}
+	if v, ok := pairs["workflows_enabled"]; ok {
+		if b, err := strconv.ParseBool(v); err == nil {
+			out.WorkflowsEnabled = b
+		}
+	}
+	if v, ok := pairs["workflows_max_agents"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			out.WorkflowsMaxAgents = n
+		}
+	}
+	if v, ok := pairs["workflows_queue_depth"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			out.WorkflowsQueueDepth = n
+		}
+	}
+	if v, ok := pairs["models_max_concurrent"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			out.ModelsMaxConcurrent = n
+		}
+	}
+	if v, ok := pairs["subagents_over_cap"]; ok {
+		out.SubagentsOverCap = v
+	}
 	if v, ok := pairs["apps_max_bytes"]; ok {
 		if n, err := strconv.Atoi(v); err == nil {
 			out.AppsMaxBytes = n

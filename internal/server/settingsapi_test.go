@@ -192,3 +192,52 @@ func TestSettingsOutputStylePatch(t *testing.T) {
 		t.Fatalf("output_style after default PUT = %v, want default", got)
 	}
 }
+
+// Given the workflow-plane settings keys, When they are patched and read
+// back, Then the queue keys apply live while the restart-class trio
+// reports restart_required, and a bad over-cap value is refused.
+func TestSettingsWorkflowKeysPatch(t *testing.T) {
+	st, err := settingsstore.Open(t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ts := newTestServer(t, Config{Settings: st})
+
+	if got := getSettings(t, ts)["workflows_enabled"]; got != true {
+		t.Fatalf("workflows_enabled default = %v, want true", got)
+	}
+	if got := getSettings(t, ts)["subagents_over_cap"]; got != "reject" {
+		t.Fatalf("subagents_over_cap default = %v, want reject", got)
+	}
+
+	status, body := putSettings(t, ts, `{"workflows_queue_depth":64,"workflows_max_agents":12}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT queue keys status = %d, body %v", status, body)
+	}
+	if body["restart_required"].(bool) {
+		t.Fatal("queue keys are live; no restart should be required")
+	}
+	if got := getSettings(t, ts)["workflows_queue_depth"]; got != float64(64) {
+		t.Fatalf("workflows_queue_depth after PUT = %v", got)
+	}
+
+	status, body = putSettings(t, ts, `{"models_max_concurrent":8,"subagents_over_cap":"queue","workflows_enabled":false}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT restart-class status = %d, body %v", status, body)
+	}
+	if !body["restart_required"].(bool) {
+		t.Fatal("over-cap, models gate, and the toolset toggle are restart-class")
+	}
+	if got := getSettings(t, ts)["subagents_over_cap"]; got != "queue" {
+		t.Fatalf("subagents_over_cap after PUT = %v", got)
+	}
+
+	status, _ = putSettings(t, ts, `{"subagents_over_cap":"wait"}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("PUT bogus over-cap status = %d, want 400", status)
+	}
+	if got := getSettings(t, ts)["subagents_over_cap"]; got != "queue" {
+		t.Fatalf("subagents_over_cap after rejected PUT = %v, want queue", got)
+	}
+}
