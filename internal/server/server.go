@@ -525,6 +525,7 @@ func (s *Server) Handler() http.Handler {
 	// mounted — unsupported deployment forms answer 501 from the handlers
 	// (Config.ActivityAPI, PM §4.8), never by omitting the route.
 	s.route(mux, "GET /api/sessions/{id}/activity", authz.ScopeSessionsRead, s.handleActivitySnapshot)
+	s.route(mux, "GET /api/sessions/{id}/workflow", authz.ScopeSessionsRead, s.handleSessionWorkflow)
 	s.route(mux, "GET /api/sessions/{id}/background/shells/{shell}/output", authz.ScopeSessionsRead, s.handleShellOutput)
 	s.route(mux, "POST /api/sessions/{id}/background/shells/{shell}/kill", authz.ScopeRunsWrite, s.handleShellKill)
 	s.route(mux, "GET /api/sessions/{id}/background/tasks/{task}/output", authz.ScopeSessionsRead, s.handleTaskOutput)

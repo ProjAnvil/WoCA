@@ -23,6 +23,7 @@ export default {
   cancelFailed: 'Cancel failed',
   loadGoalFailed: 'Failed to load goal',
   loadActivityFailed: 'Failed to load session activity',
+  loadWorkflowFailed: 'Failed to load the workflow run',
   loadScheduledFailed: 'Failed to load scheduled tasks',
   createScheduledFailed: 'Failed to create scheduled task',
   updateScheduledFailed: 'Failed to update scheduled task',

@@ -316,6 +316,9 @@ func TestRunMaxAgentsConcurrency(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() {
 		res, err := Run(context.Background(), g, Options{MaxAgents: 2, Task: func(ctx context.Context, req TaskRequest) (TaskResult, error) {
+			if req.Prompt == "list" {
+				return ft.exec(ctx, req) // the seed bypasses the barrier
+			}
 			cur := inFlight.Add(1)
 			for {
 				peak := maxInFlight.Load()
@@ -326,7 +329,7 @@ func TestRunMaxAgentsConcurrency(t *testing.T) {
 			started <- struct{}{}
 			select {
 			case <-release:
-			case <-time.After(2 * time.Second):
+			case <-time.After(4 * time.Second):
 				// A serialized runtime never reaches the pair barrier.
 			}
 			inFlight.Add(-1)

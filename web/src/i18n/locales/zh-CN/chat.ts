@@ -140,7 +140,18 @@ export default {
   modeSessionNote: '权限模式仅对当前会话生效',
   modeSessionBadge: '本会话',
 
-  // --- 回答内嵌交互应用（AppWrite 工具卡片）---
+    // --- 动态工作流（WorkflowRun 工具的卡片） ---
+  workflow: {
+    typeLabel: '工作流',
+    progress: '{settled}/{total} 已完成',
+    node: {
+      task: '任务',
+      command: '命令',
+      report: '报告',
+    },
+  },
+
+// --- 回答内嵌交互应用（AppWrite 工具卡片）---
   app: {
     typeLabel: '应用',
     loading: '正在加载应用…',

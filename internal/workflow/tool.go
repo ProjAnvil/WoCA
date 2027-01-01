@@ -16,6 +16,7 @@ import (
 	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/engine/tools"
+	"github.com/projanvil/woca/engine/tracing"
 )
 
 // SettingsSource reads the effective settings snapshot at invoke time
@@ -81,6 +82,15 @@ func RunTool(h *Handles) coretools.Tool {
 			return coretools.Result{Content: fmt.Sprintf("Error: graph JSON does not parse: %v", err)}, nil
 		}
 		runID := "wf-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		// The live card surface: fold the run's events into the session's
+		// snapshot (the serve endpoint reads the same registry). A bare
+		// invocation outside a server-driven run has no session scope and
+		// simply does not feed the card.
+		statuses := ActiveStatuses()
+		sessionID := ""
+		if sc, ok := tracing.RunFrom(ctx); ok {
+			sessionID = sc.SessionID
+		}
 		res, runErr := Run(ctx, g, Options{
 			Task: AgentTasks{
 				Invoke: invoke,
@@ -91,6 +101,10 @@ func RunTool(h *Handles) coretools.Tool {
 			Journal:    journal,
 			MaxAgents:  db.WorkflowsMaxAgents,
 			QueueDepth: db.WorkflowsQueueDepth,
+			OnEvent: func(ev Event) {
+				ev.RunID = runID
+				statuses.Fold(sessionID, ev)
+			},
 		})
 		if runErr != nil {
 			return coretools.Result{Content: "Error: " + runErr.Error()}, nil

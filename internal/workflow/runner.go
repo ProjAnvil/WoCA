@@ -21,6 +21,11 @@ type Options struct {
 	// QueueDepth caps the pending (ready-but-not-admitted) instances; a
 	// deeper fan-out fails the run. Zero applies DefaultQueueDepth.
 	QueueDepth int
+
+	// OnEvent observes the run for live surfaces (the chat card). Called
+	// from the runner's driver goroutine after each state change; a
+	// callback must not call back into Run.
+	OnEvent func(Event)
 }
 
 // DefaultQueueDepth mirrors settings.DefaultWorkflowsQueueDepth.
@@ -84,6 +89,7 @@ type run struct {
 	reportID  string
 	nodes     map[string]Node
 	backEdges map[int]bool // edge index -> closes a loop (a re-entry, not a dependency)
+	pending   []Event      // events queued under mu, flushed on the driver goroutine
 }
 
 // Run validates and executes a graph to settlement: journal hits replay,
@@ -132,6 +138,10 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 		}
 	}
 
+	if opts.OnEvent != nil {
+		opts.OnEvent(initialEvent(g, ""))
+	}
+
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	completions := make(chan completion, 64)
@@ -145,6 +155,7 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 		running := r.running
 		r.mu.Unlock()
 
+		r.flushEvents()
 		if err := r.fanFailure(); err != nil {
 			runErr = err
 			break
@@ -182,6 +193,9 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 				}
 			}
 			r.queueFan = kept
+			for _, inst := range batch {
+				r.emitLocked(Event{Kind: EvNode, Name: r.g.Name, Node: inst.node, NodeState: NodeRunning})
+			}
 			r.mu.Unlock()
 			for _, inst := range batch {
 				wg.Add(1)
@@ -201,6 +215,9 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 		select {
 		case c := <-completions:
 			if c.err != nil {
+				r.mu.Lock()
+				r.emitLocked(Event{Kind: EvNode, Name: r.g.Name, Node: c.inst.node, NodeState: NodeFailed, Detail: c.err.Error()})
+				r.mu.Unlock()
 				runErr = c.err
 			} else {
 				r.apply(c)
@@ -214,11 +231,20 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 	}
 	cancel()
 	wg.Wait()
+	// Deliver anything queued on the failing path too (a node's failed
+	// event queues under mu and only the flush below hands it out).
+	r.flushEvents()
 	if runErr == nil {
 		runErr = r.fanFailure()
 	}
 	if runErr != nil {
+		if opts.OnEvent != nil {
+			opts.OnEvent(Event{Kind: EvRunFailed, Name: g.Name, Detail: runErr.Error()})
+		}
 		return RunResult{Nodes: r.snapshotResults()}, runErr
+	}
+	if opts.OnEvent != nil {
+		opts.OnEvent(Event{Kind: EvRunSettled, Name: g.Name, Detail: reportText(r.snapshotResults(), r.reportID)})
 	}
 
 	out := RunResult{Nodes: r.snapshotResults()}
@@ -230,6 +256,29 @@ func Run(ctx context.Context, g Graph, opts Options) (RunResult, error) {
 		}
 	}
 	return out, nil
+}
+
+// emitLocked queues one event for the live surface (mu held).
+func (r *run) emitLocked(ev Event) {
+	if r.opts.OnEvent == nil {
+		return
+	}
+	r.pending = append(r.pending, ev)
+}
+
+// flushEvents delivers queued events outside the lock.
+func (r *run) flushEvents() {
+	r.mu.Lock()
+	events := r.pending
+	r.pending = nil
+	cb := r.opts.OnEvent
+	r.mu.Unlock()
+	if cb == nil {
+		return
+	}
+	for _, ev := range events {
+		cb(ev)
+	}
 }
 
 // execute runs one instance against the seams (journal first).
@@ -328,6 +377,7 @@ func (r *run) apply(c completion) {
 func (r *run) finishLocked(id string, res any) {
 	r.results[id] = res
 	r.state[id] = stateDone
+	r.emitLocked(Event{Kind: EvNode, Name: r.g.Name, Node: id, NodeState: NodeSettled})
 
 	// Back edges first: a fired loop re-arms the body (this node
 	// included) and suppresses this round's forward delivery — forward
@@ -450,6 +500,7 @@ func (r *run) resolveSkipsLocked() {
 			}
 			if allSettled && !anyDelivered {
 				r.state[n.ID] = stateSkipped
+				r.emitLocked(Event{Kind: EvNode, Name: r.g.Name, Node: n.ID, NodeState: NodeSkipped})
 				changed = true
 			}
 		}
@@ -565,4 +616,39 @@ func backIndex(g Graph, e Edge) int {
 		}
 	}
 	return -1
+}
+
+// initialEvent builds the run_started event with the card's node list.
+func initialEvent(g Graph, runID string) Event {
+	nodes := make([]NodeStatus, 0, len(g.Nodes))
+	for _, n := range g.Nodes {
+		label := n.ID
+		switch n.Type {
+		case NodeTask:
+			if n.Agent != nil && n.Agent.Name != "" {
+				label = n.Agent.Name
+			}
+		case NodeCommand:
+			if n.Command != nil && n.Command.Cmd != "" {
+				label = n.Command.Cmd
+			}
+		case NodeReport:
+			label = "report"
+		}
+		nodes = append(nodes, NodeStatus{ID: n.ID, Type: n.Type, Label: label})
+	}
+	return Event{Kind: EvRunStarted, Name: g.Name, RunID: runID, Nodes: nodes}
+}
+
+// reportText extracts the report text for the settled event.
+func reportText(results map[string]any, reportID string) string {
+	if reportID == "" {
+		return ""
+	}
+	if res, ok := results[reportID]; ok {
+		if text, ok := res.(string); ok {
+			return text
+		}
+	}
+	return ""
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
+	"github.com/projanvil/woca/internal/workflow"
 )
 
 // Given the settings endpoints without a store and, with one, a malformed
@@ -239,5 +241,39 @@ func TestSettingsWorkflowKeysPatch(t *testing.T) {
 	}
 	if got := getSettings(t, ts)["subagents_over_cap"]; got != "queue" {
 		t.Fatalf("subagents_over_cap after rejected PUT = %v, want queue", got)
+	}
+}
+
+// Given a session with a folded workflow snapshot, When the card polls
+// the workflow endpoint, Then the snapshot serves as JSON and an unknown
+// session is a 404.
+func TestWorkflowStatusEndpoint(t *testing.T) {
+	ts := newTestServer(t, Config{})
+	t.Cleanup(ts.Close)
+	workflow.ActiveStatuses().Fold("wfapi-1", workflow.Event{
+		Kind: workflow.EvRunStarted, RunID: "wf-1", Name: "card",
+		Nodes: []workflow.NodeStatus{{ID: "a", Type: workflow.NodeTask, Label: "w"}},
+	})
+
+	resp, err := http.Get(ts.URL + "/api/sessions/wfapi-1/workflow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", resp.StatusCode)
+	}
+	var snap workflow.Snapshot
+	if err := json.NewDecoder(resp.Body).Decode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Name != "card" || snap.State != "running" || len(snap.Nodes) != 1 {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+
+	miss, _ := http.Get(ts.URL + "/api/sessions/wfapi-none/workflow")
+	miss.Body.Close()
+	if miss.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown session status = %d, want 404", miss.StatusCode)
 	}
 }

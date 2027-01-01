@@ -4,8 +4,13 @@ go 1.27.2
 
 require (
 	github.com/ProjAnvil/LadyM v0.11.0
+<<<<<<< HEAD
 	github.com/projanvil/langchain-golang v0.21.0
 	github.com/projanvil/woca/engine v0.5.3
+=======
+	github.com/projanvil/langchain-golang v0.20.0
+	github.com/projanvil/woca/engine v0.5.4
+>>>>>>> origin/main
 	modernc.org/sqlite v1.64.0
 )
 

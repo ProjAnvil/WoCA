@@ -23,6 +23,7 @@ export default {
   cancelFailed: '取消失败',
   loadGoalFailed: '加载目标失败',
   loadActivityFailed: '加载会话活动失败',
+  loadWorkflowFailed: '加载工作流运行状态失败',
   loadScheduledFailed: '加载定时任务失败',
   createScheduledFailed: '创建定时任务失败',
   updateScheduledFailed: '更新定时任务失败',

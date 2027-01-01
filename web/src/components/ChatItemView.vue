@@ -26,6 +26,7 @@ import Avatar from './Avatar.vue'
 import WCollapseCard from './ui/WCollapseCard.vue'
 import WDropdown from './ui/WDropdown.vue'
 import AppCard from './AppCard.vue'
+import WorkflowCard from './WorkflowCard.vue'
 import TodoCard from './TodoCard.vue'
 
 const props = defineProps<{ item: ChatItem; undoable?: boolean }>()
@@ -256,6 +257,29 @@ const appMeta = computed(() => {
   const title = typeof it.args.title === 'string' ? it.args.title : t('chat.app.typeLabel')
   const slug = typeof it.args.slug === 'string' ? it.args.slug : ''
   return { title, slug, running: it.result === undefined }
+})
+
+// The WorkflowRun tool's card: the run's live observation surface — the
+// graph's nodes with their states, polled from the session's workflow
+// snapshot while the call runs. A FAILED call (result begins with
+// "Error:") falls through to the generic tool card, same posture as the
+// app card: the error text is the deliverable there.
+const isWorkflowCard = computed(() => {
+  const it = props.item
+  return it.kind === 'tool_call' && it.name === 'WorkflowRun' && !/error:/i.test(String(it.result ?? '').trimStart())
+})
+const workflowMeta = computed(() => {
+  const it = props.item
+  if (it.kind !== 'tool_call' || it.name !== 'WorkflowRun') return null
+  // The graph name rides the args; the snapshot overrides it once live.
+  let name = ''
+  try {
+    const raw = typeof it.args.graph === 'string' ? it.args.graph : ''
+    if (raw) name = (JSON.parse(raw) as { name?: string }).name ?? ''
+  } catch {
+    name = ''
+  }
+  return { name, running: it.result === undefined, result: it.result as string | undefined }
 })
 
 // The TodoWrite tool's card is the session's task list at the call's
@@ -514,6 +538,17 @@ function copyDebugInfo() {
     :slug="appMeta.slug"
     :running="appMeta.running"
     @render-tick="emit('render-tick')"
+  />
+
+  <!-- workflow run (WorkflowRun): the run's live card — nodes with
+       states, polled while the call is in flight; the report lands with
+       the result (reload parity from the persisted transcript). -->
+  <WorkflowCard
+    v-else-if="isWorkflowCard && workflowMeta"
+    class="stream-card"
+    :name="workflowMeta.name"
+    :running="workflowMeta.running"
+    :result="workflowMeta.result"
   />
 
   <!-- task list (TodoWrite): the model's declared plan at the call's

@@ -140,6 +140,17 @@ export default {
   modeSessionNote: 'Applies to this session only',
   modeSessionBadge: 'this session',
 
+  // --- dynamic workflows (the WorkflowRun tool's card) ---
+  workflow: {
+    typeLabel: 'Workflow',
+    progress: '{settled}/{total} settled',
+    node: {
+      task: 'task',
+      command: 'command',
+      report: 'report',
+    },
+  },
+
   // --- inline interactive apps (the AppWrite tool's card) ---
   app: {
     typeLabel: 'App',
