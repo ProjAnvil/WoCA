@@ -121,20 +121,35 @@ semaphore middleware), while over-cap foreground Tasks reject or queue
 per the over-cap key. All five keys ride settingsapi (with
 restart-class flags) and the CLI settings surface.
 
-## 6. Deferred (P1+)
+## 6. Completion state (2027-01-01, second batch)
 
-- Authoring skill + `/workflow` slash command (the tool description
-  currently carries the whole contract).
-- Confirmation card rendering the phase/command set through the HITL
-  surface before first run (the tool runs synchronously in-turn for now).
-- Amend/resume: the Claude Code shape (relaunching the same graph inside
-  the session replays settled nodes from the journal) already works
-  implicitly; explicit tool variants are deferred.
-- Web settings section (the settingsapi contract is ready); the workflow
-  run card itself shipped (see §6.1).
-- Background execution with completion notification.
-- EE: pg journal is table-ready; per-tenant workflow caps ride the
-  settings pack.
+The P1 backlog shipped (engine v0.5.6 + the root completion batch):
+
+- **Confirmation surface**: WorkflowRun sits in the shell class
+  explicitly, so the default posture asks before every run — the graph
+  JSON and its literal command set ride the approval card's structured
+  args (the whole HITL roundtrip, no new mechanism).
+- **Authoring skill**: woca-plugins/skills/workflows (the graph
+  vocabulary, sizing, failure/retry semantics), gated with the tool on
+  workflows.enabled.
+- **/workflow slash command**: shared table entry + the console command
+  (Result.Prompt, the /init shape) + the web run-creation intercept, all
+  funneling into workflow.ObjectivePrompt's binding trigger.
+- **Web settings section**: the Workflows section (five keys, effect
+  classes in the copy, managed-overlay lock) + store/types/i18n/tests.
+- **EE per-tenant scoping**: the five keys ride the configsvc pack (pin
+  list, kv export, payloads) beside the apps-enabled pinned-bool
+  precedent.
+
+Deliberately not built (recorded decisions, not gaps):
+
+- **Amend/Resume explicit tools**: the Claude Code shape (relaunching
+  the same graph in the session replays settled nodes from the journal)
+  is the shipped semantics; the ZCode-style explicit tool face stays
+  un-built until a need outgrows it.
+- **Background execution with completion notification**: the run
+  executes synchronously in-turn (a valid execution posture); moving it
+  onto the background-task plane is future work of its own.
 
 ### 6.1 The workflow run card (shipped)
 
