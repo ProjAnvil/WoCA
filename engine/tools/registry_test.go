@@ -211,3 +211,13 @@ func TestGrepUnreadableEntriesSkipped(t *testing.T) {
 		t.Fatalf("unreadable entries must not fail the walk: %q", res.Content)
 	}
 }
+
+// Given the WorkflowRun tool name, When CategoryOf classifies it, Then it
+// sits in the shell class explicitly (not via the fail-closed unknown
+// fallback): every workflow run asks for approval in the default posture,
+// with the graph and its command set on the card.
+func TestWorkflowRunCategoryIsExplicit(t *testing.T) {
+	if got := CategoryOf("WorkflowRun"); got != CatShell {
+		t.Fatalf("CategoryOf(WorkflowRun) = %v, want CatShell (explicit table entry)", got)
+	}
+}

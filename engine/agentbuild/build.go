@@ -44,6 +44,11 @@ var searchEventHookOnce sync.Once
 // form one capability unit, gated together by the apps-enabled setting.
 const appsSkillName = "interactive-apps"
 
+// workflowsSkillName is the workflow capability's builtin authoring skill
+// (woca-plugins/skills/workflows): the WorkflowRun tool and this skill
+// gate together on workflows.enabled.
+const workflowsSkillName = "workflows"
+
 // registerAppsTool mounts the interactive-app writer on the default
 // posture's registry. The gate is the startup settings snapshot plus the
 // composition posture: an explicit ToolPlan or a verbatim ToolRegistry is
@@ -189,6 +194,11 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 	appsSkillExcluded := []string{appsSkillName}
 	if dbSettings.AppsEnabled {
 		appsSkillExcluded = nil
+	}
+	// The workflows capability's authoring skill gates with its tool the
+	// same way (workflows.enabled, restart-class, same snapshot).
+	if !dbSettings.WorkflowsEnabled {
+		appsSkillExcluded = append(appsSkillExcluded, workflowsSkillName)
 	}
 	// Assemble the system prompt with collected context. The same builder
 	// runs for every run workspace and the active model name (the agent

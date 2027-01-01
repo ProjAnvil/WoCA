@@ -58,21 +58,26 @@ var categoryByName = map[string]Category{
 	"TaskOutput":      CatMeta,
 	"TaskStop":        CatMeta,
 	"TaskCreate":      CatMeta,
-	"TaskList":        CatMeta,
-	"TaskGet":         CatMeta,
-	"TaskUpdate":      CatMeta,
-	"ScheduleCron":    CatMeta,
-	"ScheduledTask":   CatMeta,
-	"GetGoal":         CatMeta,
-	"UpdateGoal":      CatMeta,
-	"McpAuth":         CatMeta,
-	"EnterWorktree":   CatShell,
-	"ExitWorktree":    CatShell,
-	"LSP":             CatRead,
-	"recall_memory":   CatRead,
-	"search_code":     CatRead,
-	"remember_fact":   CatMeta,  // one row into the local memory DB (TodoWrite class)
-	"index_code":      CatWrite, // cost consent gate: walks and indexes a source tree
+	// WorkflowRun executes a whole graph of tasks and commands: the shell
+	// class is deliberate (it runs commands), so the default posture asks
+	// before every run — the graph JSON and its literal command set ride
+	// the approval card's structured args (the confirmation surface).
+	"WorkflowRun":   CatShell,
+	"TaskList":      CatMeta,
+	"TaskGet":       CatMeta,
+	"TaskUpdate":    CatMeta,
+	"ScheduleCron":  CatMeta,
+	"ScheduledTask": CatMeta,
+	"GetGoal":       CatMeta,
+	"UpdateGoal":    CatMeta,
+	"McpAuth":       CatMeta,
+	"EnterWorktree": CatShell,
+	"ExitWorktree":  CatShell,
+	"LSP":           CatRead,
+	"recall_memory": CatRead,
+	"search_code":   CatRead,
+	"remember_fact": CatMeta,  // one row into the local memory DB (TodoWrite class)
+	"index_code":    CatWrite, // cost consent gate: walks and indexes a source tree
 	// Built-in capability plugins (woca-plugins/; see internal/pluginrt).
 	// Browsing pages is read-only web access; acting on them (click/fill —
 	// submits forms, changes state) is a write. PDF reads are read-only.
