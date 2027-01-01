@@ -25,7 +25,6 @@ import (
 	"github.com/projanvil/woca/engine/settings"
 	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/assembly"
-	"github.com/projanvil/woca/internal/repl"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
 )
 
@@ -172,19 +171,6 @@ func TestMultiHint(t *testing.T) {
 func TestIsTerminal(t *testing.T) {
 	if isTerminal(strings.NewReader("x")) {
 		t.Fatal("string reader is not a terminal")
-	}
-}
-
-// Given an echoing command and a failing (exit 3) command, When
-// RunShell executes each, Then the first captures its output and the
-// second reports the exit status.
-func TestRunShellCommand(t *testing.T) {
-	if out := repl.RunShell("echo shell-ok"); !strings.Contains(out, "shell-ok") {
-		t.Fatalf("echo out = %q", out)
-	}
-	out := repl.RunShell("exit 3")
-	if !strings.Contains(out, "[exit:") {
-		t.Fatalf("failing out = %q", out)
 	}
 }
 

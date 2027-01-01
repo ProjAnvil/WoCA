@@ -1,149 +1,21 @@
-// replcmd.go is the plain line-REPL machinery: the read-eval loop behind
-// the run() driver, the Ctrl-C interrupt handler with its approval
-// envelope, and the token-budget env knob.
-
+// runhelpers.go carries the one-shot run path's interrupt and budget
+// helpers (formerly the REPL machinery's tail): --prompt turns still need
+// pause resolution and the per-turn token budget knob.
 package main
 
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 
-	"github.com/projanvil/langchain-golang/core/messages"
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/runner"
 	"github.com/projanvil/woca/engine/tools"
-	"github.com/projanvil/woca/internal/console"
-	"github.com/projanvil/woca/internal/repl"
 )
-
-// replLoop is the interactive read-eval loop.
-type replLoop struct {
-	r       *runner.Runner
-	history []messages.Message
-	editor  *repl.Editor
-	stdout  io.Writer
-	stderr  io.Writer
-	cons    *console.Console
-	agent   *agent.Agent
-	hist    *repl.History
-	// wakeEnabled gates the idle-notification continuation; wakeLimit caps
-	// the chained continuation runs one submit may start (0 = unlimited).
-	wakeEnabled bool
-	wakeLimit   int
-}
-
-func newREPLLoop(r *runner.Runner, history []messages.Message, stdin io.Reader, stdout, stderr io.Writer, a *agent.Agent, cons *console.Console, wakeEnabled bool, wakeLimit int) *replLoop {
-	hist := &repl.History{}
-	return &replLoop{r: r, history: history, editor: repl.NewEditor(stdin, stdout, hist), stdout: stdout, stderr: stderr, cons: cons, agent: a, hist: hist, wakeEnabled: wakeEnabled, wakeLimit: wakeLimit}
-}
-
-func (r *replLoop) Loop(ctx context.Context) error {
-	for {
-		line, err := r.editor.ReadLine()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			continue // Ctrl-C: reprompt
-		}
-		action := repl.Parse(line)
-		switch action.Kind {
-		case repl.KindQuit:
-			endSession(ctx, r.history, r.agent)
-			return nil
-		case repl.KindCommand:
-			session := &console.Session{History: r.history}
-			res, err := r.cons.Execute(ctx, action.Text, action.Args, session)
-			if err != nil {
-				fmt.Fprintln(r.stderr, "woca:", err)
-				continue
-			}
-			r.history = session.History
-			if res.Output != "" {
-				fmt.Fprint(r.stdout, res.Output)
-			}
-			if res.Exit {
-				endSession(ctx, r.history, r.agent)
-				return nil
-			}
-			if res.Prompt != "" {
-				// /init-style commands hand back a prompt to submit as a full
-				// user turn.
-				r.submit(ctx, res.Prompt)
-			}
-		case repl.KindShell:
-			out := repl.RunShell(action.Text)
-			fmt.Fprint(r.stdout, out)
-			r.history = append(r.history, messages.Human(repl.ShellFeed(action.Text, out)))
-		default: // KindPrompt
-			r.submit(ctx, submitHooks(ctx, r.agent, action.Text))
-		}
-	}
-	endSession(ctx, r.history, r.agent)
-	return nil
-}
-
-// submit appends a user message and runs one agent turn, keeping the history
-// in sync on both success and failure. After a successful run it delivers, as
-// chained continuation turns, any notifications that queued while the turn
-// was busy or finishing (a background shell or task completion, a cron
-// firing) — otherwise they would sit in the agent's queue until the next
-// typed prompt. Continuations bypass submitHooks: the input is
-// machine-generated, not a user prompt.
-func (r *replLoop) submit(ctx context.Context, text string) {
-	r.history = append(r.history, messages.Human(text))
-	result, err := r.r.Run(ctx, r.history)
-	if err != nil {
-		fmt.Fprintln(r.stderr, "woca:", err)
-		r.history = r.history[:len(r.history)-1]
-		return
-	}
-	r.history = stripSystem(result)
-	if !r.wakeEnabled {
-		return
-	}
-	for i := 0; r.wakeLimit <= 0 || i < r.wakeLimit; i++ {
-		// Wake-worthy items only: a Quiet notification (a user stop, D1)
-		// waits for the next typed prompt instead of continuing the turn.
-		if r.agent.WakeableCountFor("") == 0 {
-			break
-		}
-		fmt.Fprintln(r.stdout, "\x1b[2m⏵ background notification\x1b[0m")
-		items := r.agent.DrainQueuedInputsFor("")
-		if len(items) == 0 {
-			break
-		}
-		r.history = append(r.history, agent.CoalesceQueuedInputs(items))
-		result, err := r.r.Run(ctx, r.history)
-		if err != nil {
-			fmt.Fprintln(r.stderr, "woca:", err)
-			r.history = r.history[:len(r.history)-1]
-			return
-		}
-		r.history = stripSystem(result)
-	}
-}
-
-// turnTokenBudgetFromEnv resolves WOCA_TURN_TOKEN_BUDGET: the per-turn
-// output-token budget for auto-continue (e.g. a 500k budget).
-// Unset, empty, or non-positive disables it — normal turns end naturally.
-func turnTokenBudgetFromEnv() int {
-	v := strings.TrimSpace(os.Getenv("WOCA_TURN_TOKEN_BUDGET"))
-	if v == "" {
-		return 0
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
-		return 0
-	}
-	return n
-}
 
 // interruptHandler resolves graph pauses in interactive mode and
 // auto-denies in one-shot mode. A pause carries one card per pending
@@ -305,4 +177,19 @@ func yesNoDecision(v any, _ error) agent.AskDecision {
 		outcome = agent.OutcomeAllow
 	}
 	return agent.AskDecision{Outcome: outcome, Grant: agent.GrantNone}
+}
+
+// turnTokenBudgetFromEnv resolves WOCA_TURN_TOKEN_BUDGET: the per-turn
+// output-token budget for auto-continue (e.g. a 500k budget).
+// Unset, empty, or non-positive disables it — normal turns end naturally.
+func turnTokenBudgetFromEnv() int {
+	v := strings.TrimSpace(os.Getenv("WOCA_TURN_TOKEN_BUDGET"))
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }

@@ -1,15 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 	"time"
 )
@@ -97,57 +93,3 @@ func TestWebStatusAndStopWithRecords(t *testing.T) {
 // announces the GUI address and the quota, thinking, settings,
 // claude-env, and plugins endpoints all answer 200 (and the plugin
 // install/reinstall closures execute).
-func TestRunREPLWebGUI(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url := fakeOpenAI(t, "web-ok")
-	opts := baseOpts(t, url)
-
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/web 127.0.0.1:0\n/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	combined := out.String() + errBuf.String()
-	if !strings.Contains(combined, "web gui started") {
-		t.Fatalf("web start output = %q", combined)
-	}
-	m := regexp.MustCompile(`web gui started: http://(127\.0\.0\.1:\d+)`).FindStringSubmatch(combined)
-	if m == nil {
-		t.Fatal("no address in web output")
-	}
-	base := "http://" + m[1]
-
-	call := func(method, path, body string) int {
-		t.Helper()
-		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-
-	// The webgui server shares the closures from newConsole: quota,
-	// thinking, settings rebuilds, claude-env, plugins.
-	if code := call(http.MethodGet, "/api/quota", ""); code != http.StatusOK {
-		t.Fatalf("quota = %d", code)
-	}
-	if code := call(http.MethodPost, "/api/agent/thinking", `{"budget":0}`); code != http.StatusOK {
-		t.Fatalf("thinking = %d", code)
-	}
-	if code := call(http.MethodPut, "/api/settings", `{"provider":"openai","memory_engine":"none"}`); code != http.StatusOK {
-		t.Fatalf("settings = %d", code)
-	}
-	if code := call(http.MethodPut, "/api/claude-env", `{"skills":[],"mcp":[]}`); code != http.StatusOK {
-		t.Fatalf("claudeenv = %d", code)
-	}
-	if code := call(http.MethodGet, "/api/plugins", ""); code != http.StatusOK {
-		t.Fatalf("plugins = %d", code)
-	}
-	// A real builtin plugin name passes validation; the (offline) install
-	// fails inside the plugin manager, executing the closure.
-	call(http.MethodPost, "/api/plugins/browser/install", "{}")
-	call(http.MethodPost, "/api/plugins/browser/reinstall", "{}")
-}

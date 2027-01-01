@@ -15,14 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
-	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/agentbuild"
-	"github.com/projanvil/woca/engine/config"
-	"github.com/projanvil/woca/engine/runner"
-	"github.com/projanvil/woca/engine/tools"
 	"github.com/projanvil/woca/internal/assembly"
 	"github.com/projanvil/woca/internal/session"
 )
@@ -149,8 +144,9 @@ func TestRunResumeLastSession(t *testing.T) {
 
 	opts := baseOpts(t, url)
 	opts.Resume = "last"
+	opts.Prompt = "continue"
 	var out, errBuf bytes.Buffer
-	// Stdin at EOF: the REPL exits immediately after restoring history.
+	// Headless: the restored history heads a one-shot prompt turn.
 	if err := run(t.Context(), opts, strings.NewReader(""), &out, &errBuf); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +168,7 @@ func TestRunResumeExplicitPath(t *testing.T) {
 
 	opts := baseOpts(t, url)
 	opts.Resume = path
+	opts.Prompt = "continue"
 	var out, errBuf bytes.Buffer
 	if err := run(t.Context(), opts, strings.NewReader(""), &out, &errBuf); err != nil {
 		t.Fatal(err)
@@ -201,69 +198,6 @@ func TestRunResumeCheckpointMissing(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if err := run(t.Context(), opts, strings.NewReader(""), &out, &errBuf); err == nil {
 		t.Fatal("expected resume-checkpoint error")
-	}
-}
-
-// Given REPL input with /help, a typed prompt, a shell escape, an
-// unknown command, and /exit, When the loop processes them, Then the
-// shell output, help text, unknown-command error, and model answer all
-// appear.
-func TestRunREPLFlow(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url := fakeOpenAI(t, "REPL answer")
-	opts := baseOpts(t, url)
-
-	input := "/help\nhello there\n!echo repl-shell-ok\n/nosuchcmd\n/exit\n"
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader(input), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	combined := out.String() + errBuf.String()
-	if !strings.Contains(combined, "repl-shell-ok") {
-		t.Fatalf("shell output missing: %q", combined)
-	}
-	if !strings.Contains(combined, "Commands:") {
-		t.Fatalf("help output missing: %q", combined)
-	}
-	if !strings.Contains(combined, "unknown command /nosuchcmd") {
-		t.Fatalf("unknown-command error missing: %q", combined)
-	}
-	if !strings.Contains(combined, "REPL answer") {
-		t.Fatalf("model answer missing: %q", combined)
-	}
-}
-
-// Given a REPL whose only input is /quit, When run executes, Then the
-// loop exits without error.
-func TestRunREPLQuit(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	opts := baseOpts(t, fakeOpenAI(t, "x"))
-
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/quit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Given an unreachable model endpoint, When a REPL prompt submit
-// fails, Then the error prints prefixed with "woca:" and the loop
-// survives until /exit.
-func TestRunREPLSubmitError(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	// Unreachable Model: the submit error path prints and keeps the loop.
-	opts := baseOpts(t, "http://127.0.0.1:1")
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-
-	var out, errBuf bytes.Buffer
-	if err := run(ctx, opts, strings.NewReader("hello\n/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errBuf.String(), "woca:") {
-		t.Fatalf("submit error output = %q", errBuf.String())
 	}
 }
 
@@ -348,43 +282,6 @@ func fakeOpenAIBackgroundWake(t *testing.T) (string, *atomic.Int32) {
 	return srv, &calls
 }
 
-// Given a scripted server that starts a background sleep shell on the
-// first model call and holds the turn's final call open until the
-// shell finishes, When the REPL turn ends, Then a continuation turn
-// runs without new stdin, the queued background-task-completed
-// notification with the done-marker reaches the model, and exactly
-// three model calls are made.
-func TestRunREPLBackgroundWakeContinuation(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url, calls := fakeOpenAIBackgroundWake(t)
-	opts := baseOpts(t, url)
-	// The Bash run_in_background call must execute, not park on a permission
-	// prompt the non-interactive stdin cannot answer.
-	opts.SkipPerms = true
-
-	// One typed prompt; the continuation turn must run without new stdin.
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("start the marker shell\n/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	combined := out.String() + errBuf.String()
-	if !strings.Contains(combined, "⏵ background notification") {
-		t.Fatalf("wake marker missing (model calls = %d): %q", calls.Load(), combined)
-	}
-	if !strings.Contains(combined, "wake-delivered-done-marker") {
-		t.Fatalf("done-marker not delivered in the continuation turn: %q", combined)
-	}
-	if strings.Contains(combined, "wake-ran-without-notification") {
-		t.Fatalf("continuation ran without the notification: %q", combined)
-	}
-	// Exactly one user turn (two model calls: tool round + final text) plus
-	// one continuation call — no extra prompts consumed.
-	if got := calls.Load(); got != 3 {
-		t.Fatalf("model calls = %d, want 3", got)
-	}
-}
-
 // replDelayLimiter pauses before each model call and signals entered once
 // the first call is in flight, so a test can queue a notification strictly
 // after the run-start prepend and strictly before the run ends.
@@ -401,62 +298,6 @@ func (l *replDelayLimiter) Acquire(ctx context.Context, _ bool) (bool, error) {
 		return true, nil
 	case <-ctx.Done():
 		return false, ctx.Err()
-	}
-}
-
-// Given a line-REPL turn busy inside a held model call (the run-start
-// prepend already ran), When a Quiet item (a user stop) lands
-// mid-turn, Then no continuation turn starts — no wake banner, nothing
-// drained — and the item stays queued for the next typed prompt (pins
-// D1).
-func TestREPLContinuationIgnoresQuietNotifications(t *testing.T) {
-	reg := tools.NewRegistry(t.TempDir())
-	limiter := &replDelayLimiter{d: 300 * time.Millisecond, entered: make(chan struct{})}
-	a, err := agent.New(agent.Config{
-		Model:          language.NewFakeChatModel(language.WithResponses(messages.AI("ok")), language.WithRateLimiter(limiter)),
-		Registry:       reg,
-		SystemPrompt:   "t",
-		PermissionMode: config.ModeBypass,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var out, errBuf bytes.Buffer
-	loop := newREPLLoop(runner.New(a, nil, nil), nil, strings.NewReader(""), &out, &errBuf, a, nil, true, 0)
-	go func() {
-		// Mid-turn, inside the held model call (the run-start prepend has
-		// already run): a user stop completes while the REPL turn is busy.
-		<-limiter.entered
-		a.QueueQuietNotificationFor("", "background-task-completed",
-			"Background shell 1 was killed by the user: npm run dev")
-	}()
-	loop.submit(t.Context(), "hello")
-	if strings.Contains(out.String(), "background notification") {
-		t.Fatalf("quiet notification started a continuation turn: %q", out.String())
-	}
-	if got := a.QueuedInputCountFor(""); got != 1 {
-		t.Fatalf("queued items after submit = %d, want 1 (kept for the next typed prompt)", got)
-	}
-	if got := a.WakeableCountFor(""); got != 0 {
-		t.Fatalf("wakeable items = %d, want 0", got)
-	}
-}
-
-// Given REPL input of /init AGENTS.md followed by /exit, When the loop
-// runs, Then the init prompt is submitted as a full agent turn and the
-// run succeeds.
-func TestRunREPLInitPrompt(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url := fakeOpenAI(t, "init done")
-	opts := baseOpts(t, url)
-	opts.Workdir = t.TempDir()
-
-	// /init hands back a prompt that is submitted as a full agent turn.
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/init AGENTS.md\n/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -481,94 +322,9 @@ func TestRunSessionStartHookFeedback(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	opts.Prompt = "hello"
 	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Given REPL input exercising the console command surface (model,
-// thinking, quota, theme, vim, settings, memory, undo/redo, cost,
-// context, permissions, status, clear, agents) plus one model prompt,
-// When the loop processes them, Then the model answer and settings
-// output appear and no command crashes the run.
-func TestRunREPLCommands(t *testing.T) {
-	isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url := fakeOpenAI(t, "cmd-ok")
-	opts := baseOpts(t, url)
-
-	input := strings.Join([]string{
-		"/model other-model",
-		"/thinking 2048",
-		"/quota",
-		"/theme dark",
-		"/theme no-such-theme",
-		"/vim",
-		"/vim",
-		"/settings",
-		"/settings help",
-		"/settings get provider",
-		"/settings set provider openai",
-		"/settings set memory-engine none",
-		"/settings set no-such-key x",
-		"/memory",
-		"/undo",
-		"/redo",
-		"/cost",
-		"/context",
-		"/permissions",
-		"/permissions bypassPermissions",
-		"/status",
-		"/clear",
-		"/agents",
-		"run the model please",
-		"/exit",
-	}, "\n") + "\n"
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader(input), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	combined := out.String() + errBuf.String()
-	for _, want := range []string{"cmd-ok", "woca", "provider"} {
-		if !strings.Contains(combined, want) {
-			t.Errorf("missing %q in REPL output", want)
-		}
-	}
-}
-
-// Given DebugLog enabled under an isolated home, When a REPL session
-// runs and exits, Then the observability log directory exists at
-// ~/.woca/logs.
-func TestRunREPLDebugLog(t *testing.T) {
-	home := isolateEnv(t)
-	seedSettings(t, [2]string{"memory-engine", "none"})
-	url := fakeOpenAI(t, "dbg")
-	opts := baseOpts(t, url)
-	opts.DebugLog = true
-
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/exit\n"), &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	// The observability log directory exists under the isolated home.
-	if _, err := os.Stat(filepath.Join(home, ".woca", "logs")); err != nil {
-		t.Fatalf("obs log dir: %v", err)
-	}
-}
-
-// Given no provider flag and the default (ladym) memory engine, When
-// the REPL resolves the model from live settings and runs /model and
-// /memory, Then both succeed with the engine built and listed.
-func TestRunREPLModelFromSettingsAndMemory(t *testing.T) {
-	isolateEnv(t)
-	// No provider flag: the model factory resolves from live settings. The
-	// default memory engine (ladym) is built so /memory lists it.
-	url := fakeOpenAI(t, "mem-ok")
-	opts := assembly.Options{Options: agentbuild.Options{APIKey: "k", BaseURL: url, Workdir: t.TempDir()}}
-
-	var out, errBuf bytes.Buffer
-	if err := run(t.Context(), opts, strings.NewReader("/model other\n/memory\n/quit\n"), &out, &errBuf); err != nil {
+	if err := run(t.Context(), opts, strings.NewReader(""), &out, &errBuf); err != nil {
 		t.Fatal(err)
 	}
 }

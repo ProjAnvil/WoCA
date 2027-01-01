@@ -17,6 +17,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,25 +31,18 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/projanvil/langchain-golang/core/language"
 	"github.com/projanvil/langchain-golang/core/messages"
 
 	"github.com/projanvil/woca/engine/agent"
-	"github.com/projanvil/woca/engine/agentbuild"
-	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/logging"
 	"github.com/projanvil/woca/engine/runner"
 	"github.com/projanvil/woca/internal/assembly"
-	"github.com/projanvil/woca/internal/boot"
-	"github.com/projanvil/woca/internal/console"
 	"github.com/projanvil/woca/internal/platform/authn"
 	"github.com/projanvil/woca/internal/relayclient"
 	"github.com/projanvil/woca/internal/sdkout"
 	"github.com/projanvil/woca/internal/servefront"
 	"github.com/projanvil/woca/internal/session"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
-	"github.com/projanvil/woca/internal/tui"
-	"github.com/projanvil/woca/internal/webgui"
 	webdist "github.com/projanvil/woca/web"
 )
 
@@ -72,7 +66,7 @@ func newRootCmd() *cobra.Command {
 			return run(cmd.Context(), *opts, os.Stdin, os.Stdout, os.Stderr)
 		},
 	}
-	// Persistent flags are inherited by subcommands (tui, serve, ...) so the
+	// Persistent flags are inherited by subcommands (serve, ...) so the
 	// agent configuration can be set after the subcommand name as well.
 	assembly.RegisterFlags(root.PersistentFlags(), opts)
 
@@ -81,27 +75,6 @@ func newRootCmd() *cobra.Command {
 		Short: "Print the woca version",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println("woca", version)
-		},
-	})
-	root.AddCommand(&cobra.Command{
-		Use:   "tui",
-		Short: "Run the interactive terminal UI (bubbletea)",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			level, err := logging.ParseLevel(opts.LogLevel)
-			if err != nil {
-				return err
-			}
-			log := logging.NewConsole(os.Stderr, level)
-			ap, st, err := assembly.BuildAgent(cmd.Context(), *opts, log)
-			if err != nil {
-				return err
-			}
-			defer ap.PluginMgr.Close()
-			defer ap.Agent.Close()
-			cons := newConsole(ap, st)
-			runErr := tui.Run(ap.Agent, nil, ap.Cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st), tui.WithSessionDir(servefront.ServeSessionDir()))
-			_ = ap.Agent.RunSessionEnd(cmd.Context(), "exit")
-			return runErr
 		},
 	})
 	root.AddCommand(&cobra.Command{
@@ -148,7 +121,7 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 	}
 	log := logging.NewConsole(stderr, level)
 
-	ap, st, err := assembly.BuildAgent(ctx, opts, log)
+	ap, _, err := assembly.BuildAgent(ctx, opts, log)
 	if err != nil {
 		return err
 	}
@@ -174,8 +147,9 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 	}
 
 	in := bufio.NewReader(stdin)
-	interactive := opts.Prompt == ""
-	handle := interruptHandler(in, interactive, stderr)
+	// One-shot only: pauses auto-deny (the interactive y/n forms died with
+	// the terminal UIs; HITL lives in the serve chat now).
+	handle := interruptHandler(in, false, stderr)
 
 	// SDK output (--output-format json | stream-json with --prompt): machine
 	// readable output instead of the human renderer.
@@ -253,83 +227,14 @@ func run(ctx context.Context, opts assembly.Options, stdin io.Reader, stdout, st
 		return err
 	}
 
-	// Interactive REPL with a slash-command registry.
-	cons := newConsole(ap, st)
-
-	// Interactive: launch the TUI on a terminal, else fall back to the plain
-	// line-based REPL (piped input / tests).
-	if isTerminal(stdin) {
-		// Terminal REPL: banner + one ready line, mirroring serve's boot
-		// choreography (internal/boot). The line REPL below skips the
-		// banner — piped consumers read stdout.
-		boot.Banner(stderr)
-		fmt.Fprintln(stderr, " · agent ready  —  model "+cfg.Model+", workspace "+cfg.WorkDir)
-		err := tui.Run(a, history, cfg, version, tui.WithConsole(cons), tui.WithSettingsStore(st), tui.WithSessionDir(servefront.ServeSessionDir()))
-		_ = a.RunSessionEnd(context.Background(), "exit")
-		fmt.Fprintln(stderr, " · woca exited cleanly")
-		return err
-	}
-	// Auto-wake policy for the line REPL's idle-notification continuation.
-	// Load is nil-safe: a nil store (embedders without settings) yields the
-	// design defaults, wake on with the default chain budget.
-	wake := ap.Settings.Load()
-	loop := newREPLLoop(r, history, in, stdout, stderr, a, cons, wake.AutoWake, wake.AutoWakeLimit)
-	return loop.Loop(ctx)
-}
-
-// newConsole builds the shared slash-command layer used by both the TUI and
-// the line REPL, including the on-demand web GUI (/web) and settings (/settings).
-func newConsole(ap *agentbuild.App, st *settingsstore.Store) *console.Console {
-	a, cfg := ap.Agent, ap.Cfg
-	// The TUI's embedded web UI starts from the shared base config — the
-	// same fields the serve path assembles from — and adds only its
-	// specifics: the embedded frontend. agentbuild stays webdist-free so
-	// headless roles never link the chat UI, hence Static is wired here.
-	webCfg := assembly.BaseServerConfig(ap, st)
-	webCfg.Static = webdist.DistFS()
-	web := webgui.New(webCfg)
-	factory := func(name string) (language.ChatModel, error) {
-		c := cfg
-		// Re-resolve credentials so a provider/baseURL/key change made via
-		// /settings applies to subsequent /model switches in the same session.
-		dbSettings := ap.Settings.Load()
-		provider := string(c.Provider)
-		if ap.Opts.Provider == "" {
-			provider = dbSettings.Provider
-		}
-		c.Provider = config.Provider(provider)
-		c.APIKey = agentbuild.ResolveKey(ap.Opts.APIKey, provider, ap.Settings)
-		c.BaseURL = agentbuild.ResolveBaseURL(ap.Opts.BaseURL, provider, dbSettings)
-		c.Model = name
-		return config.BuildModel(c)
-	}
-	return console.New(console.Deps{
-		Agent:        a,
-		Cfg:          &cfg,
-		Web:          web,
-		ModelFactory: factory,
-		Version:      version,
-		OpenBrowser:  agentbuild.OpenBrowser,
-		Settings:     st,
-		MemoryEngine: ap.MemEngine,
-		MemoryWorkspace: func() string {
-			return a.MemoryWorkspace()
-		},
-		RebuildMemory: func() error {
-			return ap.RebuildMemory()
-		},
-		RebuildModel: func() error {
-			return ap.RebuildModel()
-		},
-		CfgLive:           func() config.Config { return ap.CurrentCfg() },
-		SetThinkingBudget: ap.SetThinkingBudget,
-		Quota:             ap.FetchQuota,
-		ApplyTheme:        tui.SetTheme,
-		SetVimModeToggle: func() bool {
-			tui.SetVimMode(!tui.VimMode())
-			return tui.VimMode()
-		},
-	})
+	// The interactive terminal forms (TUI, line REPL, their slash-command
+	// console) are gone: the chat UI lives behind `woca serve`, and the
+	// headless path is --prompt (with --output-format for machine readers).
+	fmt.Fprintln(stderr, "woca: no prompt given")
+	fmt.Fprintln(stderr, "start the chat UI:   woca serve")
+	fmt.Fprintln(stderr, "one-shot headless:   woca --prompt \"...\" [--output-format json]")
+	fmt.Fprintln(stderr, "resume a checkpoint: woca --resume-checkpoint <thread>")
+	return errors.New("no prompt given: use `woca serve` or --prompt")
 }
 
 // submitHooks runs UserPromptSubmit hooks and prepends their feedback.

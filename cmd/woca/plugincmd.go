@@ -17,7 +17,7 @@ import (
 
 // newPluginCmd builds `woca plugin list|install|remove` for managing the
 // plugin root (~/.woca/plugins) outside the interactive UIs. The list rows
-// mirror the console's /plugins rendering, including (disabled) markers for
+// render one row per plugin with (disabled) markers for
 // plugins skipped via the disabled-plugins settings key.
 func newPluginCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -104,9 +104,8 @@ func pluginDisabledList(cmd *cobra.Command) []string {
 	return st.Load().DisabledPlugins
 }
 
-// writePluginRow renders one `woca plugin list` row, byte-identical to the
-// console's /plugins row (internal/console writePluginRow) so both
-// surfaces report the same contribution counts and disabled markers.
+// writePluginRow renders one `woca plugin list` row with its contribution
+// counts and disabled marker.
 func writePluginRow(w io.Writer, p plugins.Plugin, disabled bool) {
 	marker := ""
 	if disabled {

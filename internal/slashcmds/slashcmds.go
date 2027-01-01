@@ -1,7 +1,6 @@
-// Package slashcmds holds the builtin slash command table. It lives apart
-// from internal/console so the web server (which console transitively
-// depends on) can share the same list for its autocomplete API without an
-// import cycle.
+// Package slashcmds holds the builtin slash command table: the web
+// chat's autocomplete and help surface. (The terminal consoles are gone;
+// the table's consumer is the serve path's completion API.)
 
 package slashcmds
 
@@ -16,8 +15,7 @@ type Command struct {
 	Description string
 }
 
-// Builtin returns woca's builtin slash commands, sorted by name. These are
-// the same commands the TUI console executes.
+// Builtin returns woca's builtin slash commands, sorted by name.
 func Builtin() []Command {
 	list := []Command{
 		{Name: "help", Description: "list available commands"},
