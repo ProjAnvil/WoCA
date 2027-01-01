@@ -136,17 +136,21 @@ func runWith(
 			// (re-)adopt it at any time (design §6.6).
 			service.SetEmbeddedBaseURL(baseURL)
 			if !marker.Enrolled {
-				// Zero-login adoption is only honest for an unenrolled bridge.
-				// A settings-page enrollment (drift: enrolled but spawned
-				// local) must instead flip posture — reconciled below — and be
-				// entered through the connect page's sign-in flow.
-				if _, ok, _ := store.ActiveProfile(context.Background()); !ok {
-					probeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					st, serr := fetchEmbeddedStatus(probeCtx, http.DefaultClient, baseURL)
-					cancel()
-					if serr != nil || !st.Cloud.Enrolled {
-						_, _ = service.ConnectLoopback(context.Background(), baseURL)
-					}
+				// Zero-login adoption follows shouldAdoptEmbedded's rule
+				// (adoption.go): first run with a local, unchosen bridge
+				// lands directly in the chat; enrolled or drifted bridges
+				// defer to their own flows.
+				_, hasProfile, _ := store.ActiveProfile(context.Background())
+				probeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				st, serr := fetchEmbeddedStatus(probeCtx, http.DefaultClient, baseURL)
+				cancel()
+				if shouldAdoptEmbedded(adoptionInputs{
+					MarkerEnrolled:   marker.Enrolled,
+					HasActiveProfile: hasProfile,
+					ProbeFailed:      serr != nil,
+					ProbeEnrolled:    serr == nil && st.Cloud.Enrolled,
+				}) {
+					_, _ = service.ConnectLoopback(context.Background(), baseURL)
 				}
 			}
 		}

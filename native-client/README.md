@@ -1,8 +1,16 @@
-# Woca Enterprise native client
+# Woca native client (woca-client)
 
-This directory contains the enterprise-only Wails desktop client. It is an
-independent Go module that embeds the existing `../web` application; it is not
-part of the personal-edition `woca` binary or its default build targets.
+The Wails desktop shell for both editions, built as an independent Go module
+that embeds the shared `../web` chat application. One client, two postures:
+
+- **Embedded personal (the default).** The client bundles a `woca-bridge`
+  binary, installs it on first run, spawns it on a loopback port, and — per
+  `adoption.go`'s rule — silently adopts it zero-login: a fresh install
+  lands directly in the chat. Nothing to configure; local SQLite storage.
+- **Enterprise connect.** The connect page's guided flow (or the settings
+  panel's connection section) adds a remote profile: an edge URL with
+  activation, a direct bridge with its API key, or a relay key. The same
+  client, pointed at a server.
 
 ## Prerequisites and commands
 
@@ -26,13 +34,19 @@ creates a clean Wails artifact. The generated binary is written below
 `native-client/build/bin/`, which is intentionally ignored while Wails source
 icons and platform metadata below `native-client/build/` stay tracked.
 
+## First-run behavior
+
+With the `embeddedbridge` tag (the `native-build`/`native-dev` default), a
+fresh install adopts the embedded bridge and opens straight into the chat.
+The connect page appears only when there is something to decide: the user
+logged out, the enrollment drifted, or the embedded bridge failed to start
+(the fatal-local-data screen covers the storage failure case).
+
 ## Production boundary
 
-On first launch, an unconfigured production native client presents the
-enterprise server URL and one-time API-key activation screen. The API key is
-kept only long enough to submit activation and is never stored in SQLite,
-browser storage, logs, or generated files. SQLite stores only local,
-non-sensitive configuration such as the remote BFF URL and preferences.
+Activation keys are kept only long enough to submit and are never stored in
+SQLite, browser storage, logs, or generated files. SQLite stores only local,
+non-sensitive configuration such as connection profiles and preferences.
 
 The production client is fail-closed in this milestone. Remote BFF activation,
 system-browser Authorization Code with PKCE, one-time handoff, DPoP-bound native

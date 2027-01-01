@@ -14,4 +14,7 @@ use ./partners/perception
 
 use ./partners/sandbox
 
-use ./partners/net
+use (
+	./native-client
+	./partners/net
+)
