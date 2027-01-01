@@ -317,6 +317,12 @@ func (d *DB) migrate() error {
 				lease_owner TEXT NOT NULL DEFAULT '',
 				lease_until BIGINT NOT NULL DEFAULT 0
 			)`,
+			`CREATE TABLE IF NOT EXISTS workflow_journal (
+				key TEXT PRIMARY KEY,
+				kind TEXT NOT NULL,
+				value TEXT NOT NULL,
+				created_at BIGINT NOT NULL
+			)`,
 			`ALTER TABLE runs ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE config_acks ADD COLUMN IF NOT EXISTS load BIGINT NOT NULL DEFAULT 0`,
 		}
@@ -326,7 +332,7 @@ func (d *DB) migrate() error {
 		// ALTER above.
 		stmts = append(stmts, `CREATE UNIQUE INDEX IF NOT EXISTS one_running_run_per_workspace
 			ON runs(workspace_id) WHERE status='running' AND workspace_id<>''`)
-		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events", "scheduled_tasks"} {
+		for _, table := range []string{"settings", "secrets", "checkpoints", "memory", "session_state", "runs", "run_events", "scheduled_tasks", "workflow_journal"} {
 			stmts = append(stmts,
 				`ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT `+tenantGUCDefault,
 				// Reset the default every migrate: an earlier Phase 1 build
@@ -554,6 +560,12 @@ func (d *DB) migrate() error {
 				created_at INTEGER NOT NULL,
 				lease_owner TEXT NOT NULL DEFAULT '',
 				lease_until INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE TABLE IF NOT EXISTS workflow_journal (
+				key TEXT PRIMARY KEY,
+				kind TEXT NOT NULL,
+				value TEXT NOT NULL,
+				created_at BIGINT NOT NULL
 			)`,
 		}
 	}

@@ -40,6 +40,13 @@ func toolCallIDFrom(ctx context.Context) string {
 	return v.id
 }
 
+// CallIDFrom returns the executing tool call's id from ctx ("" outside a
+// tool call). Hosts driving derived work (the workflow plane's task
+// sessions) stamp the same origin their own calls carry.
+func CallIDFrom(ctx context.Context) string {
+	return toolCallIDFrom(ctx)
+}
+
 // WithCallOrigin stamps ctx with the run and tool-call identity that
 // spawned externally driven work — the subagent child node's carrier pair
 // (design §3.2), opened to hosts: per-run keys follow the spawning call

@@ -561,5 +561,5 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 	a.SetMemoryWorkspace(cfg.WorkDir)
 	// App.Log stays the base logger: its holders (the assembly's server
 	// base, the engine host) stamp their own components on it.
-	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: base, Teardown: teardown, skillExcludes: appsSkillExcluded}, nil
+	return &App{Agent: a, Cfg: cfg, Opts: opts, Settings: st, MemEngine: memEngine, Workdir: workdir, PluginMgr: pluginMgr, Log: base, Teardown: teardown, skillExcludes: appsSkillExcluded, Exec: x}, nil
 }

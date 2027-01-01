@@ -15,6 +15,7 @@ import (
 	"github.com/projanvil/woca/engine/agent"
 	"github.com/projanvil/woca/engine/config"
 	"github.com/projanvil/woca/engine/memory"
+	"github.com/projanvil/woca/engine/platform/executor"
 	"github.com/projanvil/woca/engine/pluginrt"
 	"github.com/projanvil/woca/engine/quota"
 	"github.com/projanvil/woca/engine/settings"
@@ -51,6 +52,11 @@ type App struct {
 
 	memMu     sync.Mutex
 	MemEngine memory.Engine
+	// Exec is the process-side executor the composition root assembled
+	// (local, or the sandbox backend when one is configured): the plane
+	// app-level tools route commands through, the same backend the
+	// built-in toolset uses.
+	Exec executor.Executor
 	// cfgMu guards the Cfg copy against runtime mutations (thinking-level
 	// switches) racing snapshot readers (CfgLive, RebuildModel).
 	cfgMu sync.RWMutex

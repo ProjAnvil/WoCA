@@ -18,6 +18,7 @@ import (
 	"github.com/projanvil/woca/engine/memory"
 	"github.com/projanvil/woca/engine/settings"
 	settingsstore "github.com/projanvil/woca/internal/settings/store"
+	"github.com/projanvil/woca/internal/workflow"
 	partnerLadyM "github.com/projanvil/woca/partners/memory/ladym"
 )
 
@@ -80,9 +81,30 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*agentb
 	opts.Options.CheckpointSaver = openStorageBackends(ctx, opts.Options, dbSettings, st, log)
 	opts.Options.MemoryBuilder = ladyMBuilder(opts, log)
 
+	// Dynamic workflows (workflows.enabled, restart-class like
+	// apps-enabled): the tool registers in the main agent's toolset only —
+	// workflow tasks run as derived conversations, there is no nesting.
+	// The model-call gate (models.max-concurrent, also restart-class —
+	// middleware freezes at assembly) queues over-cap model calls.
+	var wf *workflow.Handles
+	if dbSettings.WorkflowsEnabled {
+		wf = workflow.NewHandles()
+		opts.Options.ExtraTools = append(opts.Options.ExtraTools, workflow.RunTool(wf))
+	}
+	if gate := workflow.NewModelGate(dbSettings.ModelsMaxConcurrent); gate != nil {
+		opts.Options.Middlewares = append(opts.Options.Middlewares, gate)
+	}
+
 	ap, err := agentbuild.BuildAgent(ctx, opts.Options, base)
 	if err != nil {
 		return nil, st, err
+	}
+	if wf != nil {
+		var journal workflow.Journal
+		if st != nil {
+			journal = workflow.NewDBJournal(st.DB())
+		}
+		wf.Bind(ap.Agent.Invoke, ap.Exec, st, journal, ap.Workdir)
 	}
 	return ap, st, nil
 }
