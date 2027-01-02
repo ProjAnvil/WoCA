@@ -104,7 +104,22 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*agentb
 		if st != nil {
 			journal = workflow.NewDBJournal(st.DB())
 		}
-		wf.Bind(ap.Agent.Invoke, ap.Exec, st, journal, ap.Workdir)
+		// Workflow task conversations run on their OWN agent assembly:
+		// a task executes inside the WorkflowRun tool call, and invoking
+		// the serving agent re-entrantly deadlocks its executing graph.
+		// The dedicated assembly shares the settings store, workspace,
+		// and executor posture; its threads key wf-<run>-<agent>.
+		wap, werr := agentbuild.BuildAgent(ctx, opts.Options, base)
+		if werr != nil {
+			return nil, st, fmt.Errorf("workflow agent assembly: %w", werr)
+		}
+		wf.Bind(wap.Agent.Invoke, wap.Exec, st, journal, wap.Workdir)
+		// Tear the workflow assembly down with the serving one.
+		ownTeardown := ap.Teardown
+		ap.Teardown = append(ownTeardown, func() {
+			wap.PluginMgr.Close()
+			wap.Agent.Close()
+		})
 	}
 	return ap, st, nil
 }
