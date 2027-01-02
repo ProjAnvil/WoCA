@@ -361,7 +361,7 @@ onMounted(() => {
 }
 .ws-grip {
   cursor: grab;
-  color: var(--fg-dim, #8a8a8a);
+  color: var(--text-2);
   display: inline-flex;
 }
 .ws-grip-off {
@@ -380,7 +380,7 @@ onMounted(() => {
 }
 .ws-order {
   font-size: var(--text-2xs);
-  color: var(--fg-dim, #8a8a8a);
+  color: var(--text-2);
 }
 .ws-field {
   margin-bottom: 8px;
@@ -389,7 +389,7 @@ onMounted(() => {
   display: block;
   font-size: var(--text-2xs);
   margin-bottom: 3px;
-  color: var(--fg-dim, #8a8a8a);
+  color: var(--text-2);
 }
 .ws-actions {
   display: flex;

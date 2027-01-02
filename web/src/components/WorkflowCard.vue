@@ -124,7 +124,7 @@ onBeforeUnmount(stopPolling)
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--woca-dim, #888);
+  color: var(--text-2);
 }
 .workflow-node[data-state='running'] .workflow-node-label,
 .workflow-node[data-state='settled'] .workflow-node-label {
@@ -138,7 +138,7 @@ onBeforeUnmount(stopPolling)
   opacity: 0.5;
 }
 .workflow-error {
-  color: var(--woca-err, #c33);
+  color: var(--danger);
   font-size: 11px;
 }
 .workflow-report {

@@ -16,31 +16,28 @@ const TOKENS_FILE = 'src/styles/tokens.css'
 // the style.css breakup cleanups had already shrunk misc.css and ConnectView,
 // and WebSearchSection's --fg-dim fallbacks predate the freeze — grandfathered
 // as-is, zero new lines admitted.
+// 2027-01-02 cleanup round: the dead var() fallbacks (misc.css, WebSearchSection)
+// were mapped to real semantic tokens and the panels.css entry dropped to zero —
+// only the gate gradients and the QR substrate remain.
 const ALLOWED = {
   // The native-gate gradient palette split across section files after the
   // style.css breakup — regrouped, shrunk from the original counts.
-  'src/styles/chat.css': 5,
-  'src/styles/panels.css': 1,
-  'src/styles/misc.css': 4,
-  'src/components/settings/WebSearchSection.vue': 3, // --fg-dim hex fallbacks
+  'src/styles/chat.css': 3,
   'src/components/LoginGate.vue': 1, // QR scan substrate white
 }
 
 // Ratchet freeze (F5, 2026-11-18): canonical snapshot of ALLOWED at freeze
-// time — sorted `file:count` pairs, 5 files / 14 grandfathered lines. The
-// ratchet only turns one way:
+// time — sorted `file:count` pairs. The ratchet only turns one way:
 //   - a NEW violation anywhere (file not covered, or more hex lines than the
 //     entry allows) fails the scan below — zero tolerance;
 //   - GROWING ALLOWED past this snapshot (new entry, raised count, renamed
 //     path) fails the freeze check — grandfathering is closed;
 //   - shrinking (lower count / dropped entry) passes; tighten this snapshot
 //     in the same commit when you do, so the ceiling stays exact.
+// Tightened 2027-01-02: 2 files / 4 grandfathered lines.
 const ALLOWED_FREEZE =
   'src/components/LoginGate.vue:1,' +
-  'src/components/settings/WebSearchSection.vue:3,' +
-  'src/styles/chat.css:5,' +
-  'src/styles/misc.css:4,' +
-  'src/styles/panels.css:1'
+  'src/styles/chat.css:3'
 
 const FREEZE = Object.fromEntries(
   ALLOWED_FREEZE.split(',').map((pair) => {

@@ -202,17 +202,17 @@
   gap: 8px;
   margin-bottom: 8px;
   font-size: var(--text-2xs);
-  color: var(--text-secondary, #888);
+  color: var(--text-2);
 }
 
 .mem-dict-state.on {
-  color: var(--text-secondary, #888);
+  color: var(--text-2);
 }
 
 .mem-dict-btn {
-  border: 1px solid var(--border, #333);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--text-primary, #ddd);
+  color: var(--text);
   border-radius: 6px;
   padding: 2px 10px;
   font-size: var(--text-2xs);
