@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
+import WPanelShell from './ui/WPanelShell.vue'
 import { CalendarClock, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-vue-next'
 import { useScheduledStore } from '../stores/scheduled'
 import { useSessionStore } from '../stores/sessions'
@@ -157,7 +158,7 @@ async function submit() {
 </script>
 
 <template>
-  <section class="panel scheduled-panel" role="dialog" :aria-label="t('scheduled.title')">
+  <WPanelShell tag="section" class="panel scheduled-panel" :aria-label="t('scheduled.title')">
     <header class="panel-head">
       <div class="panel-title-block">
         <h2 class="panel-title">{{ t('scheduled.title') }}</h2>
@@ -329,7 +330,7 @@ async function submit() {
         </form>
       </div>
     </div>
-  </section>
+  </WPanelShell>
 </template>
 
 <style scoped>

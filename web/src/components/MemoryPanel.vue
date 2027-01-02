@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
+import WPanelShell from './ui/WPanelShell.vue'
 import { Brain, Plus, Search, Trash2, X } from 'lucide-vue-next'
 import { useMemoryStore } from '../stores/memory'
 import { useConfirmStore } from '../stores/confirm'
@@ -112,7 +113,7 @@ function toggleLayer(layer: string) {
 </script>
 
 <template>
-  <div class="overlay" @click.self="memory.close()">
+  <WPanelShell class="overlay" @click.self="memory.close()">
     <div class="card memory-card">
       <div class="card-head">
         <span class="card-title">
@@ -243,5 +244,5 @@ function toggleLayer(layer: string) {
         <p class="mem-privacy">{{ t('memory.privacy') }}</p>
       </div>
     </div>
-  </div>
+  </WPanelShell>
 </template>

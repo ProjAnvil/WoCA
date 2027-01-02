@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
+import WPanelShell from './ui/WPanelShell.vue'
 import {
   Activity, ShieldCheck,
   Box,
@@ -394,7 +395,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="overlay" @click.self="settings.closePanel()">
+  <WPanelShell class="overlay" @click.self="settings.closePanel()">
     <div class="card settings-card">
       <div class="card-head">
         <span class="card-title">{{ t('settings.title') }}</span>
@@ -411,6 +412,7 @@ onBeforeUnmount(() => {
             :key="s.id"
             class="settings-nav-item"
             :class="{ active: active === s.id }"
+            :aria-current="active === s.id ? 'true' : undefined"
             @click="active = s.id"
           >
             <component :is="s.icon" :size="14" />
@@ -476,7 +478,7 @@ onBeforeUnmount(() => {
            itself from its own header; save results announce through the
            app toast stack. -->
     </div>
-  </div>
+  </WPanelShell>
 </template>
 
 <style scoped>

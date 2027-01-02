@@ -27,18 +27,32 @@ export function focusFirst(root: HTMLElement): void {
  * Traps Tab focus inside `container` while `active` is true, closes on Esc
  * via `opts.esc`, locks body scroll, and restores focus to the trigger
  * element on deactivate.
+ *
+ * Non-modal callers opt out of the modal side effects: `tabOnly` handles
+ * nothing but Tab cycling (Escape is never consumed), `autofocus: false`
+ * leaves focus where it is on engage, and `lockScroll: false` keeps the
+ * page scrolling. Defaults preserve the modal behavior bit for bit.
  */
 export function useFocusTrap(
   container: Ref<HTMLElement | null>,
   active: Ref<boolean>,
-  opts: { esc?: () => void } = {},
+  opts: {
+    esc?: () => void
+    /** Handle only Tab cycling; Escape passes through untouched. */
+    tabOnly?: boolean
+    /** Focus the first focusable on engage (default true). */
+    autofocus?: boolean
+    /** Hold the body scroll lock while engaged (default true). */
+    lockScroll?: boolean
+  } = {},
 ) {
   let restoreTo: HTMLElement | null = null
   let engaged = false
+  let locked = false
 
   function onKeyDown(e: KeyboardEvent) {
     if (trapStack[trapStack.length - 1] !== onKeyDown) return
-    if (e.key === 'Escape') {
+    if (!opts.tabOnly && e.key === 'Escape') {
       e.stopPropagation()
       opts.esc?.()
       return
@@ -68,8 +82,11 @@ export function useFocusTrap(
     const i = trapStack.indexOf(onKeyDown)
     if (i >= 0) trapStack.splice(i, 1)
     document.removeEventListener('keydown', onKeyDown)
-    scrollLockCount = Math.max(0, scrollLockCount - 1)
-    if (scrollLockCount === 0) document.body.style.overflow = ''
+    if (locked) {
+      locked = false
+      scrollLockCount = Math.max(0, scrollLockCount - 1)
+      if (scrollLockCount === 0) document.body.style.overflow = ''
+    }
     restoreTo?.focus({ preventScroll: true })
     restoreTo = null
   }
@@ -80,10 +97,14 @@ export function useFocusTrap(
       if (on && !engaged) {
         engaged = true
         restoreTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        scrollLockCount++
-        document.body.style.overflow = 'hidden'
+        if (opts.lockScroll !== false) {
+          locked = true
+          scrollLockCount++
+          document.body.style.overflow = 'hidden'
+        }
         document.addEventListener('keydown', onKeyDown)
         trapStack.push(onKeyDown)
+        if (opts.autofocus === false) return
         await nextTick()
         const root = container.value
         if (root) {

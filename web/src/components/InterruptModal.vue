@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/sessions'
+import WPanelShell from './ui/WPanelShell.vue'
 import { renderMarkdown } from '../lib/markdown'
 import { decorateCodeBlocks } from '../lib/codeBlocks'
 import { safeJsonArgs } from '../lib/hitl'
@@ -47,11 +48,15 @@ function submitAnswers() {
   const qs = intr.value?.kind === 'ask' ? intr.value.payload.questions : []
   void store.answerInterrupt(true, answersOf(qs.length))
 }
+
+// Legacy face: the shell below adds dialog semantics + the Tab trap only
+// (bound active while the interrupt renders); the card's own visibility and
+// answering logic stays untouched.
 </script>
 
 <template>
   <Transition name="panel-pop">
-    <div v-if="intr" class="overlay">
+    <WPanelShell v-if="intr" class="overlay" :active="!!intr">
       <div class="card interrupt-card">
       <div class="card-head">
         <span class="card-title">
@@ -116,6 +121,6 @@ function submitAnswers() {
         </template>
       </div>
       </div>
-    </div>
+    </WPanelShell>
   </Transition>
 </template>

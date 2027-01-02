@@ -238,10 +238,12 @@ async function removeSession(s: Session) {
           :key="s.id"
           class="session-row"
           :class="{ active: s.id === store.activeId, awaiting: store.runStateOf(s.id) === 'awaiting' }"
+          :aria-current="s.id === store.activeId ? 'true' : undefined"
         >
           <button
             class="session-item"
             :class="{ active: s.id === store.activeId }"
+            :aria-current="s.id === store.activeId ? 'true' : undefined"
             data-testid="session-item"
             :data-sid="s.id"
             @click="selectSession(s)"

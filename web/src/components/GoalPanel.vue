@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
+import WPanelShell from './ui/WPanelShell.vue'
 import { Pause, Play, Target, Trash2, X } from 'lucide-vue-next'
 import { useSessionStore } from '../stores/sessions'
 import { fmtTokens } from '../lib/format'
@@ -51,7 +52,7 @@ async function setGoal() {
 </script>
 
 <template>
-  <div class="overlay" @click.self="close()">
+  <WPanelShell class="overlay" @click.self="close()">
     <div class="card goal-card">
       <div class="card-head">
         <span class="card-title goal-title">
@@ -163,5 +164,5 @@ async function setGoal() {
         </div>
       </div>
     </div>
-  </div>
+  </WPanelShell>
 </template>
