@@ -79,23 +79,6 @@
   transform: translateY(4px) scale(0.995);
 }
 
-/* --- gate dissolve: login gate → app handoff -------------------------------- *
- * Enter side is intentionally inert: the gate choreographs its own entrance
- * internally (LoginGate.vue), so Vue only animates the leave.               */
-.gate-dissolve-enter-active {
-  transition: none;
-}
-.gate-dissolve-leave-active {
-  transition: opacity 320ms var(--ease-in-out), transform 320ms var(--ease-in-out),
-    filter 320ms var(--ease-in-out);
-  pointer-events: none;
-}
-.gate-dissolve-leave-to {
-  opacity: 0;
-  transform: scale(1.015);
-  filter: blur(8px);
-}
-
 /* --- app enter: the main surface rising underneath the dissolving gate ------ *
  * One-shot (WocaApp toggles .app-entering after authentication); overlaps the
  * gate's 320ms dissolve by ~150ms for a continuous cross-fade handoff.      */

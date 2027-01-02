@@ -1,8 +1,10 @@
 /* ============================================================================
    woca shared styles — split by concern under ./styles/ (tokens, base,
-   layout, chat, composer, panels, overlays, misc). Import order below
-   preserves the original single-file cascade exactly; add new rules to the
-   matching section file, never inline here.
+   layout, chat, composer, panels, overlays, misc, gate). Import order below
+   preserves the original single-file cascade exactly (the gate front-door
+   visuals moved here from motion.css and misc.css, whose selectors do not
+   overlap anything in between); add new rules to the matching section
+   file, never inline here.
    ========================================================================== */
 @import './styles/tokens.css';
 @import './styles/motion.css';
@@ -13,3 +15,4 @@
 @import './styles/panels.css';
 @import './styles/overlays.css';
 @import './styles/misc.css';
+@import './styles/gate.css';
