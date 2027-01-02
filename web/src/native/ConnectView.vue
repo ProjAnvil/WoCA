@@ -794,7 +794,7 @@ function backToForm() {
                   <MonitorSmartphone :size="16" aria-hidden="true" />
                   <code>{{ b.bridge_id }}</code>
                   <span class="gate-bridge-live" :class="{ live: b.live }">
-                    {{ b.live ? '● online' : '● offline' }}
+                    {{ b.live ? '● ' + t('native.bridgeOnline') : '● ' + t('native.bridgeOffline') }}
                   </span>
                 </button>
               </li>

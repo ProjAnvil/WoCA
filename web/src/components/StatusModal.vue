@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useI18n } from "vue-i18n";
+import { computed, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import WIconButton from './ui/WIconButton.vue'
-import { Activity, Download, X } from "lucide-vue-next";
-import { stats, type StatsResponse } from "../api/client";
-import { useSettingsStore } from "../stores/settings";
-import { useServerSettingsStore } from "../stores/serverSettings";
-import { useStatusStore } from "../stores/status";
+import { Activity, Download, X } from 'lucide-vue-next';
+import { stats, type StatsResponse } from '../api/client';
+import { useSettingsStore } from '../stores/settings';
+import { useServerSettingsStore } from '../stores/serverSettings';
+import { useStatusStore } from '../stores/status';
 
 // The status health page (product design §6.3): connection zones — the
 // gateway channel with its config version and freshness — plus the

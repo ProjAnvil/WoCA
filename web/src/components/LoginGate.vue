@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { useI18n } from "vue-i18n";
-import { KeyRound, LockKeyhole, QrCode } from "lucide-vue-next";
-import QRCode from "qrcode";
-import InkWaveBackground from "./InkWaveBackground.vue";
-import { login, UnauthorizedError } from "../api/client";
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { KeyRound, LockKeyhole, QrCode } from 'lucide-vue-next';
+import QRCode from 'qrcode';
+import InkWaveBackground from './InkWaveBackground.vue';
+import { login, UnauthorizedError } from '../api/client';
 
 const { t } = useI18n();
 const props = defineProps<{ revoked?: boolean }>();

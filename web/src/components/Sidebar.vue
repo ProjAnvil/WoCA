@@ -3,17 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
 import { Activity, CalendarClock, FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-vue-next'
-import FolderPicker from "./FolderPicker.vue";
-import StatusModal from "./StatusModal.vue";
-import SessionList from "./SessionList.vue";
-import { useSessionStore } from "../stores/sessions";
-import { useScheduledStore } from "../stores/scheduled";
-import { useSettingsStore } from "../stores/settings";
-import { useStatusStore } from "../stores/status";
-import { useUiStore } from "../stores/ui";
-import { usePolling } from "../lib/interval";
-import { baseName } from "../lib/format";
-import { useFocusTrap } from "../composables/useFocusTrap";
+import FolderPicker from './FolderPicker.vue';
+import StatusModal from './StatusModal.vue';
+import SessionList from './SessionList.vue';
+import { useSessionStore } from '../stores/sessions';
+import { useScheduledStore } from '../stores/scheduled';
+import { useSettingsStore } from '../stores/settings';
+import { useStatusStore } from '../stores/status';
+import { useUiStore } from '../stores/ui';
+import { usePolling } from '../lib/interval';
+import { baseName } from '../lib/format';
+import { useFocusTrap } from '../composables/useFocusTrap';
 
 const { t } = useI18n();
 const sessions = useSessionStore();

@@ -27,6 +27,8 @@ export default {
   urlPlaceholderDirect: 'https://bridge.example.com',
   chooseBridge: 'Pick the bridge to command',
   chooseBridgeHint: 'Several bridges are available under this private cloud.',
+  bridgeOnline: 'online',
+  bridgeOffline: 'offline',
   backToForm: 'Back',
   noBridges: 'No bridges found. Check the address, or contact your administrator.',
   apiKeyLabel: 'API key',

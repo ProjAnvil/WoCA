@@ -27,6 +27,8 @@ export default {
   urlPlaceholderDirect: 'https://bridge.example.com',
   chooseBridge: '选择你要指挥的 bridge',
   chooseBridgeHint: '该私有云下有多台 bridge 可用。',
+  bridgeOnline: '在线',
+  bridgeOffline: '离线',
   backToForm: '返回',
   noBridges: '没有找到可用的 bridge。请确认地址无误，或联系管理员。',
   apiKeyLabel: 'API 密钥',

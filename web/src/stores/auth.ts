@@ -1,6 +1,6 @@
-import { ref } from "vue";
-import { defineStore } from "pinia";
-import { getMe, listSessions, UnauthorizedError, type Me } from "../api/client";
+import { ref } from 'vue';
+import { defineStore } from 'pinia';
+import { getMe, listSessions, UnauthorizedError, type Me } from '../api/client';
 
 // The bridge login gate: any 401 from the API raises the overlay; a
 // successful login reloads the data stores. On the loopback personal

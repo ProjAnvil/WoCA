@@ -157,7 +157,7 @@ async function submit() {
 </script>
 
 <template>
-  <section class="panel scheduled-panel" role="dialog" aria-label="{{ t('scheduled.title') }}">
+  <section class="panel scheduled-panel" role="dialog" :aria-label="t('scheduled.title')">
     <header class="panel-head">
       <div class="panel-title-block">
         <h2 class="panel-title">{{ t('scheduled.title') }}</h2>
