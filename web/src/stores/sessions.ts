@@ -1,8 +1,6 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type {
-  Attachment,
-  CardAnswerEntry,
   ChatItem,
   Goal,
   Interrupt,
@@ -15,35 +13,24 @@ import type {
 import * as api from '../api/client'
 import type { SessionQueueItem } from '../api/client'
 import i18n from '../i18n'
-import { truncate, baseName } from '../lib/format'
-import { asksOf, hitlCardKey } from '../lib/hitl'
-import { isCompactCommand, isNoticeContent, isRunStoppedNotice, messagesToItems, nid, parseRunStopped, stopNoticeKey } from '../lib/transcript'
-import { useAgentStore, isPermissionMode, isThinkingLevel } from './agent'
+import { baseName } from '../lib/format'
+import { isRunStoppedNotice, messagesToItems, nid, parseRunStopped, stopNoticeKey } from '../lib/transcript'
 import { toErrorMessage } from '../lib/errors'
 import { useActivityStore } from './activity'
 import { createItemMutations } from './sessions/items'
 import { createContextTracker } from './sessions/context'
 import { createRunStreams } from './sessions/stream'
+import { createQueueEditor } from './sessions/queue'
+import { createGoalLifecycle } from './sessions/goal'
+import { createCommandRouter } from './sessions/send'
+import { createHitlAnswers } from './sessions/hitl'
 
-// demoReply is a canned assistant answer used when the store runs in demo mode
-// (no backend), so the standalone demo remains interactive.
-function demoReply(prompt: string): string {
-  return [
-    i18n.global.t('sessions.demo.reply', { prompt: truncate(prompt, 24) }),
-    '',
-    '```',
-    i18n.global.t('sessions.demo.codeBody'),
-    '```',
-    '',
-    i18n.global.t('sessions.demo.realMode'),
-    i18n.global.t('sessions.demo.toolCards'),
-  ].join('\n')
-}
-
-// Orchestrating session store: list/selection/workspace grouping plus the
-// send/goal/interrupt lifecycle. The three planes live in ./sessions/*:
-// items.ts (live-block mutations), context.ts (usage snapshot), stream.ts
-// (server run state + SSE attach/reattach).
+// Orchestrating session store: list/selection/workspace grouping plus run
+// lifecycle leftovers (boot, switching, teardown, cancel). The planes live
+// in ./sessions/*: items.ts (live-block mutations), context.ts (usage
+// snapshot), stream.ts (server run state + SSE attach/reattach), queue.ts
+// (the editable steering list), send.ts (command routing), goal.ts (the
+// /goal lifecycle) and hitl.ts (answering parked interrupt cards).
 export const useSessionStore = defineStore('sessions', () => {
   const sessions = ref<Session[]>([])
   const activeId = ref('')
@@ -130,39 +117,6 @@ export const useSessionStore = defineStore('sessions', () => {
     items,
     demo,
   })
-
-  // Sessions with a createRun POST in flight. The server's global `running`
-  // event races the POST response; without this marker maybeReattach would
-  // treat our own just-started run as a foreign one (local status is still
-  // the previous turn's) and rebuild items from the pre-run disk snapshot,
-  // wiping the optimistic user bubble send() just pushed.
-  const sending = new Set<string>()
-
-  const streams = createRunStreams({
-    demo,
-    activeId,
-    sessions,
-    status,
-    interrupt,
-    error,
-    queuePosition,
-    runId,
-    pendingSteers,
-    streamingId,
-    reasoningId,
-    goalNoteId,
-    goal,
-    goalRunning,
-    runAuto,
-    compacting,
-    items: mutations,
-    sending,
-    onRunCancelled: (sid, rid, reason) => pushStoppedNotice(sid, rid, reason),
-    loadSession: (id) => loadSession(id),
-    refreshContext: () => refreshContext(),
-    refreshQueue: (sid) => void refreshQueue(sid),
-  })
-  const { serverRunState, runStateOf, seedRunState, connectGlobalEvents, maybeReattach, attachStream, abortRun } = streams
 
   const activeSession = computed(() => sessions.value.find((s) => s.id === activeId.value))
   const activeItems = computed(() => items.value[activeId.value] ?? [])
@@ -400,304 +354,94 @@ export const useSessionStore = defineStore('sessions', () => {
     return report
   }
 
-  /*
-   * Idle continuation: while a goal is active the user can still interject a
-   * normal prompt; the goal loop waits for that run (attachStream wires this
-   * as afterDone), then this fires to put the loop back in motion. The resume
-   * POST relies on the server's idempotent ensure contract — when the goal
-   * should not actually run (paused/complete, or a loop already in flight
-   * server-side) it is a no-op returning no run_id — so posting
-   * unconditionally after any finished run is always safe.
-   */
-  async function continueGoalLoop(sid: string) {
-    if (demo.value) return
-    try {
-      const { goal: g } = await api.getGoal(sid)
-      goal.value[sid] = g
-      if (!g || g.status !== 'active') return
-      const s = sessions.value.find((x) => x.id === sid)
-      const resp = await api.sendGoalCommand(sid, 'resume', s?.workspace ?? '')
-      goal.value[sid] = resp.goal
-      if (!resp.run_id) return
-      // No admission state on the goal response: claim runId only when the
-      // run actually starts, so a queued goal run cannot steal the active
-      // run's interrupt/cancel slot.
-      await attachStream(sid, resp.run_id, undefined, false)
-    } catch {
-      /* continuation is best-effort; the resume button remains available */
-    }
-  }
+  // Sessions with a createRun POST in flight. The server's global `running`
+  // event races the POST response; without this marker maybeReattach would
+  // treat our own just-started run as a foreign one (local status is still
+  // the previous turn's) and rebuild items from the pre-run disk snapshot,
+  // wiping the optimistic user bubble send() just pushed.
+  const sending = new Set<string>()
 
-  async function send(text: string, attachments?: Attachment[], comments?: Array<{ file: string; line: number; text: string }>) {
-    const sid = activeId.value
-    const prompt = text.trim()
-    if ((!prompt && !attachments?.length) || !sid) return
-    const st = status.value[sid] ?? 'idle'
-    // A run already in flight no longer blocks: the backend queues the new
-    // run behind it (per-session admission). Awaiting still drops — answer
-    // the interrupt first.
-    if (st === 'awaiting') return
+  // Queue plane (steer + the editable steering list). Created before the
+  // stream plane: the stream's terminal handlers re-read the snapshot.
+  const { steer, refreshQueue, reorderQueue, removeQueuedInput } = createQueueEditor({
+    demo,
+    activeId,
+    activeStatus,
+    queue,
+    runId,
+    pendingSteers,
+    error,
+  })
 
-    // /goal commands execute server-side without a model turn; set/resume
-    // start the goal loop and stream it like a normal run. Match "/goal"
-    // followed by whitespace or end-of-input so "/goals" is NOT intercepted.
-    if (/^\/goal(\s|$)/.test(prompt)) {
-      await sendGoalCommand(prompt.slice('/goal'.length).trim())
-      return
-    }
+  const streams = createRunStreams({
+    demo,
+    activeId,
+    sessions,
+    status,
+    interrupt,
+    error,
+    queuePosition,
+    runId,
+    pendingSteers,
+    streamingId,
+    reasoningId,
+    goalNoteId,
+    goal,
+    goalRunning,
+    runAuto,
+    compacting,
+    items: mutations,
+    sending,
+    onRunCancelled: (sid, rid, reason) => pushStoppedNotice(sid, rid, reason),
+    loadSession: (id) => loadSession(id),
+    refreshContext: () => refreshContext(),
+    refreshQueue: (sid) => void refreshQueue(sid),
+  })
+  const { serverRunState, runStateOf, seedRunState, connectGlobalEvents, maybeReattach, attachStream, abortRun } = streams
 
-    // Runtime agent commands (permission mode / thinking / quota) run against
-    // the dedicated APIs instead of a model turn.
-    if (await tryAgentCommand(prompt)) return
+  // Goal plane: /goal commands + the idle continuation resume.
+  const { sendGoalCommand, continueGoalLoop } = createGoalLifecycle({
+    demo,
+    activeId,
+    sessions,
+    status,
+    error,
+    streamingId,
+    goal,
+    items: mutations,
+    activeWorkspace,
+    attachStream,
+  })
 
-    // Tagged notifications are harness-injected, never user speech: the
-    // isNoticeContent rule messagesToItems applies on reload keeps the live
-    // optimistic item and the reloaded transcript identical. (The command
-    // echoes below push "/…"-prefixed strings — they can never match a tag.)
-    if (isNoticeContent(prompt)) {
-      push(sid, { id: nid(), kind: 'notice', content: prompt })
-    } else {
-      push(sid, {
-        id: nid(),
-        kind: 'user',
-        content: prompt,
-        attachments: attachments?.length ? attachments : undefined,
-        fresh: true,
-      })
-    }
-    error.value[sid] = ''
-    interrupt.value[sid] = null
-    streamingId.value[sid] = null
+  // Send plane (command routing): send → /goal → agent commands → model run.
+  const { send } = createCommandRouter({
+    demo,
+    activeId,
+    sessions,
+    status,
+    error,
+    interrupt,
+    streamingId,
+    queuePosition,
+    compacting,
+    items: mutations,
+    sending,
+    activeWorkspace,
+    attachStream,
+    sendGoalCommand,
+    continueGoalLoop,
+  })
 
-    const s = sessions.value.find((x) => x.id === sid)
-    // Match every placeholder spelling: the pre-i18n zh literal (legacy
-    // sessions), the server's English default title, the active locale's
-    // rendering, and an empty title.
-    if (s && (s.title === '\u65B0\u4F1A\u8BDD' || s.title === 'New session' || s.title === i18n.global.t('sessions.newSession') || !s.title)) {
-      s.title = truncate(prompt || attachments?.[0]?.name || i18n.global.t('sessions.imageMessage'), 40)
-    }
-
-    if (demo.value) {
-      push(sid, { id: nid(), kind: 'assistant', content: demoReply(prompt), streaming: false })
-      status.value[sid] = 'done'
-      return
-    }
-
-    // Mark the send in flight for its whole POST window: the global events
-    // stream may deliver this run's `running` state before createRun
-    // resolves, and maybeReattach must not treat it as a foreign run.
-    sending.add(sid)
-    // A /compact command run gets its own in-progress affordance (the
-    // liveness row's "Compacting context…"): the command carries no event
-    // marker, so the draft is the signal (same whole-word rule the server's
-    // parseCompactPrompt applies).
-    compacting.value[sid] = isCompactCommand(prompt)
-    try {
-      const payload = (attachments ?? []).map((a) => ({
-        name: a.name,
-        mime_type: a.mimeType,
-        data: a.base64,
-      }))
-      const res = await api.createRun(sid, prompt, activeWorkspace.value.path, payload, comments)
-      // The response reports whether the run started or queued behind the
-      // session gate; run_started on the stream flips queued → running. A
-      // queued run leaves runId on the active run (claim only on promotion).
-      status.value[sid] = res.state === 'queued' ? 'queued' : 'running'
-      if (res.state === 'queued') queuePosition.value[sid] = res.queue_position
-      // The status assignment above re-enables the reattach guard; drop the
-      // marker before awaiting the stream so maybeReattach stays available
-      // if this stream later dies mid-run.
-      sending.delete(sid)
-      // After an interjected user run finishes, an active goal keeps looping
-      // (Codex's session-idle continuation scheduling).
-      await attachStream(sid, res.run_id, () => void continueGoalLoop(sid), res.state !== 'queued')
-    } catch (e) {
-      sending.delete(sid)
-      closeStreaming(sid)
-      error.value[sid] = toErrorMessage(e)
-      status.value[sid] = 'error'
-      delete compacting.value[sid]
-    }
-  }
-
-  // tryAgentCommand handles /permissions, /thinking and /quota in the chat
-  // box: the user message is echoed, the command runs against /api/agent (or
-  // /api/quota), and a non-streaming assistant bubble shows the result.
-  // Returns false (sending falls through to a model turn) for other prompts
-  // or when no backend is connected.
-  async function tryAgentCommand(prompt: string): Promise<boolean> {
-    if (demo.value) return false
-    const sid = activeId.value
-    if (!sid) return false
-    const cmd = prompt.split(/\s+/)[0]
-    const arg = prompt.split(/\s+/)[1] ?? ''
-    if (cmd !== '/permissions' && cmd !== '/thinking' && cmd !== '/quota') return false
-
-    const agentCtl = useAgentStore()
-    push(sid, { id: nid(), kind: 'user', content: prompt, fresh: true })
-    status.value[sid] = 'running'
-    error.value[sid] = ''
-    let out = ''
-    try {
-      if (cmd === '/permissions') {
-        if (arg && isPermissionMode(arg)) {
-          await agentCtl.setMode(arg)
-          out =
-            i18n.global.t('sessions.commands.permissionSwitched', {
-              label: agentCtl.modeLabel,
-              mode: agentCtl.mode,
-            }) + '\n'
-        } else {
-          await agentCtl.load()
-          out =
-            i18n.global.t('sessions.commands.permissionCurrent', {
-              label: agentCtl.modeLabel,
-              mode: agentCtl.mode,
-            }) + '\n'
-        }
-      } else if (cmd === '/thinking') {
-        if (arg && isThinkingLevel(arg)) {
-          await agentCtl.setThinking(arg)
-          out =
-            i18n.global.t('sessions.commands.thinkingSet', {
-              label: agentCtl.thinkingLabel,
-              budget: agentCtl.thinkingBudget,
-            }) + '\n'
-        } else {
-          await agentCtl.load()
-          out =
-            i18n.global.t('sessions.commands.thinkingCurrent', {
-              label: agentCtl.thinkingLabel,
-              budget: agentCtl.thinkingBudget,
-            }) + '\n'
-        }
-      } else {
-        await agentCtl.refreshQuota()
-        out = agentCtl.quotaText + '\n'
-      }
-      push(sid, { id: nid(), kind: 'assistant', content: out, streaming: false, ts: Date.now() })
-    } catch (e) {
-      // Failures must also leave feedback in the chat (a banner disappears
-      // when the state flips again; a chat bubble does not).
-      const msg = toErrorMessage(e)
-      push(sid, {
-        id: nid(),
-        kind: 'assistant',
-        content: i18n.global.t('sessions.commands.failed', { message: msg }),
-        streaming: false,
-        ts: Date.now(),
-      })
-    }
-    status.value[sid] = 'done'
-    return true
-  }
-
-  // sendGoalCommand runs a /goal command against the active session and shows
-  // its output in the chat; when it starts the loop, the run streams in place.
-  async function sendGoalCommand(command: string) {
-    const sid = activeId.value
-    if (!sid) return
-    const st = status.value[sid] ?? 'idle'
-    if (st === 'running' || st === 'awaiting') return
-    if (demo.value) return
-
-    push(sid, { id: nid(), kind: 'user', content: `/goal ${command}`.trim(), fresh: true })
-    error.value[sid] = ''
-    streamingId.value[sid] = null
-    try {
-      const resp = await api.sendGoalCommand(sid, command, activeWorkspace.value.path)
-      goal.value[sid] = resp.goal
-      if (resp.output) {
-        push(sid, { id: nid(), kind: 'assistant', content: resp.output, streaming: false, ts: Date.now(), srcRun: resp.run_id || undefined })
-      }
-      if (resp.run_id) {
-        // The goal response carries no admission state: no optimistic
-        // "running" — run_queued/run_started on the stream set the status,
-        // and runId is claimed only when the run actually starts (a queued
-        // goal run must not steal the active run's interrupt/cancel slot).
-        await attachStream(sid, resp.run_id, undefined, false)
-      } else {
-        status.value[sid] = 'done'
-      }
-    } catch (e) {
-      error.value[sid] = toErrorMessage(e)
-      status.value[sid] = 'error'
-    }
-  }
-
-  async function answerInterrupt(approve: boolean, answers?: string[]) {
-    const sid = activeId.value
-    const rid = runId.value[sid]
-    const cards = interrupt.value[sid]
-    if (!cards?.length) return
-    const intr = activeInterrupt.value
-    // Demo mode (no live run): just clear the interrupt.
-    if (!rid || demo.value) {
-      interrupt.value[sid] = null
-      status.value[sid] = 'done'
-      return
-    }
-    try {
-      const body = intr?.kind === 'ask' ? { answers: answers ?? [] } : { approve }
-      await api.answerRun(rid, body)
-      interrupt.value[sid] = null
-      status.value[sid] = 'running'
-    } catch (e) {
-      error.value[sid] = toErrorMessage(e)
-      status.value[sid] = 'error'
-      interrupt.value[sid] = null
-    }
-  }
-
-  // answerCards answers a subset of the parked cards with the list-form body
-  // {answers: [{key, value}]} (Task 8 contract): entries address cards by
-  // their NS-keyed answer key; cards without an entry re-park server-side,
-  // so the optimistic removal only drops what this call answered.
-  async function answerCards(entries: CardAnswerEntry[]) {
-    const sid = activeId.value
-    const rid = runId.value[sid]
-    const cards = interrupt.value[sid]
-    if (!cards?.length || !entries.length) return
-    if (!rid || demo.value) {
-      interrupt.value[sid] = null
-      status.value[sid] = 'done'
-      return
-    }
-    try {
-      await api.answerRun(rid, { answers: entries })
-      const answered = new Set(entries.map((e) => e.key))
-      // A session-grant entry collapses the server's same-rule-key siblings
-      // (their ask decisions predate the grant): mirror that here so the
-      // optimistic remainder matches what actually re-parks.
-      const grantedKeys = new Set<string>()
-      for (const e of entries) {
-        const dec = (e.value as { decisions?: Record<string, { grant?: string }> })?.decisions ?? {}
-        const card = cards.find((c) => hitlCardKey(c) === e.key)
-        for (const a of asksOf(card ?? ({ payload: {} } as never))) {
-          if (dec[a.call_id]?.grant === 'session' && a.session_rule_key) {
-            grantedKeys.add(a.session_rule_key)
-          }
-        }
-      }
-      const rest = cards.filter((c) => {
-        if (answered.has(hitlCardKey(c))) return false
-        if (!grantedKeys.size) return true
-        const asks = asksOf(c)
-        return !(asks.length && asks.every((a) => a.session_rule_key && grantedKeys.has(a.session_rule_key)))
-      })
-      if (rest.length) {
-        interrupt.value[sid] = rest
-      } else {
-        interrupt.value[sid] = null
-        status.value[sid] = 'running'
-      }
-    } catch (e) {
-      // The parked cards stay for retry; the failing card surfaces the
-      // error inline (HitlCard) and the session error channel records it.
-      error.value[sid] = toErrorMessage(e)
-      throw e
-    }
-  }
+  // HITL plane: answering the parked interrupt cards.
+  const { answerInterrupt, answerCards } = createHitlAnswers({
+    demo,
+    activeId,
+    runId,
+    interrupt,
+    status,
+    error,
+    activeInterrupt,
+  })
 
   function cancel() {
     const sid = activeId.value
@@ -758,96 +502,6 @@ export const useSessionStore = defineStore('sessions', () => {
       },
     )
   }
-
-  // steer feeds text into the active run's live input immediately (Codex-
-  // style mid-turn steering) instead of waiting for it to finish. Silently a
-  // no-op without a live run — the composer only calls this while busy with
-  // status 'running'. The POST landing refetches the queue snapshot so the
-  // editable list reflects the server's id-addressed entry right away.
-  function steer(text: string) {
-    const sid = activeId.value
-    const rid = runId.value[sid]
-    const prompt = text.trim()
-    if (!prompt || !sid || !rid) return
-    const arr = pendingSteers.value[sid] ?? []
-    arr.push(prompt)
-    pendingSteers.value[sid] = arr
-    void api.queueRunInput(rid, prompt).then(
-      () => void refreshQueue(sid),
-      (e) => {
-        error.value[sid] = toErrorMessage(e)
-      },
-    )
-  }
-
-  // refreshQueue re-reads one session's server-queue snapshot. Failures are
-  // silent by design: the list is a notice, not a critical surface — the
-  // last snapshot stays rendered and the next poll / terminal refetch
-  // retries.
-  async function refreshQueue(sid: string) {
-    if (!sid || demo.value) return
-    try {
-      queue.value[sid] = await api.sessionQueue(sid)
-    } catch {
-      /* keep the last snapshot */
-    }
-  }
-
-  // reorderQueue rearranges the session's queued input server-side. The
-  // drop applies optimistically (the POST round-trip must not freeze the
-  // row under the cursor), then the response snapshot wins. A 409
-  // S-B-0202 means a drain raced the reorder — the documented contract is
-  // to silently re-read the authoritative order, never wedge the list.
-  async function reorderQueue(ids: number[]) {
-    const sid = activeId.value
-    if (!sid || demo.value) return
-    const current = queue.value[sid] ?? []
-    const byId = new Map(current.map((it) => [it.id, it]))
-    const optimistic = ids.map((id) => byId.get(id)).filter((it): it is SessionQueueItem => !!it)
-    if (optimistic.length === current.length) queue.value[sid] = optimistic
-    try {
-      queue.value[sid] = await api.reorderSessionQueue(sid, ids)
-    } catch (e) {
-      if (!(e instanceof api.ApiError && e.code === 'S-B-0202')) error.value[sid] = toErrorMessage(e)
-      void refreshQueue(sid)
-    }
-  }
-
-  // removeQueuedInput drops one queued input by id. Optimistic removal,
-  // then the DELETE response snapshot wins; any failure (404 = already
-  // drained or foreign) re-reads the truth instead of surfacing an error.
-  async function removeQueuedInput(qid: number) {
-    const sid = activeId.value
-    if (!sid || demo.value) return
-    queue.value[sid] = (queue.value[sid] ?? []).filter((it) => it.id !== qid)
-    try {
-      queue.value[sid] = await api.deleteQueuedInput(sid, qid)
-    } catch {
-      void refreshQueue(sid)
-    }
-  }
-
-  // While the active session is busy, drains consume queued entries
-  // server-side with no dedicated event, so a light 2s poll keeps the list
-  // truthful; idle sessions stop polling. The terminal refetch leaves the
-  // last snapshot rendered — entries that outlive a run go out with the
-  // next one (run-start prepend / wake driver), so the list stays honest.
-  let queuePoll: ReturnType<typeof setInterval> | null = null
-  watch(
-    [activeId, activeStatus],
-    ([sid, st]) => {
-      if (queuePoll !== null) {
-        clearInterval(queuePoll)
-        queuePoll = null
-      }
-      if (!sid) return
-      void refreshQueue(sid)
-      if (['running', 'awaiting', 'queued'].includes(st)) {
-        queuePoll = setInterval(() => void refreshQueue(sid), 2000)
-      }
-    },
-    { immediate: true },
-  )
 
   return {
     sessions,
