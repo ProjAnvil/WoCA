@@ -23,6 +23,19 @@ function demoReply(prompt: string): string {
   ].join('\n')
 }
 
+// Compatibility matrix for the placeholder title the first message replaces:
+// the pre-i18n zh literal (legacy sessions), the server's English default,
+// the active locale's rendering, and an empty title. All four spellings must
+// keep matching — do not prune the "dead-looking" literals.
+export function newSessionTitleMatches(title: string): boolean {
+  return (
+    title === '\u65B0\u4F1A\u8BDD' ||
+    title === 'New session' ||
+    title === i18n.global.t('sessions.newSession') ||
+    !title
+  )
+}
+
 export interface SendDeps {
   demo: Ref<boolean>
   activeId: Ref<string>
@@ -121,10 +134,7 @@ export function createCommandRouter(deps: SendDeps) {
     streamingId.value[sid] = null
 
     const s = sessions.value.find((x) => x.id === sid)
-    // Match every placeholder spelling: the pre-i18n zh literal (legacy
-    // sessions), the server's English default title, the active locale's
-    // rendering, and an empty title.
-    if (s && (s.title === '\u65B0\u4F1A\u8BDD' || s.title === 'New session' || s.title === i18n.global.t('sessions.newSession') || !s.title)) {
+    if (s && newSessionTitleMatches(s.title)) {
       s.title = truncate(prompt || attachments?.[0]?.name || i18n.global.t('sessions.imageMessage'), 40)
     }
 

@@ -21,6 +21,46 @@ import type { ClaudeEnvState, PluginStatus } from '../types'
 // state survives section switches while the panel is open and resets when
 // the panel closes (SettingsPanel's unmount hook).
 
+// Flags every section state carries; the guarded load() and the zeroing
+// reset() below are the shared skeleton the three stores used to duplicate.
+interface SectionFlags {
+  loaded: boolean
+  loading: boolean
+  error: string
+}
+
+function createSectionLogic<S extends SectionFlags>(
+  state: S,
+  // Fresh zeroed state of the same shape: reset() restores it wholesale,
+  // so per-section fields never need their own reset lines.
+  blank: () => S,
+  // Populates the section's own fields; the wrapper owns the flags.
+  fetch: (state: S) => Promise<void>,
+  // Runs after a successful fetch + loaded flip (e.g. arming polling).
+  afterLoad?: () => void,
+) {
+  async function load() {
+    if (state.loading) return
+    state.loading = true
+    state.error = ''
+    try {
+      await fetch(state)
+      state.loaded = true
+      afterLoad?.()
+    } catch (e) {
+      state.error = toErrorMessage(e)
+    } finally {
+      state.loading = false
+    }
+  }
+
+  function reset() {
+    Object.assign(state, blank())
+  }
+
+  return { load, reset }
+}
+
 export const useClaudeEnvStore = defineStore('settings/claudeEnv', () => {
   const state = reactive({
     loaded: false,
@@ -30,20 +70,20 @@ export const useClaudeEnvStore = defineStore('settings/claudeEnv', () => {
     message: '',
     env: null as ClaudeEnvState | null,
   })
-
-  async function load() {
-    if (state.loading) return
-    state.loading = true
-    state.error = ''
-    try {
-      state.env = await getClaudeEnv()
-      state.loaded = true
-    } catch (e) {
-      state.error = toErrorMessage(e)
-    } finally {
-      state.loading = false
-    }
-  }
+  const section = createSectionLogic(
+    state,
+    () => ({
+      loaded: false,
+      loading: false,
+      saving: false,
+      error: '',
+      message: '',
+      env: null as ClaudeEnvState | null,
+    }),
+    async (s) => {
+      s.env = await getClaudeEnv()
+    },
+  )
 
   async function save() {
     if (!state.env) return
@@ -53,7 +93,7 @@ export const useClaudeEnvStore = defineStore('settings/claudeEnv', () => {
     try {
       await putClaudeEnv({ skills: state.env.selected.skills, mcp: state.env.selected.mcp })
       state.message = i18n.global.t('settings.claudeenv.saved')
-      await load()
+      await section.load()
     } catch (e) {
       state.error = toErrorMessage(e)
     } finally {
@@ -74,15 +114,10 @@ export const useClaudeEnvStore = defineStore('settings/claudeEnv', () => {
   }
 
   function reset() {
-    state.loaded = false
-    state.loading = false
-    state.saving = false
-    state.error = ''
-    state.message = ''
-    state.env = null
+    section.reset()
   }
 
-  return { state, load, save, toggleSkill, toggleMCP, reset }
+  return { state, load: section.load, save, toggleSkill, toggleMCP, reset }
 })
 
 export const usePluginsStore = defineStore('settings/plugins', () => {
@@ -99,29 +134,30 @@ export const usePluginsStore = defineStore('settings/plugins', () => {
   // across section switches; reset() tears it down with the rest.
   let timer: ReturnType<typeof setInterval> | null = null
 
+  const section = createSectionLogic(
+    state,
+    () => ({
+      loaded: false,
+      loading: false,
+      error: '',
+      message: '',
+      plugins: [] as PluginStatus[],
+      toggling: '',
+    }),
+    async (s) => {
+      const res = await getPlugins()
+      s.plugins = res.plugins
+    },
+    scheduleInstallPolling,
+  )
+
   function scheduleInstallPolling() {
     const installing = state.plugins.some((p) => p.state === 'installing')
     if (installing && timer == null) {
-      timer = setInterval(() => void load(), 2000)
+      timer = setInterval(() => void section.load(), 2000)
     } else if (!installing && timer != null) {
       clearInterval(timer)
       timer = null
-    }
-  }
-
-  async function load() {
-    if (state.loading) return
-    state.loading = true
-    state.error = ''
-    try {
-      const res = await getPlugins()
-      state.plugins = res.plugins
-      state.loaded = true
-      scheduleInstallPolling()
-    } catch (e) {
-      state.error = toErrorMessage(e)
-    } finally {
-      state.loading = false
     }
   }
 
@@ -174,15 +210,10 @@ export const usePluginsStore = defineStore('settings/plugins', () => {
       clearInterval(timer)
       timer = null
     }
-    state.loaded = false
-    state.loading = false
-    state.error = ''
-    state.message = ''
-    state.plugins = []
-    state.toggling = ''
+    section.reset()
   }
 
-  return { state, load, toggle, install, reset }
+  return { state, load: section.load, toggle, install, reset }
 })
 
 export const useManagedStore = defineStore('settings/managed', () => {
@@ -192,27 +223,18 @@ export const useManagedStore = defineStore('settings/managed', () => {
     error: '',
     delivery: null as ManagedDelivery | null,
   })
+  const section = createSectionLogic(
+    state,
+    () => ({
+      loaded: false,
+      loading: false,
+      error: '',
+      delivery: null as ManagedDelivery | null,
+    }),
+    async (s) => {
+      s.delivery = await getManagedDelivery()
+    },
+  )
 
-  async function load() {
-    if (state.loading) return
-    state.loading = true
-    state.error = ''
-    try {
-      state.delivery = await getManagedDelivery()
-      state.loaded = true
-    } catch (e) {
-      state.error = toErrorMessage(e)
-    } finally {
-      state.loading = false
-    }
-  }
-
-  function reset() {
-    state.loaded = false
-    state.loading = false
-    state.error = ''
-    state.delivery = null
-  }
-
-  return { state, load, reset }
+  return { state, load: section.load, reset: section.reset }
 })

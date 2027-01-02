@@ -47,6 +47,10 @@ import sidebarZh from './zh-CN/sidebar'
 import workspaceZh from './zh-CN/workspace'
 
 export const zhCN = {
+  // `errors` is the ONE namespace allowed to spread at the root: apiErrorText
+  // addresses its entries as flat `errors.<code>` keys, so the module must
+  // not be nested under an `errors:` key. Every other namespace stays
+  // nested below — do not copy this spread for new domains.
   btw: btwZh,
   activity: activityZh,
   common: commonZh,
@@ -72,6 +76,7 @@ export const zhCN = {
 }
 
 export const en = {
+  // See the zhCN comment: `errors` is the only root-spread namespace.
   btw: btwEn,
   activity: activityEn,
   common: commonEn,

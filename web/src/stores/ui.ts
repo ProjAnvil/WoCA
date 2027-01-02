@@ -1,10 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-// Tiny shell-chrome slice: state shared across components that has no domain
-// of its own. Currently only the ≤640px session-sidebar drawer — the
-// hamburger lives in ChatPanel's header, the drawer + backdrop in Sidebar.
-// Desktop shells ignore it: the drawer styles are media-query scoped.
+// Two unrelated slices share this store because both are UI-local state
+// with no domain home of their own:
+//   1. shell chrome — the ≤640px session-sidebar drawer (the hamburger lives
+//      in ChatPanel's header, the drawer + backdrop in Sidebar; desktop
+//      shells ignore it via media-query scoping);
+//   2. session preferences — pinned sessions, a session-domain preference.
+// If a third slice ever lands here, split the store by domain first.
 export const useUiStore = defineStore('ui', () => {
   /** Whether the left session sidebar drawer is open (≤640px shell). */
   const sidebarOpen = ref(false)
