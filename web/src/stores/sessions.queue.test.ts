@@ -132,7 +132,7 @@ describe('reorderQueue', () => {
   })
 })
 
-describe('removeQueuedInput', () => {
+describe('deleteQueuedInput', () => {
   it('removes optimistically and adopts the response snapshot', async () => {
     api.sessionQueue.mockResolvedValue([
       { id: 1, text: 'a' },
@@ -141,7 +141,7 @@ describe('removeQueuedInput', () => {
     const store = storeWithRun()
     await store.refreshQueue('s1')
     api.deleteQueuedInput.mockResolvedValue([{ id: 2, text: 'b' }])
-    void store.removeQueuedInput(1)
+    void store.deleteQueuedInput(1)
     expect(store.activeQueue.map((q) => q.id)).toEqual([2])
     await vi.waitFor(() => expect(api.deleteQueuedInput).toHaveBeenCalledWith('s1', 1))
     expect(store.activeQueue.map((q) => q.id)).toEqual([2])
@@ -155,7 +155,7 @@ describe('removeQueuedInput', () => {
     const store = storeWithRun()
     await store.refreshQueue('s1')
     api.deleteQueuedInput.mockRejectedValue(new apiClient.ApiError('no such queued input', 'S-B-0104'))
-    void store.removeQueuedInput(1)
+    void store.deleteQueuedInput(1)
     // Optimistic removal first, then the refetch restores both rows.
     await vi.waitFor(() => expect(store.activeQueue.map((q) => q.id)).toEqual([1, 2]))
     expect(store.activeError).toBe('')

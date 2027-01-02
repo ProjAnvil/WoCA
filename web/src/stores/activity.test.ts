@@ -609,7 +609,7 @@ describe('session lifecycle wiring', () => {
     expect(m.statusOf('s1')).toBe('error')
   })
 
-  it('removeSession returns the teardown report, forgets activity and clears runAuto', async () => {
+  it('deleteSession returns the teardown report, forgets activity and clears runAuto', async () => {
     const sessions = useSessionStore()
     sessions.seed(
       [
@@ -631,7 +631,7 @@ describe('session lifecycle wiring', () => {
       todos_dropped: true,
     }
     api.deleteSession.mockResolvedValueOnce(report)
-    await expect(sessions.removeSession('a')).resolves.toEqual(report)
+    await expect(sessions.deleteSession('a')).resolves.toEqual(report)
     expect(api.deleteSession).toHaveBeenCalledWith('a')
     expect(m.snapshotOf('a')).toBeNull() // activity.forget ran
     expect(sessions.runAuto['a']).toBeUndefined()

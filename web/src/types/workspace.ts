@@ -12,3 +12,32 @@ export interface WorkspaceFile {
   children?: WorkspaceFile[]
   content?: string
 }
+
+// --- pending changes (mirror /api/workspace/changes) ---
+
+/** One pending (undoable) workspace change with its unified diff. */
+export interface WorkspaceChange {
+  path: string
+  added: number
+  removed: number
+  created: boolean
+  deleted: boolean
+  binary: boolean
+  diff: string
+}
+
+// --- folder browser (bridge fsb surface: /api/filesystem/list) ---
+
+export interface FsEntry {
+  name: string
+  path: string
+  mtime: number
+  writable: boolean
+}
+
+export interface FsListing {
+  path: string
+  parent: string
+  dirs: FsEntry[]
+  roots: string[]
+}

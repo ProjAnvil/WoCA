@@ -6,12 +6,23 @@ import type {
   AppSettings,
   AppSettingsUpdate,
   ClaudeEnvState,
+  ManagedDelivery,
+  ModelPreset,
   PluginsResponse,
   WebSearchState,
   WebSearchTestResult,
   WebSearchUpdate,
 } from '../types'
 import { postJSON, request } from './transport'
+
+// Wire types shared across modules live in ../types; re-exported here so
+// facade consumers keep one import path (see client.ts for the rule).
+export type {
+  ManagedDelivery,
+  ManagedMCPServer,
+  ManagedSkill,
+  ModelPreset,
+} from '../types'
 
 export function getSettings(): Promise<AppSettings> {
   return request('/api/settings', undefined, i18n.global.t('api.loadSettingsFailed'))
@@ -35,7 +46,7 @@ export function getClaudeEnv(): Promise<ClaudeEnvState> {
 }
 
 /** Saves the checkbox selection; skills apply live, MCP at next agent start. */
-export function putClaudeEnv(body: {
+export function updateClaudeEnv(body: {
   skills: string[]
   mcp: string[]
 }): Promise<{ ok: boolean; mcp_restart: boolean }> {
@@ -54,7 +65,7 @@ export function getPlugins(): Promise<PluginsResponse> {
 }
 
 /** Persists the enabled plugin selection; the agent tool set rebinds live. */
-export function putPlugins(enabled: string[]): Promise<{ ok: boolean }> {
+export function updatePlugins(enabled: string[]): Promise<{ ok: boolean }> {
   return request('/api/plugins', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -73,16 +84,6 @@ export function installPlugin(name: string, reinstall = false): Promise<{ ok: bo
 
 // --- model catalog (private-cloud form: pulled via the bridge) ---
 
-export interface ModelPreset {
-  id: string
-  name: string
-  provider: string
-  model: string
-  max_tokens?: number
-  temperature?: number
-  base_url?: string
-}
-
 export function listModels(): Promise<ModelPreset[]> {
   return request('/api/models', undefined, i18n.global.t('api.requestFailed'))
 }
@@ -92,23 +93,6 @@ export function applyModel(id: string): Promise<{ ok: boolean; provider: string;
 }
 
 // --- managed delivery (Org config: config-plane skills & MCP) ---
-
-export interface ManagedSkill {
-  name: string
-  description?: string
-}
-
-export interface ManagedMCPServer {
-  name: string
-  type: string
-  url?: string
-  command?: string
-}
-
-export interface ManagedDelivery {
-  skills: ManagedSkill[]
-  mcp: ManagedMCPServer[]
-}
 
 /**
  * The operator-delivered skill/MCP set (read-only view of the managed
@@ -126,7 +110,7 @@ export function getWebSearch(): Promise<WebSearchState> {
 }
 
 /** Replaces the whole search block; the chain rebinds on the next turn. */
-export function putWebSearch(body: WebSearchUpdate): Promise<{ ok: boolean }> {
+export function updateWebSearch(body: WebSearchUpdate): Promise<{ ok: boolean }> {
   return request('/api/websearch', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

@@ -84,10 +84,10 @@ export function createQueueEditor(deps: QueueDeps) {
     }
   }
 
-  // removeQueuedInput drops one queued input by id. Optimistic removal,
+  // deleteQueuedInput drops one queued input by id. Optimistic removal,
   // then the DELETE response snapshot wins; any failure (404 = already
   // drained or foreign) re-reads the truth instead of surfacing an error.
-  async function removeQueuedInput(qid: number) {
+  async function deleteQueuedInput(qid: number) {
     const sid = activeId.value
     if (!sid || demo.value) return
     queue.value[sid] = (queue.value[sid] ?? []).filter((it) => it.id !== qid)
@@ -120,7 +120,7 @@ export function createQueueEditor(deps: QueueDeps) {
     { immediate: true },
   )
 
-  return { steer, refreshQueue, reorderQueue, removeQueuedInput }
+  return { steer, refreshQueue, reorderQueue, deleteQueuedInput }
 }
 
 export type QueueEditor = ReturnType<typeof createQueueEditor>

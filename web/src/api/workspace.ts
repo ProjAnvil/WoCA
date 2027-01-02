@@ -4,13 +4,19 @@ import i18n from '../i18n'
 import type {
   CompletionEntry,
   ContextInfo,
+  FsListing,
   Goal,
   SessionDeleteReport,
   SessionSummary,
   TranscriptMessage,
+  WorkspaceChange,
   WorkspaceFile,
 } from '../types'
 import { postJSON, request } from './transport'
+
+// Wire types shared across modules live in ../types; re-exported here so
+// facade consumers keep one import path (see client.ts for the rule).
+export type { FsEntry, FsListing, WorkspaceChange } from '../types'
 
 export function createSession(workspace?: string): Promise<{
   session_id: string
@@ -61,17 +67,8 @@ export function getWorkspaceFile(path: string, workspace?: string): Promise<Work
   return request(`/api/workspace/file?path=${encodeURIComponent(path)}${ws}`, undefined, i18n.global.t('api.readFileFailed'))
 }
 
-/** One pending (undoable) workspace change with its unified diff. */
-export interface WorkspaceChange {
-  path: string
-  added: number
-  removed: number
-  created: boolean
-  deleted: boolean
-  binary: boolean
-  diff: string
-}
-
+/** Module-private: the changes payload wrapper (step counts ride with the
+ * diffs); only this module's signatures carry it. */
 export interface ChangesResponse {
   files: WorkspaceChange[]
   undo_steps: number
@@ -130,20 +127,6 @@ export function sendGoalCommand(
 }
 
 // --- folder browser (bridge fsb surface) ---
-
-export interface FsEntry {
-  name: string
-  path: string
-  mtime: number
-  writable: boolean
-}
-
-export interface FsListing {
-  path: string
-  parent: string
-  dirs: FsEntry[]
-  roots: string[]
-}
 
 export function fsList(path?: string): Promise<FsListing> {
   const q = path ? `?path=${encodeURIComponent(path)}` : ''

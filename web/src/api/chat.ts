@@ -6,6 +6,7 @@ import type {
   CardAnswerEntry,
   GrantInfo,
   PermissionMode,
+  SessionQueueItem,
   ThinkingLevel,
   CreateRunResponse,
   MemoryListResponse,
@@ -16,6 +17,10 @@ import type {
   StatsResponse,
 } from '../types'
 import { postJSON, request } from './transport'
+
+// Wire types shared across modules live in ../types; re-exported here so
+// facade consumers keep one import path (see client.ts for the rule).
+export type { SessionQueueItem } from '../types'
 
 /** One parked inline review comment (rides the next run's prompt). */
 export interface RunComment {
@@ -77,13 +82,6 @@ export function queueRunInput(runId: string, text: string): Promise<{ ok: boolea
 }
 
 // --- session queue (server-authoritative pending mid-turn input) ---
-
-/** One pending input in a session's queue snapshot: the stable id the
- * reorder/remove actions address, and the text the item carries. */
-export interface SessionQueueItem {
-  id: number
-  text: string
-}
 
 /** Lists a session's pending mid-turn input in delivery order — exactly
  * what its next drain would take. Bare array; `[]` when nothing waits. */
@@ -202,7 +200,7 @@ export function rememberMemory(body: {
   return postJSON('/api/memory', body)
 }
 
-export function forgetMemory(id: string): Promise<void> {
+export function deleteMemory(id: string): Promise<void> {
   return request(`/api/memory/${encodeURIComponent(id)}`, { method: 'DELETE' }, i18n.global.t('api.deleteFailed'))
 }
 

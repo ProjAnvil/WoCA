@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   listMemory: vi.fn(),
   memoryStats: vi.fn(),
   rememberMemory: vi.fn(),
-  forgetMemory: vi.fn(),
+  deleteMemory: vi.fn(),
   memoryDictStatus: vi.fn(),
   downloadMemoryDict: vi.fn(),
 }))
@@ -172,14 +172,14 @@ describe('memory store', () => {
     m.open('/ws')
     await flushMicrotasks()
 
-    api.forgetMemory.mockResolvedValueOnce(undefined)
+    api.deleteMemory.mockResolvedValueOnce(undefined)
     resolveList(page(2)) // the refresh re-lists both rows (server is source of truth)
     await m.remove('i0')
     await flushMicrotasks()
-    expect(api.forgetMemory).toHaveBeenCalledWith('i0')
+    expect(api.deleteMemory).toHaveBeenCalledWith('i0')
     expect(m.items).toHaveLength(2)
 
-    api.forgetMemory.mockRejectedValueOnce(new Error('readonly'))
+    api.deleteMemory.mockRejectedValueOnce(new Error('readonly'))
     await m.remove('i1')
     expect(m.error).toContain('readonly')
   })

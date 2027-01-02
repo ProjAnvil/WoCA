@@ -225,3 +225,34 @@ export interface WebSearchTestResult {
   sample?: string
   error?: string
 }
+
+// --- model catalog (mirror /api/models — the private-cloud form) ---
+
+export interface ModelPreset {
+  id: string
+  name: string
+  provider: string
+  model: string
+  max_tokens?: number
+  temperature?: number
+  base_url?: string
+}
+
+// --- managed delivery (Org config: config-plane skills & MCP) ---
+
+export interface ManagedSkill {
+  name: string
+  description?: string
+}
+
+export interface ManagedMCPServer {
+  name: string
+  type: string
+  url?: string
+  command?: string
+}
+
+export interface ManagedDelivery {
+  skills: ManagedSkill[]
+  mcp: ManagedMCPServer[]
+}

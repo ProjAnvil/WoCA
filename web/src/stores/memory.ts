@@ -2,8 +2,8 @@ import { toErrorMessage } from '../lib/errors'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
+  deleteMemory,
   downloadMemoryDict,
-  forgetMemory,
   listMemory,
   memoryDictStatus,
   memoryStats,
@@ -180,7 +180,7 @@ export const useMemoryStore = defineStore('memory', () => {
 
   async function remove(id: string) {
     try {
-      await forgetMemory(id)
+      await deleteMemory(id)
     } catch (e) {
       error.value =
         e instanceof Error

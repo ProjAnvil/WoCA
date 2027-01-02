@@ -82,6 +82,25 @@ export interface ScheduledTask {
   created_at: string
 }
 
+/** POST /api/scheduled body. */
+export interface CreateScheduledTaskInput {
+  session_id: string
+  name?: string
+  prompt: string
+  spec?: string
+  /** RFC3339; a due time without a spec creates a one-shot task. */
+  due_at?: string
+}
+
+/** PATCH /api/scheduled/{id} body — schedule edits and the enable toggle. */
+export interface UpdateScheduledTaskInput {
+  name?: string
+  prompt?: string
+  spec?: string
+  due_at?: string
+  enabled?: boolean
+}
+
 export interface CronEntry {
   id: string
   name: string

@@ -1,10 +1,33 @@
 // The bridge product surface: login/logout, status, cloud access, the
 // edge access-point probe and inventory, and the read-only admin views.
 import i18n from '../i18n'
+import type {
+  AuditRow,
+  BridgeSession,
+  BridgeStatus,
+  CloudAccessStatus,
+  EdgeBridge,
+  Me,
+  WebProfile,
+} from '../types'
 import { postJSON, request } from './transport'
+
+// Wire types shared across modules live in ../types; re-exported here so
+// facade consumers keep one import path (see client.ts for the rule).
+export type {
+  AuditRow,
+  BridgeSession,
+  BridgeStatus,
+  CloudAccessStatus,
+  EdgeBridge,
+  Me,
+  TunnelStatus,
+  WebProfile,
+} from '../types'
 
 // --- login / identity ---
 
+/** Module-private: only login()'s signature carries it. */
 export interface LoginResponse {
   token: string
   expires_at: number
@@ -23,41 +46,14 @@ export function logout(): Promise<void> {
 
 // --- status ---
 
+/** Module-private: currently unreferenced outside this module (kept as the
+ * gateway-shape subset of CloudAccessStatus for the enrolled view). */
 export interface GatewayStatus {
   enrolled: boolean
   bridge_id?: string
   last_version?: string
   last_pull?: string
   stale: boolean
-}
-
-export interface TunnelStatus {
-  serving: boolean
-  served: number
-}
-
-export interface CloudAccessStatus {
-  url: string
-  url_source: string
-  token_source: string
-  token_set: boolean
-  enrolled: boolean
-  bridge_id?: string
-  last_version?: string
-  last_pull?: string
-  stale: boolean
-  spki_pin?: string
-  spki_pinned: boolean
-  tunnel: TunnelStatus
-}
-
-export interface BridgeStatus {
-  edition: string
-  /** Auth posture: "local" (loopback trust) or "apikey". */
-  auth?: string
-  /** Cloud-channel snapshot; absent on editions without the channel. */
-  cloud?: CloudAccessStatus
-  managed: boolean
 }
 
 export function getStatus(): Promise<BridgeStatus> {
@@ -91,13 +87,6 @@ export function resetCloudAccess(): Promise<CloudAccessStatus> {
 }
 
 // --- edge access point (scenario ④: browser bridge switching) ---
-
-export interface EdgeBridge {
-  bridge_id: string
-  created_at: number
-  last_seen: number
-  live: boolean
-}
 
 /**
  * Probes the same-origin edge inventory (GET /api/edge/bridges — the
@@ -135,34 +124,12 @@ export async function getEdgeBridges(): Promise<EdgeBridge[] | null> {
 
 // --- bridge admin surface ---
 
-export interface Me {
-  user_id: string
-  remark: string
-  role: string
-}
-
 export function getMe(): Promise<Me> {
   return request('/api/auth/me', undefined, i18n.global.t('api.requestFailed'))
 }
 
-export interface BridgeSession {
-  key_prefix: string
-  remark: string
-  role: string
-  created_at: number
-  last_seen: number
-  expires_at: number
-}
-
 export function listBridgeSessions(): Promise<BridgeSession[]> {
   return request('/api/sessions/admin', undefined, i18n.global.t('api.requestFailed'))
-}
-
-export interface AuditRow {
-  at: number
-  actor: string
-  action: string
-  detail: string
 }
 
 export function listAudit(limit = 100): Promise<AuditRow[]> {
@@ -173,13 +140,7 @@ export function listAudit(limit = 100): Promise<AuditRow[]> {
 // the bridge's settings DB; switching is a full navigation, the target's
 // own login gate takes over) ---
 
-export interface WebProfile {
-  id: string
-  url: string
-  label?: string
-  added_at: number
-}
-
+/** Module-private: only this module's profile signatures carry it. */
 export interface WebProfiles {
   profiles: WebProfile[]
   last?: string

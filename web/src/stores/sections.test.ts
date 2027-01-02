@@ -3,9 +3,9 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const api = vi.hoisted(() => ({
   getClaudeEnv: vi.fn(),
-  putClaudeEnv: vi.fn(),
+  updateClaudeEnv: vi.fn(),
   getPlugins: vi.fn(),
-  putPlugins: vi.fn(),
+  updatePlugins: vi.fn(),
   installPlugin: vi.fn(),
   getManagedDelivery: vi.fn(),
 }))
@@ -42,14 +42,14 @@ describe('settings section stores', () => {
       const browser = plugin()
       const pdf = plugin({ name: 'pdf', enabled: true })
       api.getPlugins.mockResolvedValue({ plugins: [browser, pdf] })
-      api.putPlugins.mockRejectedValue(new Error('forbidden'))
+      api.updatePlugins.mockRejectedValue(new Error('forbidden'))
 
       const s = usePluginsStore()
       await s.load()
       expect(s.state.plugins.map((p) => p.name)).toEqual(['browser', 'pdf'])
 
       await s.toggle(browser)
-      expect(api.putPlugins).toHaveBeenCalledWith(['browser', 'pdf'])
+      expect(api.updatePlugins).toHaveBeenCalledWith(['browser', 'pdf'])
       expect(browser.enabled).toBe(false) // failed toggle leaves state untouched
       expect(s.state.error).toBe('forbidden')
     })
@@ -57,12 +57,12 @@ describe('settings section stores', () => {
     it('a successful toggle sends the enabled set and reports the message', async () => {
       const browser = plugin({ state: 'ready' })
       api.getPlugins.mockResolvedValue({ plugins: [browser] })
-      api.putPlugins.mockResolvedValue({})
+      api.updatePlugins.mockResolvedValue({})
 
       const s = usePluginsStore()
       await s.load()
       await s.toggle(browser)
-      expect(api.putPlugins).toHaveBeenCalledWith(['browser'])
+      expect(api.updatePlugins).toHaveBeenCalledWith(['browser'])
       expect(browser.enabled).toBe(true)
       expect(s.state.message).toContain('browser')
     })
@@ -74,7 +74,7 @@ describe('settings section stores', () => {
         .mockResolvedValueOnce({ plugins: [browser] })
         .mockResolvedValue({ plugins: [plugin({ state: 'ready', enabled: true })] })
       api.installPlugin.mockResolvedValue({})
-      api.putPlugins.mockResolvedValue({})
+      api.updatePlugins.mockResolvedValue({})
 
       const s = usePluginsStore()
       await s.load()
@@ -112,7 +112,7 @@ describe('settings section stores', () => {
         mcp: [],
         selected: { skills: [], mcp: [] },
       })
-      api.putClaudeEnv.mockResolvedValue({})
+      api.updateClaudeEnv.mockResolvedValue({})
       api.getClaudeEnv.mockResolvedValueOnce({
         skills: [{ name: 'deploy', description: '' }],
         mcp: [],
@@ -123,7 +123,7 @@ describe('settings section stores', () => {
       await s.load()
       s.toggleSkill('deploy')
       await s.save()
-      expect(api.putClaudeEnv).toHaveBeenCalledWith({ skills: ['deploy'], mcp: [] })
+      expect(api.updateClaudeEnv).toHaveBeenCalledWith({ skills: ['deploy'], mcp: [] })
       expect(s.state.message).toBeTruthy()
     })
 

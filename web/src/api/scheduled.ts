@@ -2,34 +2,25 @@
 // durable task CRUD. S-B-0501 means "no settings database in this deployment
 // form" — render unavailable, never an empty panel.
 import i18n from '../i18n'
-import type { ScheduledTask } from '../types'
+import type {
+  CreateScheduledTaskInput,
+  ScheduledTask,
+  UpdateScheduledTaskInput,
+} from '../types'
 import { postJSON, request } from './transport'
+
+// Wire types shared across modules live in ../types; re-exported here so
+// facade consumers keep one import path (see client.ts for the rule).
+export type { CreateScheduledTaskInput, UpdateScheduledTaskInput } from '../types'
 
 /** GET /api/scheduled — every task, oldest first. */
 export function getScheduledTasks(): Promise<{ tasks: ScheduledTask[]; server_time: string }> {
   return request('/api/scheduled', undefined, i18n.global.t('api.loadScheduledFailed'))
 }
 
-export interface CreateScheduledTaskInput {
-  session_id: string
-  name?: string
-  prompt: string
-  spec?: string
-  /** RFC3339; a due time without a spec creates a one-shot task. */
-  due_at?: string
-}
-
 /** POST /api/scheduled. */
 export function createScheduledTask(input: CreateScheduledTaskInput): Promise<{ task: ScheduledTask }> {
   return postJSON('/api/scheduled', input, i18n.global.t('api.createScheduledFailed'))
-}
-
-export interface UpdateScheduledTaskInput {
-  name?: string
-  prompt?: string
-  spec?: string
-  due_at?: string
-  enabled?: boolean
 }
 
 /** PATCH /api/scheduled/{id} — schedule edits and the enable toggle. */

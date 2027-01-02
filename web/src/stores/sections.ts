@@ -5,8 +5,8 @@ import {
   getManagedDelivery,
   getPlugins,
   installPlugin,
-  putClaudeEnv,
-  putPlugins,
+  updateClaudeEnv,
+  updatePlugins,
   type ManagedDelivery,
 } from '../api/client'
 import i18n from '../i18n'
@@ -91,7 +91,7 @@ export const useClaudeEnvStore = defineStore('settings/claudeEnv', () => {
     state.error = ''
     state.message = ''
     try {
-      await putClaudeEnv({ skills: state.env.selected.skills, mcp: state.env.selected.mcp })
+      await updateClaudeEnv({ skills: state.env.selected.skills, mcp: state.env.selected.mcp })
       state.message = i18n.global.t('settings.claudeenv.saved')
       await section.load()
     } catch (e) {
@@ -171,7 +171,7 @@ export const usePluginsStore = defineStore('settings/plugins', () => {
       .filter((x) => (x.name === p.name ? enable : x.enabled))
       .map((x) => x.name)
     try {
-      await putPlugins(names)
+      await updatePlugins(names)
       p.enabled = enable
       state.message = enable
         ? i18n.global.t('settings.plugins.enabled', {

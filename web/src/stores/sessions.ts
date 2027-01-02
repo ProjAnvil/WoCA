@@ -321,13 +321,13 @@ export const useSessionStore = defineStore('sessions', () => {
     maybeReattach(id)
   }
 
-  // removeSession deletes a session server-side and drops all of its local
+  // deleteSession deletes a session server-side and drops all of its local
   // state, returning the D2 teardown report (what the release actually
   // killed/stopped/removed) for the caller to surface. Deleting the active
   // session switches to the newest remaining session of the same workspace
   // (else the newest overall, else a fresh one). A session with a live run
   // refuses — stop it first.
-  async function removeSession(id: string): Promise<SessionDeleteReport | null> {
+  async function deleteSession(id: string): Promise<SessionDeleteReport | null> {
     const st = status.value[id] ?? 'idle'
     if (st === 'running' || st === 'awaiting' || st === 'queued') {
       throw new Error(i18n.global.t('sessions.sessionBusyDeleteFirst'))
@@ -363,7 +363,7 @@ export const useSessionStore = defineStore('sessions', () => {
 
   // Queue plane (steer + the editable steering list). Created before the
   // stream plane: the stream's terminal handlers re-read the snapshot.
-  const { steer, refreshQueue, reorderQueue, removeQueuedInput } = createQueueEditor({
+  const { steer, refreshQueue, reorderQueue, deleteQueuedInput } = createQueueEditor({
     demo,
     activeId,
     activeStatus,
@@ -522,11 +522,11 @@ export const useSessionStore = defineStore('sessions', () => {
     activePendingSteers,
     // The active session's server-queue snapshot (editable steering list)
     // and the actions over it — see refreshQueue/reorderQueue/
-    // removeQueuedInput above.
+    // deleteQueuedInput above.
     activeQueue,
     refreshQueue,
     reorderQueue,
-    removeQueuedInput,
+    deleteQueuedInput,
     goal,
     goalRunning,
     goalPanelOpen,
@@ -555,7 +555,7 @@ export const useSessionStore = defineStore('sessions', () => {
     loadSession,
     createSession,
     setActive,
-    removeSession,
+    deleteSession,
     send,
     sendGoalCommand,
     continueGoalLoop,

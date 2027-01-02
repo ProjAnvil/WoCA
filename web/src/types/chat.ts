@@ -83,6 +83,13 @@ export interface CreateRunResponse {
   queue_position: number
 }
 
+/** One pending input in a session's queue snapshot: the stable id the
+ * reorder/remove actions address, and the text the item carries. */
+export interface SessionQueueItem {
+  id: number
+  text: string
+}
+
 // --- transcript (the Go server's messages.Message JSON shape) ---
 
 export interface TranscriptMessage {

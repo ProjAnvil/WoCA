@@ -98,7 +98,7 @@ describe('chat REST surface', () => {
     expect(lastCall(request)[0]).toBe('/api/memory/stats?workspace=%2Fw')
     void chat.rememberMemory({ workspace: '/w', content: 'fact', tags: ['t'] })
     expect(postJSON).toHaveBeenCalledWith('/api/memory', { workspace: '/w', content: 'fact', tags: ['t'] })
-    void chat.forgetMemory('mem/1')
+    void chat.deleteMemory('mem/1')
     expect(request).toHaveBeenCalledWith('/api/memory/mem%2F1', { method: 'DELETE' }, label('api.deleteFailed'))
   })
 })
@@ -161,7 +161,7 @@ describe('settings REST surface', () => {
   it('claude environment selection round-trips', async () => {
     void settings.getClaudeEnv()
     expect(lastCall(request)[0]).toBe('/api/claude-env')
-    void settings.putClaudeEnv({ skills: ['s'], mcp: ['m'] })
+    void settings.updateClaudeEnv({ skills: ['s'], mcp: ['m'] })
     const [, init] = lastCall(request)
     expect(init.method).toBe('PUT')
     expect(JSON.parse(init.body)).toEqual({ skills: ['s'], mcp: ['m'] })
@@ -175,7 +175,7 @@ describe('web search REST surface', () => {
   })
 
   it('replaces the whole search block on PUT', () => {
-    void settings.putWebSearch({
+    void settings.updateWebSearch({
       providers: ['searxng', 'ddg-html'],
       searxng_endpoint: 'https://searx.example',
       custom_endpoint: '',
@@ -205,10 +205,10 @@ describe('web search REST surface', () => {
       allowed_domains: [],
       denied_domains: [],
     }
-    void settings.putWebSearch({ ...base, custom_key: 'sk-live' })
+    void settings.updateWebSearch({ ...base, custom_key: 'sk-live' })
     expect(JSON.parse(lastCall(request)[1].body).custom_key).toBe('sk-live')
 
-    void settings.putWebSearch({ ...base })
+    void settings.updateWebSearch({ ...base })
     const body = JSON.parse(lastCall(request)[1].body) as Record<string, unknown>
     expect('custom_key' in body).toBe(false)
   })
