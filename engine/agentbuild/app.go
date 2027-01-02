@@ -52,6 +52,13 @@ type App struct {
 
 	memMu     sync.Mutex
 	MemEngine memory.Engine
+	// Rebuild holds dependent-assembly rebuild hooks (model/memory
+	// hot-swaps after a settings change). The assembly layer appends one
+	// per auxiliary agent it built (the workflow plane's dedicated
+	// assembly); the settings-driven rebuild callback runs them after the
+	// serving agent's own rebuild, so a provider or model change reaches
+	// every assembly, not just the serving one.
+	Rebuild []func() error
 	// Exec is the process-side executor the composition root assembled
 	// (local, or the sandbox backend when one is configured): the plane
 	// app-level tools route commands through, the same backend the

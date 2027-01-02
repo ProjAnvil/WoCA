@@ -460,6 +460,11 @@ func ServeWithEdition(ctx context.Context, opts assembly.Options, addr string, n
 		if ap.Agent != nil && ap.Agent.Obs() != nil {
 			ap.Agent.Obs().SetEnabled(ap.Settings.Load().DebugLog)
 		}
+		for _, hook := range ap.Rebuild {
+			if err := hook(); err != nil {
+				feLog.Warn().Err(err).Msg("dependent assembly rebuild after config change failed")
+			}
+		}
 	}
 	// The registry runtime's generation (optional surface, the same
 	// optional-interface pattern as the HTTP middleware seam above): the

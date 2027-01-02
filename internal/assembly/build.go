@@ -114,6 +114,10 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*agentb
 			return nil, st, fmt.Errorf("workflow agent assembly: %w", werr)
 		}
 		wf.Bind(wap.Agent.Invoke, wap.Exec, st, journal, wap.Workdir)
+		// Settings-driven rebuilds reach the workflow assembly too: it
+		// captured its model at boot, and a provider/model change must
+		// hot-swap it exactly like the serving agent.
+		ap.Rebuild = append(ap.Rebuild, wap.RebuildModel, wap.RebuildMemory)
 		// Tear the workflow assembly down with the serving one.
 		ownTeardown := ap.Teardown
 		ap.Teardown = append(ownTeardown, func() {

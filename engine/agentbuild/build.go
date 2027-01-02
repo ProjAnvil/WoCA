@@ -320,6 +320,14 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 	// The plan's exclusions apply to the integration layer too (spec §1.1:
 	// Omit subtracts from the final assembled set).
 	extraTools = omitExtra(extraTools, opts.ToolPlan)
+	// The host's static extras (scheduled slot, A2A, the workflow plane,
+	// app-injected tools) must survive the between-turn refresh: the
+	// RefreshTools hook below re-collects only the DYNAMIC extras (MCP
+	// re-lists, plugin toggles), and refreshExtraTools replaces the whole
+	// extra set with its return — without this seed every refresh would
+	// evict the statics (live-tour bug: WorkflowRun vanished after a
+	// settings PUT triggered RefreshToolsNow).
+	staticExtras := append([]coretools.Tool(nil), opts.ExtraTools...)
 
 	// Search telemetry. Backends fail in ways that are invisible without a
 	// record — an anti-bot page looks like an empty result, and a provider stuck
@@ -546,7 +554,8 @@ func BuildAgent(ctx context.Context, opts Options, base zerolog.Logger) (*App, e
 			// lands on the next turn; the router is swapped in place, so the
 			// already-registered WebSearch tool picks it up.
 			applySearch()
-			fresh := RefreshMCPTools(ctx, log, mcpClients)
+			fresh := append([]coretools.Tool(nil), staticExtras...)
+			fresh = append(fresh, RefreshMCPTools(ctx, log, mcpClients)...)
 			return append(fresh, pluginMgr.Tools(st.Load().BuiltinPlugins)...)
 		},
 		// Long-term memory attachments: prefetch relevant entries per turn.
