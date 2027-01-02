@@ -183,7 +183,7 @@ describe('delete flow', () => {
   it('asks for confirmation and deletes only on confirm', async () => {
     const { w, store } = await mountSeeded([{ id: 'a', title: 'Named' }])
     const confirmDialog = useConfirmStore()
-    const removeSpy = vi.spyOn(store, 'removeSession').mockResolvedValue(null)
+    const removeSpy = vi.spyOn(store, 'deleteSession').mockResolvedValue(null)
     vi.spyOn(confirmDialog, 'ask').mockResolvedValue(false)
     await w.get('.session-del').trigger('click')
     expect(confirmDialog.ask).toHaveBeenCalled()
@@ -198,7 +198,7 @@ describe('delete flow', () => {
     const { w, store } = await mountSeeded([{ id: 'a', title: 'Named' }])
     const confirmDialog = useConfirmStore()
     vi.spyOn(confirmDialog, 'ask').mockResolvedValue(true)
-    vi.spyOn(store, 'removeSession').mockRejectedValue(new Error('run in flight'))
+    vi.spyOn(store, 'deleteSession').mockRejectedValue(new Error('run in flight'))
     await w.get('.session-del').trigger('click')
     await new Promise((r) => setTimeout(r, 0))
     const toast = useToastStore()
@@ -240,7 +240,7 @@ describe('delete flow', () => {
     ])
     const confirmDialog = useConfirmStore()
     vi.spyOn(confirmDialog, 'ask').mockResolvedValue(true)
-    vi.spyOn(store, 'removeSession').mockResolvedValue({
+    vi.spyOn(store, 'deleteSession').mockResolvedValue({
       deleted: true,
       shells_killed: 2,
       tasks_stopped: 1,

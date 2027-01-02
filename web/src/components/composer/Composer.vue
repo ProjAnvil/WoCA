@@ -237,7 +237,7 @@ defineExpose({ fillPrompt, focus })
       v-if="store.activeQueue.length"
       :items="store.activeQueue"
       @reorder="store.reorderQueue"
-      @remove="store.removeQueuedInput"
+      @remove="store.deleteQueuedInput"
     />
     <QueueBadge
       v-if="queued.length"

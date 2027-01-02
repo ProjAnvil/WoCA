@@ -131,7 +131,7 @@ async function clearEmpties(key: string, list: Session[]) {
   if (!ok) return
   for (const s of list) {
     try {
-      await store.removeSession(s.id)
+      await store.deleteSession(s.id)
     } catch (e) {
       toast.error(e)
       return
@@ -183,7 +183,7 @@ async function removeSession(s: Session) {
   })
   if (!ok) return
   try {
-    const report = await store.removeSession(s.id)
+    const report = await store.deleteSession(s.id)
     if (
       report &&
       (report.shells_killed > 0 || report.tasks_stopped > 0 || report.crons_deleted > 0)
