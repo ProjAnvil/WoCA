@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WIconButton from './ui/WIconButton.vue'
 import {
@@ -32,7 +32,8 @@ import { useSettingsStore } from '../stores/settings'
 import { useServerSettingsStore } from '../stores/serverSettings'
 import { useStatusStore } from '../stores/status'
 import { useClaudeEnvStore, useManagedStore, usePluginsStore } from '../stores/sections'
-import { logout as apiLogout } from '../api/client'
+import { logout as apiLogout, getEdgeBridges, type EdgeBridge } from '../api/client'
+import { getNativeBridge } from '../native/bridge'
 import AppearanceSection from './settings/AppearanceSection.vue'
 import PreferencesSection from './settings/PreferencesSection.vue'
 import ProviderSection from './settings/ProviderSection.vue'
@@ -45,9 +46,7 @@ import CloudAccessSection from './settings/CloudAccessSection.vue'
 import EdgeSwitchSection from './settings/EdgeSwitchSection.vue'
 import NativeConnectSection from './settings/NativeConnectSection.vue'
 import RemotesSection from './settings/RemotesSection.vue'
-import { getNativeBridge } from '../native/bridge'
 import ManagedSection from './settings/ManagedSection.vue'
-import { getEdgeBridges, type EdgeBridge } from '../api/client'
 import MessagePlaneSection from './settings/MessagePlaneSection.vue'
 import CodeIndexSection from './settings/CodeIndexSection.vue'
 import WorkflowSettingsSection from './settings/WorkflowSettingsSection.vue'
@@ -62,79 +61,31 @@ const settings = useSettingsStore()
 const server = useServerSettingsStore()
 const auth = useAuthStore()
 
+// Capability probes (the assembly seams). Every section gate below reads one
+// of these; the panel does no runtime shape sniffing of its own.
+
 // Admin gating for the cloud-access/admin sections: the core's role label
 // is "tenant-admin" ('admin' kept for older bridges).
 const isAdmin = computed(() => auth.me?.role === 'admin' || auth.me?.role === 'tenant-admin')
 
-// Sidebar navigation: each entry maps to one section of the right pane.
-const baseSections = [
-  { id: 'appearance', label: 'settings.nav.appearance', icon: Palette },
-  { id: 'preferences', label: 'settings.nav.preferences', icon: Settings2 },
-  { id: 'outputstyle', label: 'settings.nav.outputstyle', icon: MessageSquareText },
-  { id: 'provider', label: 'settings.nav.provider', icon: Server },
-  { id: 'claudeenv', label: 'settings.nav.claudeenv', icon: Plug },
-  { id: 'plugins', label: 'settings.nav.plugins', icon: Puzzle },
-  { id: 'websearch', label: 'settings.nav.websearch', icon: Search },
-  { id: 'storage', label: 'settings.nav.storage', icon: Database },
-  { id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio },
-  { id: 'memory', label: 'settings.nav.memory', icon: Brain },
-  { id: 'codeindex', label: 'settings.nav.codeindex', icon: FileCode2 },
-  { id: 'workflow', label: 'settings.nav.workflow', icon: Workflow },
-  { id: 'sandbox', label: 'settings.nav.sandbox', icon: Box },
-  { id: 'model', label: 'settings.nav.model', icon: Cpu },
-  { id: 'stats', label: 'settings.nav.stats', icon: Activity },
-]
-// The message plane is an enterprise feature: the nav entry appears only
-// when the server reports a dispatching deployment.
-const sections = computed(() => [
-  ...baseSections.slice(0, 5), // through claudeenv
-  // The Org config page (config-plane delivery, read-only): bridge only —
-  // personal and plain-server editions have no config-plane channel.
-  ...(statusInfo.value?.edition === 'bridge'
-    ? [{ id: 'managed', label: 'settings.nav.managed', icon: CloudDownload }]
-    : []),
-  ...baseSections.slice(5, 8), // plugins, websearch, storage
-  ...(server.server?.msg_plane_available
-    ? [{ id: 'msgplane', label: 'settings.nav.msgplane', icon: Radio }]
-    : []),
-  ...baseSections.slice(9), // memory, codeindex, sandbox, model, stats
-  // The bridge switcher (access point) appears only behind an edge access
-  // point — the probe answers null on direct-bridge and personal
-  // origins, so nothing else changes shape.
-  ...(edgeBridges.value?.length
-    ? [{ id: 'edge', label: 'settings.nav.edge', icon: Network }]
-    : []),
-  // Remote profiles (access-point switching, bridge posture): direct-bridge origins keep
-  // their own saved remote list in the bridge's settings database.
-  ...(isBridge.value && !edgeBridges.value?.length
-    ? [{ id: 'remotes', label: 'settings.nav.remotes', icon: Globe }]
-    : []),
-  // The native-only connection switcher: web editions switch bridges via
-  // the access-point section above; the app switches profiles via its
-  // own connect view, and this entry is the way back to it.
-  ...(getNativeBridge()
-    ? [{ id: 'nativeconnect', label: 'settings.nav.nativeConnect', icon: Plug }]
-    : []),
-  // The bridge cloud-access page (edge URL / enrollment, §6.5) and the
-  // read-only admin page (sessions/audit — v1.7: no key management on
-  // the bridge) — admin keys only. The core issues roles as
-  // tenant-admin/member/viewer; 'admin' is kept for older bridges.
-  ...(isAdmin.value || statusAuth.value === 'local'
-    ? [{ id: 'cloudaccess', label: 'settings.nav.cloudaccess', icon: CloudUpload }]
-    : []),
-  ...(isAdmin.value ? [{ id: 'admin', label: 'settings.nav.admin', icon: ShieldCheck }] : []),
-])
+// Edition / auth-posture probes from the status refresh.
+const statusStore = useStatusStore()
+const statusInfo = computed(() => statusStore.status)
+const statusAuth = computed<'' | 'local' | 'apikey'>(() => (statusStore.status?.auth as '' | 'local' | 'apikey') ?? '')
+const isBridge = computed(() => statusInfo.value?.edition === 'bridge')
 
-const active = ref<string>('appearance')
+// Edge inventory probe: non-null only when this origin is an edge access
+// point (the bridge-switch section's gate).
+const edgeBridges = ref<EdgeBridge[] | null>(null)
+onMounted(async () => {
+  await statusStore.refresh()
+  edgeBridges.value = await getEdgeBridges()
+})
 
-// The native app switches sessions through its own binding: the web
-// logout route only revokes the server session, and the reload's
-// Bootstrap would re-open along the vault's stored copy — never reaching
-// the connect page. The native Logout drops that copy (profiles survive)
-// and the reload lands on the connect page with the saved-connection
-// list. The capability probe is the edition seam — same pattern as the
-// nav gating above.
-const native = getNativeBridge()
+// The access-point section's refresh re-probes the edge inventory in place.
+async function refreshEdgeBridges() {
+  edgeBridges.value = await getEdgeBridges()
+}
 
 // The bridge edition's model-provider domain is cloud-governed (the catalog
 // pull + verify is the selection surface; keys never live user-side), and
@@ -146,7 +97,242 @@ const providerLocked = computed(
     (statusInfo.value.managed || Boolean(statusInfo.value?.cloud?.enrolled)) &&
     statusAuth.value !== 'local',
 )
-const isBridge = computed(() => statusInfo.value?.edition === 'bridge')
+
+// The selected section id: set by nav clicks, by the managed banner's link,
+// and by the provider section's navigate event.
+const active = ref<string>('appearance')
+
+// Declarative section registry: one entry per section, in display order.
+// The sidebar nav and the right pane both derive from this single list, so
+// an entry can be added or moved without silently shifting another (the
+// old baseSections index splices could).
+interface SettingsSectionEntry {
+  id: string
+  label: string
+  icon: Component
+  component: Component
+  // Nav-row gate: which entries appear in the sidebar. Reads the
+  // capability probes above (edition / msg_plane_available /
+  // edgeBridges / isAdmin).
+  visible: () => boolean
+  // Right-pane gate, "render whenever selected" when omitted. Only the
+  // message plane's body carries an extra condition today.
+  renderable?: () => boolean
+  // Props and event handlers bound onto the section component.
+  props?: () => Record<string, unknown>
+}
+
+const sectionsRegistry: SettingsSectionEntry[] = [
+  {
+    id: 'appearance',
+    label: 'settings.nav.appearance',
+    icon: Palette,
+    component: AppearanceSection,
+    visible: () => true,
+  },
+  {
+    id: 'preferences',
+    label: 'settings.nav.preferences',
+    icon: Settings2,
+    component: PreferencesSection,
+    visible: () => true,
+  },
+  {
+    id: 'outputstyle',
+    label: 'settings.nav.outputstyle',
+    icon: MessageSquareText,
+    component: OutputStyleSection,
+    visible: () => true,
+  },
+  {
+    id: 'provider',
+    label: 'settings.nav.provider',
+    icon: Server,
+    component: ProviderSection,
+    visible: () => true,
+    props: () => ({
+      locked: providerLocked.value,
+      // The managed-fields call-to-action jumps to another section.
+      onNavigate: (section: string) => {
+        active.value = section
+      },
+    }),
+  },
+  {
+    id: 'claudeenv',
+    label: 'settings.nav.claudeenv',
+    icon: Plug,
+    component: ClaudeEnvSection,
+    visible: () => true,
+    props: () => ({ bridge: isBridge.value }),
+  },
+  // The Org config page (config-plane delivery, read-only): bridge only —
+  // personal and plain-server editions have no config-plane channel.
+  {
+    id: 'managed',
+    label: 'settings.nav.managed',
+    icon: CloudDownload,
+    component: ManagedSection,
+    visible: () => isBridge.value,
+    props: () => ({ status: statusInfo.value }),
+  },
+  {
+    id: 'plugins',
+    label: 'settings.nav.plugins',
+    icon: Puzzle,
+    component: PluginsSection,
+    visible: () => true,
+    props: () => ({ bridge: isBridge.value }),
+  },
+  {
+    id: 'websearch',
+    label: 'settings.nav.websearch',
+    icon: Search,
+    component: WebSearchSection,
+    visible: () => true,
+  },
+  {
+    id: 'storage',
+    label: 'settings.nav.storage',
+    icon: Database,
+    component: StorageSection,
+    visible: () => true,
+    props: () => ({ bridge: isBridge.value }),
+  },
+  // The message plane is an enterprise feature: the nav entry appears only
+  // when the server reports a dispatching deployment.
+  {
+    id: 'msgplane',
+    label: 'settings.nav.msgplane',
+    icon: Radio,
+    component: MessagePlaneSection,
+    visible: () => Boolean(server.server?.msg_plane_available),
+    // The pane body is gated harder than the nav row: message plane is not
+    // a private-cloud concept (product design §2 rule 2) — the section
+    // disappears on managed bridges while the nav entry follows the
+    // server probe alone.
+    renderable: () =>
+      Boolean(server.server?.msg_plane_available) && !server.managedFields.length,
+  },
+  {
+    id: 'memory',
+    label: 'settings.nav.memory',
+    icon: Brain,
+    component: MemorySection,
+    visible: () => true,
+  },
+  {
+    id: 'codeindex',
+    label: 'settings.nav.codeindex',
+    icon: FileCode2,
+    component: CodeIndexSection,
+    visible: () => true,
+  },
+  {
+    id: 'workflow',
+    label: 'settings.nav.workflow',
+    icon: Workflow,
+    component: WorkflowSettingsSection,
+    visible: () => true,
+  },
+  {
+    id: 'sandbox',
+    label: 'settings.nav.sandbox',
+    icon: Box,
+    component: SandboxSection,
+    visible: () => true,
+  },
+  {
+    id: 'model',
+    label: 'settings.nav.model',
+    icon: Cpu,
+    component: ModelSection,
+    visible: () => true,
+  },
+  {
+    id: 'stats',
+    label: 'settings.nav.stats',
+    icon: Activity,
+    component: StatsSection,
+    visible: () => true,
+  },
+  // The bridge switcher (access point) appears only behind an edge access
+  // point — the probe answers null on direct-bridge and personal origins,
+  // so nothing else changes shape.
+  {
+    id: 'edge',
+    label: 'settings.nav.edge',
+    icon: Network,
+    component: EdgeSwitchSection,
+    visible: () => Boolean(edgeBridges.value?.length),
+    props: () => ({
+      bridges: edgeBridges.value ?? [],
+      current: statusInfo.value?.cloud?.bridge_id,
+      onRefresh: refreshEdgeBridges,
+    }),
+  },
+  // Remote profiles (access-point switching, bridge posture): direct-bridge
+  // origins keep their own saved remote list in the bridge's settings
+  // database.
+  {
+    id: 'remotes',
+    label: 'settings.nav.remotes',
+    icon: Globe,
+    component: RemotesSection,
+    visible: () => isBridge.value && !edgeBridges.value?.length,
+  },
+  // The native-only connection switcher: web editions switch bridges via
+  // the access-point section above; the app switches profiles via its own
+  // connect view, and this entry is the way back to it.
+  {
+    id: 'nativeconnect',
+    label: 'settings.nav.nativeConnect',
+    icon: Plug,
+    component: NativeConnectSection,
+    visible: () => Boolean(getNativeBridge()),
+  },
+  // The bridge cloud-access page (edge URL / enrollment, §6.5) and the
+  // read-only admin page (sessions/audit — v1.7: no key management on the
+  // bridge) — admin keys only. The core issues roles as
+  // tenant-admin/member/viewer; 'admin' is kept for older bridges. The
+  // cloud-access section follows the auth posture (§6.6): admin keys on
+  // apikey bridges, and every local-trust bridge — the embedded default is
+  // configured from the wails app by its owner.
+  {
+    id: 'cloudaccess',
+    label: 'settings.nav.cloudaccess',
+    icon: CloudUpload,
+    component: CloudAccessSection,
+    visible: () => isAdmin.value || statusAuth.value === 'local',
+  },
+  {
+    id: 'admin',
+    label: 'settings.nav.admin',
+    icon: ShieldCheck,
+    component: AdminSection,
+    visible: () => isAdmin.value,
+  },
+]
+
+// Sidebar navigation: the registry order with gated entries filtered out.
+const sections = computed(() => sectionsRegistry.filter((s) => s.visible()))
+
+// Right pane: the selected registry entry drives the dynamic host. The
+// lookup runs over the full registry (not the filtered nav list) — the pane
+// keeps rendering a selected section even while its probe turns against
+// it, matching the previous per-section v-if chain.
+const activeSection = computed(() => sectionsRegistry.find((s) => s.id === active.value) ?? null)
+const activeSectionRenderable = computed(() => activeSection.value?.renderable?.() ?? true)
+const activeSectionProps = computed(() => activeSection.value?.props?.() ?? {})
+
+// The native app switches sessions through its own binding: the web
+// logout route only revokes the server session, and the reload's
+// Bootstrap would re-open along the vault's stored copy — never reaching
+// the connect page. The native Logout drops that copy (profiles survive)
+// and the reload lands on the connect page with the saved-connection
+// list. The capability probe is the edition seam — same pattern as the
+// nav gating above.
+const native = getNativeBridge()
 
 // Logout rides the same-origin auth route: the bridge revokes at the core,
 // the edge intercepts its own — the reload lands on the login gate either
@@ -184,25 +370,6 @@ const roleLabel = computed(() => {
   if (role === 'viewer') return t('settings.roles.viewer')
   return role
 })
-
-// The cloud-access section follows the auth posture (§6.6): admin keys on
-// apikey bridges, and every local-trust bridge — the embedded default is
-// configured from the wails app by its owner.
-const statusStore = useStatusStore()
-const statusInfo = computed(() => statusStore.status)
-const statusAuth = computed<'' | 'local' | 'apikey'>(() => (statusStore.status?.auth as '' | 'local' | 'apikey') ?? '')
-// Edge inventory probe: non-null only when this origin is an edge access
-// point (the bridge-switch section's gate).
-const edgeBridges = ref<EdgeBridge[] | null>(null)
-onMounted(async () => {
-  await statusStore.refresh()
-  edgeBridges.value = await getEdgeBridges()
-})
-
-// The access-point section's refresh re-probes the edge inventory in place.
-async function refreshEdgeBridges() {
-  edgeBridges.value = await getEdgeBridges()
-}
 
 // Suggested model names — the inputs are free-form; these are datalist hints.
 const modelSuggestions = [
@@ -286,39 +453,15 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <!-- Section cross-fade: one keyed host so switching nav entries
-               dissolves between sections instead of hard-cutting. -->
+               dissolves between sections instead of hard-cutting. The
+               selected registry entry's component fills the host. -->
           <Transition name="fade" mode="out-in">
             <div :key="active" class="settings-section-host">
-              <AppearanceSection v-if="active === 'appearance'" />
-              <PreferencesSection v-if="active === 'preferences'" />
-              <OutputStyleSection v-if="active === 'outputstyle'" />
-              <ProviderSection v-if="active === 'provider'" :locked="providerLocked" @navigate="active = $event" />
-              <ClaudeEnvSection v-if="active === 'claudeenv'" :bridge="isBridge" />
-              <ManagedSection v-if="active === 'managed'" :status="statusInfo" />
-              <PluginsSection v-if="active === 'plugins'" :bridge="isBridge" />
-              <WebSearchSection v-if="active === 'websearch'" />
-              <StorageSection v-if="active === 'storage'" :bridge="isBridge" />
-              <!-- Message plane is not a private-cloud concept (product design
-                   §2 rule 2): the section disappears on managed bridges. -->
-              <MessagePlaneSection
-                v-if="active === 'msgplane' && server.server?.msg_plane_available && !server.managedFields.length"
+              <component
+                :is="activeSection?.component"
+                v-if="activeSection && activeSectionRenderable"
+                v-bind="activeSectionProps"
               />
-              <MemorySection v-if="active === 'memory'" />
-              <CodeIndexSection v-if="active === 'codeindex'" />
-              <WorkflowSettingsSection v-if="active === 'workflow'" />
-              <SandboxSection v-if="active === 'sandbox'" />
-              <ModelSection v-if="active === 'model'" />
-              <StatsSection v-if="active === 'stats'" />
-              <CloudAccessSection v-if="active === 'cloudaccess'" />
-              <AdminSection v-if="active === 'admin'" />
-              <EdgeSwitchSection
-                v-if="active === 'edge'"
-                :bridges="edgeBridges ?? []"
-                :current="statusInfo?.cloud?.bridge_id"
-                @refresh="refreshEdgeBridges"
-              />
-              <RemotesSection v-if="active === 'remotes'" />
-              <NativeConnectSection v-if="active === 'nativeconnect'" />
             </div>
           </Transition>
 
