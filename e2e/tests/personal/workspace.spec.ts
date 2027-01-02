@@ -72,10 +72,12 @@ test('panel toggle, tree, preview, folder browser, memory panel', async ({ page 
   await expect(preview.locator('.fp-body')).toContainText('seeded README body E2E-WS');
 
   // The new-workspace dialog's browse button opens the server-side folder
-  // browser: breadcrumb + directory rows (directories only).
+  // browser: breadcrumb + directory rows (directories only). The button is
+  // located by its visible label (fs.browse) — the ws-dialog-browse class
+  // was a css-less hook retired with the WButton migration.
   await page.locator('button[aria-label="新建工作区"]').first().click();
   await expect(page.locator('#ws-path-input')).toBeVisible();
-  await page.locator('.ws-dialog-browse').click();
+  await page.getByRole('button', { name: '浏览文件夹…' }).click();
   const picker = page.locator('.folder-picker');
   await expect(picker).toBeVisible();
   await expect(picker.locator('.fp-row').first()).toBeVisible({ timeout: 30_000 });
