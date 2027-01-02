@@ -2,7 +2,8 @@
 import { toErrorMessage } from '../../lib/errors'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CloudUpload, KeyRound, Loader2, ShieldOff, Unplug } from 'lucide-vue-next'
+import WButton from '../ui/WButton.vue'
+import { CloudUpload, KeyRound, Loader2, Unplug } from 'lucide-vue-next'
 import {
   getCloudAccess,
   resetCloudAccess,
@@ -123,21 +124,25 @@ async function deregister() {
       </p>
 
       <div class="cloud-actions">
-        <button class="btn btn-primary" data-testid="cloud-save" :disabled="saving" @click="save">
-          <Loader2 v-if="saving" class="spin" :size="14" />
+        <WButton
+          variant="primary"
+          data-testid="cloud-save"
+          :loading="saving"
+          @click="save"
+        >
           {{ t('settings.cloud.save') }}
-        </button>
-        <button
+        </WButton>
+        <WButton
           v-if="st.enrolled"
-          class="btn btn-danger"
+          variant="secondary"
+          class="danger-outline"
+          :icon="Unplug"
           data-testid="cloud-reset"
           :disabled="resetting"
           @click="deregister"
         >
-          <ShieldOff v-if="false" :size="14" />
-          <Unplug :size="14" />
           {{ t('settings.cloud.reset') }}
-        </button>
+        </WButton>
       </div>
 
       <dl class="cloud-state">
@@ -269,10 +274,9 @@ async function deregister() {
   color: var(--ok);
   font-size: var(--text-xs);
 }
-.btn-danger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Deregister stays an outlined danger (WButton's danger variant is filled):
+   the destructive tier reads by outline + danger text, keeping the row calm. */
+.danger-outline {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
   color: var(--danger-text);
 }

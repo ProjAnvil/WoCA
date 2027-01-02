@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   getWebSearch: vi.fn(),
-  putWebSearch: vi.fn(),
+  updateWebSearch: vi.fn(),
   testWebSearch: vi.fn(),
 }))
 vi.mock('../../api/settings', () => ({ ...api }))
@@ -65,7 +65,7 @@ const settled = async () => {
 beforeEach(() => {
   vi.clearAllMocks()
   api.getWebSearch.mockResolvedValue(state())
-  api.putWebSearch.mockResolvedValue({ ok: true })
+  api.updateWebSearch.mockResolvedValue({ ok: true })
   api.testWebSearch.mockResolvedValue({
     ok: true,
     provider: 'ddg-html',
@@ -108,10 +108,10 @@ describe('WebSearchSection', () => {
 
     await w.findAll('.ws-row')[0].find('.switch').trigger('click')
     await settled()
-    await w.find('.btn-primary').trigger('click')
+    await w.find('[data-testid="ws-save"]').trigger('click')
     await settled()
 
-    expect(api.putWebSearch).toHaveBeenCalledWith(
+    expect(api.updateWebSearch).toHaveBeenCalledWith(
       expect.objectContaining({ providers: ['ddg-lite'] }),
     )
   })
@@ -127,10 +127,10 @@ describe('WebSearchSection', () => {
     await grips[1].trigger('dragend')
     await settled()
 
-    await w.find('.btn-primary').trigger('click')
+    await w.find('[data-testid="ws-save"]').trigger('click')
     await settled()
 
-    expect(api.putWebSearch).toHaveBeenCalledWith(
+    expect(api.updateWebSearch).toHaveBeenCalledWith(
       expect.objectContaining({ providers: ['ddg-lite', 'ddg-html'] }),
     )
   })
@@ -141,10 +141,10 @@ describe('WebSearchSection', () => {
 
     await w.find('#ws-allow').setValue('go.dev, pkg.go.dev')
     await w.find('#ws-deny').setValue('spam.example')
-    await w.find('.btn-primary').trigger('click')
+    await w.find('[data-testid="ws-save"]').trigger('click')
     await settled()
 
-    expect(api.putWebSearch).toHaveBeenCalledWith(
+    expect(api.updateWebSearch).toHaveBeenCalledWith(
       expect.objectContaining({
         allowed_domains: ['go.dev', 'pkg.go.dev'],
         denied_domains: ['spam.example'],
@@ -155,10 +155,10 @@ describe('WebSearchSection', () => {
   it('does not send an empty custom key, so the stored one survives', async () => {
     const w = mountSection()
     await settled()
-    await w.find('.btn-primary').trigger('click')
+    await w.find('[data-testid="ws-save"]').trigger('click')
     await settled()
 
-    const body = api.putWebSearch.mock.calls[0][0] as Record<string, unknown>
+    const body = api.updateWebSearch.mock.calls[0][0] as Record<string, unknown>
     expect(body.custom_key).toBeUndefined()
   })
 
@@ -166,7 +166,7 @@ describe('WebSearchSection', () => {
     const w = mountSection()
     await settled()
 
-    await w.find('.btn').trigger('click')
+    await w.find('[data-testid="ws-test"]').trigger('click')
     await settled()
 
     const out = w.find('.ws-test')
@@ -190,7 +190,7 @@ describe('WebSearchSection', () => {
     const w = mountSection()
     await settled()
 
-    await w.find('.btn').trigger('click')
+    await w.find('[data-testid="ws-test"]').trigger('click')
     await settled()
 
     const out = w.find('.ws-test-bad')
@@ -208,11 +208,11 @@ describe('WebSearchSection', () => {
     expect(sw.attributes('disabled')).toBeDefined()
     await sw.trigger('click')
     await settled()
-    await w.find('.btn-primary').trigger('click')
+    await w.find('[data-testid="ws-save"]').trigger('click')
     await settled()
 
     // The order the UI loaded is what gets sent back, unchanged.
-    expect(api.putWebSearch).toHaveBeenCalledWith(
+    expect(api.updateWebSearch).toHaveBeenCalledWith(
       expect.objectContaining({ providers: ['ddg-html', 'ddg-lite'] }),
     )
   })

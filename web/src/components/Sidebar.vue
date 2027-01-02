@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WButton from './ui/WButton.vue'
 import WIconButton from './ui/WIconButton.vue'
 import { Activity, CalendarClock, FolderOpen, MessageSquare, Plus, Settings, X } from 'lucide-vue-next'
 import FolderPicker from './FolderPicker.vue';
@@ -351,22 +352,21 @@ async function pickWorkspace(path: string) {
             @keydown.esc="wsDialogOpen = false"
           />
           <p class="ws-dialog-hint">{{ t("sidebar.newWorkspaceHint") }}</p>
-          <button class="btn ws-dialog-browse" @click="pickerOpen = true">
-            <FolderOpen :size="15" />
+          <WButton variant="secondary" :icon="FolderOpen" @click="pickerOpen = true">
             {{ t("fs.browse") }}
-          </button>
+          </WButton>
         </div>
         <div class="interrupt-actions">
-          <button class="btn" @click="wsDialogOpen = false">
+          <WButton variant="secondary" @click="wsDialogOpen = false">
             {{ t("common.cancel") }}
-          </button>
-          <button
-            class="btn btn-primary"
+          </WButton>
+          <WButton
+            variant="primary"
             :disabled="!wsPath.trim()"
             @click="createWorkspace"
           >
             {{ t("sidebar.create") }}
-          </button>
+          </WButton>
         </div>
       </div>
     </div>

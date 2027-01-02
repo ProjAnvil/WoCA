@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/sessions'
 import WPanelShell from './ui/WPanelShell.vue'
+import WButton from './ui/WButton.vue'
 import { renderMarkdown } from '../lib/markdown'
 import { decorateCodeBlocks } from '../lib/codeBlocks'
 import { safeJsonArgs } from '../lib/hitl'
@@ -112,12 +113,12 @@ function submitAnswers() {
 
       <div class="interrupt-actions">
         <template v-if="intr.kind === 'ask'">
-          <button class="btn" @click="skip">{{ t('chat.skip') }}</button>
-          <button class="btn btn-primary" @click="submitAnswers">{{ t('chat.submit') }}</button>
+          <WButton variant="secondary" @click="skip">{{ t('chat.skip') }}</WButton>
+          <WButton variant="primary" @click="submitAnswers">{{ t('chat.submit') }}</WButton>
         </template>
         <template v-else>
-          <button class="btn" @click="deny">{{ t('chat.deny') }}</button>
-          <button class="btn btn-primary" @click="approve">{{ t('chat.allow') }}</button>
+          <WButton variant="secondary" @click="deny">{{ t('chat.deny') }}</WButton>
+          <WButton variant="primary" @click="approve">{{ t('chat.allow') }}</WButton>
         </template>
       </div>
       </div>

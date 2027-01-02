@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WSkeleton from '../ui/WSkeleton.vue'
+import WButton from '../ui/WButton.vue'
 import { computed, onMounted } from 'vue'
 import { Activity, Puzzle } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
@@ -111,22 +112,22 @@ const stateLabels = computed<Record<string, string>>(() => ({
         <div v-for="(line, i) in p.log.slice(-8)" :key="i">{{ line }}</div>
       </div>
       <div class="plugin-actions">
-        <button
+        <WButton
           v-if="p.state === 'ready' && p.runtime"
-          class="btn"
+          variant="secondary"
           :title="t('settings.plugins.reinstallTip')"
           @click="plugins.install(p, true)"
         >
           {{ t('settings.plugins.reinstall') }}
-        </button>
-        <button
+        </WButton>
+        <WButton
           v-if="p.state !== 'ready' && p.runtime"
-          class="btn"
+          variant="secondary"
           :disabled="p.state === 'installing'"
           @click="plugins.install(p, false)"
         >
           {{ p.state === 'installing' ? t('settings.plugins.stateInstalling') : t('settings.plugins.downloadInstall') }}
-        </button>
+        </WButton>
       </div>
     </div>
 

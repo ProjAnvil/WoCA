@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { Plug } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import WButton from '../ui/WButton.vue'
 import { useClaudeEnvStore } from '../../stores/sections'
 
 // bridge=true on the private-cloud execution plane: the ~/.claude that gets
@@ -87,9 +88,9 @@ onMounted(() => {
       </div>
 
       <div class="setting-row">
-        <button class="btn" :disabled="claudeEnv.state.saving" @click="claudeEnv.save()">
+        <WButton variant="secondary" :disabled="claudeEnv.state.saving" @click="claudeEnv.save()">
           {{ claudeEnv.state.saving ? t('settings.shared.saving') : t('settings.claudeenv.save') }}
-        </button>
+        </WButton>
         <span v-if="claudeEnv.state.message" class="row-hint" style="margin-left: 10px">{{ claudeEnv.state.message }}</span>
       </div>
     </template>

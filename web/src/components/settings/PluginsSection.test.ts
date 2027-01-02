@@ -5,7 +5,7 @@ import i18n from '../../i18n'
 
 const api = vi.hoisted(() => ({
   getPlugins: vi.fn(),
-  putPlugins: vi.fn(),
+  updatePlugins: vi.fn(),
   installPlugin: vi.fn(),
   getSettings: vi.fn(),
 }))
@@ -50,7 +50,7 @@ describe('PluginsSection', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     api.getPlugins.mockResolvedValue({ plugins: [plugin()] })
-    api.putPlugins.mockResolvedValue({})
+    api.updatePlugins.mockResolvedValue({})
     const w = mountSection(pinia)
     await flushPromises()
 
@@ -59,7 +59,7 @@ describe('PluginsSection', () => {
 
     await w.get('.plugin-card .switch').trigger('click')
     await flushPromises()
-    expect(api.putPlugins).toHaveBeenCalledWith(['browser'])
+    expect(api.updatePlugins).toHaveBeenCalledWith(['browser'])
     expect(w.text()).toContain('Enabled browser')
   })
 
@@ -76,7 +76,7 @@ describe('PluginsSection', () => {
     expect(w.find('.plugin-badge-org').text()).toBe('org-managed')
     const toggle = w.get('.plugin-card .switch')
     expect((toggle.element as HTMLButtonElement).disabled).toBe(true)
-    expect(api.putPlugins).not.toHaveBeenCalled()
+    expect(api.updatePlugins).not.toHaveBeenCalled()
   })
 
   it('offers install for a runtime that is not ready', async () => {
@@ -87,7 +87,7 @@ describe('PluginsSection', () => {
     const w = mountSection(pinia)
     await flushPromises()
 
-    const btn = w.get('.plugin-actions .btn')
+    const btn = w.get('.plugin-actions button')
     expect(btn.text()).toContain('Download & install')
     await btn.trigger('click')
     await flushPromises()

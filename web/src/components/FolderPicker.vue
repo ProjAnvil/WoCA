@@ -3,6 +3,7 @@ import WSkeleton from './ui/WSkeleton.vue'
 import { toErrorMessage } from '../lib/errors'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WButton from './ui/WButton.vue'
 import WIconButton from './ui/WIconButton.vue'
 import { ArrowUp, Check, FolderPlus, RefreshCw } from 'lucide-vue-next'
 import { fsList, fsMkdir, type FsListing } from '../api/client'
@@ -124,16 +125,16 @@ function choose(path: string) {
           :placeholder="t('fs.newDir')"
           @keydown.enter.stop.prevent="mkdir"
         />
-        <button class="btn" :disabled="!newDirName.trim() || creating" @click="mkdir">
+        <WButton variant="secondary" :disabled="!newDirName.trim() || creating" @click="mkdir">
           {{ t('fs.create') }}
-        </button>
+        </WButton>
       </div>
 
       <div class="fp-manual">
         <input v-model="manualPath" :placeholder="t('fs.manualPath')" @keydown.enter.stop.prevent="choose(manualPath.trim())" />
-        <button class="btn btn-primary" :disabled="!manualPath.trim()" @click="choose(manualPath.trim())">
+        <WButton variant="primary" :disabled="!manualPath.trim()" @click="choose(manualPath.trim())">
           {{ t('fs.use') }}
-        </button>
+        </WButton>
       </div>
     </div>
   </div>

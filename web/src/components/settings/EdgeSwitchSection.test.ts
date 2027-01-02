@@ -71,7 +71,10 @@ describe('EdgeSwitchSection', () => {
     })
     const w = mountSection()
     await w.get('input.field').setValue('br_secret2')
-    await w.get('.edge-add .btn').trigger('click')
+    // The add button, found by its label (semantic text query).
+    const add = w.findAll('button').find((b) => b.text() === i18n.global.t('settings.edge.addButton'))
+    expect(add, 'missing add button').toBeTruthy()
+    await add!.trigger('click')
     expect(hrefs).toEqual(['/edge/select?bridge=br_secret2'])
     vi.unstubAllGlobals()
   })
@@ -88,7 +91,7 @@ describe('EdgeSwitchSection', () => {
     })
     const w = mountSection()
     const input = w.get('input.field')
-    const go = w.get('.edge-add .btn')
+    const go = w.findAll('button').find((b) => b.text() === i18n.global.t('settings.edge.addButton'))!
 
     await input.setValue('https://other-edge.example.com/x')
     await go.trigger('click')

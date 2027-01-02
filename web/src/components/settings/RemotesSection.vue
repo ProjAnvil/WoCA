@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WButton from '../ui/WButton.vue'
 import WIconButton from '../ui/WIconButton.vue'
 import { Globe, RefreshCw, Trash2 } from 'lucide-vue-next'
 import {
@@ -116,7 +117,7 @@ async function remove(p: WebProfile) {
         <input v-model="addURL" class="field" style="max-width: 280px" :placeholder="t('settings.remotes.addPlaceholder')" @keydown.enter="add()" />
         <input v-model="addLabel" class="field" style="max-width: 160px" :placeholder="t('settings.remotes.labelPlaceholder')" @keydown.enter="add()" />
       </div>
-      <button class="btn" :disabled="!addURL.trim() || busy" @click="add()">{{ t('settings.remotes.addButton') }}</button>
+      <WButton variant="secondary" :disabled="!addURL.trim() || busy" @click="add()">{{ t('settings.remotes.addButton') }}</WButton>
     </div>
   </section>
 </template>

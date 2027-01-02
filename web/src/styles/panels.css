@@ -819,7 +819,7 @@ html.dark .shiki-host span {
   /* HITL stack + grants surfaces (graph-native HITL §4.2): the approval
    * buttons, the fold toggle, the grants chip and per-row revokes are all
    * primary touch targets on narrow screens. */
-  .interrupt-actions .btn,
+  .interrupt-actions .w-btn,
   .hitl-queue-more,
   .grants-chip,
   .grant-revoke,
@@ -904,26 +904,6 @@ html.dark .shiki-host span {
   gap: 10px;
   padding: 14px 20px;
   border-top: 1px solid var(--border);
-}
-
-.btn {
-  padding: 8px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  transition: background 0.12s ease, border-color 0.12s ease;
-}
-.btn:hover {
-  background: var(--surface-hover);
-}
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.btn-primary:hover {
-  background: var(--accent-hover);
 }
 
 .send-btn.stop {

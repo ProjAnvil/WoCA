@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WButton from '../ui/WButton.vue'
 import WIconButton from '../ui/WIconButton.vue'
 import { X } from 'lucide-vue-next'
 import { useFocusTrap } from '../../composables/useFocusTrap'
@@ -89,16 +90,16 @@ async function revoke(key: string) {
               :data-testid="`grants-row-${g.key}`"
             >
               <span class="hitl-grants-key" :title="g.key">{{ g.key }}</span>
-              <button
-                class="btn grant-revoke"
-                type="button"
+              <WButton
+                variant="secondary"
+                class="grant-revoke"
                 :disabled="revoking === g.key"
                 :title="t('chat.revokeGrant')"
                 :aria-label="`${t('chat.revokeGrant')} ${g.key}`"
                 @click="revoke(g.key)"
               >
                 {{ t('chat.remove') }}
-              </button>
+              </WButton>
             </div>
           </div>
         </div>

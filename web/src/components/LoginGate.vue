@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { KeyRound, LockKeyhole, QrCode } from 'lucide-vue-next';
 import QRCode from 'qrcode';
 import InkWaveBackground from './InkWaveBackground.vue';
+import WButton from './ui/WButton.vue';
 import { login, UnauthorizedError } from '../api/client';
 
 const { t } = useI18n();
@@ -123,15 +124,16 @@ async function submit() {
         </div>
       </div>
 
-      <button
-        class="btn btn-primary login-submit rise"
+      <WButton
+        class="login-submit rise"
+        variant="primary"
         :style="{ '--d': '320ms' }"
         type="submit"
         :disabled="!apiKey.trim() || busy"
       >
-        <span class="btn-label">{{ t("login.submit") }}</span>
-        <span class="btn-spinner" aria-hidden="true"></span>
-      </button>
+        <span class="submit-label">{{ t("login.submit") }}</span>
+        <span class="submit-spinner" aria-hidden="true"></span>
+      </WButton>
 
       <button
         class="login-gate-qr rise"
@@ -410,10 +412,14 @@ async function submit() {
 }
 
 /* --- submit: disabled sleeps at 0.4, wakes over 240ms on the first pasted
-   character; busy cross-fades label ↔ spinner with zero layout shift --- */
+   character; busy cross-fades label ↔ spinner with zero layout shift.
+   Built on WButton primary; the gate's own metrics (36px bar, roomier
+   padding, panel radius) layer on top via this scoped block. --- */
 .login-submit {
   position: relative;
   height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius);
   font-size: var(--text-base);
   font-weight: 500;
   transition:
@@ -436,14 +442,14 @@ async function submit() {
   outline: none;
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
-.login-submit .btn-label {
+.login-submit .submit-label {
   display: inline-flex;
   transition: opacity var(--dur-base) var(--ease-out);
 }
-.login-submit.busy .btn-label {
+.login-submit.busy .submit-label {
   opacity: 0;
 }
-.btn-spinner {
+.submit-spinner {
   position: absolute;
   inset: 0;
   margin: auto;
@@ -456,7 +462,7 @@ async function submit() {
   pointer-events: none;
   transition: opacity var(--dur-base) var(--ease-out);
 }
-.login-submit.busy .btn-spinner {
+.login-submit.busy .submit-spinner {
   opacity: 1;
   animation: gate-spin 700ms linear infinite;
 }

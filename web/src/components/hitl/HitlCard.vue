@@ -8,6 +8,7 @@ import { fmtDuration } from '../../lib/format'
 import { askCardAnswer, asksOf, cardAnswer, hitlCardKey, hitlOrigin, hitlRequestId, hitlShortCode, riskTier, safeJsonArgs, sessionRuleKeyOf } from '../../lib/hitl'
 import { useAskAnswers } from '../../composables/useAskAnswers'
 import OriginBadge from '../activity/OriginBadge.vue'
+import WButton from '../ui/WButton.vue'
 import HitlAskForm from './HitlAskForm.vue'
 import HitlPlanCard from './HitlPlanCard.vue'
 import HitlPermissionCard from './HitlPermissionCard.vue'
@@ -177,22 +178,22 @@ const ruleKeyTitle = computed(() => {
     <div v-if="!card.timedOut" class="interrupt-actions">
       <!-- ask cards: submit / cancel -->
       <template v-if="isAsk">
-        <button class="btn" type="button" :disabled="busy" @click="cancelAsk">{{ t('chat.requestCancelled') }}</button>
-        <button class="btn btn-primary" type="button" :disabled="busy" @click="submitAsk">{{ t('chat.submit') }}</button>
+        <WButton variant="secondary" :disabled="busy" @click="cancelAsk">{{ t('chat.requestCancelled') }}</WButton>
+        <WButton variant="primary" :disabled="busy" @click="submitAsk">{{ t('chat.submit') }}</WButton>
       </template>
       <!-- permission / plan / approvals cards: deny = outlined secondary,
            allow-for-session = ghost, allow-once = filled primary. -->
       <template v-else>
-        <button
-          class="btn hitl-btn-deny"
-          type="button"
+        <WButton
+          variant="secondary"
+          class="hitl-btn-deny"
           :disabled="busy"
           :data-testid="`hitl-deny-${requestId}`"
           :aria-label="actionLabel(t('chat.denyRequest'))"
           @click="answer('deny')"
         >
           {{ t('chat.denyRequest') }}
-        </button>
+        </WButton>
         <!-- The rule key a session answer creates: its own readable line
              directly above the session button it belongs to (never a chip
              inside the button). -->
@@ -202,27 +203,27 @@ const ruleKeyTitle = computed(() => {
           :data-testid="`hitl-rule-key-${requestId}`"
           :title="ruleKeyTitle"
         >{{ ruleKey }}</span>
-        <button
+        <WButton
           v-if="ruleKey"
-          class="btn hitl-btn-ghost hitl-btn-session"
-          type="button"
+          variant="ghost"
+          class="hitl-btn-session"
           :disabled="busy"
           :data-testid="`hitl-grant-session-${requestId}`"
           :aria-label="actionLabel(t('chat.approveSession'))"
           @click="answer('allow', 'session')"
         >
           {{ t('chat.approveSession') }}
-        </button>
-        <button
-          class="btn btn-primary hitl-btn-allow"
-          type="button"
+        </WButton>
+        <WButton
+          variant="primary"
+          class="hitl-btn-allow"
           :disabled="busy"
           :data-testid="`hitl-allow-${requestId}`"
           :aria-label="actionLabel(t('chat.approveOnce'))"
           @click="answer('allow')"
         >
           {{ t('chat.approveOnce') }}
-        </button>
+        </WButton>
       </template>
     </div>
   </div>
@@ -296,17 +297,9 @@ const ruleKeyTitle = computed(() => {
   color: var(--warn-text);
   overflow-wrap: anywhere;
 }
-/* Allow-for-session = ghost tier (WButton's w-btn--ghost grammar): the
- * filled primary stays with allow-once, deny keeps the outlined default. */
-.hitl-btn-ghost {
-  background: transparent;
-  border-color: transparent;
-  color: var(--text-2);
-}
-.hitl-btn-ghost:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
+/* Allow-for-session = ghost tier (WButton's variant="ghost" grammar): the
+ * filled primary stays with allow-once, deny keeps the outlined default.
+ * The hitl-btn-* classes below are layout hooks only (≤480 stacking). */
 /* ≤480: the row stacks — deny full-width on its own line above, the two
  * allow actions share the line below (the rule-key line sits between). */
 @media (max-width: 480px) {

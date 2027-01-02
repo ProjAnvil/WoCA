@@ -5,7 +5,7 @@ import i18n from '../../i18n'
 
 const api = vi.hoisted(() => ({
   getClaudeEnv: vi.fn(),
-  putClaudeEnv: vi.fn(),
+  updateClaudeEnv: vi.fn(),
 }))
 vi.mock('../../api/client', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../../api/client')>()
@@ -34,7 +34,7 @@ describe('ClaudeEnvSection', () => {
     i18n.global.locale.value = 'en'
     setActivePinia(createPinia())
     api.getClaudeEnv.mockReset()
-    api.putClaudeEnv.mockReset()
+    api.updateClaudeEnv.mockReset()
   })
 
   it('lists detected skills and MCP with empty states', async () => {
@@ -55,14 +55,17 @@ describe('ClaudeEnvSection', () => {
 
   it('ticking a skill and saving PUTs the selection', async () => {
     api.getClaudeEnv.mockResolvedValue(envFixture())
-    api.putClaudeEnv.mockResolvedValue({})
+    api.updateClaudeEnv.mockResolvedValue({})
     const w = mountSection(true)
     await flushPromises()
 
     await w.get('.env-check input[type="checkbox"]').setValue()
-    await w.get('.setting-row .btn').trigger('click')
+    // The save button, found by its label (semantic text query).
+    const save = w.findAll('button').find((b) => b.text() === i18n.global.t('settings.claudeenv.save'))
+    expect(save, 'missing save button').toBeTruthy()
+    await save!.trigger('click')
     await flushPromises()
-    expect(api.putClaudeEnv).toHaveBeenCalledWith({ skills: ['bridge-deploy'], mcp: [] })
+    expect(api.updateClaudeEnv).toHaveBeenCalledWith({ skills: ['bridge-deploy'], mcp: [] })
   })
 
   it('surfaces a failed detection instead of an empty list', async () => {

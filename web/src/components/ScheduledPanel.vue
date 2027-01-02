@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import WButton from './ui/WButton.vue'
 import WIconButton from './ui/WIconButton.vue'
 import WPanelShell from './ui/WPanelShell.vue'
 import { CalendarClock, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-vue-next'
@@ -168,10 +169,14 @@ async function submit() {
         <WIconButton :label="t('scheduled.refresh')" size="sm" data-testid="scheduled-refresh" @click="scheduled.load()">
           <RefreshCw :size="16" />
         </WIconButton>
-        <button class="btn btn-primary" data-testid="scheduled-new" @click="openCreate">
-          <Plus :size="15" />
+        <WButton
+          variant="primary"
+          :icon="Plus"
+          data-testid="scheduled-new"
+          @click="openCreate"
+        >
           <span>{{ t('scheduled.newTask') }}</span>
-        </button>
+        </WButton>
         <WIconButton :label="t('common.close')" size="sm" @click="scheduled.closePanel()">
           <X :size="17" />
         </WIconButton>
@@ -191,7 +196,7 @@ async function submit() {
 
       <div v-else-if="status === 'error'" class="empty-state">
         <p role="alert">{{ scheduled.error || t('scheduled.loadFailed') }}</p>
-        <button class="btn" @click="scheduled.load()">{{ t('scheduled.retry') }}</button>
+        <WButton variant="secondary" @click="scheduled.load()">{{ t('scheduled.retry') }}</WButton>
       </div>
 
       <div v-else-if="tasks.length === 0" class="empty-state">
@@ -322,10 +327,10 @@ async function submit() {
           <p v-if="editingId" class="muted hint">{{ t('scheduled.dialog.editing', { name: form.name || editingId }) }}</p>
           <p v-if="formError" class="action-error" role="alert">{{ formError }}</p>
           <div class="dialog-actions">
-            <button type="button" class="btn" @click="dialogOpen = false">{{ t('scheduled.dialog.cancel') }}</button>
-            <button type="submit" class="btn btn-primary" :disabled="saving" data-testid="scheduled-save">
+            <WButton variant="secondary" @click="dialogOpen = false">{{ t('scheduled.dialog.cancel') }}</WButton>
+            <WButton variant="primary" type="submit" :disabled="saving" data-testid="scheduled-save">
               {{ editingId ? t('scheduled.dialog.save') : t('scheduled.dialog.create') }}
-            </button>
+            </WButton>
           </div>
         </form>
       </div>

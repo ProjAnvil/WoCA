@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { GripVertical, Search } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { getWebSearch, putWebSearch, testWebSearch } from '../../api/settings'
+import WButton from '../ui/WButton.vue'
+import { getWebSearch, updateWebSearch, testWebSearch } from '../../api/settings'
 import type { WebSearchProvider, WebSearchState, WebSearchTestResult } from '../../types'
 
 // The web-search chain: which backends are enabled, in what failover order.
@@ -121,7 +122,7 @@ async function save() {
   error.value = ''
   flash.value = ''
   try {
-    await putWebSearch({
+    await updateWebSearch({
       providers: order.value,
       searxng_endpoint: searxngEndpoint.value.trim(),
       custom_endpoint: customEndpoint.value.trim(),
@@ -314,12 +315,22 @@ onMounted(() => {
           />
         </div>
         <div class="ws-actions">
-          <button class="btn" data-testid="ws-test" :disabled="testing || saving" @click="runTest">
+          <WButton
+            variant="secondary"
+            data-testid="ws-test"
+            :disabled="testing || saving"
+            @click="runTest"
+          >
             {{ testing ? t('settings.websearch.testing') : t('settings.websearch.testAction') }}
-          </button>
-          <button class="btn btn-primary" data-testid="ws-save" :disabled="saving || testing" @click="save">
+          </WButton>
+          <WButton
+            variant="primary"
+            data-testid="ws-save"
+            :disabled="saving || testing"
+            @click="save"
+          >
             {{ saving ? t('settings.websearch.saving') : t('settings.footer.save') }}
-          </button>
+          </WButton>
         </div>
 
         <div v-if="testResult" class="ws-test" :class="{ 'ws-test-bad': !testResult.ok }">

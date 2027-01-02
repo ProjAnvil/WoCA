@@ -65,7 +65,10 @@ describe('RemotesSection', () => {
     const w = mountSection()
     await flushPromises()
     await w.find('input').setValue('https://edge.two.com')
-    await w.findAll('button.btn').at(-1)!.trigger('click')
+    // The add button, found by its label (semantic text query).
+    const add = w.findAll('button').find((b) => b.text() === i18n.global.t('settings.remotes.addButton'))
+    expect(add, 'missing add button').toBeTruthy()
+    await add!.trigger('click')
     await flushPromises()
     expect(api.addWebProfile).toHaveBeenCalledWith('https://edge.two.com', '')
   })

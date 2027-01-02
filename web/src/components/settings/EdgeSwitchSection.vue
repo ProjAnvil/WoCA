@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Network, RefreshCw } from 'lucide-vue-next'
 import type { EdgeBridge } from '../../api/client'
+import WButton from '../ui/WButton.vue'
 import WInfoTip from '../ui/WInfoTip.vue'
 
 defineProps<{ bridges: EdgeBridge[]; current?: string }>()
@@ -87,9 +88,9 @@ function addTargetValue() {
           :placeholder="t('settings.edge.addPlaceholder')"
           @keydown.enter="addTargetValue()"
         />
-        <button class="btn" :disabled="!addTarget.trim()" @click="addTargetValue()">
+        <WButton variant="secondary" :disabled="!addTarget.trim()" @click="addTargetValue()">
           {{ t('settings.edge.addButton') }}
-        </button>
+        </WButton>
       </div>
     </div>
 

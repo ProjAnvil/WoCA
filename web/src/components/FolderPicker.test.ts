@@ -25,6 +25,12 @@ const settled = async (w: ReturnType<typeof mountPicker>) => {
   await Promise.resolve()
   await w.vm.$nextTick()
 }
+// Finds a button by its localized label (semantic text query, not skin classes).
+const actionBtn = (w: ReturnType<typeof mountPicker>, label: string) => {
+  const btn = w.findAll('button').find((b) => b.text() === label)
+  expect(btn, `missing button "${label}"`).toBeTruthy()
+  return btn!
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -94,9 +100,9 @@ describe('folder picker', () => {
     const w = mountPicker()
     await settled(w)
     const input = w.get('.fp-mkdir input')
-    expect(w.get('.fp-mkdir .btn').attributes('disabled')).toBeDefined() // empty name
+    expect(actionBtn(w, i18n.global.t('fs.create')).attributes('disabled')).toBeDefined() // empty name
     await input.setValue('new')
-    expect(w.get('.fp-mkdir .btn').attributes('disabled')).toBeUndefined()
+    expect(actionBtn(w, i18n.global.t('fs.create')).attributes('disabled')).toBeUndefined()
     await input.trigger('keydown.enter')
     expect(api.fsMkdir).toHaveBeenCalledWith('/home/u', 'new')
     await settled(w)
@@ -105,7 +111,7 @@ describe('folder picker', () => {
 
     api.fsMkdir.mockRejectedValueOnce(new Error('exists'))
     await input.setValue('dupe')
-    await w.get('.fp-mkdir .btn').trigger('click')
+    await actionBtn(w, i18n.global.t('fs.create')).trigger('click')
     await settled(w)
     expect(w.get('.fp-error').text()).toContain('exists')
   })
@@ -114,9 +120,9 @@ describe('folder picker', () => {
     const w = mountPicker()
     await settled(w)
     const input = w.get('.fp-manual input')
-    expect(w.get('.fp-manual .btn').attributes('disabled')).toBeDefined()
+    expect(actionBtn(w, i18n.global.t('fs.use')).attributes('disabled')).toBeDefined()
     await input.setValue('  /srv/manual  ')
-    await w.get('.fp-manual .btn').trigger('click')
+    await actionBtn(w, i18n.global.t('fs.use')).trigger('click')
     expect(w.emitted('select')?.[0]).toEqual(['/srv/manual'])
 
     await w.get('.modal-backdrop').trigger('click')
