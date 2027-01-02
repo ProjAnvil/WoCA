@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Brain } from 'lucide-vue-next'
 import type { ChatItem } from '../../types'
 import WCollapseCard from '../ui/WCollapseCard.vue'
+import { useElapsedClock } from '../../lib/interval'
 
 // The thinking-process card: a collapsible stream card, live while the
 // model streams this reasoning segment. One of the kind cards ChatItemView
@@ -27,24 +28,23 @@ const reasoningDurationSec = computed(() => {
   return Math.max(1, Math.round(props.item.durationMs / 1000))
 })
 
-// Live "Thinking · Ns" ticker (livenessTimer precedent in ChatPanel).
-const reasoningElapsed = ref(0)
-let reasoningTimer: number | undefined
+// Live "Thinking · Ns" ticker (the liveness-clock pattern in ChatPanel): the
+// shared elapsed clock runs while the segment streams and the seconds
+// derive from its `now` — start()'s immediate refresh is the seed the old
+// hand-rolled timer computed at stream-open.
+const clock = useElapsedClock()
 watch(
   reasoningStreaming,
   (live) => {
-    window.clearInterval(reasoningTimer)
-    if (live) {
-      const start = props.item.startedAt
-      reasoningElapsed.value = start ? Math.max(0, Math.round((Date.now() - start) / 1000)) : 0
-      reasoningTimer = window.setInterval(() => {
-        reasoningElapsed.value++
-      }, 1000)
-    }
+    if (live) clock.start()
+    else clock.stop()
   },
   { immediate: true },
 )
-onBeforeUnmount(() => window.clearInterval(reasoningTimer))
+const reasoningElapsed = computed(() => {
+  const start = props.item.startedAt
+  return start ? Math.max(0, Math.round((clock.now.value - start) / 1000)) : 0
+})
 </script>
 
 <template>

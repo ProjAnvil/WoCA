@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { usePolling } from './interval'
+import { usePolling, useElapsedClock } from './interval'
 
 describe('usePolling', () => {
   it('runs immediately, repeats on the interval, and stops on unmount', async () => {
@@ -49,6 +49,42 @@ describe('usePolling', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(fn).toHaveBeenCalledTimes(4) // immediate + one tick again
     w.unmount()
+    vi.useRealTimers()
+  })
+})
+
+describe('useElapsedClock', () => {
+  it('seeds now at setup, refreshes on start, ticks per second, and freezes on stop/unmount', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    let clock!: ReturnType<typeof useElapsedClock>
+    const Host = defineComponent({
+      setup() {
+        clock = useElapsedClock()
+        return () => null
+      },
+    })
+    const w = mount(Host)
+    expect(clock.now.value).toBe(0) // seeded once at setup
+
+    vi.setSystemTime(1500)
+    clock.start()
+    expect(clock.now.value).toBe(1500) // immediate refresh: never a stale setup read
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(clock.now.value).toBe(2500) // one tick per second
+
+    clock.stop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(clock.now.value).toBe(2500) // frozen while stopped
+
+    clock.start() // re-arm reads the current time, not the stopped one
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(clock.now.value).toBe(8500)
+
+    w.unmount()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(clock.now.value).toBe(8500) // cleared on unmount
     vi.useRealTimers()
   })
 })

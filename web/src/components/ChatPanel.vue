@@ -11,6 +11,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useMemoryStore } from '../stores/memory'
 import { useUiStore } from '../stores/ui'
 import { useStickToBottom } from '../composables/useStickToBottom'
+import { useElapsedClock } from '../lib/interval'
 import { toolEventSummary } from '../lib/toolEvent'
 import { greetingSlot } from '../lib/greeting'
 
@@ -122,38 +123,37 @@ const undoableId = computed(() => {
 // alive, and here is what it is doing right now". The clock starts when
 // this tab observes the run (attach-time for runs resumed mid-flight).
 const runStartedAt = ref<number | null>(null)
-const elapsedLabel = ref('')
-let livenessTimer: number | undefined
+const clock = useElapsedClock()
 
-function fmtElapsed(start: number): string {
-  const sec = Math.max(0, Math.floor((Date.now() - start) / 1000))
+function fmtElapsed(start: number, now: number): string {
+  const sec = Math.max(0, Math.floor((now - start) / 1000))
   const m = Math.floor(sec / 60)
   const s = sec % 60
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-function tickElapsed() {
-  if (runStartedAt.value !== null) elapsedLabel.value = fmtElapsed(runStartedAt.value)
-}
+// The label derives from the clock's `now` ref; start()'s immediate tick
+// stands in for the old explicit tickElapsed() call, so a fresh run reads
+// 0:00 without waiting for the first interval fire.
+const elapsedLabel = computed(() =>
+  runStartedAt.value === null ? '' : fmtElapsed(runStartedAt.value, clock.now.value),
+)
 
 const running = computed(() => store.activeStatus === 'running')
 
 watch(
   running,
   (on) => {
-    window.clearInterval(livenessTimer)
+    clock.stop()
     if (on) {
       if (runStartedAt.value === null) runStartedAt.value = Date.now()
-      tickElapsed()
-      livenessTimer = window.setInterval(tickElapsed, 1000)
+      clock.start()
     } else {
       runStartedAt.value = null
     }
   },
   { immediate: true },
 )
-
-onBeforeUnmount(() => window.clearInterval(livenessTimer))
 
 // When a run ends, pull the pending-change count so the done capsule can
 // show "N file changes" and the Changes tab badge stays fresh.

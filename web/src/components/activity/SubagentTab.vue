@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Users } from 'lucide-vue-next'
 import { useActivityStore } from '../../stores/activity'
 import { useSessionStore } from '../../stores/sessions'
 import { hitlOrigin, hitlRequestId } from '../../lib/hitl'
+import { useElapsedClock } from '../../lib/interval'
 import SubagentRow from './SubagentRow.vue'
 import TranscriptView from './TranscriptView.vue'
 import type { SubagentRun } from '../../types'
@@ -33,25 +34,24 @@ const clockOffsetMs = computed(() => {
   return Number.isNaN(parsed) ? 0 : parsed - Date.now()
 })
 
-const now = ref(Date.now())
-let tick: number | undefined
+const { now, start, stop } = useElapsedClock()
 
 // The one-second elapsed tick only matters while some row is still
 // running or waiting — terminal rows render a frozen duration, so the
 // interval (and its per-second re-render of every row) stops when nothing
-// is live.
+// is live. start/stop are idempotent, so the watch needs no armed-state
+// tracking of its own (and the clock clears itself on unmount).
 const anyLive = computed(() =>
   runs.value.some((r) => r.state === 'running' || r.state === 'waiting'),
 )
-watch(anyLive, (live) => {
-  if (live && tick === undefined) {
-    tick = window.setInterval(() => (now.value = Date.now()), 1000)
-  } else if (!live && tick !== undefined) {
-    window.clearInterval(tick)
-    tick = undefined
-  }
-}, { immediate: true })
-onBeforeUnmount(() => window.clearInterval(tick))
+watch(
+  anyLive,
+  (live) => {
+    if (live) start()
+    else stop()
+  },
+  { immediate: true },
+)
 
 /* --------------------------- expansion (reveal) --------------------------- */
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronRight, OctagonX, Terminal } from 'lucide-vue-next'
 import { useActivityStore, type OutputKind } from '../../stores/activity'
 import { useConfirmStore } from '../../stores/confirm'
 import { fmtDuration } from '../../lib/format'
+import { useElapsedClock } from '../../lib/interval'
 import OutputTail from './OutputTail.vue'
 import OriginBadge from './OriginBadge.vue'
 import type { BackgroundShell, BackgroundTask, ItemStatus, StoppedBy } from '../../types'
@@ -192,13 +193,8 @@ const clockOffsetMs = computed(() => {
   return Number.isNaN(parsed) ? 0 : parsed - Date.now()
 })
 
-const now = ref(Date.now())
-let tick: number | undefined
-
-onMounted(() => {
-  tick = window.setInterval(() => (now.value = Date.now()), 1000)
-})
-onBeforeUnmount(() => window.clearInterval(tick))
+const { now, start: startClock } = useElapsedClock()
+onMounted(() => startClock())
 
 function duration(r: Row): string {
   if (r.status === 'running') return fmtDuration(now.value + clockOffsetMs.value - r.startedAt)

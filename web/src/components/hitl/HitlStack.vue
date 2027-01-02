@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../../stores/sessions'
 import { useFocusTrap } from '../../composables/useFocusTrap'
 import { hitlOrigin, asksOf, hitlRequestId } from '../../lib/hitl'
+import { useElapsedClock } from '../../lib/interval'
 import { listGrants } from '../../api/client'
 import type { GrantInfo } from '../../types'
 import HitlCard from './HitlCard.vue'
@@ -19,12 +20,8 @@ const store = useSessionStore()
 const cards = computed(() => store.activeHitlCards ?? [])
 
 // One shared interval drives every card's elapsed label (§4.1 a11y note).
-const now = ref(Date.now())
-let tick: number | undefined
-onMounted(() => {
-  tick = window.setInterval(() => (now.value = Date.now()), 1000)
-})
-onUnmounted(() => window.clearInterval(tick))
+const { now, start: startClock } = useElapsedClock()
+onMounted(() => startClock())
 
 // >3 cards fold; the reveal row expands the remainder (grid-rows reveal —
 // the folded cards stay in the DOM inside the 0fr container).
