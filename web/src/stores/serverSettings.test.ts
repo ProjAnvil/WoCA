@@ -379,6 +379,37 @@ describe('serverSettings sectionDirty lifecycle', () => {
     expect(s.checkpointBackend).toBe('postgres')
     expect(s.sectionDirty('storage')).toBe(false)
   })
+
+  it("keeps another section's edits made while a save's PUT is in flight", async () => {
+    const s = useServerSettingsStore()
+    await s.loadServer()
+    s.checkpointBackend = 'postgres'
+    let resolvePut!: (v: unknown) => void
+    api.updateSettings.mockReturnValueOnce(new Promise((r) => (resolvePut = r)))
+    const saving = s.saveSection('storage')
+    // Typed in the provider form while the storage PUT is in flight — the
+    // subset save must not wipe it on its post-save reload.
+    s.serverModel = 'glm-5'
+    api.getSettings.mockResolvedValue(settingsDoc({ checkpoint_backend: 'postgres' }))
+    resolvePut({ ok: true, restart_required: false })
+    await saving
+    await flushPromises()
+    expect(s.serverModel).toBe('glm-5')
+    expect(s.sectionDirty('provider')).toBe(true)
+    expect(s.sectionDirty('storage')).toBe(false)
+  })
+
+  it("clears the saving section's typed secret draft after its own save", async () => {
+    const s = useServerSettingsStore()
+    await s.loadServer()
+    s.apiKey = 'sk-ant-new'
+    await s.saveSection('provider')
+    await flushPromises()
+    // The saved secret rode the PUT; the reload resets the password input
+    // to empty (the apiKeySet badge carries the "key stored" signal).
+    expect(s.apiKey).toBe('')
+    expect(s.sectionDirty('provider')).toBe(false)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -468,6 +499,59 @@ describe('serverSettings loadServer in-flight edit preservation', () => {
     await s.loadServer()
     await flushPromises()
     expect(s.serverModel).toBe('glm-5')
+    expect(s.sectionDirty('provider')).toBe(true)
+  })
+
+  it('preserves a typed secret draft across a generic reload', async () => {
+    const s = useServerSettingsStore()
+    await s.loadServer()
+    s.apiKey = 'sk-ant-unsaved'
+    await s.loadServer()
+    await flushPromises()
+    // A typed-but-unsaved secret is a section draft like any other: the
+    // generic reload keeps it (and the section stays dirty), never wipes it.
+    expect(s.apiKey).toBe('sk-ant-unsaved')
+    expect(s.sectionDirty('provider')).toBe(true)
+  })
+
+  it('preserves a dirty section wholesale: unedited sibling keys mask the reload truth', async () => {
+    const s = useServerSettingsStore()
+    api.getSettings.mockResolvedValue(
+      settingsDoc({ model: 'old-model', anthropic_base_url: 'https://old.example' }),
+    )
+    await s.loadServer()
+    s.serverModel = 'glm-5'
+    api.getSettings.mockResolvedValue(
+      settingsDoc({
+        model: 'server-model',
+        provider: 'openai',
+        anthropic_base_url: 'https://new.example',
+      }),
+    )
+    await s.loadServer()
+    await flushPromises()
+    expect(s.serverModel).toBe('glm-5')
+    // One dirty key makes the whole section's drafts authoritative: the
+    // reload's newer values for the unedited sibling keys are masked.
+    expect(s.provider).toBe('anthropic')
+    expect(s.baseURL).toBe('https://old.example')
+    expect(s.sectionDirty('provider')).toBe(true)
+  })
+
+  it('first-load drift keeps only the drifted key; untouched siblings take server truth', async () => {
+    const s = useServerSettingsStore()
+    let resolveGet!: (v: unknown) => void
+    api.getSettings.mockReturnValueOnce(new Promise((r) => (resolveGet = r)))
+    const loading = s.loadServer()
+    s.serverModel = 'glm-5'
+    resolveGet(settingsDoc({ model: 'server-model', provider: 'openai' }))
+    await loading
+    await flushPromises()
+    // Before any snapshot exists, preservation is per key: only the drifted
+    // draft survives; the untouched keys of the same section take the
+    // server's values verbatim.
+    expect(s.serverModel).toBe('glm-5')
+    expect(s.provider).toBe('openai')
     expect(s.sectionDirty('provider')).toBe(true)
   })
 

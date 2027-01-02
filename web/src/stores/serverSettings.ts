@@ -1,7 +1,9 @@
 // Server-backed settings: the /api/settings snapshot, the settings form's
 // editable drafts, the managed-domain metadata, and the private-cloud
 // model catalog. Split from the client-preferences store
-// (stores/settings.ts) so each has one reason to change.
+// (stores/settings.ts) so each has one reason to change. The per-section
+// draft machinery (dirty snapshots + cross-refresh preservation) lives in
+// ./serverSettings/sectionDrafts; this file keeps the data wiring.
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
@@ -23,6 +25,16 @@ import type {
 import { useAgentStore } from './agent'
 import { useSettingsStore } from './settings'
 import { useToastStore } from './toast'
+import {
+  booleanDraft,
+  createSectionDrafts,
+  numberDraft,
+  recordTextDraft,
+  textDraft,
+  unionDraft,
+  type DraftAccessor,
+  type DraftValue,
+} from './serverSettings/sectionDrafts'
 
 // --- per-section persistence (F2 · variant A) ---
 // Which settings keys each panel section owns. Empty arrays are the
@@ -257,13 +269,9 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
   // user edits are never silently reverted by a landing response.
   async function loadServer(opts?: { preserveDrafts?: boolean }) {
     serverError.value = ''
-    // Dispatch-time baseline of every section draft. On a first load there
-    // is no snapshot yet, so edits made during the fetch can only be
-    // detected against the drafts as this call received them.
-    const baseline: Record<string, Prim> = {}
-    for (const id of Object.keys(SECTION_KEYS) as SectionId[]) {
-      for (const key of SECTION_KEYS[id]) baseline[key] = draftValue(key)
-    }
+    // Dispatch-time baseline of every section draft (see
+    // captureRefreshPreservation for what it detects).
+    const baseline = drafts.captureDispatchBaseline()
     // The debugLog ref keeps the same dispatch baseline: the toggle is
     // instant-apply (toggleDebugLog PUTs then flips the ref), so a flip
     // landing while this fetch is in flight is an edit the stale response
@@ -279,16 +287,9 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       // snapshot yet, drift past the dispatch baseline. Re-applied after
       // the refresh, differing sections correctly end dirty; untouched
       // sections take the server's truth verbatim.
-      const preserve: Record<string, Prim> = {}
+      const preserve: Record<string, DraftValue> = {}
       if (opts?.preserveDrafts !== false) {
-        Object.assign(preserve, captureUnsavedDrafts())
-        for (const id of Object.keys(SECTION_KEYS) as SectionId[]) {
-          if (sectionSnapshots.value[id]) continue // covered by the capture
-          for (const key of SECTION_KEYS[id]) {
-            const v = draftValue(key)
-            if (!Object.is(v, baseline[key])) preserve[key] = v
-          }
-        }
+        Object.assign(preserve, drafts.captureRefreshPreservation(baseline))
       }
       server.value = s
       provider.value = (s.provider as ProviderName) ?? 'anthropic'
@@ -337,176 +338,62 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       langfuseBaseURL.value = s.langfuse_base_url ?? ''
       langfusePublicKey.value = s.langfuse_public_key ?? ''
       langfuseSecret.value = ''
-      snapshotSections()
-      for (const [key, v] of Object.entries(preserve)) draftAccessors[key]?.set(v)
+      drafts.snapshotSections()
+      drafts.applyDrafts(preserve)
     } catch (e) {
       serverError.value = toErrorMessage(e)
     }
   }
 
-  // --- per-section dirty tracking (spec OQ3) ---
+  // --- per-section draft machinery (spec OQ3) ---
   // Key↔draft wiring as one table: the dirty snapshot, the subset PUT and
-  // the cross-section draft preservation all read and write through it.
-  type Prim = string | number | boolean
-  const draftAccessors: Record<string, { get: () => Prim; set: (v: Prim) => void }> = {
-    provider: { get: () => provider.value, set: (v) => (provider.value = v as ProviderName) },
-    model: { get: () => serverModel.value, set: (v) => (serverModel.value = String(v)) },
-    anthropic_base_url: {
-      get: () => baseURLs.value.anthropic,
-      set: (v) => (baseURLs.value.anthropic = String(v)),
-    },
-    openai_base_url: {
-      get: () => baseURLs.value.openai,
-      set: (v) => (baseURLs.value.openai = String(v)),
-    },
-    anthropic_api_key: {
-      get: () => apiKeys.value.anthropic,
-      set: (v) => (apiKeys.value.anthropic = String(v)),
-    },
-    openai_api_key: {
-      get: () => apiKeys.value.openai,
-      set: (v) => (apiKeys.value.openai = String(v)),
-    },
-    checkpoint_backend: {
-      get: () => checkpointBackend.value,
-      set: (v) => (checkpointBackend.value = v as CheckpointBackend),
-    },
-    memory_backend: {
-      get: () => memoryBackend.value,
-      set: (v) => (memoryBackend.value = v as MemoryBackend),
-    },
-    postgres_url: { get: () => postgresURL.value, set: (v) => (postgresURL.value = String(v)) },
-    output_style: { get: () => outputStyle.value, set: (v) => (outputStyle.value = String(v)) },
-    memory_engine: {
-      get: () => memoryEngine.value,
-      set: (v) => (memoryEngine.value = v as 'ladym' | 'remote' | 'none'),
-    },
-    ladym_embedding: {
-      get: () => ladymEmbedding.value,
-      set: (v) => (ladymEmbedding.value = String(v)),
-    },
-    ladym_embedding_model: {
-      get: () => ladymEmbeddingModel.value,
-      set: (v) => (ladymEmbeddingModel.value = String(v)),
-    },
-    ladym_embedding_base_url: {
-      get: () => ladymEmbeddingBaseURL.value,
-      set: (v) => (ladymEmbeddingBaseURL.value = String(v)),
-    },
-    ladym_embedding_api_key: {
-      get: () => ladymEmbeddingAPIKey.value,
-      set: (v) => (ladymEmbeddingAPIKey.value = String(v)),
-    },
-    ladym_llm: { get: () => ladymLLM.value, set: (v) => (ladymLLM.value = String(v)) },
-    ladym_autoretain: {
-      get: () => ladymAutoRetain.value,
-      set: (v) => (ladymAutoRetain.value = Boolean(v)),
-    },
-    ladym_topk: { get: () => ladymTopK.value, set: (v) => (ladymTopK.value = Number(v)) },
-    ladym_db_path: { get: () => ladymDBPath.value, set: (v) => (ladymDBPath.value = String(v)) },
-    ladym_system2: {
-      get: () => ladymSystem2.value,
-      set: (v) => (ladymSystem2.value = Boolean(v)),
-    },
-    ladym_system2_interval: {
-      get: () => ladymSystem2Interval.value,
-      set: (v) => (ladymSystem2Interval.value = Number(v)),
-    },
-    scv_idle_index: {
-      get: () => scvIdleIndex.value,
-      set: (v) => (scvIdleIndex.value = Boolean(v)),
-    },
-    scv_idle_delay: { get: () => scvIdleDelay.value, set: (v) => (scvIdleDelay.value = Number(v)) },
-    scv_bin: { get: () => scvBin.value, set: (v) => (scvBin.value = String(v)) },
-    scv_home: { get: () => scvHome.value, set: (v) => (scvHome.value = String(v)) },
-    local_sandbox_enabled: {
-      get: () => localSandboxEnabled.value,
-      set: (v) => (localSandboxEnabled.value = Boolean(v)),
-    },
-    workflows_enabled: {
-      get: () => workflowsEnabled.value,
-      set: (v) => (workflowsEnabled.value = Boolean(v)),
-    },
-    workflows_max_agents: { get: () => workflowsMaxAgents.value, set: (v) => (workflowsMaxAgents.value = Number(v)) },
-    workflows_queue_depth: { get: () => workflowsQueueDepth.value, set: (v) => (workflowsQueueDepth.value = Number(v)) },
-    models_max_concurrent: { get: () => modelsMaxConcurrent.value, set: (v) => (modelsMaxConcurrent.value = Number(v)) },
-    subagents_over_cap: { get: () => subagentsOverCap.value, set: (v) => (subagentsOverCap.value = String(v)) },
-    local_sandbox_image: {
-      get: () => localSandboxImage.value,
-      set: (v) => (localSandboxImage.value = String(v)),
-    },
-    msg_plane_mode: {
-      get: () => msgPlaneMode.value,
-      set: (v) => (msgPlaneMode.value = v as 'pg' | 'pg+nats'),
-    },
-    msg_plane_nats_url: {
-      get: () => msgPlaneNATSURL.value,
-      set: (v) => (msgPlaneNATSURL.value = String(v)),
-    },
-    msg_plane_subject: {
-      get: () => msgPlaneSubject.value,
-      set: (v) => (msgPlaneSubject.value = String(v)),
-    },
-    langfuse_enabled: {
-      get: () => langfuseEnabled.value,
-      set: (v) => (langfuseEnabled.value = Boolean(v)),
-    },
-    langfuse_base_url: {
-      get: () => langfuseBaseURL.value,
-      set: (v) => (langfuseBaseURL.value = String(v)),
-    },
-    langfuse_public_key: {
-      get: () => langfusePublicKey.value,
-      set: (v) => (langfusePublicKey.value = String(v)),
-    },
-    langfuse_secret_key: {
-      get: () => langfuseSecret.value,
-      set: (v) => (langfuseSecret.value = String(v)),
-    },
+  // the cross-section draft preservation all read and write through it
+  // (createSectionDrafts owns that machinery; this table is the data).
+  // Each binding keeps its key's original coercion — String/Number/Boolean
+  // casts, or a verbatim assign for the literal-union drafts.
+  const draftAccessors: Record<string, DraftAccessor> = {
+    provider: unionDraft(provider),
+    model: textDraft(serverModel),
+    anthropic_base_url: recordTextDraft(baseURLs, 'anthropic'),
+    openai_base_url: recordTextDraft(baseURLs, 'openai'),
+    anthropic_api_key: recordTextDraft(apiKeys, 'anthropic'),
+    openai_api_key: recordTextDraft(apiKeys, 'openai'),
+    checkpoint_backend: unionDraft(checkpointBackend),
+    memory_backend: unionDraft(memoryBackend),
+    postgres_url: textDraft(postgresURL),
+    output_style: textDraft(outputStyle),
+    memory_engine: unionDraft(memoryEngine),
+    ladym_embedding: textDraft(ladymEmbedding),
+    ladym_embedding_model: textDraft(ladymEmbeddingModel),
+    ladym_embedding_base_url: textDraft(ladymEmbeddingBaseURL),
+    ladym_embedding_api_key: textDraft(ladymEmbeddingAPIKey),
+    ladym_llm: textDraft(ladymLLM),
+    ladym_autoretain: booleanDraft(ladymAutoRetain),
+    ladym_topk: numberDraft(ladymTopK),
+    ladym_db_path: textDraft(ladymDBPath),
+    ladym_system2: booleanDraft(ladymSystem2),
+    ladym_system2_interval: numberDraft(ladymSystem2Interval),
+    scv_idle_index: booleanDraft(scvIdleIndex),
+    scv_idle_delay: numberDraft(scvIdleDelay),
+    scv_bin: textDraft(scvBin),
+    scv_home: textDraft(scvHome),
+    local_sandbox_enabled: booleanDraft(localSandboxEnabled),
+    local_sandbox_image: textDraft(localSandboxImage),
+    workflows_enabled: booleanDraft(workflowsEnabled),
+    workflows_max_agents: numberDraft(workflowsMaxAgents),
+    workflows_queue_depth: numberDraft(workflowsQueueDepth),
+    models_max_concurrent: numberDraft(modelsMaxConcurrent),
+    subagents_over_cap: textDraft(subagentsOverCap),
+    msg_plane_mode: unionDraft(msgPlaneMode),
+    msg_plane_nats_url: textDraft(msgPlaneNATSURL),
+    msg_plane_subject: textDraft(msgPlaneSubject),
+    langfuse_enabled: booleanDraft(langfuseEnabled),
+    langfuse_base_url: textDraft(langfuseBaseURL),
+    langfuse_public_key: textDraft(langfusePublicKey),
+    langfuse_secret_key: textDraft(langfuseSecret),
   }
 
-  function draftValue(key: string): Prim {
-    return draftAccessors[key]?.get() ?? ''
-  }
-
-  // loadServer records each section's grouped draft values; sectionDirty
-  // compares the live drafts against the snapshot. Before the first load
-  // there is nothing to be dirty against.
-  const sectionSnapshots = ref<
-    Partial<Record<SectionId, Record<string, string | number | boolean>>>
-  >({})
-
-  function snapshotSections() {
-    const snap: Partial<Record<SectionId, Record<string, string | number | boolean>>> = {}
-    for (const id of Object.keys(SECTION_KEYS) as SectionId[]) {
-      const keys = SECTION_KEYS[id]
-      if (!keys.length) continue // instant sections carry no drafts
-      const values: Record<string, string | number | boolean> = {}
-      for (const key of keys) values[key] = draftValue(key)
-      snap[id] = values
-    }
-    sectionSnapshots.value = snap
-  }
-
-  function sectionDirty(id: SectionId): boolean {
-    const snap = sectionSnapshots.value[id]
-    if (!snap) return false
-    return SECTION_KEYS[id].some((key) => !Object.is(draftValue(key), snap[key]))
-  }
-
-  // Drafts of every dirty section except `except` — the section whose save
-  // is about to trigger a reload (its own drafts are handled separately,
-  // see saveSection's mid-flight pass). Omitting `except` captures every
-  // dirty section: the instant-apply paths own no section drafts of their
-  // own, so they must preserve everything.
-  function captureUnsavedDrafts(except?: SectionId): Record<string, Prim> {
-    const out: Record<string, Prim> = {}
-    for (const id of Object.keys(SECTION_KEYS) as SectionId[]) {
-      if (id === except || !sectionDirty(id)) continue
-      for (const key of SECTION_KEYS[id]) out[key] = draftValue(key)
-    }
-    return out
-  }
+  const drafts = createSectionDrafts({ sections: SECTION_KEYS, accessors: draftAccessors })
 
   // An emptied numeric input yields ''/NaN, which the server would reject
   // with a 400 — fall back to the documented defaults.
@@ -533,7 +420,7 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       // on personal forms, the Langfuse plugin on console-managed forms).
       if (key.startsWith('msg_plane_') && !msgPlaneAvailable.value) continue
       if (key.startsWith('langfuse_') && langfuseConsoleManaged.value) continue
-      const v = draftValue(key)
+      const v = drafts.draftValue(key)
       // Secrets: only send what the user actually typed. An empty draft
       // means "keep the stored key" — the server treats absent fields as
       // unchanged, and forwarding '' would wipe an encrypted key the form
@@ -549,8 +436,7 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     // that has moved past this baseline when the request settles is a
     // mid-flight edit the payload never carried (the patch object was
     // already built).
-    const sentDrafts: Record<string, Prim> = {}
-    for (const key of keys) sentDrafts[key] = draftValue(key)
+    const sentDrafts = drafts.captureBaseline(keys)
     const toast = useToastStore()
     try {
       const res = await updateSettings(patch as AppSettingsUpdate)
@@ -572,24 +458,20 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       // server still holds their pre-edit values, so capture each dirty
       // section's drafts and restore them after the reload (loadServer's
       // fresh snapshot then keeps those sections correctly dirty).
-      const unsaved = captureUnsavedDrafts(id)
+      const unsaved = drafts.captureUnsavedDrafts(id)
       // Edits made to THIS section while its own save was in flight never
       // rode the PUT, so the reload would silently revert them. Capture the
       // drift past the sent baseline and re-apply it after the reload;
       // against the fresh snapshot it correctly marks the section dirty
       // again. A section left alone mid-flight has no drift and settles
       // clean, exactly as before.
-      const inFlightEdits: Record<string, Prim> = {}
-      for (const key of keys) {
-        const v = draftValue(key)
-        if (!Object.is(v, sentDrafts[key])) inFlightEdits[key] = v
-      }
+      const inFlightEdits = drafts.captureDrift(keys, sentDrafts)
       // Clobber-reload: this path's own captures (other sections + the
       // mid-flight drift, and the saving section's secret reset) must stay
       // authoritative — loadServer's generic preservation is opt-out here.
       await loadServer({ preserveDrafts: false })
-      for (const [key, v] of Object.entries(unsaved)) draftAccessors[key]?.set(v)
-      for (const [key, v] of Object.entries(inFlightEdits)) draftAccessors[key]?.set(v)
+      drafts.applyDrafts(unsaved)
+      drafts.applyDrafts(inFlightEdits)
       // Provider/model changes may flip the thinking drawer's support state.
       if (id === 'provider') void useAgentStore().load()
     } catch (e) {
@@ -609,11 +491,11 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
       // preservation as a subset save). debug_log owns no section drafts, so
       // this captures everything dirty — explicitly, not by excluding a
       // section that merely happens to be empty today.
-      const unsaved = captureUnsavedDrafts()
+      const unsaved = drafts.captureUnsavedDrafts()
       // Clobber-reload: the capture above (taken after the PUT settled) is
       // the authoritative preservation for this path.
       await loadServer({ preserveDrafts: false })
-      for (const [key, v] of Object.entries(unsaved)) draftAccessors[key]?.set(v)
+      drafts.applyDrafts(unsaved)
     } catch (e) {
       serverError.value = toErrorMessage(e)
     }
@@ -684,6 +566,6 @@ export const useServerSettingsStore = defineStore('serverSettings', () => {
     toggleDebugLog,
     loadServer,
     saveSection,
-    sectionDirty,
+    sectionDirty: drafts.sectionDirty,
   }
 })
