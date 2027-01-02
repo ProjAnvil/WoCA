@@ -4,15 +4,18 @@ import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/sessions'
 import { renderMarkdown } from '../lib/markdown'
 import { decorateCodeBlocks } from '../lib/codeBlocks'
+import { safeJsonArgs } from '../lib/hitl'
+import { useAskAnswers } from '../composables/useAskAnswers'
 
 const { t } = useI18n()
 const store = useSessionStore()
 const intr = computed(() => store.activeInterrupt)
 
-// Selected answer per question index: option labels, or free text in [0].
-const selected = ref<Record<number, string[]>>({})
+// Ask selections share the card stack's composable (the legacy face keeps
+// its own instance); a replaced interrupt resets the pending picks.
+const { selected, toggleOption, onFreeText, answersOf, reset } = useAskAnswers()
 watch(intr, () => {
-  selected.value = {}
+  reset()
 }, { immediate: true })
 
 const planHtml = computed(() =>
@@ -42,19 +45,7 @@ function skip() {
 }
 function submitAnswers() {
   const qs = intr.value?.kind === 'ask' ? intr.value.payload.questions : []
-  const answers = qs.map((_, i) => (selected.value[i] ?? []).join(', '))
-  void store.answerInterrupt(true, answers)
-}
-function toggleOption(qi: number, label: string, multi: boolean) {
-  const cur = selected.value[qi] ?? []
-  if (multi) {
-    selected.value[qi] = cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]
-  } else {
-    selected.value[qi] = [label]
-  }
-}
-function onFreeText(qi: number, e: Event) {
-  selected.value[qi] = [(e.target as HTMLInputElement).value]
+  void store.answerInterrupt(true, answersOf(qs.length))
 }
 </script>
 
@@ -75,7 +66,9 @@ function onFreeText(qi: number, e: Event) {
         <template v-if="intr.kind === 'permission'">
           <p class="intr-reason">{{ intr.payload.reason }}</p>
           <div class="field-label">{{ t('chat.toolArgs') }}</div>
-          <pre class="tool-args">{{ JSON.stringify(intr.payload.tool_args, null, 2) }}</pre>
+          <!-- Safe serialization: one unserializable args payload (BigInt,
+               cycles) must render nothing instead of crashing the modal. -->
+          <pre class="tool-args">{{ safeJsonArgs(intr.payload.tool_args) }}</pre>
         </template>
 
         <!-- plan -->

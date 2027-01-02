@@ -104,3 +104,42 @@ export function cardAnswer(card: InterruptCardData, outcome: 'allow' | 'deny', g
 export function askCardAnswer(card: InterruptCardData, answers: string[]): CardAnswerEntry {
   return { key: hitlCardKey(card), value: { answers } }
 }
+
+// --- args preview (shared by the card stack and the legacy modal) ---
+
+/** Payload safety: args bodies past 2KB are tail-cut with an ellipsis. */
+export const ARGS_LIMIT = 2048
+/** Collapsed args cap in estimated wrapped lines before the toggle appears. */
+export const ARGS_COLLAPSED_LINES = 8
+/** Mono chars per line used by the wrapped-line estimate. */
+export const ARGS_CHARS_PER_LINE = 28
+
+/**
+ * JSON.stringify that never throws: missing args fall back to "{}",
+ * unserializable args (BigInt, cycles) render no body at all. Every
+ * tool_args dump goes through this — a raw stringify would let one bad
+ * payload crash the render.
+ */
+export function safeJsonArgs(v: unknown): string {
+  try {
+    return JSON.stringify(v ?? {}, null, 2)
+  } catch {
+    return ''
+  }
+}
+
+/** Caps an args body at ARGS_LIMIT chars, marking the cut with an ellipsis. */
+export function capArgs(text: string): string {
+  return text.length > ARGS_LIMIT ? `${text.slice(0, ARGS_LIMIT)}…` : text
+}
+
+/**
+ * Estimates the wrapped-line count of an args body at
+ * ARGS_CHARS_PER_LINE mono chars per line; explicit newlines count too and
+ * an empty line still counts as one. Deliberately conservative:
+ * under-estimating capacity merely shows a harmless no-op toggle, while
+ * over-estimating it would clip text with no toggle to reveal it.
+ */
+export function estimateLines(text: string): number {
+  return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / ARGS_CHARS_PER_LINE)), 0)
+}

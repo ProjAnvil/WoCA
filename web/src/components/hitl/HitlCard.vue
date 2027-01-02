@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ApprovalAsk, InterruptCardData } from '../../types'
+import type { ApprovalAsk, InterruptCardData, Question } from '../../types'
 import { useSessionStore } from '../../stores/sessions'
 import { toErrorMessage } from '../../lib/errors'
 import { fmtDuration } from '../../lib/format'
-import { askCardAnswer, asksOf, cardAnswer, hitlCardKey, hitlOrigin, hitlRequestId, hitlShortCode, riskTier, sessionRuleKeyOf } from '../../lib/hitl'
+import { askCardAnswer, asksOf, cardAnswer, hitlCardKey, hitlOrigin, hitlRequestId, hitlShortCode, riskTier, safeJsonArgs, sessionRuleKeyOf } from '../../lib/hitl'
+import { useAskAnswers } from '../../composables/useAskAnswers'
 import OriginBadge from '../activity/OriginBadge.vue'
+import HitlAskForm from './HitlAskForm.vue'
+import HitlPlanCard from './HitlPlanCard.vue'
+import HitlPermissionCard from './HitlPermissionCard.vue'
 
-// One approval card of the HITL stack (§4.2): origin badge + 4-char call-id
-// short code, tool + collapsed args line, a 2px risk rail, and the three
-// buttons — allow once / allow for session (previewing the rule key it will
-// create) / deny. Per-card state machine: pending → answering → resolved,
-// or error (inline alert + retry).
+// One approval card of the HITL stack (§4.2): the shared card frame — origin
+// badge + 4-char call-id short code, a 2px risk rail, the timed-out/error
+// state row and the action row — dispatching the body by card family to
+// HitlAskForm (ask), HitlPlanCard (plan) or HitlPermissionCard
+// (permission/approvals). Per-card state machine: pending → answering →
+// resolved, or error (inline alert + retry).
 const props = defineProps<{
   card: InterruptCardData
   /** Shared elapsed tick from the stack (one interval for all cards). */
@@ -53,54 +58,11 @@ const planText = computed(() => {
   if (typeof p === 'string' && p) return p
   return typeof flat.value.plan === 'string' ? flat.value.plan : ''
 })
-const questions = computed(() => {
+const questions = computed<Question[]>(() => {
   if (!isAsk.value) return []
   const q = primaryAsk.value?.questions ?? flat.value.questions
-  return Array.isArray(q) ? q : []
+  return Array.isArray(q) ? (q as Question[]) : []
 })
-
-// Args body: a wrapping `pre` (pre-wrap + overflow-wrap anywhere) keeps every
-// character reachable on any viewport; over 2KB the tail is cut (payload
-// safety). Collapsed it caps at ARGS_COLLAPSED_LINES until the toggle
-// expands it — the toggle only appears when the wrapped-line estimate
-// (28 mono chars/line) exceeds the cap. The estimate is deliberately
-// conservative: under-estimating capacity merely shows a harmless no-op
-// toggle, while over-estimating it would clip text with no toggle.
-const ARGS_LIMIT = 2048
-const ARGS_COLLAPSED_LINES = 8
-const ARGS_CHARS_PER_LINE = 28
-
-function safeJsonArgs(v: unknown): string {
-  try {
-    return JSON.stringify(v ?? {}, null, 2)
-  } catch {
-    return ''
-  }
-}
-function capArgs(text: string): string {
-  return text.length > ARGS_LIMIT ? `${text.slice(0, ARGS_LIMIT)}…` : text
-}
-function estimateLines(text: string): number {
-  return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / ARGS_CHARS_PER_LINE)), 0)
-}
-
-const argsText = computed(() => capArgs(primaryAsk.value?.args_summary || safeJsonArgs(toolArgs.value)))
-const argsOverflows = computed(() => estimateLines(argsText.value) > ARGS_COLLAPSED_LINES)
-const argsOpen = ref(false)
-
-// Per-ask args view model, keyed by call_id. Computed once per props change:
-// the stack's shared 1s elapsed tick re-renders every card each second, and
-// the helpers used to re-run capArgs/estimateLines (and JSON.stringify on
-// the args) per render — twice per ask — straight inside the template.
-const askArgs = computed<Record<string, { text: string; overflows: boolean }>>(() => {
-  const map: Record<string, { text: string; overflows: boolean }> = {}
-  for (const a of asks.value) {
-    const text = capArgs(a.args_summary || safeJsonArgs(a.tool_args))
-    map[a.call_id] = { text, overflows: estimateLines(text) > ARGS_COLLAPSED_LINES }
-  }
-  return map
-})
-const askArgsOpen = ref<Record<string, boolean>>({})
 
 // --- answering ---
 type Phase = 'pending' | 'answering' | 'resolved' | 'error'
@@ -122,21 +84,11 @@ async function answer(outcome: 'allow' | 'deny', grant?: 'session') {
   }
 }
 
-// Ask-card selections (option labels, or free text) per question index.
-const selected = ref<Record<number, string[]>>({})
-function toggleOption(qi: number, label: string, multi: boolean) {
-  const cur = selected.value[qi] ?? []
-  if (multi) {
-    selected.value[qi] = cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]
-  } else {
-    selected.value[qi] = [label]
-  }
-}
-function onFreeText(qi: number, e: Event) {
-  selected.value[qi] = [(e.target as HTMLInputElement).value]
-}
+// Ask-card selections (option labels, or free text) per question index — the
+// composable shared with the legacy InterruptModal; HitlAskForm renders it.
+const { selected, toggleOption, onFreeText, answersOf } = useAskAnswers()
 async function submitAsk() {
-  const answers = questions.value.map((_, i) => (selected.value[i] ?? []).join(', '))
+  const answers = answersOf(questions.value.length)
   phase.value = 'answering'
   try {
     await store.answerCards([askCardAnswer(props.card, answers)])
@@ -195,78 +147,26 @@ const ruleKeyTitle = computed(() => {
 
     <div class="hitl-card-body">
       <!-- ask (AskUserQuestion) card -->
-      <template v-if="isAsk">
-        <div v-for="(q, qi) in questions" :key="qi" class="question-block">
-          <div class="question-header" :id="qi === 0 ? `hitl-tool-${requestId}` : undefined">{{ q.header || t('chat.questionN', { index: qi + 1 }) }}</div>
-          <div class="question-text">{{ q.question }}</div>
-          <div v-if="q.options && q.options.length" class="option-list">
-            <label v-for="(opt, oi) in q.options" :key="oi" class="option-row">
-              <input
-                :type="q.multi_select ? 'checkbox' : 'radio'"
-                :name="`h${requestId}-q${qi}`"
-                :checked="(selected[qi] ?? []).includes(opt.label)"
-                @change="toggleOption(qi, opt.label, !!q.multi_select)"
-              />
-              <span class="option-label">{{ opt.label }}</span>
-              <span v-if="opt.description" class="option-desc">{{ opt.description }}</span>
-            </label>
-          </div>
-          <input
-            v-else
-            class="field"
-            :value="(selected[qi] ?? [])[0] ?? ''"
-            :placeholder="t('chat.answerPlaceholder')"
-            @input="onFreeText(qi, $event)"
-          />
-        </div>
-      </template>
-
+      <HitlAskForm
+        v-if="isAsk"
+        :request-id="requestId"
+        :questions="questions"
+        :selected="selected"
+        :toggle-option="toggleOption"
+        :on-free-text="onFreeText"
+      />
       <!-- plan card -->
-      <template v-else-if="isPlan">
-        <p class="intr-reason" :id="`hitl-tool-${requestId}`">{{ reason }}</p>
-        <pre class="hitl-plan">{{ planText }}</pre>
-      </template>
-
+      <HitlPlanCard v-else-if="isPlan" :request-id="requestId" :reason="reason" :plan-text="planText" />
       <!-- permission / approvals card -->
-      <template v-else>
-        <p v-if="reason" class="intr-reason">{{ reason }}</p>
-        <!-- single ask (or legacy flat card): the classic one-tool card -->
-        <div v-if="primaryAsk || asks.length === 0" class="hitl-tool">
-          <span :id="`hitl-tool-${requestId}`" class="hitl-tool-name">{{ toolName }}</span>
-          <pre v-if="argsText" class="hitl-tool-args" :class="{ 'is-collapsed': !argsOpen }">{{ argsText }}</pre>
-          <button
-            v-if="argsOverflows"
-            class="hitl-args-toggle"
-            type="button"
-            :data-testid="`hitl-args-toggle-${requestId}`"
-            :aria-expanded="argsOpen ? 'true' : 'false'"
-            @click="argsOpen = !argsOpen"
-          >
-            {{ argsOpen ? t('chat.collapseArgs') : t('chat.expandArgs') }}
-          </button>
-        </div>
-        <!-- multi-ask envelope: one block per ask, buttons fan out -->
-        <div v-else class="hitl-ask-rows" role="list">
-          <div v-for="a in asks" :key="a.call_id" class="hitl-tool" role="listitem">
-            <span class="hitl-tool-name">{{ a.tool_name }}</span>
-            <pre
-              v-if="askArgs[a.call_id]?.text"
-              class="hitl-tool-args"
-              :class="{ 'is-collapsed': !askArgsOpen[a.call_id] }"
-            >{{ askArgs[a.call_id].text }}</pre>
-            <button
-              v-if="askArgs[a.call_id]?.overflows"
-              class="hitl-args-toggle"
-              type="button"
-              :data-testid="`hitl-args-toggle-${a.call_id}`"
-              :aria-expanded="askArgsOpen[a.call_id] ? 'true' : 'false'"
-              @click="askArgsOpen[a.call_id] = !askArgsOpen[a.call_id]"
-            >
-              {{ askArgsOpen[a.call_id] ? t('chat.collapseArgs') : t('chat.expandArgs') }}
-            </button>
-          </div>
-        </div>
-      </template>
+      <HitlPermissionCard
+        v-else
+        :request-id="requestId"
+        :tool-name="toolName"
+        :reason="reason"
+        :asks="asks"
+        :primary-ask="primaryAsk"
+        :tool-args="toolArgs"
+      />
     </div>
 
     <div v-if="card.timedOut" class="hitl-card-state hitl-timed-out">{{ t('chat.requestTimedOut') }}</div>
@@ -365,63 +265,6 @@ const ruleKeyTitle = computed(() => {
 }
 .hitl-card-body {
   padding: 10px 20px;
-}
-.hitl-tool {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.hitl-tool-name {
-  font-weight: 600;
-}
-/* Args body: pre-wrap + overflow-wrap anywhere keeps every character
- * reachable at any viewport; collapsed it caps at 8 lines (lh-xs scale)
- * until the toggle beneath expands it. */
-.hitl-tool-args {
-  margin: 0;
-  width: 100%;
-  box-sizing: border-box;
-  padding: var(--space-3);
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-  color: var(--text-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow: hidden;
-}
-.hitl-tool-args.is-collapsed {
-  max-height: calc(var(--lh-xs) * 8 + var(--space-3) * 2);
-}
-.hitl-args-toggle {
-  background: none;
-  border: none;
-  padding: 0;
-  font-size: var(--text-xs);
-  color: var(--link);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.hitl-args-toggle:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.hitl-ask-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.hitl-plan {
-  margin: 0;
-  max-height: 40vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
 }
 .hitl-card-state {
   padding: 6px 20px;
