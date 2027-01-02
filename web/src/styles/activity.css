@@ -1,0 +1,104 @@
+/* Session activity popover shared bits (the three tabs rows and shared
+ * controls), split from panels.css. Imported directly after panels.css;
+ * its former neighbors there (the interrupt-form section) share no
+ * selectors with these rules. */
+/* -------------------------------------------------------------------------- */
+/* Session activity popover — shared bits across the three tabs (rows and    */
+/* tab-specific styling live scoped in components/activity/*).                */
+/* -------------------------------------------------------------------------- */
+
+.act-tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) 0 var(--space-4);
+}
+
+/* Per-tab one-liner empty state: a 16px glyph + a sentence, centered. */
+.act-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* Quiet ghost icon action, shared by BackgroundTab rows (stop shell / stop
+ * task) and ScheduledTab rows (delete cron): in a monochrome panel the
+ * destructive emphasis belongs to the confirm dialog, so the row control is
+ * a muted ghost that only turns danger on hover/focus. The accessible name
+ * (title/aria-label) carries the verb. Lives here (not scoped) because both
+ * components render it. */
+.act-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.act-stop-btn:hover {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+.act-stop-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.act-stop-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Narrow screens: inline action targets reach the 44×44 touch minimum
+ * (UIUX §3 A) — the popover stays an anchored popover, never a sheet. */
+@media (max-width: 640px) {
+  .act-out-toggle,
+  .act-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .act-stop-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .act-wake-action {
+    min-height: 44px;
+  }
+  /* OutputTail's inline copy/retry links sit inside expanded rows; they are
+   * primary touch targets once the tail is open. */
+  .act-link-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* HITL stack + grants surfaces (graph-native HITL §4.2): the approval
+   * buttons, the fold toggle, the grants chip and per-row revokes are all
+   * primary touch targets on narrow screens. */
+  .interrupt-actions .w-btn,
+  .hitl-queue-more,
+  .grants-chip,
+  .grant-revoke,
+  .act-origin,
+  .act-origin-pop input[type='checkbox'],
+  .sub-copy-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
